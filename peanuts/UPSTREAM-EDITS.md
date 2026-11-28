@@ -3751,3 +3751,7 @@ Two profiles of the game that the OpenGL UI and no-colour draw sections above we
 | `dm/games/01005A20190A6000/shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `shader_files.tsv`, and the same four in `dm/games/0100D2D0190A4000/` | new | the generated tables (the US ones copies of the EU ones) | allow-listed in `peanuts/upstream-unmarked.txt` |
 | `dm/games/README.md` | 2 | the two table rows | `<!-- PEANUTS: ... -->` in the row's last cell |
 | `docs/reference/rendering.md` | 3 | the Found on lines of the BGR5A1, no-colour draw and OpenGL UI entries link the EU profile | `<!-- PEANUTS -->` at the line's end |
+
+### Bluey: The Videogame 1.0.13
+
+The [Bluey profile](../dm/games/01008C2019598000/README.md) adds Android support and its opening gameplay results. The profile, game table row and default APK game list carry `PEANUTS` markers. The generated tables are listed in `peanuts/upstream-unmarked.txt`.
