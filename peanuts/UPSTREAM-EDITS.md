@@ -3762,3 +3762,10 @@ Two profiles of the game that the OpenGL UI and no-colour draw sections above we
 | `dm/games/01005A20190A6000/shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv`, `shader_files.tsv`, and the same four in `dm/games/0100D2D0190A4000/` | new | the generated tables (the US ones copies of the EU ones) | allow-listed in `peanuts/upstream-unmarked.txt` |
 | `dm/games/README.md` | 2 | the two table rows | `<!-- PEANUTS: ... -->` in the row's last cell |
 | `docs/reference/rendering.md` | 3 | the Found on lines of the BGR5A1, no-colour draw and OpenGL UI entries link the EU profile | `<!-- PEANUTS -->` at the line's end |
+
+## Reuse attachment checks within a Vulkan draw
+
+| Upstream file | Marked change | Marker |
+| --- | --- | --- |
+| `dm/gfx/vk_android/vka_draw.c` | Reuse the target comparison when deciding whether to keep an open pass and reuse the depth scan while the same pass stays open | `PEANUTS(upstream-candidate)` |
+| `docs/reference/rendering.md`, `docs/agents/symptoms.md`, `dm/games/01007EF00011E000/README.md` | Reference entry, generated symptom index and device measurements | `PEANUTS` |
