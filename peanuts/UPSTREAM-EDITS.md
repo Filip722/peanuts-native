@@ -4262,3 +4262,9 @@ The profile (`0100646009FBE000`, 1.25.0) from Banana Native, run on a Retroid Po
 | `dm/games/0100646009FBE000/README.md` | 1 | "Tested on Android" (with frame rate, memory and Fast Prepare); the Mac's unconfirmed kill marked resolved on Android; two Open items for Android | `PEANUTS begin`/`end`, `<!-- PEANUTS -->` |
 | `dm/games/0100646009FBE000/game.tsv` | 1 | `zip_store .pak` (was `.pak:.metallib`): Android reads no `.metallib` | `# PEANUTS:` on the line above |
 | `dm/games/0100646009FBE000/shader_files.tsv` | new | written by a full `shader_split.py` run with `DM_SPLIT_FILES`: `res1.pak` | `# PEANUTS:` on its second line (build and version) |
+
+## Pokémon Sword opening crowd (2026-11-29, #947)
+
+The marked Sword 1.3.2 profile patch steps the four opening stadium texture tracks.
+The game's note records the timing diagnosis and Thor measurements. The patch
+index is generated from the profile's binding.
