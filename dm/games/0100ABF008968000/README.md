@@ -11,7 +11,7 @@ Update 1.3.2 (`v458752`) over the base game, SDK 7.3.2. Game Freak's engine befo
 | `pad_layout full` | `game.tsv` | the 3D gamepad layout: the camera is on the right stick |
 | Node area cut and 2 MB alignment of large regions (SDK 20's) | `dm/tools/sdk_patches.py` SDK-wide rules, `sdk` build `fcf93a41…` | DRAGON QUEST XI S's build, cut by the SDK-wide rules; this game has no virtual address memory |
 
-No `patches.py`.
+`patches.py` corrects the opening stadium crowd's material animation on Sword 1.3.2. <!-- PEANUTS -->
 
 ## Performance and memory
 
@@ -31,6 +31,17 @@ SDK 7 calls, one boot each; the import list against the hooks and every other ga
 - 7,699 GFPAK archives under `bin/archive` (7.9 GB of the 12.1 GB RomFS) hold the models, textures, effects and maps, beside loose message tables, battle data, Wwise banks (`bin/sound/NX64/wwise/bank/Stream.pck` is the profile's `romfs_marker`) and BNSH files. A GFPAK is `GFLXPACK`, u32 version 0x1000, u32 0, u32 file count, u32 folder count, u64 offset of the file table, u64 offset of the file hashes (FNV-1a 64 of each path; no names are stored), u64 offset of the folder table pointers; the file table holds 0x18 bytes per file {u16 level, u16 compression, u32 length, u32 stored length, u32 0, u64 data offset}, compression 0 stored, 1 zlib, 2 LZ4 (one block), 3 Oodle Kraken (pkNX). All 201,635 entries of Sword's are LZ4, so the split needs no Oodle. Inside: BNTX textures, BNSH shader archives, models (`.gfbmdl`) and animations ([01, Compressed RomFS content](../../../docs/agents/01-extract.md#compressed-romfs-content)).
 - Shaders: 41,516. Nearly all are BNSH entries of the GFPAK archives (the models' and effects' shader archives; `shader_split.py` `gfpak_members`), beside loose BNSH files (`bin/battle/waza/model/**/*.bnsh_vsh` / `_fsh`, `bin/graphics`, `system_resource/shader`), two in `main`, and YEBIS's 3,155 (below). The provisional split, with no GFPAK reader, found 3,126.
 - **Resolved: shaders in no file (YEBIS,** the post-effect library: bloom, glare, depth of field, vignette; `C:/workspace/YEBIS_draft/src/GPU/…` in `main`). After the GFPAK reader, 38 shaders the opening drew were still missing from the map (`DM_NVN_SHDUMP`): no RomFS file and no module held their code, stored or LZ4, and none was a patched copy of a split shader (the nearest ones of the same length differ in hundreds of bytes). The game does not compile them at run time either (`main` imports `glslcCompile` from `subsdk1` but never calls it; it holds no GLSL source). A temporary trace in `nvnProgramSetShaders` (the key's code and control addresses, a backtrace and the heap around them) showed control sections packed back to back with technique names such as `ps_BrightPassT1_THRESHOLD_LUMINANCE_S1` beside them. The names are in `main`, and so is the data: the only zlib stream in `main` that inflates (`main+0x1c98ed9`, 39.5 MB) is YEBIS's `.tfxo` file, a text header (the shader count, `hlsl`, `TexUtil_NVN_NX`, the technique list) and 3,155 shaders, each a control section (its own length 0x850 on SDK 7) directly followed by its code area (`tfxo_streams`, `tfxo_shaders`; 3,015 distinct, 3,112 pixel and 43 vertex, single-stage programs). They covered all 38.
+
+<!-- PEANUTS begin: opening stadium crowd -->
+## Opening stadium at 60 fps
+
+At 60 fps, the opening sampled between authored rows of the crowd's texture atlas. The float sampler at `main+0x599650` blends adjacent samples. A read watchpoint on the four affected `TranslateV0` tracks found that sampler. Keeping the stock game clock stopped the flicker but made walking faster.
+
+The build-gated rewriter patch checks the four sampled tracks and holds their authored rows between samples. Sword's existing 60 fps clock still controls movement. Rebuild an existing game pack to pick up the patch.
+
+On an AYN Thor with Turnip 27.0.0-R2 and Sword 1.3.2, the opening held 59.9 fps. In a six-second shot the original pack showed 180 large brightness jumps in 359 comparisons. The patched pack showed zero in 358 comparisons and stayed stable at Game owned 30 fps. The same walking input from a shared Postwick save reached the same endpoint at 60 fps. A Postwick smoke test also passed on the system Adreno driver. Crowd coverage is Rose's opening stadium. [Peanuts Native issue #947](https://github.com/igawa6/peanuts-native/issues/947)
+
+<!-- PEANUTS end -->
 
 ## Rendering
 
