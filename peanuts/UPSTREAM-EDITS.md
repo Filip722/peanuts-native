@@ -3754,4 +3754,4 @@ Two profiles of the game that the OpenGL UI and no-colour draw sections above we
 
 ### Bluey: The Videogame 1.0.13
 
-The [Bluey profile](../dm/games/01008C2019598000/README.md) adds Android support and its opening gameplay results. The profile, game table row and default APK game list carry `PEANUTS` markers. The generated tables are listed in `peanuts/upstream-unmarked.txt`.
+The [Bluey profile](../dm/games/01008C2019598000/README.md) adds Android support and its opening gameplay results. The profile and game table row carry `PEANUTS` markers. The generated tables are listed in `peanuts/upstream-unmarked.txt`.

@@ -4,7 +4,7 @@
 
 ## Status
 
-Single-player runs on Android on the AYN Thor (Snapdragon 8 Gen 2, Adreno 740, Android 13). The test covered the opening through the Heeler house hallway and bedroom, movement, the first toy pickup, two-channel audio output, and the next objective after restarting and choosing Continue. The co-op modes, later episodes and Apple platforms remain untested.
+Single-player testing on AYN Thor reached the Heeler house hallway and bedroom on Turnip, including the first toy pickup and resuming the next objective after an app restart. On the stock driver, play continued downstairs through the second toy pickup and autosave. The profile uses the game's own frame pacing.
 
 ## Builds
 
@@ -12,7 +12,7 @@ Single-player runs on Android on the AYN Thor (Snapdragon 8 Gen 2, Adreno 740, A
 |---|---|---|
 | 1.0.13 (`v851968`) | `421b149333cb768405aaee0da422d12100000000000000000000000000000000` | AArch64, Unity 2022.3.62f2 IL2CPP, FMOD, Nintendo SDK 19.3.14, NVN |
 
-The package version comes from the update's control data. The game's title screen displays `v1.0.10(65)C`. The standalone base build remains untested.
+The package version comes from the update's control data. The game's title screen displays `v1.0.10(65)C`.
 
 ## Shaders
 
@@ -24,5 +24,12 @@ The provisional 4.375 GiB alias region failed before character selection. Unity'
 
 ## Tested on
 
+AYN Thor with Snapdragon 8 Gen 2, Adreno 740 and Android 13.
+
 - **Turnip 27.0.0-R2** (Mesa 27.0.0-devel `2648b2059f`, Vulkan 1.4.367, driver ID 18, version `0x6863063`). The game rendered the opening, hallway and bedroom. A 22-second gameplay check confirmed movement and camera tracking. Picking up the toy with Y committed a save. On restart, Continue restored the bedroom with the next objective active. The host opened stereo audio output, and a 22.8-second gameplay capture contained non-silent output.
 - **Stock Qualcomm 512.676.53** (driver ID 8, version `0x802a4035`, build `69e13475cb`, Vulkan conformance 1.3.1.0). A 23-second gameplay smoke test from the same checkpoint confirmed movement and rendering. The run continued downstairs, picked up the next toy with Y and committed a save. A 25.8-second capture contained non-silent stereo audio. The launcher briefly showed its graphics preparation indicator. No driver-specific rendering defect, crash or missing shader was observed in the test route.
+
+## Open
+
+- Longer play sessions and later episodes. Frame times, game speed and peak memory still need a longer run.
+- Local co-op, the standalone base build, other Android devices, macOS and iOS.
