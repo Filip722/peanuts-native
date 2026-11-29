@@ -4,7 +4,15 @@
 
 ## Status
 
-Single-player testing on AYN Thor reached the Heeler house hallway and bedroom on Turnip, including the first toy pickup and resuming the next objective after an app restart. On the stock driver, play continued downstairs through the second toy pickup and autosave. The profile uses the game's own frame pacing.
+On Turnip, continued in the Heeler house and played for at least 13 minutes through the rest of Episode 1, including the monkey, spider and shelf pickups, both indoor and outdoor Keepy Uppy, and the nursery puzzle. The episode completed and unlocked Keepy Uppy in free play. On stock Qualcomm, Continue restored the completed episode. Free roam and the unlocked minigame ran for about 2 minutes 45 seconds through the results screen.
+
+The profile keeps the game's own frame pacing. Frame times come from the host's frame captures. Memory is the peak sampled game-process PSS.
+
+| Driver | Frames sampled | Median | Slowest | Peak sampled PSS |
+|---|---:|---:|---:|---:|
+| Turnip 27.0.0-R2, Episode 1 | 3,360 | 16.70 ms | 85.82 ms | |
+| Turnip 27.0.0-R2, full run including the free-play transition | 3,696 | 16.70 ms | 257.77 ms | 3.61 GiB |
+| Stock Qualcomm 512.676.53 | 336 | 16.78 ms | 23.40 ms | 2.91 GiB |
 
 ## Builds
 
@@ -24,12 +32,12 @@ The provisional 4.375 GiB alias region failed before character selection. Unity'
 
 ## Tested on
 
-AYN Thor with Snapdragon 8 Gen 2, Adreno 740 and Android 13.
+AYN Thor with Snapdragon 8 Gen 2, Adreno 740 and Android 13. The launcher reported 11.0 GiB of usable RAM. Both driver runs started with an empty pipeline cache and an empty prewarm list.
 
-- **Turnip 27.0.0-R2** (Mesa 27.0.0-devel `2648b2059f`, Vulkan 1.4.367, driver ID 18, version `0x6863063`). The game rendered the opening, hallway and bedroom. A 22-second gameplay check confirmed movement and camera tracking. Picking up the toy with Y committed a save. On restart, Continue restored the bedroom with the next objective active. The host opened stereo audio output, and a 22.8-second gameplay capture contained non-silent output.
-- **Stock Qualcomm 512.676.53** (driver ID 8, version `0x802a4035`, build `69e13475cb`, Vulkan conformance 1.3.1.0). A 23-second gameplay smoke test from the same checkpoint confirmed movement and rendering. The run continued downstairs, picked up the next toy with Y and committed a save. A 25.8-second capture contained non-silent stereo audio. The launcher briefly showed its graphics preparation indicator. No driver-specific rendering defect, crash or missing shader was observed in the test route.
+- **Turnip 27.0.0-R2** (Mesa 27.0.0-devel `2648b2059f`, Vulkan 1.4.367, driver ID 18, version `0x6863063`). The earlier opening run also confirmed non-silent stereo audio and reloaded the checkpoint after the first toy pickup.
+- **Stock Qualcomm 512.676.53** (driver ID 8, version `0x802a4035`, build `69e13475cb`, Vulkan conformance 1.3.1.0). The earlier opening run also confirmed non-silent stereo audio and the second toy pickup autosave.
 
 ## Open
 
-- Longer play sessions and later episodes. Frame times, game speed and peak memory still need a longer run.
-- Local co-op, the standalone base build, other Android devices, macOS and iOS.
+- Absolute game speed. Keepy Uppy shows a life count and a score, with no visible clock to time.
+- Later episodes, local co-op, the standalone base build, other Android devices, macOS and iOS.
