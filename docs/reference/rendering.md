@@ -1625,6 +1625,14 @@ On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns
 - **Check:** `t_android_smap` (a chain with tombstones before a live key, 400,000 random puts and deletes against a reference with no key stored twice, an image's entries going together, a million short-lived serials leaving the table at its first size).
 - **Found on:** all games (code reading of `vka_tex.c`; no game note: nothing measured yet).
 
+### Releasing one texture invalidated unrelated Vulkan descriptors
+<!-- PEANUTS(upstream-candidate) -->
+
+- **Symptom:** with about 3,850 draws per frame in Breath of the Wild, the replay repeated hundreds of image-view and sampler lookups per frame after a texture mapping was removed. <!-- PEANUTS(upstream-candidate) -->
+- **Cause:** removing one serial from the texture map advanced the same generation that protects the cache from image replacement. Dropping an extra reference to a live image advanced it too.
+- **Fix:** version single-serial removals by bucket. Cache hits still check the ID registrations, the mapping bucket and the shared image generation. Replacing or retiring an image advances the shared generation because several serials can refer to it.
+- **Found on:** [Breath of the Wild](../../dm/games/01007EF00011E000/README.md#found-on-this-game).
+
 ### Images filled from pool storage hold texture bytes twice on the Vulkan replay
 
 - **Symptom:** (Android) the process's graphics memory grows with every texture the game loads by about the texture's size twice: `nxctl.sh stats` in DKB's level printed `images 818 MB (7,217; …, from storage 638 MB)` beside 2,727 MB of placed pools.
