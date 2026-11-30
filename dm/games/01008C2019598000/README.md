@@ -8,7 +8,11 @@ On the release list from 0.1.10 (`peanuts/release-titles.txt`, so in the default
 
 On Turnip, continued in the Heeler house and played for at least 13 minutes through the rest of Episode 1, including the monkey, spider and shelf pickups, both indoor and outdoor Keepy Uppy, and the nursery puzzle. The episode completed and unlocked Keepy Uppy in free play. On stock Qualcomm, Continue restored the completed episode. Free roam and the unlocked minigame ran for about 2 minutes 45 seconds through the results screen.
 
-The profile keeps the game's own frame pacing. Frame times come from the host's frame captures. Memory is the peak sampled game-process PSS.
+At Game owned pacing, three 10-second segments of the opening cutscene each took 10.00 s on the AYN Thor with Turnip 27.0.0-R2. The measurement matched the screen recording to frames in the 25-second source clip at 40 ms resolution. <!-- PEANUTS -->
+
+From the same Heeler house checkpoint, a three-second left-stick input ended at the same spot at measured 30 and 60 FPS. Game owned already reached about 60 FPS in that room, and the cap comparison covers one route, so the profile offers only Game owned pacing. <!-- PEANUTS -->
+
+The slowest frame times in the table come from gameplay captures and exclude startup loading. The full Turnip sample includes the transition to free play. Peak memory is the highest game-process `TOTAL PSS` from `dumpsys meminfo`, sampled about every 12 seconds (85 Turnip samples and 21 stock Qualcomm samples). <!-- PEANUTS -->
 
 | Driver | Frames sampled | Median | Slowest | Peak sampled PSS |
 |---|---:|---:|---:|---:|
@@ -41,5 +45,5 @@ AYN Thor with Snapdragon 8 Gen 2, Adreno 740 and Android 13. The launcher report
 
 ## Open
 
-- Absolute game speed. Keepy Uppy shows a life count and a score, with no visible clock to time.
+- Absolute gameplay speed against an in-game clock. Keepy Uppy shows lives and score. The timing result above covers the opening cutscene. <!-- PEANUTS -->
 - Later episodes, local co-op, the standalone base build, other Android devices, macOS and iOS.
