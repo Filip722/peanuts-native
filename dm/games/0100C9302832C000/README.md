@@ -9,8 +9,17 @@ On AYN Thor (Snapdragon 8 Gen 2, Adreno 740, 12 GB, Android 13), Turnip 27.0.0-R
 | Driver | Frames sampled | Median | Slowest | Peak sampled game-process PSS |
 | --- | ---: | ---: | ---: | ---: |
 | Turnip 27.0.0-R2, game-owned pacing | 560 | 33.38 ms | 47.15 ms | 2.31 GiB |
+| Turnip 27.0.0-R2, 60 fps rehearsal samples | 224 | 16.68 ms | 32.34 ms | 2.07 GiB at the second capture |
 
 Qualcomm's system driver (build `69e13475cb`, driver ID 8, version `0x802a4035`) reached the menu and entered a fresh game, with black patches on the opening stage that were absent on Turnip. Both driver runs started with fresh pipeline caches. The companion catalog had no entry for this title.
+
+## Frame rate
+
+Game settings offers Game owned and 60 fps. Restart the game when switching between the two modes.
+
+Display pacing alone held at 30 fps on this build. Both Unity startup paths resolve `UnityEngine.QualitySettings::set_vSyncCount(System.Int32)` and pass 2. The Android profile's code plan passes 1 at `main+0x31fc070` and `main+0x31fc380`. The loader checks the exact main build and both expected words before writing. Game owned runs the original instructions and pacing.
+
+On Turnip, the 60 fps test reached 59.8 fps in the rhythm rehearsal and responded to button and stick cues. The tester reported that 60 fps worked well on Thor. The measured 10 minute 17 second session was at the original 30 fps. A timed comparison of note and audio sync is still open.
 
 ## Builds
 
