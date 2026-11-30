@@ -503,6 +503,7 @@ FWDV(glEnableVertexAttribArray, (GLuint i), (i))
 FWD(GLsync, glFenceSync, (GLenum c, GLbitfield f), (c, f))
 FWDV(glFinish, (void), ())
 FWDV(glFlush, (void), ())
+FWDV(glFrontFace, (GLenum mode), (mode))   // PEANUTS: direct OpenGL imports
 FWDV(glFramebufferRenderbuffer, (GLenum t, GLenum a, GLenum rt, GLuint r), (t, a, rt, r))
 FWDV(glGenBuffers, (GLsizei n, GLuint *b), (n, b))
 FWDV(glGenFramebuffers, (GLsizei n, GLuint *f), (n, f))
@@ -510,6 +511,7 @@ FWDV(glGenRenderbuffers, (GLsizei n, GLuint *r), (n, r))
 FWDV(glGenTextures, (GLsizei n, GLuint *t), (n, t))
 FWDV(glGenerateMipmap, (GLenum t), (t))
 FWDV(glGetActiveUniform, (GLuint p, GLuint i, GLsizei n, GLsizei *len, GLint *sz, GLenum *ty, GLchar *name), (p, i, n, len, sz, ty, name))
+FWD(GLint, glGetAttribLocation, (GLuint p, const GLchar *n), (p, n))   // PEANUTS: direct OpenGL imports
 FWDV(glGetFloatv, (GLenum p, GLfloat *v), (p, v))
 FWDV(glGetFramebufferAttachmentParameteriv, (GLenum t, GLenum a, GLenum p, GLint *v), (t, a, p, v))
 FWDV(glGetIntegerv, (GLenum p, GLint *v), (p, v))
@@ -544,8 +546,13 @@ FWDV(glUniform1i, (GLint l, GLint a), (l, a))
 FWDV(glUniform1iv, (GLint l, GLsizei n, const GLint *v), (l, n, v))
 FWDV(glUniform2f, (GLint l, GLfloat a, GLfloat b), (l, a, b))
 FWDV(glUniform2fv, (GLint l, GLsizei n, const GLfloat *v), (l, n, v))
+FWDV(glUniform2iv, (GLint l, GLsizei n, const GLint *v), (l, n, v))   // PEANUTS: direct OpenGL imports
 FWDV(glUniform3fv, (GLint l, GLsizei n, const GLfloat *v), (l, n, v))
+FWDV(glUniform3iv, (GLint l, GLsizei n, const GLint *v), (l, n, v))   // PEANUTS: direct OpenGL imports
 FWDV(glUniform4fv, (GLint l, GLsizei n, const GLfloat *v), (l, n, v))
+FWDV(glUniform4iv, (GLint l, GLsizei n, const GLint *v), (l, n, v))   // PEANUTS: direct OpenGL imports
+FWDV(glUniformMatrix2fv, (GLint l, GLsizei n, uint32_t tr, const GLfloat *v), (l, n, tr, v))   // PEANUTS: direct OpenGL imports
+FWDV(glUniformMatrix3fv, (GLint l, GLsizei n, uint32_t tr, const GLfloat *v), (l, n, tr, v))   // PEANUTS: direct OpenGL imports
 FWDV(glUniformMatrix4fv, (GLint l, GLsizei n, uint32_t tr, const GLfloat *v), (l, n, tr, v))
 FWDV(glUseProgram, (GLuint p), (p))
 FWDV(glVertexAttribPointer, (GLuint i, GLint sz, GLenum t, uint32_t norm, GLsizei st, const void *p), (i, sz, t, norm, st, p))

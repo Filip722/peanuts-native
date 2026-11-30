@@ -3665,6 +3665,15 @@ NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS asks `eglGetProcAddress` for `g
 | `dm/gfx/vk_android/vka_glattr.h`, `dm/host/tests/t_android_glattr.c` | 1, 1 | `vkg_wide_wrapped` / `vkg_wide_refused` (still refused: `glCopyImageSubDataNV`, `glTexSubImage3DNV`, `glCompressedTexSubImage3DNV`, `glExtGetTexSubImageQCOM`, `glClearTexSubImageEXT`, `glGetPerfCounterInfoINTEL`), and checks of both lists | `PEANUTS begin` |
 | `docs/reference/rendering.md` | 1 | the entry "An NVN game whose UI draws with OpenGL through EGL (Android)": the plain-forward limit and the wrapped names | `PEANUTS` |
 
+## Direct OpenGL imports on Android (2026-11-30)
+
+Undertale 1.11 links GL functions directly. The Android EGL bridge now forwards the missing vertex attribute lookup, front-face state, integer uniform vectors and 2x2 and 3x3 matrix uniforms.
+
+| File | Hunks | What | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_gl.c` | 3 | seven named direct-import forwards through the existing system GLES bridge | `PEANUTS` |
+| `docs/reference/rendering.md` | 1 | the direct-import requirement in the Android EGL entry | `PEANUTS` |
+
 ### Round 66, the spin wait search and the x18 scan decode each word once (2026-11-28)
 
 With one worker (the phone's rewrite) a large `main` spent most of its rewrite in the spin wait search and the x18 scan: Super Mario Bros. Wonder's `main`
