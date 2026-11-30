@@ -4704,3 +4704,12 @@ A new profile, `dm/games/010060A00B53C000/` (1.1.3167, v327680), made from the N
 | `dm/games/README.md` | 1 | the game's row | `<!-- PEANUTS -->` in its last cell |
 
 Upstream candidate: could be (Banana Native has no profile for Broforce; it was not run on the Mac).
+
+### Paper Mario: The Thousand-Year Door (0100ECD018EBE000) on Android
+
+| File | Change | Marker |
+|---|---|---|
+| `dm/games/0100ECD018EBE000/game.tsv` | Limit the Android menu to the 30 and 60 fps targets of the existing frame-step patch | `# PEANUTS:` |
+| `dm/games/0100ECD018EBE000/README.md` | Android play and frame-pacing evidence for 1.0.1 | `<!-- PEANUTS -->` |
+| `dm/games/0100ECD018EBE000/shader_files.tsv` | Generated Fast Prepare inventory | allow-listed |
+| `docs/agents/game-patches.md` | Regenerated profile index | generated |
