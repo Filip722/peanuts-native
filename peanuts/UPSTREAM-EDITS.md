@@ -4378,3 +4378,10 @@ carry their attributes. The Mac keeps its copy-on-write clone and swap.
 | `dm/gfx/vk_android/vka_mem.c` | 2 | `fb_kinds()`: lower default `DM_MEM_FILEBACK_RAM_GB` threshold from `11` to `9` GiB so 12 GB Android phones (`MemTotal` ~10.95 GiB after OS/firmware reservations) do not auto-enable file-backed shader pools | `// PEANUTS` |
 | `docs/env_switches.tsv` | 2 | update `DM_MEM_FILEBACK` and `DM_MEM_FILEBACK_RAM_GB` rows from `11` to `9` GiB | `[PEANUTS]` (allow-listed) |
 | `docs/reference/memory.md` | 1 | the `DM_MEM_FILEBACK` entry's Open line: the shader kind's default follows the RAM rule (9 GiB) | inline `PEANUTS:` |
+
+### Undertale (010080B00AD66000)
+
+| File | Purpose | Marker |
+|---|---|---|
+| `dm/games/010080B00AD66000/game.tsv`, `README.md`, `dm/games/README.md` | Undertale 1.11 Android bring-up profile, game note and table row | `PEANUTS` |
+| `dm/games/010080B00AD66000/{shader_map,shader_facts,shader_pairs,pso_pairs}.tsv` | Unmodified shader split output. The game uses runtime OpenGL compilation. | Allow-listed |

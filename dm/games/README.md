@@ -248,6 +248,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Trails in the Sky 1st Chapter](01002C9022770000/README.md) | `01002C9022770000` | 1.0.7, 1.0.8 | 21.4.4 | Nihon Falcom | NVN | <!-- PEANUTS -->
 | [Trails in the Sky 2nd Chapter](01007A2027548000/README.md) | `01007A2027548000` | 1.0.3 | 21.4.4 | Nihon Falcom | NVN | <!-- PEANUTS -->
 | [TRIANGLE STRATEGY](0100CC80140F8000/README.md) | `0100CC80140F8000` | 1.1.1 | 12.3.2 | Unreal Engine 4.27 | NVN |
+| [Undertale](010080B00AD66000/README.md) | `010080B00AD66000` | 1.11 (Android bring-up) | 4.5.0 | GameMaker | OpenGL <!-- PEANUTS --> |
 | [Unicorn Overlord](010069401ADB8000/README.md) | `010069401ADB8000` | 1.05 | 16.2.4 | Vanillaware's engine | NVN |
 | [Unicorn Overlord, Asian release](010054B01AD92000/README.md) | `010054B01AD92000` | 1.05 | 16.2.4 | Vanillaware's engine | NVN |
 | [Untitled Goose Game](010082400BCC6000/README.md) | `010082400BCC6000` |  | 8.2.0 | Unity 2018.4.1f1 IL2CPP, FMOD | NVN <!-- PEANUTS: Peanuts-only profile --> |

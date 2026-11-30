@@ -544,3 +544,7 @@ dm/games/0100C99024EDE000/shader_facts.tsv	Mega Man Star Force Legacy Collection
 dm/games/0100C99024EDE000/shader_pairs.tsv	Mega Man Star Force Legacy Collection's generated table (shader_split.py / dmsh_build.py), new in Peanuts Native (Banana Native has no profile for 0100C99024EDE000); a marker comment would change the profile's shader inputs digest and with it every built library's stamp
 dm/games/0100C99024EDE000/pso_manifest.tsv	Mega Man Star Force Legacy Collection's generated table (shader_split.py / dmsh_build.py), new in Peanuts Native (Banana Native has no profile for 0100C99024EDE000); a marker comment would change the profile's shader inputs digest and with it every built library's stamp
 dm/games/0100C99024EDE000/bf_want.tsv	Mega Man Star Force Legacy Collection's generated table (shader_split.py / dmsh_build.py), new in Peanuts Native (Banana Native has no profile for 0100C99024EDE000); a marker comment would change the profile's shader inputs digest and with it every built library's stamp
+dm/games/010080B00AD66000/shader_map.tsv	Undertale's generated shader_split.py table; preserve the tool's exact output.
+dm/games/010080B00AD66000/shader_facts.tsv	Undertale's generated shader_split.py table; preserve the tool's exact output.
+dm/games/010080B00AD66000/shader_pairs.tsv	Undertale's generated shader_split.py table; preserve the tool's exact output.
+dm/games/010080B00AD66000/pso_pairs.tsv	Undertale's generated shader_split.py table; preserve the tool's exact output.
