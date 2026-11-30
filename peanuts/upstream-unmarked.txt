@@ -166,6 +166,14 @@ dm/games/0100B63016916000/shader_pairs.tsv	My Time at Sandrock's generated table
 dm/games/0100B63016916000/pso_pairs.tsv	My Time at Sandrock's generated table (shader_split.py / dmsh_build.py), new in Peanuts Native (Banana Native has no profile for 0100B63016916000; provisional: packed on a PC, not run on a device); a marker comment would change the profile's shader inputs digest and with it every built library's stamp
 dm/games/0100B63016916000/pso_manifest.tsv	My Time at Sandrock's generated table (shader_split.py / dmsh_build.py), new in Peanuts Native (Banana Native has no profile for 0100B63016916000; provisional: packed on a PC, not run on a device); a marker comment would change the profile's shader inputs digest and with it every built library's stamp
 dm/games/0100B63016916000/bf_want.tsv	My Time at Sandrock's generated table (shader_split.py / dmsh_build.py), new in Peanuts Native (Banana Native has no profile for 0100B63016916000; provisional: packed on a PC, not run on a device); a marker comment would change the profile's shader inputs digest and with it every built library's stamp
+dm/games/0100C9302832C000/bf_want.tsv	Generated K-Pop Rising profile table. Keep the contents and shader input stamp reproducible.
+dm/games/0100C9302832C000/pso_manifest.tsv	Generated K-Pop Rising profile table. Keep the contents and shader input stamp reproducible.
+dm/games/0100C9302832C000/pso_pairs.tsv	Generated K-Pop Rising profile table. Keep the contents and shader input stamp reproducible.
+dm/games/0100C9302832C000/shader_facts.tsv	Generated K-Pop Rising profile table. Keep the contents and shader input stamp reproducible.
+dm/games/0100C9302832C000/shader_files.tsv	Generated K-Pop Rising profile table. Keep the contents and shader input stamp reproducible.
+dm/games/0100C9302832C000/shader_map.tsv	Generated K-Pop Rising profile table. Keep the contents and shader input stamp reproducible.
+dm/games/0100C9302832C000/shader_map.tsv.conflicts.tsv	Generated K-Pop Rising profile table. Keep the contents and shader input stamp reproducible.
+dm/games/0100C9302832C000/shader_pairs.tsv	Generated K-Pop Rising profile table. Keep the contents and shader input stamp reproducible.
 dm/games/01008C2019598000/bf_want.tsv	Generated Bluey profile table. Keep the contents and shader input stamp reproducible.
 dm/games/01008C2019598000/pso_manifest.tsv	Generated Bluey profile table. Keep the contents and shader input stamp reproducible.
 dm/games/01008C2019598000/pso_pairs.tsv	Generated Bluey profile table. Keep the contents and shader input stamp reproducible.
