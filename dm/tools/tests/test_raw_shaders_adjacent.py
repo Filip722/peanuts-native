@@ -80,6 +80,32 @@ class RawShaders(unittest.TestCase):
         with contextlib.redirect_stdout(log): out = ss.raw_shaders(d, 'main')
         return out, log.getvalue()
 
+    # PEANUTS begin: a RenderDragon material stores paired shaders with the same I/O hash.
+    def test_renderdragon_preserves_shader_pair(self):
+        material = bytearray(ss.RENDERDRAGON_MATERIAL)
+        for tag, stage in ((b'VSH', SPH_VS), (b'FSH', 5 << 10)):
+            source = unaligned_image(sph=stage)
+            code = source[UCTL - NRAW:UCTL]
+            control = source[UCTL:UCTL + NCTL]
+            entry = tag + b'\x05' + b'hash' + bytes(10) + struct.pack('<II', len(control), len(code)) + control + code
+            material.extend(struct.pack('<I', len(entry)) + entry)
+        found = ss.renderdragon_nvn_material(bytes(material), 'material')
+        self.assertEqual([(where, stage) for where, stage, _, _ in found], [('material#var0', 'vs'), ('material#var0', 'ps')])
+    # PEANUTS end
+
+    # PEANUTS begin: a packed graphics code area starts at the unaligned control section's declared end.
+    def test_raw_unaligned_control_reads_packed_code_after_it(self):
+        data = unaligned_image()
+        before, after = UCTL - NRAW, UCTL + NCTL
+        code = bytes(data[before:UCTL])
+        data[before:UCTL] = bytes(NRAW)
+        data[after:after + NRAW] = code
+        found, log = self.shaders(bytes(data))
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0][3], code)
+        self.assertNotIn('[RED]', log)
+    # PEANUTS end
+
     def test_code_area_before_the_control_section(self):
         # the case the built-address rule cannot reach: the code area right before, the one after no shader
         d = image([CTL - NCODE, CTL + NCTL], code_words=[SPH_VS, SPH_NONE])
