@@ -2,7 +2,7 @@
 
 ## Status
 
-613.7 seconds in Squid Coast at 60 fps, including movement and combat. Median display interval 16.675 ms. Separate short runs covered 30 and 60 fps with comparable movement over the same input duration. Stock Qualcomm Vulkan crashed in vkCmdPushDescriptorSetKHR. A diagnostic fallback rendered some scenery and the player incorrectly.
+613.7 seconds in Squid Coast at 60 fps, including movement and combat. Median display interval 16.675 ms. Separate short runs measured median/longest intervals of 33.360/33.375 ms at 30 fps and 16.681/16.690 ms at 60 fps. Movement reached comparable positions over the same input duration. Stock Qualcomm Vulkan crashed in vkCmdPushDescriptorSetKHR. A diagnostic fallback rendered some scenery and the player incorrectly.
 
 ## Tested on
 
@@ -20,7 +20,7 @@ in Squid Coast with movement, combat and no recorded crash. The median
 display interval was 16.675 ms. Separate short runs measured around
 30 and 60 fps. The same one-way movement input reached comparable
 positions. The frame-rate menu offers 30 and 60 fps through the
-Unreal frame cap and sync interval, with Game owned as the default.
+Unreal frame cap and sync interval. The default is 60 fps and Game owned remains selectable.
 
 Thor's stock Qualcomm driver crashed in `vkCmdPushDescriptorSetKHR`
 on reaching Squid Coast. With the existing descriptor-set fallback
