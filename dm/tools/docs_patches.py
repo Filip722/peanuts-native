@@ -68,6 +68,11 @@ def payoff(gap):   # the Gaps order: open gaps, then blocked, kept and unreviewe
 
 # The host's build-keyed rows: (table, the start of the row's label ('' = any), main build ('' = any), entry); the first that fits classifies a row
 HOST_BINDING = [
+    # PEANUTS begin: the legacy Horizon SDK's fixed stack allocator bounds.
+    ('', '', 'cc774be5e129d8ec6d0513eafc826336', {'what': 'SDK 0.12.17 stack allocator region on Android', 'now': 'build', 'goal': 'sdk', 'purpose': 'address space',
+     'why': 'the initializer hardcodes a low 2 GiB bound before Horizon exposes the stack region. The exported resource manager layout is validated for this SDK build',
+     'checked': 'The Complete Adventure creates worker threads and reaches the episode menu on Thor with the host stack range'}),
+    # PEANUTS end
     # PEANUTS: Document the two exact builds with reviewed clock hooks.
     ('', '', '4b159f0f7a360669738390ee8657b4f0', {'what': 'ASTRAL CHAIN elapsed-time step on Android', 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
      'why': 'the elapsed-time hook and its cinematic flag are verified for this build', 'blocked': 'a new build needs its clock and timer hooks checked'}),

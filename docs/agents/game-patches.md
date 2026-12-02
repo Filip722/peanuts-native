@@ -1498,6 +1498,7 @@ Dead code unless such a build is run; a candidate for removal, or for a build ro
 
 - `e25c90c1…`: [hle_fpslock.c:51](../../dm/host/hle_fpslock.c#L51): engine frame limit set to fps_target: sead frame-rate controller minimum interval (a build no profile registers)
 - `a48c0de3…`: [hle_fpslock.c:135](../../dm/host/hle_fpslock.c#L135): engine frame limit set to fps_target: FIFA frame regulator (a build no profile registers)
+- `cc774be5…`: [hle_svc.c:93](../../dm/host/hle_svc.c#L93): build check (a build no profile registers)
 
 ## Translator rules keyed by a shader's code
 
