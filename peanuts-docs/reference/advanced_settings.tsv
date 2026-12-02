@@ -46,6 +46,7 @@ DM_CHEATS_DEBUG	developer	Diagnostics			text			both
 DM_CHEATS_ON	developer	Packing			text			both						
 DM_CODEC_STATS	developer	Diagnostics			text			both						
 DM_CODEC_THREAD	developer	Performance			text			both						
+DM_CONTROL_NACP	internal	Diagnostics			text			game						Set and protected by the Android launcher
 DM_COOP	developer	Game			text			both						
 DM_COOP_DISCOVERY	internal	Game			text			both						set by Play together [PEANUTS]
 DM_COOP_INTERNET	internal	Game			text			both						LAN-only build: needs COOP_INTERNET_PLAY [PEANUTS]
