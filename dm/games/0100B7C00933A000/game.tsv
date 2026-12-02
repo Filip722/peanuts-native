@@ -51,4 +51,14 @@ pad_layout	full
 # The shader code archives of Carrot4-Switch.pak (ShaderArchive-*.ushaderbytecode, stored), each shader LZ4-compressed (uepak.py lz4_shaders): the engine's global shaders and the game's
 # material shaders. Unreal combines vertex and pixel shaders per draw from its pipeline state, so every vertex shader is made to link with any pixel shader (shader_split.py separable_pairs)
 shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
+# PEANUTS: 1.1.1 fixed-step clock. The exact build’s GEngine keeps FixedFrameRate at +0x7a8.
+# See nxnative bd979ced3ae6 for the timing trace. Keep the display at one vsync; fps_limit still defaults the game to 30.
+fps_target	60
+fps_limit	30
+fps_modes	30,60
+fpslocker	060f827bd2b38703e9ea11e3210d89bc	target_f32	0x9fbf880/0x7a8	1	0
+# The rewriter located these two TAutoConsoleVariables; +0x10 points to the paired values.
+fpslocker	060f827bd2b38703e9ea11e3210d89bc	target_f32	0x9fbfce8/0x0	2	0
+fpslocker	060f827bd2b38703e9ea11e3210d89bc	vsync_u32	0x9e77a60/0x0	2	0
+
 shader_note	Pikmin 4 shaders
