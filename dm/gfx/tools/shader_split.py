@@ -515,6 +515,74 @@ def nvn_dumps(d, label='/nvn_shdump'):
 def sched_word(code):   # PEANUTS: headerless Maxwell code starts with a scheduling word: three 21-bit control fields, so bit 63 is clear, and not all zero (glslc_shaders)
     return len(code) >= 8 and (w := struct.unpack_from('<Q', code)[0]) != 0 and not w >> 63
 
+# PEANUTS begin: Telltale Switch shader archives (Minecraft: Story Mode Seasons One and Two).
+def telltale_shader_packs(d, label):
+    """The .t3fxpack entries of a stored TTARCH2 archive with a 4ATT index."""
+    if len(d) < 24 or d[:4] != b'NCTT' or d[12:16] != b'4ATT':
+        red(f'{label}: unsupported Telltale shader archive header')
+    names_size, count = struct.unpack_from('<II', d, 16)
+    names = 24 + count * 28
+    data = names + names_size
+    if data > len(d):
+        red(f'{label}: truncated Telltale shader archive index')
+    for record in range(24, names, 28):
+        off, size, _, page, name = struct.unpack_from('<QIIHH', d, record + 8)
+        start = names + (page << 16) + name
+        end = d.find(b'\0', start, data)
+        if end < 0 or data + off + size > len(d):
+            red(f'{label}: a Telltale archive entry is outside the archive')
+        if d[start:end].lower().endswith(b'.t3fxpack'):
+            yield d[data + off:data + off + size]
+
+
+def telltale_shader_code(d, label):
+    """The shader pack's ZCTT stream uses independently deflated 64 KiB chunks."""
+    if len(d) < 20 or d[:4] != b'ZCTT':
+        red(f'{label}: unsupported Telltale shader pack compression')
+    chunk, count = struct.unpack_from('<II', d, 4)
+    start = 12 + 8 * (count + 1)
+    if chunk != 0x10000 or start > len(d) or not count:
+        red(f'{label}: invalid Telltale shader pack chunk table')
+    offsets = struct.unpack_from(f'<{count + 1}Q', d, 12)
+    if offsets[0] != start or offsets[-1] > len(d):
+        red(f'{label}: Telltale shader pack chunks are outside the pack')
+    raw = bytearray()
+    for a, b in zip(offsets, offsets[1:]):
+        if not 0 < b - a <= chunk:
+            red(f'{label}: invalid Telltale shader pack chunk bounds')
+        block = d[a:b]
+        if len(block) != chunk:
+            z = zlib.decompressobj(-15)
+            block = z.decompress(block, chunk)
+            if not z.eof or len(block) != chunk:
+                red(f'{label}: invalid Telltale shader pack deflate stream')
+        raw.extend(block)
+    return raw
+
+
+def telltale_shaders(d, label, found):
+    """A graphics record has two length-prefixed buffers, the GPU code then the NVN control."""
+    for pack in telltale_shader_packs(d, label):
+        raw = telltale_shader_code(pack, label)
+        for match in re.finditer(re.escape(CTL_MAGIC), raw):
+            c = match.start()
+            if c < 4 or c + 0x708 > len(raw):
+                continue
+            nctl = struct.unpack_from('<I', raw, c - 4)[0]
+            ncode = struct.unpack_from('<I', raw, c + 0x704)[0]
+            g = c - 4 - ncode
+            if g < 4 or ncode < 0x80 or not 0x760 <= nctl <= len(raw) - c or raw[g:g + 4] != GFX_MAGIC:
+                continue
+            if struct.unpack_from('<I', raw, g - 4)[0] != ncode:
+                continue
+            where = f'{label}#T3FX@{g:#x}'
+            ctl, code = bytes(raw[c:c + nctl]), bytes(raw[g:g + ncode])
+            st = sph_stage(code)
+            if st and not check(where, st, ctl, code):
+                found.append((where, st, ctl, code))
+# PEANUTS end
+
+
 def glslc_stage(ctl, code):
     """A GLSLC output's stage, from its code area's header (graphics: the SPH's stage bits), or compute when the code has no header and the control's thread group (+0x748) is filled"""
     if nvn2_ctl(ctl): return nvn2_stage(ctl, code)
@@ -4367,6 +4435,9 @@ def scan_file_in(args):
     if head[:4] == b'BMSG' or ue3_package(head):   # an Unreal Engine 3 global shader cache or package (ue3_body, ue3_shaders)
         with open(path, 'rb') as f: d = f.read()
         found += ue3_shaders(ue3_body(d, '/' + rel) if d[:4] == UE3_TAG else d, '/' + rel)
+        return rel, uniq_keys(found), var_pairs(found), trees
+    if head[:4] == b'NCTT' and rel.lower().endswith('_shaders_mem.ttarch2'):   # PEANUTS(upstream-candidate): Telltale packed NVN shaders
+        with open(path, 'rb') as f: telltale_shaders(f.read(), '/' + rel, found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if head[:4] == RFRM:   # a Retro Studios form or pack (rfrm_shaders)
         from romfs import mmap   # mapped, not read: Metroid Prime 4's packs reach 3.9 GB and only their MTRL resources are looked at
