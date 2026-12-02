@@ -4,6 +4,12 @@ Update 1.0.2 (v131072) over the base game, SDK 4.4.0, Retro Studios' own engine 
 
 Brought up on the Mac from 1.0.2: boot, the title, Game Select, Play Mode, Controller Select, the intro cinematic (rendered in real time), the plane and the first level, Mangrove Cove: running, jumping, the slide down the waterfall, the swim, losing a life and restarting. 60 fps (p50 16.67 ms; the long frames are first uses of pipelines), no red line; the audio renderer produces sound (34,894 of the first 36,000 rendered frames not silent; not listened to); about 2 GB resident and 1 GB of Metal allocations in the level. The IPA (about 7.3 GB, iOS shader libraries for all 24,098 shaders) is built but not yet tested on the iPhone.
 
+## Android play check
+
+The existing 1.0.2 profile (`main` build `f48bd40d89b529c114f17c7909fe6aa4`) held its own 60 fps for two gameplay windows totaling over ten minutes in Mangrove Cove. The route covered the plane exit, platforming, the waterfall, swimming and resurfacing. No frame-rate change was needed.
+
+On AYN Thor (Snapdragon 8 Gen 2, 12 GB, Android 13), Turnip 27.0.0-R2 (Mesa 27.0.0-devel, `git-2648b2059f`), the median was 16.67 ms and peak sampled PSS was 2056 MiB. The Qualcomm system driver (Vulkan 1.3.128, build `69e13475cb`) reached the title and opening in a spot check. Later levels and bosses were not tested.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -57,5 +63,5 @@ General host and tool changes first needed here; each applies to every game:
 ## Open
 
 - The iPhone: the IPA is untested on a device, and the pipeline prewarm list `pso_manifest.tsv` is still empty (first uses of pipelines take up to about 80 ms on the Mac).
-- Only the start of the first level has been played (about two minutes); later levels, the world map, bosses and the movies (`movies/*.mp4`, the SDK movie library in `subsdk0`) are untested.
+- The Mac check played the start of the first level (about two minutes); later levels, the world map, bosses and the movies (`movies/*.mp4`, the SDK movie library in `subsdk0`) are untested.
 - The four programs of the startup archive in `main` are found by their `CBufferedCompression` header and LZSS type 1 only; other compression types (2–13) are not read, and none were met.
