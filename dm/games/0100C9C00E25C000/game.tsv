@@ -18,8 +18,9 @@ package	v262144
 shader_versions	v262144
 
 # ---- Files ----
-# main takes nothing from subsdk0 (NintendoSDK_movie) that the host does not supply
-modules	main sdk
+# subsdk0 is NintendoSDK_movie and is loaded: the game's opening movie calls movie::Extractor,
+# whose demuxer only that module provides (the host has no Extractor).
+modules	main subsdk0 sdk
 romfs_marker	42
 
 # ---- Memory ----
