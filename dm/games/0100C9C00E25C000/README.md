@@ -8,13 +8,22 @@ data segment and hands to `nn::ro::LoadModule`.
 
 ## Status
 
-Profile and shader split complete; not run on a device yet, so nothing here claims play. The first
-run will say what SDK 11.4.0 needs (the host is tuned to SDK 16).
+Plays on a device: the opening movie decodes, the title screen comes up, a course loads and a match
+runs (about 7 minutes in the first session, no crash). Turnip 27.0.0-R2, no settings changed. The
+system driver has not been run yet.
 
 ## Tested on
 
-Nothing yet. The target is a Retroid Pocket 6 (QCS8550 / Adreno 740) on Turnip 27.0.0-R2 and on the
-Qualcomm system driver.
+Retroid Pocket 6 (QCS8550 / Adreno 740), Android 13, Turnip 27.0.0-R2 (Mesa 27.0.0-devel
+`git-2648b2059f`), build `57be140cd915`: the intro movie, the title screen, a course load from the
+aerial view and a match.
+
+## Frame rate
+
+- Play (a course, a match): 59.9 fps presented (60 Hz, interval 1 for 100 % of frames); frame time
+  p50 16.56 / p95 20.61 / max 25.74 ms; GPU busy p50 6.6 / p95 11.7 ms; 348 draws a frame; the
+  replay's recording 9.0 ms a frame (8.4 ms of it CPU).
+- The intro movie: 60 fps (the game's own present interval; the movie holds the frame step off).
 
 ## Builds
 
@@ -33,13 +42,22 @@ Qualcomm system driver.
 
 ## Memory
 
-All rows are the survey's estimates, not measured: the NPDM declares 16 MB of system resource
+The rows are the survey's estimates, not measured: the NPDM declares 16 MB of system resource
 (virtual address memory) and `main` never sets a heap, so it maps its memory itself in a 5 GB block
 with a 4.375 GB alias region (`mem_reserve 0x140000000`, `mem_alias 0x118000000`, `mem_stack
-0x10000000`, `app_pool 0xCD500000`, `sys_resource 0x1000000`).
+0x10000000`, `app_pool 0xCD500000`, `sys_resource 0x1000000`). The first run's Vulkan memory reached
+2.36 GB at the heaviest (placed pools 472 MiB, images 956 MiB in 21,948, scratch 928 MiB).
 
 ## Found on this game
 
+- The engine is an NRO the game loads itself (`nro0`, SHA-256 `d5dc317e…f31c14`); `main` has no
+  movie imports at all, they are the NRO's, which is why the profile must load `subsdk0` (see the
+  boot-stub entry below).
+- The movie: the engine builds its decoder through `movie::Decoder::C2(DecoderType, DecoderOutputFormat,
+  DecoderMode, int)`, the SDK 11 base-object constructor with the priority argument; the host hooked
+  only the SDK 4 overloads, so the SDK built its own decoder and the host's `Configure` then called an
+  uninitialised `MediaData::FindInt32` (a null call at `h_movie_Configure`). The overload is hooked in
+  `dm/host/hle_movie.c`.
 - The boot stub: `main` packs the game's NRO in three parts in its data segment (entries
   `main+0xa54`, `+0xc84`, `+0xe9c`), each a backwards `raw ^ rotr8(next, 1) ^ key` stream (keys
   0x68/0x70/0x78, steps 0x0d/0x0e/0x0f), the size words carrying their own per-byte keys, the last
@@ -51,8 +69,15 @@ with a 4.375 GB alias region (`mem_reserve 0x140000000`, `mem_alias 0x118000000`
 
 ## Open
 
-- Not booted (see Status); SDK 11.4.0's NVN object sizes and service layouts are untested here.
+- The system driver is not run yet; only Turnip 27.0.0-R2 is.
+- The first course load shows black or garbled textures for a moment. The log has
+  `[RED] vk: linear texture serial 25591 (format 0x26, row 4096) cannot be copied back into its
+  storage`: the game GPU-writes a 1024x1024 linear texture and reads it back on the CPU, and the
+  copy-back is refused (the pool's generation changed, or the storage's range or alignment did not
+  allow the copy). The course is drawn correctly after it.
+- Face buttons follow the controller's labels: with an Xbox pad, A/B and X/Y are swapped against the
+  Switch layout until Button mapping (Game settings) is reset to its positional default.
 - `nn::mii` (70 imports), `nn::ldn` and `nn::socket` are not exercised; on other titles Mii heads
   draw nothing without firmware.
 - No companion exists for this title, so the second screen stays blank.
-- The memory rows are estimates; the first device run measures them.
+- The memory rows are estimates; the first run measured Vulkan memory only.
