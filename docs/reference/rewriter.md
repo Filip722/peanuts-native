@@ -46,6 +46,13 @@ To enroll a cut for any game's own module:
   - FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition: the 1.0.1 cheatslips file, anchored on the cartridge's `main`, compiles to exactly the hand-verified +0x43680 on 1.0.3 (12 of 12 cheats, 4 of 4 references each). The 1.0.3 file (5 ASM cheats with a code cave, 7 stat cheats, Mog's fatigue) compiles back to identical writes on 1.0.3 and to all 18 entries on the cartridge's build (code sites: 4 exact, 3 by body digest, 2 by window).
   - [13 Sentinels: Aegis Rim](../../dm/games/01003FC01670C000/README.md#cheats): a 1.10 Ryujinx list compiles back to identical writes and to 1.00, where every site lies 0x330 lower and the hook site was found by its body digest.
 
+### Build-gated stubs without a frame clock
+
+- **Symptom:** a verified main build needs to replace an instruction with a small sequence that cannot fit at the original address.
+- **Cause:** `CUTS` replaces instructions in place. `FRAME_STEP` reserves a host clock state page, which an unrelated instruction sequence doesn't need.
+- **Fix:** register the function under the main's build ID in a game's `STUBS` table. Use `ctx.site` to verify the original bytes and reject rewrite-site overlaps, `ctx.emit` to write the stub behind the same patch-area bounds checks as frame-step stubs, and `ctx.put` to install the branch and record the reason in the cuts table. Builds without a matching entry are unchanged.
+- **Found on:** [Pikmin 4](../../dm/games/0100B7C00933A000/README.md#frame-rate), for the cutscene fade's time conversion.
+
 ## Jump tables
 
 ### Offset jump tables through x18 read at rewrite time
