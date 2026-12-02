@@ -80,6 +80,23 @@ class RawShaders(unittest.TestCase):
         with contextlib.redirect_stdout(log): out = ss.raw_shaders(d, 'main')
         return out, log.getvalue()
 
+    # PEANUTS begin: the Telltale shader record gives both lengths, including the packed control length.
+    def test_telltale_uses_length_prefixed_shader_records(self):
+        name = b'shaders.t3fxpack\0'
+        source = unaligned_image()
+        code = source[UCTL - NRAW:UCTL]
+        control = source[UCTL:UCTL + NCTL]
+        record = struct.pack('<I', len(code)) + code + struct.pack('<I', len(control)) + control
+        compressor = ss.zlib.compressobj(wbits=-15)
+        packed = compressor.compress(record.ljust(0x10000, b'\0')) + compressor.flush()
+        body = struct.pack('<4sIIQQ', b'ZCTT', 0x10000, 1, 28, 28 + len(packed)) + packed
+        logical = struct.pack('<4sIIQQIIHH', b'4ATT', len(name), 1, 0, 0, len(body), 0, 0, 0) + name + body
+        archive = struct.pack('<4sQ', b'NCTT', len(logical)) + logical
+        found = []
+        ss.telltale_shaders(archive, 'Shaders_mem.ttarch2', found)
+        self.assertEqual(found, [('Shaders_mem.ttarch2#T3FX@0x4', 'vs', bytes(control), bytes(code))])
+    # PEANUTS end
+
     def test_code_area_before_the_control_section(self):
         # the case the built-address rule cannot reach: the code area right before, the one after no shader
         d = image([CTL - NCODE, CTL + NCTL], code_words=[SPH_VS, SPH_NONE])
