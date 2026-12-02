@@ -8,6 +8,9 @@
 // Only success matters for the failures: the game checks IsSuccess only, so a failure code is a non-zero value under the ro module number 22.
 #include "hle.h"
 #include "eos_standin.h"
+#ifdef __ANDROID__
+#include "../gfx/vk_android/vk_android.h"
+#endif
 
 #define RO_FAIL ((Result)(22 | (1 << 9)))   // a failure under ro module 22
 #define RO_NOT_NRO ((Result)0x816)           // the SDK's result for an image without NRO0 (sdk+0x3471e8)
@@ -38,6 +41,9 @@ HLE_FORCE("_ZN2nn2ro16LookupNextSymbolEPmPKc", "look up the next definition of a
 HLE_FORCE("_ZN2nn2ro12LookupSymbolEPmPKc", "look up a definition by name in the loaded modules", Result, h_ro_LookupSymbol, uintptr_t *out, const char *name) {
     void *p = name ? guest_sym(name) : NULL;
     if (!p && g_eos_loads > 0 && eos_defined(name)) p = nro_import_stub(name);   // the stand-in "defines" the SDK's EOS_* functions: its stubs (hle_eos.c)
+#ifdef __ANDROID__
+    if (!p && name) p = vka_guest_import(name);   // the active guest Vulkan profile supplies procedures in place of its driver module
+#endif
     static int n; if (n++ < 40) LOG("ro::LookupSymbol %s → %p", name ? name : "(null)", p);
     if (!p) { static int red; if (!red++) LOG("[RED] ro::LookupSymbol cannot find %s (first case)", name ? name : "(null)"); return RO_FAIL; }
     if (out) *out = (uintptr_t)p;
