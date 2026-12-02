@@ -195,6 +195,19 @@ final class DumpLayout {
         return null;
     }
 
+    // PEANUTS(upstream-candidate) begin: filesystem queries use the selected application's control data.
+    static File controlNacp(File dump, long version) {
+        File base = new File(dump, "base");
+        File[] versions = version == 0 ? new File[] {base, dump} : new File[] {new File(dump, "updates/" + version), base, dump};
+        for (File v : versions)
+            for (File dir : new File[] {root(v), new File(v, "program/0"), v}) {
+                File control = new File(dir, "control/control.nacp");
+                if (control.isFile()) return control;
+            }
+        return null;
+    }
+    // PEANUTS end
+
     private static List<File> numbered(File parent) {
         List<File> out = new ArrayList<>();
         File[] l = parent.listFiles(f -> f.isDirectory() && f.getName().matches("\\d{1,18}"));

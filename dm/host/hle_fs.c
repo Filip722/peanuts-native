@@ -894,6 +894,22 @@ HLE_FORCE("_ZN2nn2fs11MountSdCardEPKc", "fsp-srv; the SD card → host directory
 HLE_FORCE("_ZN2nn2fs21MountTemporaryStorageEPKc", "fsp-srv; temporary storage → host directory", Result, h_fs_MountTemp, const char *name) {
     char b[1024]; return mount(name, envdir("DM_TEMP", "run/platform/temp", b, sizeof b), 0);
 }
+// PEANUTS(upstream-candidate) begin: cache storage limits come from the application's control data.
+HLE_FORCE("_ZN2nn2fs18GetCacheStorageMaxEPiPl", "fsp-srv; cache storage limits from the application's control data", Result, h_fs_CacheMax, int *index, int64_t *size) {
+    const char *path = getenv("DM_CONTROL_NACP");
+    uint8_t fields[10];
+    int fd = path && *path ? open(path, O_RDONLY | O_CLOEXEC) : -1;
+    ssize_t read_size = fd < 0 ? -1 : pread(fd, fields, sizeof fields, 0x3180);
+    if (fd >= 0) close(fd);
+    if (read_size != sizeof fields) {
+        LOG("[RED] fs: GetCacheStorageMax has no readable control.nacp");
+        return RES_TARGET_NOT_FOUND;
+    }
+    if (size) memcpy(size, fields, sizeof *size);
+    if (index) *index = fields[8] | fields[9] << 8;
+    return RES_OK;
+}
+// PEANUTS end
 // Cache storage (Tears of the Kingdom; its first list call opened fsp-srv and aborted in sm::Initialize): storage <index> is the host folder <temporary storage>_cache<index>,
 // created when it is created or mounted. The list reports none (a fresh console), so the game creates its storage at every boot; creating an existing one succeeds
 static const char *cache_dir(int index, char *b, size_t n) { char t[1024]; snprintf(b, n, "%s_cache%d", envdir("DM_TEMP", "run/platform/temp", t, sizeof t), index); return b; }

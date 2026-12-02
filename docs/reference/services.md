@@ -1207,3 +1207,11 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** `PlayReport::Send` returns a nontrivial `AsyncContext` in the caller's x8 storage that expects an initialized state and connects to `prepo:u` if unhandled.
 - **Fix:** in `dm/host/hle_offline.c`, `h_prepo_SendU` invokes the guest's `nn::prepo::AsyncContext::AsyncContext(Result)` constructor with `RES_OK` via x8, completing the asynchronous telemetry report offline without requiring a service session.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md).
+
+### report cache-storage limits from application control metadata
+
+**Symptom and cause.** Minecraft 1.26.62 needs accurate cache-storage limits during startup. The quota belongs to the running application version.
+
+**Fix.** Pass the selected build’s control.nacp to the host and report its quota and index maximum from GetCacheStorageMax, with base metadata as a fallback.
+
+**Found on.** The final test APK loaded a Creative save and completed Save & Quit on an AYN Thor with Turnip 27.0.0-R2.
