@@ -9,21 +9,29 @@ data segment and hands to `nn::ro::LoadModule`.
 ## Status
 
 Plays on a device: the opening movie decodes, the title screen comes up, a course loads and a match
-runs (about 7 minutes in the first session, no crash). Turnip 27.0.0-R2, no settings changed. The
-system driver has not been run yet.
+runs (about 7 minutes in the first session, no crash) on Turnip 27.0.0-R2. The Qualcomm system driver
+boots and runs too (about 45 to 55 fps) but the course's graphics are broken there: one graphics
+pipeline is refused by the driver (VK_ERROR_UNKNOWN, -13) and its draws are skipped. Use Turnip for
+now.
 
 ## Tested on
 
-Retroid Pocket 6 (QCS8550 / Adreno 740), Android 13, Turnip 27.0.0-R2 (Mesa 27.0.0-devel
-`git-2648b2059f`), build `57be140cd915`: the intro movie, the title screen, a course load from the
-aerial view and a match.
+Retroid Pocket 6 (QCS8550 / Adreno 740), Android 13, build `57be140cd915` and `02efb7fa8053`:
+
+- Turnip 27.0.0-R2 (Mesa 27.0.0-devel `git-2648b2059f`): the intro movie, the title screen, a course
+  load from the aerial view and a match, about 7 minutes, no crash.
+- The Qualcomm system driver (Adreno Vulkan driver build `69e13475cb`, Vulkan 1.3.128, driver ID 8):
+  the same route, about 45 to 55 fps, but the course's graphics are broken (see Open).
 
 ## Frame rate
 
-- Play (a course, a match): 59.9 fps presented (60 Hz, interval 1 for 100 % of frames); frame time
-  p50 16.56 / p95 20.61 / max 25.74 ms; GPU busy p50 6.6 / p95 11.7 ms; 348 draws a frame; the
-  replay's recording 9.0 ms a frame (8.4 ms of it CPU).
-- The intro movie: 60 fps (the game's own present interval; the movie holds the frame step off).
+| Driver | Median fps | Frame p50 / p95 (ms) | GPU busy p50 (ms) | Note |
+| --- | ---: | ---: | ---: | --- |
+| Turnip 27.0.0-R2 | 59.9 | 16.69 / 20.09 | 6.7 | a match, 348 draws a frame, no crash |
+| Qualcomm system | 53.6 | 16.86 / 20.82 | 10.0 | a match, one 1,077 ms frame (a pipeline made on it), course graphics broken |
+
+- The intro movie: 60 fps on both drivers (the game's own present interval; the movie holds the frame
+  step off).
 
 ## Builds
 
@@ -69,12 +77,15 @@ with a 4.375 GB alias region (`mem_reserve 0x140000000`, `mem_alias 0x118000000`
 
 ## Open
 
-- The system driver is not run yet; only Turnip 27.0.0-R2 is.
-- The first course load shows black or garbled textures for a moment. The log has
-  `[RED] vk: linear texture serial 25591 (format 0x26, row 4096) cannot be copied back into its
+- The Qualcomm system driver's course graphics are broken: `[RED] vk: graphics pipeline (vertex
+  b015c9da37eef131 fragment c5a7048ee258ed5b, 2 colour targets, topology 3): -13; its draws are
+  skipped` (the ssg_system "primitive" pair, `/42/ssg_system/primitive/out/primitive/0`). The same
+  shaders compile on Turnip, so this is the driver's own compiler refusing the pipeline; not chased.
+- The first course load shows black or garbled textures for a moment, on both drivers. The log has
+  `[RED] vk: linear texture serial ... (format 0x26, row 4096) cannot be copied back into its
   storage`: the game GPU-writes a 1024x1024 linear texture and reads it back on the CPU, and the
-  copy-back is refused (the pool's generation changed, or the storage's range or alignment did not
-  allow the copy). The course is drawn correctly after it.
+  write-back refuses because the 4 MB range does not resolve to one placed segment (its pool was
+  placed in parts and not joined). The course is drawn correctly after it.
 - Face buttons follow the controller's labels: with an Xbox pad, A/B and X/Y are swapped against the
   Switch layout until Button mapping (Game settings) is reset to its positional default.
 - `nn::mii` (70 imports), `nn::ldn` and `nn::socket` are not exercised; on other titles Mii heads
