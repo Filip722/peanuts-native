@@ -140,6 +140,15 @@ public final class NupJvmTest {
         Zstd.contentSize(new byte[] {(byte) 0x28, (byte) 0xB5, 0x2F, (byte) 0xFD, 0x20, 0x05, 0x01, 0, 0});   // a header alone parses
         File d = new File(t, "Game");
         dump(d);
+        // PEANUTS begin: a folder's cache quota follows the running build's control record.
+        File baseControl = new File(d, "base/control/control.nacp");
+        File updateControl = new File(d, "updates/458752/program/0/control/control.nacp");
+        write(baseControl, new byte[0x4000]);
+        write(updateControl, new byte[0x4000]);
+        check(baseControl.equals(DumpLayout.controlNacp(d, 0)), "base build uses base control");
+        check(updateControl.equals(DumpLayout.controlNacp(d, 458752)), "update build uses update control");
+        check(baseControl.equals(DumpLayout.controlNacp(d, 655360)), "missing update control falls back to base");
+        // PEANUTS end
         File raw = pack(repo, d, new File(t, "game-raw.nup"), "python3", true);
         reader(raw, d, true);
         damage(raw, t);

@@ -652,6 +652,29 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         try { return Nup.isNup(g) ? Nup.peek(g).gameMeta().languages : Nacp.languages(DumpLayout.controlDir(g)); }
         catch (IOException | RuntimeException e) { return 0; }
     }
+    // PEANUTS(upstream-candidate) begin: supply the application's NACP to the filesystem host.
+    private void addControlNacp(List<String> env, File game, Pack pack) {
+        try {
+            if (Nup.isNup(game)) {
+                String selector = pack.program == 0 ? Nup.versionSelector(Long.parseLong(pack.gameVersion(game))) : pack.romfsSelector();
+                File holder = Nup.holder(game, selector);
+                byte[] control = Nup.open(holder).controlNacp(selector);
+                if (control == null && !holder.equals(game)) control = Nup.open(game).controlNacp("base");
+                if (control == null) return;
+                File copy = new File(getCacheDir(), "control-" + pack.titleId + ".nacp");
+                Files.write(copy.toPath(), control);
+                env.add("DM_CONTROL_NACP=" + copy.getAbsolutePath());
+            } else {
+                long version = pack.program == 0 ? Long.parseLong(pack.gameVersion(game)) : Long.parseLong(pack.version);
+                File control = DumpLayout.controlNacp(game, version);
+                if (control != null) env.add("DM_CONTROL_NACP=" + control.getAbsolutePath());
+            }
+        } catch (IOException | RuntimeException e) {
+            android.util.Log.w("nxnative", "The game's control data is unavailable", e);
+        }
+    }
+    // PEANUTS end
+
     private int readinessEnv;   // the lines the readiness check ran with (readinessHold), for the log
 
     /** Where a user line with this key came from, for the [RED] line: the last of env.txt, the game's settings, env-<id>.txt that has it */
@@ -1061,6 +1084,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                     "HOME=" + files, "TMPDIR=" + getCacheDir(), "DM_BUILD_COMMIT=" + BuildConfig.NX_COMMIT,
                     "DM_CTL=" + new File(files, "ctl.txt"), "NX_EXIT_RECORD=" + ExitWatch.record(this)));   // live control lines (peanuts-docs/development/android/TESTING.md "Live control", android/tools/nxctl.sh); DM_CTL= in env.txt turns it off
             env.addAll(dev.peanuts.build.GenericProfile.envLines(this, id, packDir));   // PEANUTS: packDir: a modded variant's own profile.bin (GenericProfile)   // PEANUTS: -PnxGenericHost=true DM_PROFILE_PATH/DM_PROFILE_SEED; empty list otherwise
+            addControlNacp(env, game, pack);   // PEANUTS(upstream-candidate): a filesystem query reads the running game's control data.
             if (Pack.guestVulkan(id)) {  // PEANUTS: authorize guest Vulkan only for a verified build, not an env.txt override.
                 String why = Pack.libraryProblem(packDir, id);
                 if (why != null) throw new IOException(why);
@@ -1478,7 +1502,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /** Environment keys only the launcher sets: a line of env.txt, env-<id>.txt or the game's own lines that names one is refused (DM_SAVE: see allowSave) */
-    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_GUEST_VULKAN", "HOME"));   // PEANUTS: DM_GUEST_VULKAN is profile-selected.
+    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_GUEST_VULKAN", "DM_CONTROL_NACP", "HOME"));   // PEANUTS: guest Vulkan and control data come from the selected build.
     private final List<String> refused = new ArrayList<>();
     private String testSave;   // DM_SAVE from env-<id>.txt in the test app: a test run's own save folder (a copied seed), never the user's
 

@@ -1351,3 +1351,11 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** `hle_swkbd.c` now hooks the UTF-8 `InlineKeyboard` callbacks (`ikb_str_arg_u8`, converting the entered text to UTF-8) and `SetUtf8Mode`, tracks `has_words` in `SetUserWordInfo` / `UnsetUserWordInfo` behind the opt-in `game.tsv` key `ikb_word_guard` (`off` by default) so `released_due` only fires when words were actually registered for games that enable it, and supports an optional per-game `game.tsv` key `ikb_appear_delay` (`0` default = `1` tick, range `0..120`, overridden by `DM_SWKBD_INLINE_DELAY`) for games that need extra `Calc` ticks between `Appear` and the host input box.
 - **Found on:** Monster Hunter Stories 2: Wings of Ruin (`0100E21011446000`, `1.5.2`, profile in #1429).
 <!-- PEANUTS end -->
+
+### report cache-storage limits from application control metadata
+
+**Symptom and cause.** Minecraft 1.26.62 needs accurate cache-storage limits during startup. The quota belongs to the running application version.
+
+**Fix.** Pass the selected build’s control.nacp to the host and report its quota and index maximum from GetCacheStorageMax, with base metadata as a fallback.
+
+**Found on.** The final test APK loaded a Creative save and completed Save & Quit on an AYN Thor with Turnip 27.0.0-R2.
