@@ -162,6 +162,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Metroid Prime Remastered](010012101468C000/README.md) | `010012101468C000` | 1.0.0 (base) | 12.3.1 | Retro Studios' engine | NVN |
 | [Mighty Morphin Power Rangers: Rita's Rewind](0100CAC01C2E4000/README.md) | `0100CAC01C2E4000` | 1.0.7 (Android bring-up) | 17.5.4 | Digital Eclipse | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Mina the Hollower](0100DCD01F306000/README.md) | `0100DCD01F306000` | 1.0.0 | 21.4.3 | Yacht Club Games' engine (YCD containers) | NVN <!-- PEANUTS: Peanuts-only profile --> |
+| [Minecraft](0100D71004694000/README.md) | `0100D71004694000` | 1.26.62 | 20.5.14 | RenderDragon | Guest Vulkan <!-- PEANUTS: Android offline testing on Turnip and system drivers --> |
 | [Minecraft Dungeons II](0100A7C01B792000/README.md) | `0100A7C01B792000` | 1.1.3.0 | 20.5.15 | Unreal Engine 5.6.1 (IoStore), Wwise | NVN <!-- PEANUTS: Peanuts-only profile; runs on Turnip, system driver untested --> |
 | [Monster Hunter Rise](0100B04011742000/README.md) | `0100B04011742000` | 16.0.2 | 11.4.3 | Capcom's RE Engine | NVN |
 | [Monster Sanctuary](0100A0F00DA68000/README.md) | `0100A0F00DA68000` | 2.1.0 (provisional, packed on a PC, not run on a device) | 9.4.1 | Unity 2018.4.23f1 IL2CPP, FMOD | NVN <!-- PEANUTS: Peanuts-only profile, provisional --> |
