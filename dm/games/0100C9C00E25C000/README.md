@@ -81,11 +81,11 @@ with a 4.375 GB alias region (`mem_reserve 0x140000000`, `mem_alias 0x118000000`
   b015c9da37eef131 fragment c5a7048ee258ed5b, 2 colour targets, topology 3): -13; its draws are
   skipped` (the ssg_system "primitive" pair, `/42/ssg_system/primitive/out/primitive/0`). The same
   shaders compile on Turnip, so this is the driver's own compiler refusing the pipeline; not chased.
-- The first course load shows black or garbled textures for a moment, on both drivers. The log has
-  `[RED] vk: linear texture serial ... (format 0x26, row 4096) cannot be copied back into its
-  storage`: the game GPU-writes a 1024x1024 linear texture and reads it back on the CPU, and the
-  write-back refuses because the 4 MB range does not resolve to one placed segment (its pool was
-  placed in parts and not joined). The course is drawn correctly after it.
+- The first course load's aerial view is clean on Turnip now (the write-back copies a linear texture's
+  storage per contiguous run, so a range split across placed parts is copied). One 1024x1024
+  R8G8B8A8_SNORM linear texture is still refused: only part of its 4 MB range is in placed memory (the
+  line names a 1 MiB segment around it), so its CPU content stays what the storage held. No visual
+  effect was seen; open, and a placement question rather than a copy one.
 - Face buttons follow the controller's labels: with an Xbox pad, A/B and X/Y are swapped against the
   Switch layout until Button mapping (Game settings) is reset to its positional default.
 - `nn::mii` (70 imports), `nn::ldn` and `nn::socket` are not exercised; on other titles Mii heads
