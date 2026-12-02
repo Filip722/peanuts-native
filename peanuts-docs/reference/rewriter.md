@@ -452,3 +452,11 @@ To enroll a cut for any game's own module:
 ## Checking a rewriter change
 
 Rewrite every extracted module of every title with the old and the new `patch_nso.py` and compare all outputs; only `build_src.sha256` (the rewriter's own hash) may differ for titles the change is not meant for.
+
+### extend ARM64 branches across large module patch areas
+
+**Symptom and cause.** Minecraft 1.26.62 could not be packed because its ARM64 text and patch areas exceeded direct branch reach.
+
+**Fix.** Port nxnative’s checked branch hops and patch-area distribution (seedds/nxnative@81f8e8ce9882). Use alignment padding for the extra branch and keep direct branches when they reach.
+
+**Found on.** The main module rewrote with 39,867 hops, then ran 10m 12s in Creative on an AYN Thor with Turnip 27.0.0-R2.
