@@ -38,4 +38,11 @@ sys_resource	0x800000
 
 # ---- Shader split (shader_split.py: BNSH in the zstd .bfsha and .ptcl files) ----
 shader_groups	/shaders/=shaders /effect/=effect
+# PEANUTS: 1.0.1 FrameController writes the base clock step at main+0x43eb04.
+# Use the same host-timed vsync step as The Thousand-Year Door; start at 30.
+fps_target	30
+fps_limit	30
+fps_modes	30,60
+fps_hold	off
+
 shader_note	Paper Mario: The Origami King shaders

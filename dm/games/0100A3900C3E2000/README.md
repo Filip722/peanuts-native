@@ -1,6 +1,6 @@
 # Paper Mario: The Origami King (`0100A3900C3E2000`)
 
-Update 1.0.1 (v65536), SDK 8.3.1. Intelligent Systems' engine on NintendoWare (G3d, Vfx, Atk) on NVN, as [Paper Mario: The Thousand-Year Door](../0100ECD018EBE000/README.md) later. Modules `main`, `subsdk0` (the SDK's movie library) and `sdk`. No game code is cut and no host rule is added. On the Mac (Apple M6): the title, a new game, the opening drive into Toad Town and up to Peach's castle, with Mario under control and walking there, at 30 fps (as on the Switch) with sound and no red line beyond the known unbound-slot one. A short check only; the battles (the ring puzzle), the first world, saves and the iPhone are not tested.
+Update 1.0.1 (v65536), SDK 8.3.1. Intelligent Systems' engine on NintendoWare (G3d, Vfx, Atk) on NVN, as [Paper Mario: The Thousand-Year Door](../0100ECD018EBE000/README.md) later. Modules `main`, `subsdk0` (the SDK's movie library) and `sdk`. No host rule is added. On the Mac (Apple M6): the title, a new game, the opening drive into Toad Town and up to Peach's castle, with Mario under control and walking there, at 30 fps (as on the Switch) with sound and no red line beyond the known unbound-slot one. A short check only; the battles (the ring puzzle), the first world, saves and the iPhone are not tested.
 
 ## What it needs
 
@@ -26,7 +26,9 @@ Everything else is the provisional profile's guess, unchanged.
 
 ## Frame rate
 
-- 30 fps, as on the Switch: the frame time is 33.3 ms at p50 on the Mac with a GPU time of 5–7 ms. No frame step: a 60 fps upgrade would need the engine's clock found, as The Thousand-Year Door's (open).
+- Default 30 fps, as on Switch. The original controller clamps its clock step to at least two vsyncs. On 1.0.1, the build-gated store at `main+0x43eb04` can take the host step instead, using the same clock mechanism as The Thousand-Year Door. This offers 30 and 60 without doubling game speed.
+- **Android:** AYN Thor (Snapdragon 8 Gen 2, 12 GB, Android 13), Turnip 27.0.0-R2 (Mesa 27.0.0-devel, `git-2648b2059f`). At 30, the castle approach measured 33.345 ms median and 33.365 ms maximum. At 60, a little over 10 minutes from the approach through Peach's Castle to the playable dungeon measured 16.675 ms median, 16.682 ms p99 and 3379 MiB peak PSS. The raw maximum was 383.602 ms and includes polling gaps. The clock advanced 10.433 game seconds in 10.400 wall seconds at 60 and in 10.403 at 30.
+- The Qualcomm system driver (Vulkan 1.3.128, build `69e13475cb`) reached the opening at 30; the 60 fps route was tested on Turnip only.
 
 ## Mac routes
 
@@ -38,5 +40,4 @@ Nothing new: every mechanism it needed was there. It is listed under [Same-pass 
 
 ## Open
 
-- Not tested: battles, the first world past the castle, saves and loading, the movies, the iPhone (no IPA built).
-- 60 fps.
+- Not tested on this Android route: ring battles, minigames or the rest of the story. The iPhone remains untested.
