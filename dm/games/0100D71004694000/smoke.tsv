@@ -1,0 +1,7 @@
+# Open the copied Creative world, then move and turn underwater.
+android_save	creative-reload
+android_keys	f300:A,f580:Down,f640:Down,f700:A,f1450:LUp~2,f1600:RRight~1.0,f1710:LUp~2
+android_secs	75
+android_reach	1800@65
+android_window	54	12
+android_shots	18,54,67
