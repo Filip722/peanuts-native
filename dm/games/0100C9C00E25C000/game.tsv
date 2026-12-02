@@ -1,0 +1,36 @@
+# Game profile of Mario Golf: Super Rush (Switch, update 4.0.0 = v262144)
+# Format: see dm/games/README.md
+# SDK 11.4.0 (2021), Camelot's engine on NintendoWare (G3d / Vfx) and Pia 5.33, NVN. The whole game is one Camelot CRA archive, rom:/42.
+# Shaders: 25,270 (compute 43, domain 3, geometry 104, hull 3, pixel 16,980, vertex 8,137; BNSH / BAHS in 42, and 40 in main).
+
+# ---- Identity ----
+title_id	0100C9C00E25C000
+program_id	0100C9C00E25C000
+
+# ---- App ----
+name	Mario Golf: Super Rush
+ipa	MarioGolfSuperRush.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v262144	4.0.0	main=c83882f4352bc4d9bba8e0907a414c46	subsdk0=535249a546887cac875a099e9c8ef367	sdk=b39add63421be525d352e576dab438d3
+package	v262144
+shader_versions	v262144
+
+# ---- Files ----
+# main takes nothing from subsdk0 (NintendoSDK_movie) that the host does not supply
+modules	main sdk
+romfs_marker	42
+
+# ---- Memory ----
+# the NPDM declares 16 MB of system resource (virtual address memory) and main never sets a heap: a 5 GB block with a 4.375 GB alias region, where the game maps its memory itself
+mem_reserve	0x140000000
+mem_alias	0x118000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+# the NPDM declares 16 MB of system resource
+sys_resource	0x1000000
+
+# ---- Shader split ----
+shader_groups	/42/model=model /42/ssg_system=ssgsystem /42/effect=effect /42/shader=shader /42/layout=layout
+shader_note	Mario Golf: Super Rush shaders
