@@ -10,13 +10,14 @@ data segment and hands to `nn::ro::LoadModule`.
 
 Plays on a device: the opening movie decodes, the title screen comes up, a course loads and a match
 runs (about 7 minutes in the first session, no crash) on Turnip 27.0.0-R2. The Qualcomm system driver
-boots and runs too (about 45 to 55 fps) but the course's graphics are broken there: one graphics
-pipeline is refused by the driver (VK_ERROR_UNKNOWN, -13) and its draws are skipped. Use Turnip for
-now.
+boots and runs too (about 55 to 60 fps, one 13 fps window while a pipeline compiled on the frame path)
+but the course's graphics are broken there: one graphics pipeline is refused by the driver
+(VK_ERROR_UNKNOWN, -13) and its draws are skipped. Use Turnip for now.
 
 ## Tested on
 
-Retroid Pocket 6 (QCS8550 / Adreno 740), Android 13, build `57be140cd915` and `02efb7fa8053`:
+Retroid Pocket 6 (QCS8550 / Adreno 740), 12 GB, Android 13, build `10f16c37fb80` (the four pull
+requests of this stack merged, `virizar:mgsr-current`):
 
 - Turnip 27.0.0-R2 (Mesa 27.0.0-devel `git-2648b2059f`): the intro movie, the title screen, a course
   load from the aerial view and a match, about 7 minutes, no crash.
@@ -27,8 +28,8 @@ Retroid Pocket 6 (QCS8550 / Adreno 740), Android 13, build `57be140cd915` and `0
 
 | Driver | Median fps | Frame p50 / p95 (ms) | GPU busy p50 (ms) | Note |
 | --- | ---: | ---: | ---: | --- |
-| Turnip 27.0.0-R2 | 59.9 | 16.69 / 20.09 | 6.7 | a match, 348 draws a frame, no crash |
-| Qualcomm system | 53.6 | 16.86 / 20.82 | 10.0 | a match, one 1,077 ms frame (a pipeline made on it), course graphics broken |
+| Turnip 27.0.0-R2 | 59.9 | 16.64 / 20.49 | 7.1 | a match, 482 draws a frame, one 1.46 s frame (a pipeline made on the first course load) |
+| Qualcomm system | 57.7 | 16.75 / 20.36 | 10.5 | a match, 484 draws a frame, one 2.09 s frame; course graphics broken |
 
 - The intro movie: 60 fps on both drivers (the game's own present interval; the movie holds the frame
   step off).
