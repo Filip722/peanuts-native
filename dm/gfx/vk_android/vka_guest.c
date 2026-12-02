@@ -125,9 +125,19 @@ static VkResult create(const VkInstanceCreateInfo *in, const VkAllocationCallbac
     for (uint32_t i = 0; i < in->enabledExtensionCount; ++i) names[i] = android_extension_name(in->ppEnabledExtensionNames[i]);
     VkInstanceCreateInfo ci = *in;
     ci.ppEnabledExtensionNames = names;
+    // PEANUTS: some Switch games request Vulkan 1.0 but look up promoted 1.1 procedures by their core names.
+    VkApplicationInfo app = in->pApplicationInfo ? *in->pApplicationInfo : (VkApplicationInfo){.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO};
+    const uint32_t guest_api = app.apiVersion;
+    if (guest_api < VK_API_VERSION_1_1) {
+        PFN_vkEnumerateInstanceVersion version = (PFN_vkEnumerateInstanceVersion)gipa(VK_NULL_HANDLE, "vkEnumerateInstanceVersion");
+        uint32_t supported = VK_API_VERSION_1_0;
+        if (version && version(&supported) == VK_SUCCESS && supported >= VK_API_VERSION_1_1)
+            app.apiVersion = VK_API_VERSION_1_1;
+    }
+    ci.pApplicationInfo = &app;
     FP_IN; VkResult r = create_instance(&ci, NULL, instance); FP_OUT;
     if (names != local) free(names);
-    VLOG("guest vkCreateInstance: %d", r);
+    VLOG("guest vkCreateInstance: %d (guest API %#x, host API %#x)", r, guest_api, app.apiVersion);
     return r;
 }
 

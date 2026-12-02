@@ -7,6 +7,9 @@
 // (on Horizon they become the module's memory; the game keeps them until UnloadModule).
 // Only success matters for the failures: the game checks IsSuccess only, so a failure code is a non-zero value under the ro module number 22.
 #include "hle.h"
+#ifdef __ANDROID__  // PEANUTS: guest Vulkan procedures can be resolved by name.
+#include "../gfx/vk_android/vk_android.h"
+#endif
 
 #define RO_FAIL ((Result)(22 | (1 << 9)))   // a failure under ro module 22
 #define RO_NOT_NRO ((Result)0x816)           // the SDK's result for an image without NRO0 (sdk+0x3471e8)
@@ -16,6 +19,9 @@ HLE_FORCE("_ZN2nn2ro10InitializeEv", "connect to the ldr:ro service; the host ha
 
 HLE_FORCE("_ZN2nn2ro12LookupSymbolEPmPKc", "look up a definition by name in the loaded modules", Result, h_ro_LookupSymbol, uintptr_t *out, const char *name) {
     void *p = name ? guest_sym(name) : NULL;
+#ifdef __ANDROID__  // PEANUTS: the verified guest Vulkan profile supplies procedures in place of the driver module.
+    if (!p && name) p = vka_guest_import(name);
+#endif
     static int n; if (n++ < 40) LOG("ro::LookupSymbol %s → %p", name ? name : "(null)", p);
     if (!p) { static int red; if (!red++) LOG("[RED] ro::LookupSymbol cannot find %s (first case)", name ? name : "(null)"); return RO_FAIL; }
     if (out) *out = (uintptr_t)p;

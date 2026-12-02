@@ -2139,3 +2139,11 @@ On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns
   - **Why a copy rather than SPIR-V `Aliased` + `Coherent`:** which storage bindings alias depends on runtime texture IDs, so marking them in SPIR-V would require either decorating every multi-storage compute shader in the offline chain (forcing a chain rebuild and losing non-aliasing optimizations everywhere) or compiling pipeline variants on first alias hit. Moreover, `Aliased` and `Coherent` only constrain compiler reordering and cache visibility rather than preventing cross-wave/cross-format read-vs-write hazards on shared Adreno tiles/UBWC blocks or scaled coordinates without an execution barrier across waves. Copying the read-only subresource upfront guarantees pre-dispatch snapshot semantics with no SPIR-V rewrite (`Aliased` + `Coherent` was not A/B-tested on Qualcomm's driver).
 - **Found on:** DOOM (2016), `0100416004C00000` (its note comes with the game's bring-up).
 <!-- PEANUTS end -->
+
+### resolve guest Vulkan names and expose supported Vulkan 1.1 procedures
+
+**Symptom and cause.** Minecraft 1.26.62 resolves Vulkan by name and asks for core 1.1 procedures after requesting a 1.0 instance. The missing procedures stopped startup.
+
+**Fix.** Use the existing profile-gated guest Vulkan importer for unresolved SDK names and request Vulkan 1.1 on loaders that advertise it.
+
+**Found on.** Thor logs confirm guest API 1.0 and host API 1.1 on Turnip 27.0.0-R2 and stock Qualcomm Vulkan. The Creative save loaded on both drivers.
