@@ -76,6 +76,10 @@ public final class LauncherJvmTest {
         List<Profile> l = Profile.parse("040074A01BF12000\tDonkey Kong Bananza\t22852\tabcdef012345\t458752 main=aa sdk=BB;0 main=cc\nbad line\n"
                 + "0400C3F00006E000\t\t0\tunknown\t");
         check(l.size() == 2, "two profiles, the bad line skipped");
+        check(l.get(0).depthMode.isEmpty(), "older profiles leave Vulkan depth preparation to the cache and seed");
+        String depthRow = "01007EF00011E000" + "\t".repeat(47);
+        check(Profile.parse(depthRow + "gl").get(0).depthMode.equals("gl"), "explicit GL clip depth");
+        check(Profile.parse(depthRow + "zero").get(0).depthMode.equals("zero"), "explicit zero clip depth");
         check(l.get(0).name.equals("Donkey Kong Bananza") && l.get(0).shaderTotal == 22852 && l.get(0).shaderInputs.equals("abcdef012345"), "the first profile's fields");
         check(l.get(1).name.equals("0400C3F00006E000"), "a profile without a name is named by its title ID");
         Map<Long, Map<String, String>> b = l.get(0).buildMap();

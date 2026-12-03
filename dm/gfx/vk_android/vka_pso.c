@@ -1976,6 +1976,10 @@ static void pcl_open(void) {
         int dz = VKA_ENV("DM_VK_PSO_PREP_DEPTH0", -1); const char *src = "DM_VK_PSO_PREP_DEPTH0";
         if (dz < 0) { dz = prep_depth_list(); src = "this device's prewarm list"; }   // PEANUTS: then the list, the seed, else near = 0 (the mode of most games)
         if (dz < 0) { dz = prep_depth_seed(); src = "the profile's seed"; }
+        if (dz < 0) {
+            const char *mode = getenv("DM_PROFILE_DEPTH_MODE");
+            if (mode && (!strcmp(mode, "gl") || !strcmp(mode, "zero"))) { dz = !strcmp(mode, "zero"); src = "the game's depth_mode profile row"; }
+        }
         if (dz < 0) { dz = 1; src = "no list or seed says: near = 0, the mode of 18 of the 24 seeded games; DM_VK_PSO_PREP_DEPTH0=0 for near = -w"; }   // PEANUTS
         if (dz >= 0) { atomic_store(&g_prep_depth_zero, dz ? 1 : 0); VLOG("shader parts: prepared for depth mode %s (%s)", dz ? "near = 0" : "near = -w", src); }
     }
