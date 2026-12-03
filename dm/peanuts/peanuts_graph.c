@@ -11,7 +11,7 @@
 #define VIS __attribute__((visibility("default")))
 
 // A host without the overlay (Mac, tests) links without it
-__attribute__((weak)) int nxhost_overlay_set(int slot, const void *px, int w, int h, int stride);
+__attribute__((weak)) int nxhost_overlay_set_rows(int slot, const void *px, int w, int h, int stride, int first, int last);
 __attribute__((weak)) int nxhost_overlay_state(void);   // below 0: the present does not draw the overlay (DM_VK_OVERLAY=0, or its pipeline failed) and the launcher's views do
 
 static pthread_mutex_t gr_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -142,12 +142,14 @@ void pn_graph_rect(int x, int y, int w, int h) {
 }
 
 void pn_graph_frame(void) {
-    if (!nxhost_overlay_set) return;
+    if (!nxhost_overlay_set_rows) return;
     if (nxhost_overlay_state && nxhost_overlay_state() < 0) return;   // nobody shows this copy: the launcher's views draw the block, with the bars peanuts_ovl_block painted
     pthread_mutex_lock(&gr_mu);
     if (gr_copy && rect_ok()) {
         draw_current(gr_copy, gr_w * 4);
-        nxhost_overlay_set(1, gr_copy, gr_w, gr_h, gr_w * 4);   // copies the pixels itself; under the lock so the launcher cannot replace the copy meanwhile
+        // The text and build tag are uploaded by the launcher. Only the graph rows changed here.
+        int first = g_ry - gr_shift;
+        nxhost_overlay_set_rows(1, gr_copy, gr_w, gr_h, gr_w * 4, first, first + g_rh);
     }
     pthread_mutex_unlock(&gr_mu);
 }

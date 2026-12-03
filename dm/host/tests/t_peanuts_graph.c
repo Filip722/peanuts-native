@@ -8,9 +8,12 @@ static int g_fail;
 static void check(int ok, const char *what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); g_fail += !ok; fflush(stdout); }
 
 static int g_sets, g_set_w, g_set_h; static uint8_t g_set_px[64 * 24 * 4];
-int nxhost_overlay_set(int slot, const void *px, int w, int h, int stride) {
-    (void)stride;
-    if (slot == 1 && px && w * h * 4 <= (int)sizeof g_set_px) { memcpy(g_set_px, px, (size_t)w * h * 4); g_set_w = w; g_set_h = h; }
+static int g_first, g_last;
+int nxhost_overlay_set_rows(int slot, const void *px, int w, int h, int stride, int first, int last) {
+    if (slot != 1 || !px || w * h * 4 > (int)sizeof g_set_px || first < 0 || last > h || first >= last) return 0;
+    for (int y = first; y < last; y++)
+        memcpy(g_set_px + (size_t)y * w * 4, (const uint8_t *)px + (size_t)y * stride, (size_t)w * 4);
+    g_set_w = w; g_set_h = h; g_first = first; g_last = last;
     g_sets++;
     return 1;
 }
@@ -83,7 +86,10 @@ int main(void) {
     peanuts_ovl_block(1, blk, W, H, W * 4);
     check(blk[(19 * W + 8) * 4 + 3] == 217, "slot 1: the caller's pixels get the bars");
     g_sets = 0; pn_graph_frame();
-    check(g_sets == 1 && g_set_w == W && g_set_h == H && g_set_px[(19 * W + 8) * 4 + 3] == 217, "pn_graph_frame hands the copy to the host");
+    check(g_sets == 1 && g_set_w == W && g_set_h == H && g_set_px[(19 * W + 8) * 4 + 3] == 217,
+          "pn_graph_frame sends its bars to the host");
+    check(g_first == 4 && g_last == 20 && g_set_px[(3 * W + 8) * 4 + 3] == 0 && g_set_px[(20 * W + 8) * 4 + 3] == 0,
+          "graph frames send just the rows occupied by the graph");
     pn_graph_rect(40, 4, 48, 16);   // beyond the block
     g_sets = 0; pn_graph_frame();
     check(g_sets == 0, "a box outside the block draws nothing");
@@ -130,7 +136,8 @@ int main(void) {
     check(blk[(0 * W + 8) * 4 + 3] == 200 && blk[((8 - 3 + 13) * W + 8) * 4 + 3] == 217, "the bars are drawn 3 rows higher (rows 5..18)");
     check(blk[((8 - 3 + 14) * W + 8) * 4 + 3] == 200, "and not below the box");
     g_sets = 0; pn_graph_frame();
-    check(g_sets == 1 && g_set_px[((8 - 3 + 13) * W + 8) * 4 + 3] == 217 && g_set_px[((H - 1) * W) * 4 + 3] == 0, "pn_graph_frame uses the shifted box and the rotated copy");
+    check(g_sets == 1 && g_first == 5 && g_last == 19 && g_set_px[((8 - 3 + 13) * W + 8) * 4 + 3] == 217,
+          "the graph sends the shifted rows at a bottom corner");
     pn_graph_corner(1);
     peanuts_ovl_block(1, NULL, 0, 0, 0);
 
