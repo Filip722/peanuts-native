@@ -144,18 +144,24 @@ int main(int argc, char **argv) {
     else {
         memset(g, 0x5a, len); rt_ranges_refresh();
         uint32_t v = 0;
-        check(rt_range_has((uint64_t)(uintptr_t)g + 0x100, 4) && rt_mem_read(NULL, (uint64_t)(uintptr_t)g + 0x100, &v, 4) == 1 && v == 0x5a5a5a5a, "a guest range is read from the cache");
+        check(rt_range_has((uint64_t)(uintptr_t)g + 0x100, 4, 0) && rt_mem_read(NULL, (uint64_t)(uintptr_t)g + 0x100, &v, 4) == 1 && v == 0x5a5a5a5a, "a guest range is read from the cache");
         munmap(g, len);   // the game gives the memory back; the cache still has the range
         v = 7;
         int got = rt_mem_read(NULL, (uint64_t)(uintptr_t)g + 0x100, &v, 4);
         check(got == 0 && atomic_load(&g_rd_faults) == 1, "the range unmapped under the cache: the read fails, the process lives");
-        check(!rt_range_has((uint64_t)(uintptr_t)g + 0x100, 4), "and the cache was read again: the range is gone from it");
+        check(!rt_range_has((uint64_t)(uintptr_t)g + 0x100, 4, 0), "and the cache was read again: the range is gone from it");
         uint8_t *g2 = mmap(g, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
         prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, (unsigned long)g2, len, (unsigned long)"nxnative guest");
         memset(g2, 0x33, len);
         check(rt_mem_read(NULL, (uint64_t)(uintptr_t)g + 0x100, &v, 4) == 1 && v == 0x33333333, "mapped again, it reads again");
         mprotect(g2, len, PROT_NONE); rt_ranges_refresh(); mprotect(g2, len, PROT_READ); rt_ranges_refresh(); mprotect(g2, len, PROT_NONE);
         check(rt_mem_read(NULL, (uint64_t)(uintptr_t)g + 0x100, &v, 4) == 0 && atomic_load(&g_rd_faults) == 2, "made inaccessible under the cache: the same");
+        mprotect(g2, len, PROT_READ); rt_ranges_refresh();
+        uint64_t address = (uint64_t)(uintptr_t)g2 + 0x100;
+        check(rt_mem_read(NULL, address, &v, 4) == 1, "a guarded read can keep its last readable range");
+        mprotect(g2, len, PROT_NONE); rt_ranges_refresh();
+        check(rt_mem_read(NULL, address, &v, 4) == 0 && atomic_load(&g_rd_faults) == 2,
+              "after a refresh the guarded path does not reuse an old range");
         v = 1; int after = rt_mem_read(NULL, (uint64_t)(uintptr_t)image + 8, &v, 4);
         check(after == 1 && v == 0, "the tick thread's reads go on afterwards (a second fault would not be blocked)");
     }

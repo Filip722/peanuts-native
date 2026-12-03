@@ -333,12 +333,14 @@ static pthread_mutex_t g_frame_mu = PTHREAD_MUTEX_INITIALIZER;
 // write-protects pages of the game's pools and lifts the protection again all the time, which cuts the guest block into many regions: the read-only ones were never in the
 // cache, so every read of a tracked page was a system call and, being "readable but not cached", made the whole of /proc/self/maps be read again every 500 ms; and a block
 // in more than 512 pieces lost the rest of its pieces the same way. Joined, the block is a handful of ranges whatever its pages' protection is.
-// g_rd is written under g_rd_mu by whoever refreshes and read under it by every reader (the tick thread, the runtime's workers)
+// g_rd is read and written under g_rd_mu. Guarded reads can reuse their thread's last range
+// until the next refresh publishes a new revision. Direct pointers still look up the range under the lock.
 // RD_MAX ranges (2026-11-18, was 512): Breath of the Wild's block was in 4,414 anonymous pieces between 2,103 placed GPU segments after a few minutes (the placed
 // segments are not the guest's name, so they end a run), the cache kept the lowest 512, and every read above them was a system call: 10,400 of 10,560 reads a tick,
 // the companion at 50 % of a core. A block in more pieces than RD_MAX still loses the highest ones, and says so once
 enum { RD_MAX = 16384 };
 static range_t g_rd[RD_MAX]; static int g_nrd; static _Atomic int64_t g_rd_at_ms;
+static _Atomic unsigned g_rd_rev;
 static pthread_mutex_t g_rd_mu = PTHREAD_MUTEX_INITIALIZER;
 static int64_t mono_ns(void) { struct timespec m; clock_gettime(CLOCK_MONOTONIC, &m); return (int64_t)m.tv_sec * 1000000000 + m.tv_nsec; }
 static int range_cmp(const void *a, const void *b) { uint64_t x = ((const range_t *)a)->a, y = ((const range_t *)b)->a; return x < y ? -1 : x > y; }
@@ -370,7 +372,9 @@ static void rt_ranges_refresh(void) {
     int nm = n; n = nm + rt_scan_readable(r + nm, RD_MAX - nm);
     if (n == RD_MAX && !said) { said = 1; __android_log_print(ANDROID_LOG_INFO, "peanuts", "companion: the guest block is in more readable pieces than the read cache holds (%d): reads above them go through the kernel (logged once)", RD_MAX); }
     qsort(r, n, sizeof r[0], range_cmp);
-    pthread_mutex_lock(&g_rd_mu); memcpy(g_rd, r, n * sizeof r[0]); g_nrd = n; pthread_mutex_unlock(&g_rd_mu);
+    pthread_mutex_lock(&g_rd_mu); memcpy(g_rd, r, n * sizeof r[0]); g_nrd = n;
+    atomic_fetch_add_explicit(&g_rd_rev, 1, memory_order_release);
+    pthread_mutex_unlock(&g_rd_mu);
     atomic_store(&g_rd_at_ms, mono_ns() / 1000000);
     pthread_mutex_unlock(&one);
 }
@@ -464,10 +468,28 @@ static uint64_t rt_code_block_find(size_t size) {
     }
     return 0;
 }
-static int rt_range_has(uint64_t addr, size_t len) {   // [addr, addr+len) inside one cached readable range
+static int rt_range_has(uint64_t addr, size_t len, int guarded) {   // [addr, addr+len) inside one cached readable range
+    static __thread range_t recent;
+    static __thread unsigned rev;
+    if (guarded && addr >= recent.a && addr < recent.b && len <= recent.b - addr &&
+        rev == atomic_load_explicit(&g_rd_rev, memory_order_acquire)) {
+        return 1;
+    }
     pthread_mutex_lock(&g_rd_mu);
     int lo = 0, hi = g_nrd - 1, ok = 0;
-    while (lo <= hi) { int mid = (lo + hi) / 2; if (g_rd[mid].a > addr) hi = mid - 1; else if (g_rd[mid].b <= addr) lo = mid + 1; else { ok = len <= g_rd[mid].b - addr; break; } }
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        if (g_rd[mid].a > addr) hi = mid - 1;
+        else if (g_rd[mid].b <= addr) lo = mid + 1;
+        else {
+            ok = len <= g_rd[mid].b - addr;
+            if (guarded && ok) {
+                recent = g_rd[mid];
+                rev = atomic_load_explicit(&g_rd_rev, memory_order_relaxed);
+            }
+            break;
+        }
+    }
     pthread_mutex_unlock(&g_rd_mu);
     return ok;
 }
@@ -506,7 +528,7 @@ static void rd_note(_Atomic uint64_t *ring, _Atomic unsigned *n, uint64_t addr) 
 }
 static int rt_mem_read(void *u, uint64_t addr, void *buf, size_t len) {
     (void)u;
-    if (rt_range_has(addr, len)) {
+    if (rt_range_has(addr, len, 1)) {
         if (rt_copy(buf, addr, len)) { rt_orig_apply(addr, buf, len); atomic_fetch_add_explicit(&g_rdn_cached, 1, memory_order_relaxed); return 1; }
         rt_ranges_refresh();   // the cache was wrong: read it again, and let the kernel answer this read
     }
@@ -580,7 +602,7 @@ static uint8_t *rt_mem_pointer(void *u, uint64_t addr, size_t len) {
     (void)u; uint8_t b;
     if (!len) return NULL;
     if (g_nor && addr < g_or_hi && addr + len > (g_or_lo & ~(uint64_t)0xfff)) return NULL;   // main's rewritten part: read through rt_mem_read (rt_orig_apply)
-    if (rt_range_has(addr, len)) return (uint8_t *)(uintptr_t)addr;
+    if (rt_range_has(addr, len, 0)) return (uint8_t *)(uintptr_t)addr;
     if (addr + (len - 1) < addr) return NULL;   // the span wraps
     if (plat_mem_read(addr, &b, 1) || plat_mem_read(addr + len - 1, &b, 1)) return NULL;   // both ends read: the guest block is contiguous between
     return (uint8_t *)(uintptr_t)addr;
