@@ -8,7 +8,8 @@ the files whose bytes a phone's caches are keyed on (the shader chain, the rewri
 
 1. **Peanuts code lives in Peanuts-only places:**
    - `app/src/main/java/dev/peanuts/`: launcher side: the `Presentation` on the second display, its view, the JNI bridge.
-   - `engine/peanuts/`: host side: companion package loader, guest readers, tick, input injection (plain C).
+   - `engine/peanuts/`: host side: companion package loader, guest readers, tick, input injection (plain C). Guarded guest copies reuse their
+     thread's last readable range until the range table is refreshed. Direct pointers still check the table, and a fault during a copy still falls back to a kernel read.
    - `kits/`, `scripts/`, `tests/`, `release/`: build kits, `scripts/`, tests, and release data.
    - `third_party/mistel/`: Mistel's MIT library for `.mncf` cheat files (`io.github.davdxpx.mistel.mncf`), shipped like the other third-party code:
      only the files of Mistel's `format/lib/java` the launcher needs, never edited here. `scripts/mncf-vendor.sh` copies them with Mistel's LICENSE,
