@@ -311,6 +311,13 @@ Games read this count as a position in their own command memory and size their h
 - **Fix:** a record (`OP_FENCE_SYNC`) fences the sync at replay with the fence value of the submission segment being encoded, so it signals once everything before it has completed (the replay fences the sync with the submission that reaches it).
 - **Found on:** [Pokémon Legends: Z-A](../../dm/games/0100F43008C44000/README.md) (19.3.11; one boot); [Octopath Traveler 0](../../dm/games/01005270232F2000/README.md) (new with Unreal).
 
+### A dependency scan only after recording a fence or wait
+
+- **Symptom:** an NVN title that never records fences or waits still spends submit-thread time walking every command list on Android.
+- **Cause:** the Vulkan worker's pre-submit walk fences sync objects and snapshots dependencies. It used to scan even before the game had recorded any of the three commands it needed to find. Event signals alone are handled by replay, and affect the pre-submit walk only if a wait follows.
+- **Fix:** recording `OP_FENCE_SYNC`, `OP_WAIT_SYNC` or `OP_WAIT_EVENT` enables the walk for the lifetime of the process. Before that, including for copies and calls of existing lists, there cannot be a relevant command to find. Queue-level waits and the replay's ordering are unchanged.
+- **Found on:** [Breath of the Wild](../../dm/games/01007EF00011E000/README.md), 1.9.0, AYN Thor with Turnip 27.0.0-R2.
+
 ### GPU event and sync waits order work across queues on the Vulkan replay
 
 - **Symptom:** a pass that reads what another queue's pass writes in the same frame reads last frame's data instead: on Ocarina of Time a pale outline around Link and scene-wide lighting flashes (upstream, on the Mac); on the phone possibly part of its white veil, over-bright picture and white streaks on Link (pending a phone check). No `[RED]` line: the waits were silent no-ops.
