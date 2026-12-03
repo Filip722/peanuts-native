@@ -26,6 +26,8 @@ enum { NSLOT = 8 };
 enum { NCHUNK = 32 };
 static struct { VkCommandBuffer cb; uint64_t fence; VkCommandBuffer x[NCHUNK]; VkFence vf; int vf_on; } g_slot[NSLOT];   // vf: set when its commit had no timeline signal (vf_on)   // x: the command buffers a submission goes on in once it hands its first part to the queue (chunk)
 static unsigned g_slot_i;
+static _Atomic unsigned g_parts_submitted[NSLOT];
+static uint64_t g_next_split_probe;   // after deferring an in-pass split: check the GPU again one batch later
 static int g_chunk_draws = -1, g_nx; static uint64_t g_chunk_d0;   // chunk(): draws a part, parts this submission, draws at its part's start
 static VkCommandPool g_pool;
 static VkCommandBuffer g_cb;   // the submission being recorded (NULL without a device)
@@ -414,6 +416,9 @@ static VkQueryPool g_qp; static int g_ts_ok = -1; static double g_ts_ns;   // na
 enum { GRING = 64 };
 static struct { _Atomic uint64_t frame, ns, t0, t1, span; _Atomic int pending; } g_gpu[GRING];
 static uint64_t g_slot_frame[8]; static uint8_t g_slot_ts[8]; static uint32_t g_slot_parts[8]; static uint32_t g_part_seen;
+// The first timestamp pair retired from each slot distinguishes its old results from the next submission's.
+static struct { uint64_t top, bottom; int valid; } g_retired_part[NSLOT];
+static int g_part_probe;
 enum { QPS = 2 * (NCHUNK + 1) };   // queries a slot: a top and a bottom per part
 static int ts_init(void) {
     if (g_ts_ok >= 0) return g_ts_ok;
@@ -440,6 +445,8 @@ static void gpu_slot_done(unsigned slot) {   // the slot's fence is done: its tw
     uint32_t np = g_slot_parts[slot] ? g_slot_parts[slot] : 1; if (np > NCHUNK + 1) np = NCHUNK + 1;
     uint64_t f = g_slot_frame[slot], t[QPS]; unsigned k = f % GRING;
     int ok = !qf.get(V.dev, g_qp, slot * QPS, 2 * np, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT);
+    g_retired_part[slot].valid = ok;
+    if (ok) { g_retired_part[slot].top = t[0]; g_retired_part[slot].bottom = t[1]; }
     if (atomic_load(&g_gpu[k].frame) != f) return;
     if (ok && t[2 * np - 1] > t[0]) {
         // Busy: each part from its top (or the previous part's bottom, when the part's top was written while the previous part still ran) to its bottom
@@ -569,12 +576,15 @@ void vka_rp_sub_begin(uint64_t reserved) {   // PEANUTS: known before texture pr
     sh_save(k);   // the slot's segment timestamps, kept for reports whose effects run later (carried to a signal), before this use resets them
     uint64_t done = vka_done();
     for (unsigned i = 0; i < NSLOT; i++) if (g_slot_ts[i] && g_slot[i].fence <= done) gpu_slot_done(i);
+    atomic_store_explicit(&g_parts_submitted[k], 0, memory_order_relaxed);
     g_cb = g_slot[k].cb;
     vk.vkResetCommandBuffer(g_cb, 0);
     VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     vk.vkBeginCommandBuffer(g_cb, &bi);
     vka_gbar_cb(g_cb);   // the game's barriers between dispatches (vka_gbar.c) follow this command buffer
     if (ts_init()) {
+        // Adapt only after this slot retired once with a known first pair.
+        g_part_probe = !g_slot_ts[k] && g_retired_part[k].valid;
         qf.reset(g_cb, g_qp, k * QPS, QPS); qf.write(g_cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g_qp, k * QPS);
         g_slot_frame[k] = g_frame; g_slot_ts[k] = 1; g_slot_parts[k] = 1; g_part_seen = 0; gpu_tag_begin(g_frame);
         g_sq_n = 0; g_sq_base = (int)k * SEGQ; g_slot_nq[k] = 0; atomic_fetch_add(&g_slot_use[k], 1);
@@ -597,7 +607,7 @@ void vka_rp_sub_begin(uint64_t reserved) {   // PEANUTS: known before texture pr
     // the Wild's field on the Thor (Turnip): 47.2 -> 52.5 fps, head 3.4 -> 1.9 ms, GPU clock 615 -> 680 MHz; 64 for the in-pass split was worse (39 fps), 100 and 250 a
     // little worse than 150 (2026-11-21)
     g_chunk_draws = VKA_ENV("DM_VK_CHUNK", 150);   // live: from the next submission
-    g_nx = 0; g_chunk_d0 = g_stat_draws;
+    g_nx = 0; g_chunk_d0 = g_stat_draws; g_next_split_probe = 0;
     g_t_begin += now_ns() - tb0;
 }
 
@@ -605,7 +615,7 @@ void vka_rp_sub_begin(uint64_t reserved) {   // PEANUTS: known before texture pr
 // 150, PEANUTS: was 600; 0 = one part) of the part in progress, the part is ended and submitted without a signal, and the submission goes on in the slot's next command buffer. The parts run
 // in order on the one queue, and the barriers recorded in a part cover what later parts do (submission order); only the last part signals the submission's fence.
 // On the Adreno 840 phone, Donkey Kong Bananza's level recorded ~45 ms a frame before its GPU work (~30 ms) began, and the game waited for that frame's fence (@sync_ms ~64)
-typedef struct { VkCommandBuffer cb; uint32_t q; uint64_t gate; } part_arg;   // q: the part's bottom (part_submit) or top (part_begin) timestamp query, UINT32_MAX = none; gate: see g_gate_next
+typedef struct { VkCommandBuffer cb; uint32_t q, slot; uint64_t gate; } part_arg;   // q: the part's bottom (part_submit) or top (part_begin) timestamp query, UINT32_MAX = none; gate: see g_gate_next
 // A gate (vka_qsched.h "Waits for the CPU", vka_dev.c "Gates"): the replay's next submission to the queue waits for this value of the gate semaphore (0: none)
 static uint64_t g_gate_next;
 static uint64_t gate_take(void) { uint64_t g = g_gate_next; g_gate_next = 0; return g; }
@@ -616,6 +626,7 @@ static void part_submit(const void *a) {   // the part ends and goes to the queu
     VkSemaphore gs = vka_gate_sem(); VkPipelineStageFlags gst = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     if (!r) r = vka_submit(cb, 0, pa.gate && gs ? 1 : 0, &gs, &pa.gate, &gst, VK_NULL_HANDLE);
     if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VRED("part of a submission: %d", r); vka_qtrace(QT_SUBMIT_ERR, 0, 0, 0, (uint32_t)r, 0, 0, 0, NULL); }
+    else atomic_fetch_add_explicit(&g_parts_submitted[pa.slot], 1, memory_order_relaxed);
 }
 static void part_begin(const void *a) {
     part_arg pa; memcpy(&pa, a, sizeof pa); VkCommandBuffer cb = pa.cb;
@@ -631,6 +642,8 @@ static void parts_peek(unsigned k) {
     while (g_slot_ts[k] && g_part_seen + 1 < np) {
         uint64_t t[2];
         if (qf.get(V.dev, g_qp, k * QPS + 2 * g_part_seen, 2, sizeof t, t, 8, VK_QUERY_RESULT_64_BIT)) break;   // (VK_NOT_READY: not run yet)
+        // Until the first part's queued reset executes, Vulkan may return the previous use's available queries.
+        if (!g_part_seen && g_retired_part[k].valid && t[0] == g_retired_part[k].top && t[1] == g_retired_part[k].bottom) break;
         double ms = t[1] > t[0] ? (t[1] - t[0]) * g_ts_ns / 1e6 : 0;
         static uint64_t t00; if (!g_part_seen) t00 = t[0];
         if (ms >= 200 || VKA_ENV("DM_VK_PARTLOG", 0)) VLOG("GPU time: part %u of the submission of frame %llu being recorded ran %.1f ms (top to bottom; its top %.3f s after the first part's; read at %.3f s)",
@@ -651,7 +664,7 @@ static void chunk(void) {
     VkCommandBuffer next = g_slot[k].x[g_nx++];
     // The part's bottom and the next part's top timestamps (the slot's queries were reset at the submission's start, in its first part)
     uint32_t part = g_slot_parts[k]; int ts = g_slot_ts[k] && part < NCHUNK + 1;
-    part_arg pe = {g_cb, ts ? k * QPS + 2 * (part - 1) + 1 : UINT32_MAX, gate_take()}, pb = {next, ts ? k * QPS + 2 * part : UINT32_MAX, 0};
+    part_arg pe = {g_cb, ts ? k * QPS + 2 * (part - 1) + 1 : UINT32_MAX, k, gate_take()}, pb = {next, ts ? k * QPS + 2 * part : UINT32_MAX, k, 0};
     if (ts) g_slot_parts[k] = part + 1;
     if (VKA_ENV("DM_VK_PARTLOG", 0)) { char zb[400]; vka_rp_zstats(zb, sizeof zb);
         VLOG("part %u of the submission of frame %llu ended at %.3f s: %llu draws%s", part, (unsigned long long)g_frame, now_ns() / 1e9, (unsigned long long)(g_stat_draws - g_chunk_d0), zb); }
@@ -665,7 +678,7 @@ static void chunk(void) {
     vka_qtrace(QT_PART, S.serial, g_cur_fence, 0, part, 0, 0, 0, NULL);
     g_cb = next; vka_gbar_cb(g_cb);
     vka_draw_cb_switch(g_cb); vka_gp_part(g_cb);
-    g_chunk_d0 = g_stat_draws; g_n_chunks++;
+    g_chunk_d0 = g_stat_draws; g_next_split_probe = 0; g_n_chunks++;
 }
 // PEANUTS: DM_VK_CHUNK_PASS's default, on its own line to change after a wider comparison: 150 since 2026-11-21 (was 600), measured only on Breath of the Wild with
 // Turnip (see DM_VK_CHUNK above). Each in-pass split ends the pass and opens it again with loadOp LOAD, a store and a load of its targets on a tiler, in every game
@@ -687,9 +700,17 @@ static inline void chunk_check(void) {
     uint64_t in = g_stat_draws - g_chunk_d0;
     if (g_chunk_draws > 0 && in >= (uint64_t)g_chunk_draws && vka_rp_split_ok(&S.rt, S.has_rt)) { vka_rp_end(); chunk(); return; }
     int cp = VKA_ENV("DM_VK_CHUNK_PASS", VKA_CHUNK_PASS_DEFAULT);   // PEANUTS: the default above
-    if (cp > 0 && in >= (uint64_t)cp && vka_rp_open_for(&S.rt, S.has_rt)) {
+    if (cp > 0 && in >= (uint64_t)cp && g_stat_draws >= g_next_split_probe && vka_rp_open_for(&S.rt, S.has_rt)) {
         uint32_t w = 0, h = 0; int dep = vka_rp_depth(&w, &h);
         if ((uint64_t)w * h >= (16ull << 20)) return;   // a 6400x6400 ink map costs ~400 MB to store and load on a tiler: never split it mid-pass for chunking
+        // When two submitted parts are still outstanding, keep the attachments open and check again after another batch.
+        // Natural pass boundaries may submit in the meantime, and commands still waiting for the encoder do not count.
+        unsigned k = (g_slot_i - 1) % NSLOT;
+        unsigned submitted = atomic_load_explicit(&g_parts_submitted[k], memory_order_relaxed);
+        if (g_part_probe && g_slot_ts[k] && submitted >= g_part_seen + 2) {
+            parts_peek(k);
+            if (submitted >= g_part_seen + 2) { g_next_split_probe = g_stat_draws + (uint64_t)cp; return; }
+        }
         if (VKA_ENV("DM_VK_PARTLOG", 0)) VLOG("part split inside a pass of %ux%u%s", w, h, dep ? " with depth" : "");
         vka_rp_end(); chunk();
     }
