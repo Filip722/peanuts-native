@@ -25,7 +25,7 @@ for k, v in _SAVED.items():
 SAME = {'vfs3': ['VFS3'], 'arh': [], 'nlg': ['NLG_DICT'], 'idrk': ['IDRK', 'PDRK'], 'trinity': ['ONEPACK'], 'pdat': ['PDAT'], 'zip': ['ZIP', 'VZIP'],
         'pkz': ['PKZL'], 'cra': ['CRA'], 'cpk': ['CPK'], 'mvgl': ['MVGL'], 'kpka': ['KPKA'], 'smash_arc': ['SMASH_ARC'], 'drp': ['DRP'], 'bnd2': ['BND2'],
         'iga': ['IGA'], 'kt': ['SPKG'], 'ue3': ['UE3_TAG'], 'rfrm': ['RFRM'], 'mtarc': ['MTARC'], 'bea': ['SCNE'], 'gfpak': ['GFPAK'], 'fzlc': ['FZLC'], 'rdhs': ['RDHS']}
-TAGS = {'zip': 'ZIP', 'ue_legacy': 'UE_LEGACY', 'ue_io': 'UE_IO', 'frostbite': 'FB_CAS', 'd3cpk': 'D3CPK', 'ttdat': 'TTDAT', 'mvgl': 'MVGL'}
+TAGS = {'zip': 'ZIP', 'ue_legacy': 'UE_LEGACY', 'ue_io': 'UE_IO', 'frostbite': 'FB_CAS', 'casc': 'CASC', 'd3cpk': 'D3CPK', 'ttdat': 'TTDAT', 'mvgl': 'MVGL'}
 
 
 def overlap(a, b):
