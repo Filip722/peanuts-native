@@ -103,6 +103,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Donkey Kong Country Returns HD](01009D901BC56000/README.md) | `01009D901BC56000` | 1.1.0 | 18.3.5 | Unity 6000.0.28f1 IL2CPP | NVN |
 | [Donkey Kong Country: Tropical Freeze](0100C1F0051B6000/README.md) | `0100C1F0051B6000` | 1.0.2 | 4.4.0 | Retro Studios' engine | NVN |
 | [Double Dragon Revive](01006AE02236C000/README.md) | `01006AE02236C000` | 1.0.0, N1.10 | 18.3.1 | Unreal Engine 5.4.3 | NVN <!-- PEANUTS: host bring-up; Android gameplay unverified --> |
+| [Doraemon Story of Seasons - Friends of the Great Kingdom](01009B50139A8000/README.md) | `01009B50139A8000` | 1.3.0 | 13.3.5 | Unity 2020.3.33f1 IL2CPP | NVN |
 | [DRAGON BALL FIGHTERZ](0100A250097F0000/README.md) | `0100A250097F0000` | 1.0.0 (base) | 4 | Unreal Engine 4.18 (RED) | NVN <!-- PEANUTS: Android bring-up --> |
 | [DRAGON BALL Z: KAKAROT + A NEW POWER AWAKENS SET](010051C0134F8000/README.md) | `010051C0134F8000` | 1.70 | 9.3.1 | Unreal Engine 4 | NVN <!-- PEANUTS: Android bring-up --> |
 | [DRAGON QUEST I & II HD-2D Remake](0100D7C01F254000/README.md) | `0100D7C01F254000` | 1.0.2 | 18.3.2 | Unreal Engine 4.27.2 | NVN |
