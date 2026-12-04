@@ -379,6 +379,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Fix:** `shader_split.py` `needle_shaders` uses the container's big-endian whole length at +8, then the little-endian NVN section descriptors: 0x90 bytes immediately before each control section, with control offset, code offset, code length and control length at +0x30. Both regions must fit within that container, and the control/code headers and lengths must agree. Graphics stages come from SPH; headerless compute stages from the control's thread-group dimensions. Each program is paired with the single-stage cover, since its draw-time partner is not recorded by this wrapper. Synthetic fixtures check embedded variants, compute, length mismatches and container boundaries.
 - **Found on:** [Persona 5 Royal](../../dm/games/01005CA01580E000/README.md#shaders), with 0x850-byte control sections. The game note records counts and runtime coverage.
 
+### Needle shaders in PACx405 archives
+
+- **Symptom:** Shadow Generations' shader split misses the programs in its Needle archive, leaving the renderer without their draw pipelines.
+- **Cause:** The PACx403 reader recognizes the older envelope only. PACx405 uses the same chunk table with a different signature on its unpacked root.
+- **Fix:** Accept the PACx405 envelope and its own root signature without relaxing the PACx403 check. Both use the same validated chunk lengths and shader reader.
+- **Found on:** Shadow Generations 1.10, based on the [NxNative reader](https://github.com/seedds/nxnative/commit/a7fc643400ffa60ada26dc0f2f11d12edf3016fd).
+
 ### Shaders in a zlib stream in main (YEBIS .tfxo)
 
 - **Symptom:** shaders the game draws are missing from the map (`DM_NVN_SHDUMP`), in no RomFS file and no module, stored or LZ4, and not compiled at run time.
