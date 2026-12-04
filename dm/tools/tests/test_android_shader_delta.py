@@ -45,9 +45,28 @@ def bind(n): return struct.pack('<BBHBBHhHBBhHHI', 1, 6, 4 * 64 + n, 0, 0, 1, n,
 def borrowed(*names):
     """Functions of dmsh_build.py by name (vk_android_build.py takes them the same way: borrow)"""
     src = (REPO / 'dm/gfx/tools/dmsh_build.py').read_text()
-    ns: dict[str, Any] = {'os': os, 'collections': collections}   # PEANUTS(upstream-candidate): extracted functions join these modules.
+    ns: dict[str, Any] = {'os': os, 'collections': collections, 'struct': struct, 'sys': sys}   # PEANUTS(upstream-candidate): extracted functions join these modules.
     exec(compile(ast.Module(body=[n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name in names], type_ignores=[]), 'dmsh_build.py', 'exec'), ns)
     return [ns[n] for n in names]
+
+
+class VertexAB(unittest.TestCase):
+    def test_keeps_vertex_a_constants_before_aligned_vertex_b(self):
+        (vertex_ab,) = borrowed('vertex_ab')
+        code, control = bytearray(0x300), bytearray(0x880)
+        struct.pack_into('<I', code, 0, 0x12345678)
+        struct.pack_into('<I', code, 0x30, 1)
+        struct.pack_into('<I', code, 0x230, 1 | (1 << 10))
+        code[0x100:0x104] = b'abcd'
+        struct.pack_into('<2I', control, 0x700, 0x100, 0x300)
+        struct.pack_into('<6I', control, 0x748, 0x30, 0x70, 0, 0x230, 0x70, 0)
+        joined, constants = vertex_ab('example', bytes(code), bytes(control))
+        self.assertEqual(len(joined), 0xc0)
+        self.assertEqual(constants, b'abcd' + bytes(0xfc))
+
+        code[-1] = 1  # not alignment padding: the recognized layout has no VertexB constants
+        with self.assertRaisesRegex(SystemExit, 'without a VertexB part in the expected place'):
+            vertex_ab('example', bytes(code), bytes(control))
 
 
 def profile_keys(prof):
