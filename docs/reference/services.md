@@ -1210,6 +1210,12 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Fix:** `SetGraphicsFrameLengthMode` is hooked and logs the mode once per change; both `oe` paths reach it. The host paces by the window's present interval (`hle_oe.c`).
 - **Found on:** Hyrule Warriors: Age of Imprisonment (upstream nxnative, d70ee900; its profile is not on this branch): 60 / its present interval at boot.
 
+### Offline SSL finalization stops when the count is empty
+
+- **Symptom:** Sonic X Shadow Generations 1.01 goes black before the title screen, with audio still playing. The main thread stays in the `nn::ssl::Finalize` loop at `main+0x1272fd0`.
+- **Cause:** Its cleanup loop calls Finalize until the result is nonzero. The offline stub always returned success, even with no SSL initialization reference. The SDK counts references across the C and C++ interfaces and returns `0xca7b` when none remain.
+- **Fix:** `hle_net.c` counts those references without creating a network connection. First initialization succeeds, repeat initialization counts another reference and returns `0x1927b`, and Finalize stops succeeding once the count is empty. Socket and handshake behavior are unchanged.
+
 ### Eventfds served offline
 
 - **Symptom:** gRPC in Nintendo's online library (NPLN) aborts at startup (`main+0x21f0c7c`) because its poll engine's initializer (`main+0x21f1280`) finds no wakeup fd while socket calls fail offline.
