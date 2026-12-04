@@ -102,6 +102,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Donkey Kong Bananza](040074A01BF12000/README.md) | `040074A01BF12000` | v458752 (Switch 2) | 20.5.19 (Ounce) | Nintendo EPD (sead / agl / gsys) | NVN2 |
 | [Donkey Kong Country Returns HD](01009D901BC56000/README.md) | `01009D901BC56000` | 1.1.0 | 18.3.5 | Unity 6000.0.28f1 IL2CPP | NVN |
 | [Donkey Kong Country: Tropical Freeze](0100C1F0051B6000/README.md) | `0100C1F0051B6000` | 1.0.2 | 4.4.0 | Retro Studios' engine | NVN |
+| [Doraemon Story of Seasons](010073700E412000/README.md) | `010073700E412000` | 1.1.0 | 5.5.0 | Unity 2017.4.10f1 IL2CPP | NVN |
 | [Double Dragon Revive](01006AE02236C000/README.md) | `01006AE02236C000` | 1.0.0, N1.10 | 18.3.1 | Unreal Engine 5.4.3 | NVN <!-- PEANUTS: host bring-up; Android gameplay unverified --> |
 | [DRAGON BALL FIGHTERZ](0100A250097F0000/README.md) | `0100A250097F0000` | 1.0.0 (base) | 4 | Unreal Engine 4.18 (RED) | NVN <!-- PEANUTS: Android bring-up --> |
 | [DRAGON BALL Z: KAKAROT + A NEW POWER AWAKENS SET](010051C0134F8000/README.md) | `010051C0134F8000` | 1.70 | 9.3.1 | Unreal Engine 4 | NVN <!-- PEANUTS: Android bring-up --> |
