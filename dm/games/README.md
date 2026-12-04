@@ -115,6 +115,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [Dead Cells](0100646009FBE000/README.md) | `0100646009FBE000` | 1.25.0 | 13.3.5 | Heaps / HashLink (HL/C) | NVN |
 | [DEAD OR ALIVE Xtreme 3 Scarlet](01009CC00C97C000/README.md) | `01009CC00C97C000` | 1.0.6 | 6.4.2 | Koei Tecmo's KTGL | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [Demon Slayer -Kimetsu no Yaiba- The Hinokami Chronicles 2](0100AD80208A8000/README.md) | `0100AD80208A8000` | 1.80 | 16.2.3 | Unreal Engine 5.3.2 | NVN <!-- PEANUTS: Peanuts-only profile --> |
+| [Diablo II: Resurrected](0100726014352000/README.md) | `0100726014352000` | 1.0.34.0 | 11.4.3 | Blizzard D2R, FMOD | NVN | Legacy graphics |
 | [Disco Elysium - The Final Cut](01006C5015E84000/README.md) | `01006C5015E84000` | update v851968 | 11 | Unity 2020.3.12f1 IL2CPP | NVN |
 | [Dreadout 2](010032B01C6F2000/README.md) | `010032B01C6F2000` | 0.7 | 15.3.2 | Unreal Engine 4 (NVN) | NVN → Vulkan |
 | [Diablo III: Eternal Collection](01001B300B9BE000/README.md) | `01001B300B9BE000` | 2.7.7.92380 | 8.2.0 | Blizzard's engine, FMOD | NVN |
