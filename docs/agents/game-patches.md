@@ -79,6 +79,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Fire Emblem Engage](#fire-emblem-engage) | 1 | 0 | 0 | 0 | 0 | `build` → `engine` |
 | [Fire Emblem: Three Houses](#fire-emblem-three-houses) | 7 | 0 | 0 | 0 | 0 | `build` → `game` |
 | [Hyrule Warriors: Age of Calamity](#hyrule-warriors-age-of-calamity) | 0 | 0 | 6 | 0 | 0 | `build` → `game` |
+| [Katamari Damacy REROLL](#katamari-damacy-reroll) | 0 | 0 | 0 | 0 | 0 | `game` |
 | [Luigi's Mansion 3](#luigis-mansion-3) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Mario Kart 8 Deluxe](#mario-kart-8-deluxe) | 318 | 231 | 0 | 0 | 0 | `build` → `game` |
 | [Metroid Dread](#metroid-dread) | 0 | 0 | 1 | 0 | 0 | `build` → unreviewed |
@@ -363,6 +364,13 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
   - frame step `+0xf87894`: interface frame counter: the update's 1/60 s frames, not 2 a call (state +0x40 the fraction)
   - frame step `+0x166dab4`: KIDS frame task: fps and the frame-rate block's ints = the cap, vsyncs per update marked; the block's float fps and the device frame rate follow the last update's measured vsyncs; the mud scripts step this update when a new 1/30 s tick began (state page target fps; 0 = the game's 30)
   - frame step `+0x166dc60`: KIDS frame task: the frame-rate object's steps × its fps × the vsyncs the update took (measured, at most 2) / 60 (state page target fps; 0 = as the game sets them)
+
+### Katamari Damacy REROLL
+
+[Katamari Damacy REROLL](../../dm/games/0100D7000C2C6000/README.md), `0100D7000C2C6000`, [patches.tsv](../../dm/games/0100D7000C2C6000/patches.tsv).
+
+- **`game`**, race, at goal, checked: the shared finder matches all 94 offsets and replacement words in the Katamari Damacy 1.2 main: ThreadedStreamBuffer rule check: 94 loads. The shared rewriter applies the load-acquires; this profile checks the count measured for its own main
+
 
 ### Luigi's Mansion 3
 
@@ -1276,7 +1284,7 @@ Each profile row that sets a host switch for its game, and each patch of a profi
 | [TRIANGLE STRATEGY](../../dm/games/0100CC80140F8000/README.md) | `pso_async=off` | choice | Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame | Background pipelines trade first-run stalls for draws skipped while their pipelines are made (vka_draw.c g_skip_warm); this game keeps what such draws would have made, so with them on its first run draws wrong until the pipeline cache is warm: the opening map drawn white; the player may still turn them on | — |
 | [Luigi's Mansion 3](../../dm/games/0100DCA0064A6000/README.md) | `DM_LM3_FIXED_RES` | choice | option_patch words that pin the game's render scale and its docked cap to 1.0 (theboy181's Disable Dynamic Resolution, and the live scale pinned, #398) | a player choice since 0.1.11 (a steady full size for more GPU time): the profile no longer turns it on for every player. Image families (DM_VK_IMG_FAMILY) cover the memory growth, the late view-format remake (DM_VK_VIEW_RELIST) the unbound 3D texture at dynamic resolution, and a lift and room change showed no doubled picture (owner check 2026-12-08) | — |
 
-### Profile code: 21 enhance, 2 repair
+### Profile code: 22 enhance, 2 repair
 
 | Game | Patch | Class | Why | Retired by |
 |---|---|---|---|---|
@@ -1301,6 +1309,7 @@ Each profile row that sets a host switch for its game, and each patch of a profi
 | [Batman: Arkham Knight](../../dm/games/0100ACD0163D0000/README.md) | UE3's GMalloc setup skipped, the host allocator in (hle_uemalloc.c) | repair | UE3's allocator reserves 37 GB of pools the host cannot give | rewriter: UE3's allocator found by its GMalloc setup, as Unreal 4/5's is found by name, or host: guest regions of the Switch's sizes, reserved without commit where the device's address space holds them, so the allocator's reservation needs no cut; where it cannot (the iPhone's guest block), the rewriter's allocator rule for the engine instead of a build's offsets |
 | [NieR:Automata The End of YoRHa Edition (0100B8E016F76000)](../../dm/games/0100B8E016F76000/README.md) | 60 fps intervals and dynamic-resolution constants | enhance | 60 fps and its dynamic-resolution floor: the console runs it at 30 | — |
 | [FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition](../../dm/games/0100CE4010AAC000/README.md) | ThreadedStreamBuffer rule check: 8 loads | enhance | a check, not a fix and no repair: the rewriter's Unity 2018 ThreadedStreamBuffer rule makes the load-acquires for every Unity 2018 module (patch_nso.py unity_tsb_sites), and the profile's `rule unity_tsb <count>` row only makes a rewrite where it changes fewer loads than the cut rows it listed until 2026-12-07 a [RED] line (8 in main 1.0.3, as in 1.0.0) | — |
+| [Katamari Damacy REROLL](../../dm/games/0100D7000C2C6000/README.md) | ThreadedStreamBuffer rule check: 94 loads | enhance | a check, not a fix and no repair: the rewriter's Unity 2018 ThreadedStreamBuffer rule makes the load-acquires for every Unity 2018 module (patch_nso.py unity_tsb_sites), and the profile's `rule unity_tsb <count>` row only makes a rewrite where it changes fewer loads than the cut rows it listed until 2026-12-07 a [RED] line (94 in main 1.2) | — |
 | [Paper Mario: The Thousand-Year Door](../../dm/games/0100ECD018EBE000/README.md) | frame step floor 2 → 1 vsync, and its frame step | enhance | 60 fps: the console runs it at 30 | — |
 | [The Legend of Zelda: Tears of the Kingdom](../../dm/games/0100F2C0115B6000/README.md) | 60 fps frame step and render scale | enhance | 60 fps and a render scale choice | — |
 
