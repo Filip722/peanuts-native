@@ -53,6 +53,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Found on:** [Diablo III: Eternal Collection](../../dm/games/01001B300B9BE000/README.md) 2.7.7: 1,324 shaders (562 vertex, 762 pixel) from 16 GB in 26 s, against none before; every program the game asked for up to its menus is among them.
 - **Check:** `dm/tools/tests/test_split_d3cpk.py`: shaders in streams among stored data with a false zlib header, any cut of the byte ranges giving the same keys, a control section whose code area is cut short named, a record whose decoded length is wrong not taken.
 
+### Blizzard CASC archives with SHAD records
+
+- **Symptom:** A shader split finds only a few records in main even though the game draws many more on the title screen.
+- **Cause:** Blizzard's CASC storage puts files in numbered `data/*.data` archives. `build_key.txt` chooses the current manifest, whose entries store the byte range and compression of each member. The NVN shader members contain single-stage BTCD records in SHAD containers.
+- **Fix:** `casc.py` opens the selected manifest and decodes each member. The splitter keeps the archive as the source for targeted scans, recognizes the matching main records by code references, and builds a pixel input cover for stages the game binds at draw time.
+- **Found on:** Diablo II: Resurrected 1.0.34.0. Full and targeted scans found 6,931 keys, 6,922 from CASC and nine from main.
+
 ### A file no reader reads
 
 - **Symptom:** the shader split stops on one archive with a Python traceback (an `IndexError` or `struct.error` naming no file), or a reader's `[RED]` line about a format it does not know, and nothing is written; the NSP script loses the build at the split.
