@@ -42,7 +42,7 @@ __attribute__((visibility("default"))) void nxhost_picture_place(float x, float 
 // w 0 empties the slot. Taken from the next present. 1 = the present takes it, 0 = it does not (DM_VK_OVERLAY=0, or its image or pipeline failed): the launcher shows it
 __attribute__((visibility("default"))) int nxhost_overlay_set(int slot, const void *px, int w, int h, int stride);
 // Update rows [first, last) from the same bitmap. A change in dimensions takes the full bitmap.
-int nxhost_overlay_set_rows(int slot, const void *px, int w, int h, int stride, int first, int last);
+__attribute__((visibility("default"))) int nxhost_overlay_set_rows(int slot, const void *px, int w, int h, int stride, int first, int last);
 // 1 = the present has drawn the overlay (the launcher hides its own views), 0 = not yet, -1 = it does not (the launcher's views show it)
 __attribute__((visibility("default"))) int nxhost_overlay_state(void);
 // The readiness check (vka_readiness.c): what the Vulkan device and driver report, as "key=value" lines in buf (n bytes, at least 64), on the driver the replay would load
