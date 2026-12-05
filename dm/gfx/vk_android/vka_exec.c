@@ -700,16 +700,25 @@ static inline void chunk_check(void) {
     uint64_t in = g_stat_draws - g_chunk_d0;
     if (g_chunk_draws > 0 && in >= (uint64_t)g_chunk_draws && vka_rp_split_ok(&S.rt, S.has_rt)) { vka_rp_end(); chunk(); return; }
     int cp = VKA_ENV("DM_VK_CHUNK_PASS", VKA_CHUNK_PASS_DEFAULT);   // PEANUTS: the default above
-    if (cp > 0 && in >= (uint64_t)cp && g_stat_draws >= g_next_split_probe && vka_rp_open_for(&S.rt, S.has_rt)) {
+    if (cp > 0 && in >= (uint64_t)cp) {
+        int defer = VKA_ENV("DM_VK_CHUNK_PASS_DEFER", 1);
+        if ((defer && g_stat_draws < g_next_split_probe) || !vka_rp_open_for(&S.rt, S.has_rt)) return;
         uint32_t w = 0, h = 0; int dep = vka_rp_depth(&w, &h);
         if ((uint64_t)w * h >= (16ull << 20)) return;   // a 6400x6400 ink map costs ~400 MB to store and load on a tiler: never split it mid-pass for chunking
-        // When two submitted parts are still outstanding, keep the attachments open and check again after another batch.
-        // Natural pass boundaries may submit in the meantime, and commands still waiting for the encoder do not count.
+        // Two accepted parts can keep the GPU busy with one running and one queued.
+        // One alone can finish before the next batch is recorded, so split in that case.
+        // Work still waiting for the encoder does not count, and natural boundaries can still submit.
         unsigned k = (g_slot_i - 1) % NSLOT;
-        unsigned submitted = atomic_load_explicit(&g_parts_submitted[k], memory_order_relaxed);
-        if (g_part_probe && g_slot_ts[k] && submitted >= g_part_seen + 2) {
-            parts_peek(k);
-            if (submitted >= g_part_seen + 2) { g_next_split_probe = g_stat_draws + (uint64_t)cp; return; }
+        if (defer && g_part_probe && g_slot_ts[k]) {
+            unsigned submitted = atomic_load_explicit(&g_parts_submitted[k], memory_order_relaxed);
+            if (submitted >= g_part_seen + 2) {
+                parts_peek(k);
+                if (submitted >= g_part_seen + 2) {
+                    if (VKA_ENV("DM_VK_PARTLOG", 0)) VLOG("part split deferred: %u accepted parts unfinished", submitted - g_part_seen);
+                    g_next_split_probe = g_stat_draws + (uint64_t)cp;
+                    return;
+                }
+            }
         }
         if (VKA_ENV("DM_VK_PARTLOG", 0)) VLOG("part split inside a pass of %ux%u%s", w, h, dep ? " with depth" : "");
         vka_rp_end(); chunk();
