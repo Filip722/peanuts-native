@@ -44,6 +44,15 @@ class Hooks(unittest.TestCase):
         close = method(self.src, 'private void closeAdvanced(')
         self.assertLess(close.index('build();'), close.index('PagePlace.uncover(pageScroll())'), 'and put back once the page is built again')
 
+    def test_back_from_game_returns_to_library_place(self):
+        game = method(self.src, 'void gameSettings(Game g)')
+        self.assertLess(game.index('if (onHome() && gameBox != null) libraryPlace = dev.peanuts.ui.PagePlace.of(pageScroll())'),
+                        game.index('build();'), 'opening the game captures the library, not the new page')
+        page = method(self.src, 'private void page(boolean settings)')
+        self.assertLess(page.index('!settings && settingsGame != null'), page.index('settingsGame = null;'))
+        self.assertLess(page.index('build();'), page.index('libraryPlace.restore(pageScroll())'))
+        self.assertLess(page.index('libraryPlace.restore(pageScroll())'), page.index('libraryPlace = null;'))
+
     def test_rotation_keeps_every_page(self):
         conf = method(self.src, 'public void onConfigurationChanged(')
         self.assertLess(conf.index('PagePlace.of(pageScroll())'), conf.index('build();'))
@@ -57,7 +66,7 @@ class Hooks(unittest.TestCase):
         self.assertLess(create.index('build();'), create.index('PagePlace.restore(saved, pageScroll())'))
 
     def test_hooks_marked(self):
-        lines = [l for l in self.src.splitlines() if 'PagePlace' in l or 'place.restore(' in l]
+        lines = [l for l in self.src.splitlines() if ('PagePlace' in l or 'place.restore(' in l) and 'libraryPlace' not in l]
         self.assertEqual(len(lines), 6, lines)
         for l in lines:
             self.assertIn('// PEANUTS', l, l)
