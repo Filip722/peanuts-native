@@ -533,10 +533,10 @@ static int file_same(const char *x, const struct stat *sx, const char *y) {
     if (sx->st_size != sy.st_size || (sx->st_mode & 07777) != (sy.st_mode & 07777) || !xattrs_same(x, y)) return 0;
     return content_same(x, y);
 }
-static int copy_entry(const char *from, const struct stat *st, const char *to) {
+static int copy_entry(const char *from, const struct stat *st, const char *to, int times) {
     if (S_ISDIR(st->st_mode)) return plat_clone_tree(from, to);
     if (S_ISLNK(st->st_mode)) { char l[4096]; ssize_t k = readlink(from, l, sizeof l - 1); if (k < 0) return -1; l[k] = 0; return symlink(l, to); }
-    if (copy_file(from, to, st, 0)) return -1;
+    if (copy_file(from, to, st, times)) return -1;
     copy_xattrs(from, to); return 0;
 }
 typedef struct { char *p; size_t n, cap; } keep_buf;
@@ -571,14 +571,16 @@ static int clone_changed(const char *from, const char *base, const char *to, con
         snprintf(pf, sizeof pf, "%s/%s", from, rr); snprintf(pb, sizeof pb, "%s/%s", base, rr); snprintf(pt, sizeof pt, "%s/%s", to, rr);
         if (lstat(pf, &st)) { r = -1; break; }
         if (S_ISDIR(st.st_mode)) {
-            if (keep_add(k, rr, 1)) { r = -1; break; }
-            if ((lstat(pb, &sb) || !S_ISDIR(sb.st_mode) || (st.st_mode & 07777) != (sb.st_mode & 07777) || !xattrs_same(pf, pb)) && mkdirs_like(from, to, rr)) { r = -1; break; }   // a folder whose mode or guest name changed goes too: stage 2 gives the save's folder those
+            if (k && keep_add(k, rr, 1)) { r = -1; break; }
+            if ((!k || lstat(pb, &sb) || !S_ISDIR(sb.st_mode) || (st.st_mode & 07777) != (sb.st_mode & 07777) || !xattrs_same(pf, pb)) && mkdirs_like(from, to, rr)) { r = -1; break; }   // a folder whose mode or guest name changed goes too: stage 2 gives the save's folder those
             r = clone_changed(from, base, to, rr, k);
         } else {
-            if (keep_add(k, rr, 0)) { r = -1; break; }
-            if (file_same(pf, &st, pb)) continue;
+            if (k && keep_add(k, rr, 0)) { r = -1; break; }
+            int same = file_same(pf, &st, pb);
+            if (k && same) continue;
+            if (same && !lstat(pb, &sb)) st.st_mtim = sb.st_mtim;
             if (*rel && mkdirs_like(from, to, rel)) { r = -1; break; }
-            r = copy_entry(pf, &st, pt);
+            r = copy_entry(pf, &st, pt, same);
         }
     }
     int er = errno; closedir(d); errno = er; return r;
@@ -592,21 +594,24 @@ static int fs_case_insensitive(const char *dir) {
     close(fd);
     int r = !lstat(q, &st); unlink(p); return r;
 }
-int plat_clone_changed(const char *from, const char *base, const char *to) {
-    struct stat st, sb; char m[4200];
-    snprintf(m, sizeof m, "%s/.dm-keep", from);
-    if (lstat(base, &sb) || !S_ISDIR(sb.st_mode) || !lstat(m, &st)) return plat_clone_tree(from, to);
-    if (lstat(from, &st) || mkdir(to, st.st_mode & 07777)) return -1;
-    if (fs_case_insensitive(to)) { if (rmdir(to)) return -1; return plat_clone_tree(from, to); }   // PEANUTS: a name differing only in case would match the old copy's file, be kept, and stage 1 would delete it
+// A full copy still gives changed files the copy's modification time. Only unchanged files keep their old time.
+static int clone_save_tree(const char *from, const char *base, const char *to, int full) {
     keep_buf k = {0};
-    int r = clone_changed(from, base, to, "", &k);
-    if (!r) {
-        snprintf(m, sizeof m, "%s/.dm-keep", to);
+    int r = clone_changed(from, base, to, "", full ? NULL : &k);
+    if (!r && !full) {
+        char m[4200]; snprintf(m, sizeof m, "%s/.dm-keep", to);
         int fd = open(m, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
         if (fd < 0) r = -1;
         else { for (size_t o = 0; !r && o < k.n;) { ssize_t w = write(fd, k.p + o, k.n - o); if (w < 0) { if (errno != EINTR) r = -1; } else o += (size_t)w; } int e = errno; if (close(fd)) r = -1; errno = e; }
     }
     int e = errno; free(k.p); errno = e; return r;
+}
+int plat_clone_changed(const char *from, const char *base, const char *to) {
+    struct stat st, sb; char m[4200];
+    snprintf(m, sizeof m, "%s/.dm-keep", from);
+    if (lstat(base, &sb) || !S_ISDIR(sb.st_mode) || !lstat(m, &st)) return plat_clone_tree(from, to);
+    if (lstat(from, &st) || mkdir(to, st.st_mode & 07777)) return -1;
+    return clone_save_tree(from, base, to, fs_case_insensitive(to));
 }
 static int update_tree(const char *from, const char *to) {
     DIR *d = opendir(to); if (!d) return -1;
@@ -626,7 +631,7 @@ static int update_tree(const char *from, const char *to) {
         snprintf(pf, sizeof pf, "%s/%s", from, e->d_name); snprintf(pt, sizeof pt, "%s/%s", to, e->d_name);
         if (lstat(pf, &sf)) { r = -1; break; }
         if (S_ISDIR(sf.st_mode)) r = lstat(pt, &st) ? plat_clone_tree(pf, pt) : (chmod(pt, sf.st_mode & 07777), update_tree(pf, pt));
-        else if (!file_same(pf, &sf, pt)) r = (unlink(pt) && errno != ENOENT) ? -1 : copy_entry(pf, &sf, pt);
+        else if (!file_same(pf, &sf, pt)) r = (unlink(pt) && errno != ENOENT) ? -1 : copy_entry(pf, &sf, pt, 0);
     }
     int er = errno; closedir(d); errno = er; return r;
 }
@@ -711,8 +716,16 @@ static int swap_stage2(const char *a, const char *b, int top) {   // move a's fi
             else if (mkdir(pb, sa.st_mode & 07777) && errno != EEXIST) r = -1;
             else { chmod(pb, sa.st_mode & 07777); swap_dir_meta(pa, pb); if (!(r = swap_stage2(pa, pb, 0))) rmdir(pa); }   // PEANUTS: the folder's mode and guest name (xattrs) too
         }
-        else if (!lstat(pb, &sb) && S_ISDIR(sb.st_mode) && swap_rm_tree(pb)) r = -1;   // PEANUTS: a file over a file is one atomic rename (a folder watcher never sees it missing)
-        else r = rename(pa, pb);
+        else {
+            int replaced = !lstat(pb, &sb);
+            if (replaced && S_ISDIR(sb.st_mode) && swap_rm_tree(pb)) r = -1;
+            else if (!(r = rename(pa, pb)) && replaced && S_ISREG(sa.st_mode)
+                     && (sa.st_mtim.tv_sec != sb.st_mtim.tv_sec || sa.st_mtim.tv_nsec != sb.st_mtim.tv_nsec)) {
+                // On shared storage the first open after rename can restore the old name's cached time. Set the time on the final path.
+                struct timespec t[2] = {{0, UTIME_OMIT}, sa.st_mtim};
+                if (utimensat(AT_FDCWD, pb, t, AT_SYMLINK_NOFOLLOW)) LOG("[RED] save swap: could not refresh the published file time (errno=%d)", errno);
+            }
+        }
     }
     int er = errno; closedir(d); errno = er; return r;
 }

@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import os
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
@@ -325,9 +326,11 @@ DELTA_HARNESS = """#ifdef __APPLE__
 #define LOG(...) (printf(__VA_ARGS__), printf("\\n"))
 %s
 int main(int argc, char **argv) {
-    if (argc == 4 && !strcmp(argv[1], "commit")) {   // as hle_fs.c commits: the changes of argv[2] (.work) since argv[3] (the save) into <save>.new, then the journal
+    if (argc == 4 && (!strcmp(argv[1], "commit") || !strcmp(argv[1], "commit-full"))) {   // as hle_fs.c commits: the changes of argv[2] (.work) since argv[3] (the save) into <save>.new, then the journal
         char neu[4200]; snprintf(neu, sizeof neu, "%%s.new", argv[3]);
-        if (plat_clone_changed(argv[2], argv[3], neu)) return 1;
+        if (!strcmp(argv[1], "commit-full")) {
+            if (mkdir(neu, 0700) || clone_save_tree(argv[2], argv[3], neu, 1)) return 1;
+        } else if (plat_clone_changed(argv[2], argv[3], neu)) return 1;
         int r = plat_rename_swap(neu, argv[3]); if (!r) swap_rm_tree(neu); return r == -2 ? 2 : r ? 1 : 0;
     }
     if (argc == 4 && !strcmp(argv[1], "update")) return plat_update_tree(argv[2], argv[3]) ? 1 : 0;
@@ -443,6 +446,19 @@ class HostDelta(unittest.TestCase):
 # PEANUTS end
 
     # PEANUTS begin
+    def test_full_commit_updates_only_changed_file_times(self):
+        s, w = self.save_and_work()
+        (w / 'slot0.bin').write_text('new')
+        old = 1_577_836_800
+        for f in (s / 'slot0.bin', w / 'slot0.bin', s / 'sub/x.bin', w / 'sub/x.bin'):
+            os.utime(f, (old, old))
+        os.utime(w / 'sub/x.bin', (old + 60, old + 60))
+        r = self.run_delta('commit-full', w, s)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual((s / 'slot0.bin').read_text(), 'new')
+        self.assertGreater((s / 'slot0.bin').stat().st_mtime, old)
+        self.assertEqual((s / 'sub/x.bin').stat().st_mtime, old)
+
     def test_case_folding_volume_gets_a_full_copy(self):
         """plat_android.c fs_case_insensitive decides whether the delta copy may run: on a volume that folds case, "SAVE.DAT" matches an old "save.dat", is listed as kept and
         stage 1 then deletes it, so plat_clone_changed makes a full copy there. A case-folding volume is simulated by lower-casing the last name of every path lstat sees"""
