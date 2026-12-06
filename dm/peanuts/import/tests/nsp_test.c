@@ -39,6 +39,10 @@ void dm_mod_save_commit_extra(const char *name, const char *work_dir) { (void)na
 int dm_mod_save_hidden(const char *file) { (void)file; return 0; }
 void dm_thread_service_request(void) {}
 void dm_thread_save_request(void) {}   // PEANUTS
+static Result sdk_cache_max(int *index, int64_t *size) { *index = 7; *size = 4096; return RES_OK; }
+void *guest_sym(const char *name) {
+    return !strcmp(name, "_ZN2nn2fs18GetCacheStorageMaxEPiPl") ? sdk_cache_max : NULL;
+}
 uint64_t plat_clock_ns(clockid_t c) { struct timespec t; clock_gettime(c, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 int plat_mem_region(uint64_t addr, uint64_t *start, uint64_t *size, int *prot) { (void)addr; (void)start; (void)size; (void)prot; return -1; }
 int plat_clone_tree(const char *from, const char *to) { (void)from; (void)to; errno = ENOTSUP; return -1; }
@@ -403,10 +407,29 @@ static void test_stub_base(const FxKeys *k, const FxGame *plain, const char *dir
             "an update that maps ranges of the base, over a base with no RomFS: refused, not as a damaged file, \"%s\"", nximport_last_error()); }
 }
 
+static void cache_max(const char *dir) {
+    int index = -1; int64_t size = -1;
+    unsetenv("DM_CONTROL_NACP");
+    CHECK(h_fs_CacheMax(&index, &size) == RES_OK && index == 7 && size == 4096, "cache limits without control data come from the SDK");
+
+    char path[512]; snprintf(path, sizeof path, "%s/control.nacp", dir);
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    uint8_t fields[10] = {0, 0, 0, 0x10, 0, 0, 0, 0, 2, 0};
+    CHECK(fd >= 0 && pwrite(fd, fields, sizeof fields, 0x3180) == sizeof fields, "write the synthetic cache limits");
+    if (fd >= 0) close(fd);
+    setenv("DM_CONTROL_NACP", path, 1);
+    CHECK(h_fs_CacheMax(&index, &size) == RES_OK && index == 2 && size == (256 << 20), "control data supplies the cache quota and index maximum");
+    CHECK(!truncate(path, 0), "make the control record unreadable");
+    CHECK(h_fs_CacheMax(&index, &size) == RES_OK && index == 7 && size == 4096, "a short control record falls back to the SDK");
+    unsetenv("DM_CONTROL_NACP");
+    unlink(path);
+}
+
 int main(void) {
     const char *td = getenv("TMPDIR"); char dir[500], keys[600], wrong[600], spec[1300], nup[700]; FxKeys k, kw; FxGame plain, comp, card;
     snprintf(dir, sizeof dir, "%s/nsp_test-XXXXXX", td && *td ? td : "/tmp");
     if (!mkdtemp(dir)) { perror(dir); return 2; }
+    cache_max(dir);
     snprintf(keys, sizeof keys, "%s/prod.keys", dir); snprintf(wrong, sizeof wrong, "%s/other.keys", dir);
     fx_keys_make(&k, keys); fx_keys_make(&kw, wrong);
     setenv("DM_NX_KEYS", keys, 1);
