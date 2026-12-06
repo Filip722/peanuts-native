@@ -47,6 +47,7 @@ final class Profile {
     int fpsLimitMax = 60;   // launcher-only opt-in to higher caps; does not change the runtime profile ABI
     int fpsTarget;   // PEANUTS: game.tsv fps_target (build.gradle fpsTargetOf), 0 without one: the host's default target, which a game without a frame limit starts at until the player picks a cap (Prefs.fpsCap)
     boolean thermalCap;   // PEANUTS: game.tsv thermal_cap 1: the launcher passes DM_THERMAL_CAP=1 (rates above 30 hold 30 while the phone is hot; hle_nvn.c thermal_capped)
+    String depthMode = "";   // An explicit depth_mode in game.tsv, for Vulkan shader preparation on a first launch.
     private String threadTuning = "";   // PEANUTS: semicolon-separated model and main Build ID pairs from android_thread_tuning.
     String ueMalloc = "";   // PEANUTS: game.tsv ue_malloc rows (build.gradle ueMallocOf), passed as DM_UE_MALLOC: Unreal's allocator at fixed addresses of a main build (dm/host/ue_malloc_row.h)
     // The Console mode row (ScreenMode) and the firmware-font check (dev.peanuts.ui.FontGate, by reflection), game facts from game.tsv (build.gradle, columns 50-53)
@@ -562,6 +563,7 @@ final class Profile {
             p.fpsLocks = c.length > 54 ? c[54] : "";   // PEANUTS: fps_lock
             p.drsFloors = c.length > 55 ? c[55] : "";   // drs_floor
             p.onlinePlay = c.length > 56 ? c[56] : "";   // online_play (Nextendo)
+            if (c.length > 57 && ("gl".equals(c[57]) || "zero".equals(c[57]))) p.depthMode = c[57];
             out.add(p);
         }
         return Collections.unmodifiableList(out);

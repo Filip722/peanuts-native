@@ -210,6 +210,7 @@ DM_PROBE_LIMIT	developer	Diagnostics			text			both
 DM_PROBE_LIVE	developer	Diagnostics			text			both						
 DM_PROBE_POLL	developer	Diagnostics			text			both						
 DM_PROBE_WATCH	developer	Diagnostics			text			both						
+DM_PROFILE_DEPTH_MODE	internal	Diagnostics			text			both						Depth convention from the game profile
 DM_PROFILE_MANIFEST	developer	Diagnostics			text			both						
 DM_PROFILE_PAIRS	developer	Diagnostics			text			both						
 DM_PROFILE_PATH	developer	Diagnostics			text			both						
