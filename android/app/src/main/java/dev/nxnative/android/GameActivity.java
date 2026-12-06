@@ -660,7 +660,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 File holder = Nup.holder(game, selector);
                 byte[] control = Nup.open(holder).controlNacp(selector);
                 if (control == null && !holder.equals(game)) control = Nup.open(game).controlNacp("base");
-                if (control == null) return;
+                if (control == null) {
+                    quietNotes.add("[nxlaunch] Control data unavailable: no valid control.nacp record for this build or its base");
+                    return;
+                }
                 File copy = new File(getCacheDir(), "control-" + pack.titleId + ".nacp");
                 Files.write(copy.toPath(), control);
                 env.add("DM_CONTROL_NACP=" + copy.getAbsolutePath());
@@ -668,9 +671,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
                 long version = pack.program == 0 ? Long.parseLong(pack.gameVersion(game)) : Long.parseLong(pack.version);
                 File control = DumpLayout.controlNacp(game, version);
                 if (control != null) env.add("DM_CONTROL_NACP=" + control.getAbsolutePath());
+                else quietNotes.add("[nxlaunch] Control data unavailable: no control.nacp file for this build or its base");
             }
         } catch (IOException | RuntimeException e) {
-            android.util.Log.w("nxnative", "The game's control data is unavailable", e);
+            quietNotes.add("[nxlaunch] Could not prepare control.nacp: " + e.getClass().getSimpleName());
         }
     }
     // PEANUTS end
