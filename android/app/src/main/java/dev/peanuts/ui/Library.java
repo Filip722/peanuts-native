@@ -515,6 +515,11 @@ public final class Library {
         if (!staleTimerStarted) { staleTimerStarted = true; UI.postDelayed(staleTick, STALE_TICK_MS); }
     }
 
+    /** Returning from a game page: let the next Home render find the cover by title ID. */
+    public static void restoreCover(Activity a, String id) {
+        if (current != null && current.a == a) current.restoreKey = "cover:" + id;
+    }
+
     /** Settings › Library › Rescan, a folder change: the folders are read again */
     static void rescan(Activity a) {
         if (current == null || current.a != a) return;
