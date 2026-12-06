@@ -147,7 +147,7 @@ public final class MainActivity extends Activity {
     void gameSettings(Game g) {
         if (onHome() && gameBox != null) {
             if (gameBox.isInTouchMode()) libraryPlace = dev.peanuts.ui.PagePlace.of(pageScroll());   // PEANUTS
-            else libraryCover = g.titleId;
+            libraryCover = g.titleId;
         }
         advancedOpen = false;
         settingsGame = g;

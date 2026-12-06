@@ -47,7 +47,7 @@ class Hooks(unittest.TestCase):
     def test_back_from_game_returns_to_library_place(self):
         game = method(self.src, 'void gameSettings(Game g)')
         self.assertLess(game.index('if (gameBox.isInTouchMode()) libraryPlace ='), game.index('build();'))
-        self.assertLess(game.index('else libraryCover = g.titleId;'), game.index('build();'))
+        self.assertLess(game.index('\n            libraryCover = g.titleId;'), game.index('build();'))
         page = method(self.src, 'private void page(boolean settings)')
         self.assertLess(page.index('!settings && settingsGame != null'), page.index('settingsGame = null;'))
         self.assertLess(page.index('Library.restoreCover(this, libraryCover)'), page.index('build();'))
