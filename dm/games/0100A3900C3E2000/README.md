@@ -1,6 +1,6 @@
 # Paper Mario: The Origami King (`0100A3900C3E2000`)
 
-Update 1.0.1 (v65536), SDK 8.3.1. Intelligent Systems' engine on NintendoWare (G3d, Vfx, Atk) on NVN, as [Paper Mario: The Thousand-Year Door](../0100ECD018EBE000/README.md) later. Modules `main`, `subsdk0` (the SDK's movie library) and `sdk`. No game code is cut and no host rule is added. On the Mac (Apple M6): the title, a new game, the opening drive into Toad Town and up to Peach's castle, with Mario under control and walking there, at 30 fps (as on the Switch) with sound and no red line beyond the known unbound-slot one. A short check only; the battles (the ring puzzle), the first world, saves and the iPhone are not tested.
+Update 1.0.1 (v65536), SDK 8.3.1. Intelligent Systems' engine on NintendoWare (G3d, Vfx, Atk) on NVN, as [Paper Mario: The Thousand-Year Door](../0100ECD018EBE000/README.md) later. Modules `main`, `subsdk0` (the SDK's movie library) and `sdk`. No host rule is added. On the Mac (Apple M6): the title, a new game, the opening drive into Toad Town and up to Peach's castle, with Mario under control and walking there, at 30 fps (as on the Switch) with sound and no red line beyond the known unbound-slot one. A short check only; the battles (the ring puzzle), the first world, saves and the iPhone are not tested.
 
 ## What it needs
 
@@ -26,7 +26,8 @@ Everything else is the provisional profile's guess, unchanged.
 
 ## Frame rate
 
-- 30 fps, as on the Switch: the frame time is 33.3 ms at p50 on the Mac with a GPU time of 5–7 ms. No frame step: a 60 fps upgrade would need the engine's clock found, as The Thousand-Year Door's (open).
+- The original clock clamps its step to at least two vsyncs. On 1.0.1, the build-gated store at `main+0x43eb04` takes the host's vsync step instead. Keep 30 fps as the default until the ring-battle timer is checked at 60.
+- On an AYN Thor with Turnip 27.0.0-R2, the castle-to-dungeon route at 60 fps measured a 16.675 ms median, 3,379 MiB peak PSS and 10.433 game seconds in 10.400 wall seconds. The Qualcomm driver only reached the opening at 30.
 
 ## Mac routes
 
@@ -38,5 +39,4 @@ Nothing new: every mechanism it needed was there. It is listed under [Same-pass 
 
 ## Open
 
-- Not tested: battles, the first world past the castle, saves and loading, the movies, the iPhone (no IPA built).
-- 60 fps.
+- Not tested on this Android route: ring battles, minigames or the rest of the story. The iPhone remains untested.
