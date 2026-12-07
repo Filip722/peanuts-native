@@ -1,0 +1,7 @@
+# Resume a copy of the offline custom campaign, seed 722, and move in the Overworld.
+android_save	legends-custom
+android_keys	f600:Plus*8/180,f900:A*18/180,f4600:B,f4900:A,f6800:LDown~0.7,f6850:LRight~0.8
+android_secs	175
+android_reach	6900@170
+android_window	159	4
+android_shots	162

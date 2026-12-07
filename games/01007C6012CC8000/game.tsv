@@ -1,0 +1,35 @@
+# PEANUTS: provisional Minecraft Legends profile for the locally available update.
+# RenderDragon on NVN, Nintendo SDK 14.3.0, FMOD and Bink 2.
+# Format: see dm/games/README.md.
+
+# ---- Identity ----
+title_id	01007C6012CC8000
+program_id	01007C6012CC8000
+
+# ---- App ----
+name	Minecraft Legends
+
+# ---- Versions ----
+build	v655360	1.18.11153.0	main=70cfe9de82f563656dbee48116c985b5	sdk=2aef2cffb104ee7c9e212fd2f4c731e9
+build	v720896	1.18.19068.0	main=1269c1762052808d3f51637fcc614435	sdk=2aef2cffb104ee7c9e212fd2f4c731e9
+package	v720896
+shader_versions	v720896
+
+# ---- Files ----
+modules	main sdk
+romfs_marker	resource_packs/badger/sounds/banks/nx/core_units_bank.assets.bank
+zip_store	.bank:.bk2:.maw:.png
+
+# ---- Memory ----
+# The NPDM declares 8 MiB of system resource. The Thor Overworld run mapped up to 2.50 GiB, with a reported high-water offset of +4.26 GiB in the 4.375 GiB alias region.
+mem_reserve	0x140000000
+mem_alias	0x118000000
+sys_resource	0x800000
+
+# ---- Graphics ----
+# Near depth zero for the offline pipeline archive and Mac prebuild.
+depth_mode	zero
+
+# ---- Shader split ----
+shader_groups	/renderer/=renderer
+shader_note	Minecraft Legends shaders
