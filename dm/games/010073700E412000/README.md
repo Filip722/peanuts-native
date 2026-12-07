@@ -10,6 +10,8 @@ On Qualcomm, Continue loaded the Spring Day 4 autosave made on Turnip. Another 2
 
 The Android smoke route takes a copy of the Spring Day 4 06:00 autosave. On Turnip R2 the replay loaded that diary, left Noby’s house and walked to the fields.
 
+A separate 30m39s cold-cache Turnip run on runtime `6a19f2aad431` covered planting and watering, the carpenter shop and mine entrance, night, two day changes, and a Spring Day 5 diary save. Peak sampled process PSS was 2,596.5 MiB. Two audio underruns were logged at boot and none later. No crash or Vulkan device loss occurred.
+
 ## Tested on
 
 AYN Thor, Snapdragon 8 Gen 2 (Adreno 740), 12 GB, Android 13. Turnip 27.0.0-R2 (git-2648b2059f) and Qualcomm system Vulkan 1.3.128 (69e13475cb). Both drivers started with fresh pipeline caches.
@@ -24,7 +26,7 @@ The full (2.295 s) and targeted (2.269 s) splits found the same 586 shaders, wit
 
 ## Memory
 
-The initial profile reported 64 MiB occupied, but the game had 68 MiB of loaded modules. Its first heap request, `0xc9400000`, could not fit alongside the modules. It then hit its abort path at `main+0xf552b4`, shown as a CPU instruction failure. Reporting 72 MiB in use keeps the physical app pool unchanged and matches the `0xc8c00000` heap accepted in the device probe. Android starts the game with the 72 MiB charge baked into the profile, without the probe override.
+The loaded modules take 68 MiB, so the profile reports 72 MiB in use and the game accepts a `0xc8c00000` heap within the unchanged application pool.
 
 ## Open
 
