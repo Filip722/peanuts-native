@@ -8,9 +8,11 @@ Fresh-game play completed all six tutorial objectives, including climbing the bo
 
 The Qualcomm run wrote a fresh test slot and passed 22.78 seconds of tutorial rolling and camera controls, with a 33.334 ms median and 33.346 ms slowest interval. Neither driver crashed in these checks.
 
-A temporary display-only 60 fps probe held 16.668 ms median, 16.674 ms p99 and 33.343 ms slowest in 23.51 seconds of tutorial movement. A 1.70-second forward roll with Simple controls from the same tutorial spawn reached the same floor position at both rates. The exact build's FPSLocker Warehouse row adjusts dynamic resolution, not the simulation. The Edo timer was not verified at 60, so the profile keeps Game owned.
+The profile keeps Game owned because the 60 fps probe did not verify the Edo stage timer.
 
 The Android smoke route takes a setup-complete save with empty slots. On Turnip R2 the replay created the BAN campaign slot, passed the tutorial controls and rolled up the first items.
+
+A separate 35m28s cold-cache Turnip run on runtime `6a19f2aad431` reached the magnet objective in the tutorial. It did not reach a timed stage. Peak sampled process PSS was 3,173 MiB. The final live alias table showed 1.902 GiB mapped within the 4.375 GiB region. No crash or device loss occurred.
 
 ## Tested on
 
