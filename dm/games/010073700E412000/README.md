@@ -8,6 +8,8 @@ A fresh game got through the town tour and farm tutorial. Tilling, sowing, water
 
 On Qualcomm, Continue loaded the Spring Day 4 autosave made on Turnip. Another 29.15 seconds of walking and field work held a 16.674 ms median, with a slowest interval of 16.682 ms. Neither run crashed.
 
+The Android smoke route takes a copy of the Spring Day 4 06:00 autosave. On Turnip R2 the replay loaded that diary, left Noby’s house and walked to the fields.
+
 ## Tested on
 
 AYN Thor, Snapdragon 8 Gen 2 (Adreno 740), 12 GB, Android 13. Turnip 27.0.0-R2 (git-2648b2059f) and Qualcomm system Vulkan 1.3.128 (69e13475cb). Both drivers started with fresh pipeline caches.
