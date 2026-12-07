@@ -10,6 +10,8 @@ The Qualcomm run wrote a fresh test slot and passed 22.78 seconds of tutorial ro
 
 A temporary display-only 60 fps probe held 16.668 ms median, 16.674 ms p99 and 33.343 ms slowest in 23.51 seconds of tutorial movement. A 1.70-second forward roll with Simple controls from the same tutorial spawn reached the same floor position at both rates. The exact build's FPSLocker Warehouse row adjusts dynamic resolution, not the simulation. The Edo timer was not verified at 60, so the profile keeps Game owned.
 
+The Android smoke route takes a setup-complete save with empty slots. On Turnip R2 the replay created the BAN campaign slot, passed the tutorial controls and rolled up the first items.
+
 ## Tested on
 
 AYN Thor, Snapdragon 8 Gen 2 (Adreno 740), 12 GB, Android 13. Turnip 27.0.0-R2 (git-2648b2059f) and Qualcomm system Vulkan 1.3.128 (69e13475cb). Both drivers started with fresh pipeline caches.
