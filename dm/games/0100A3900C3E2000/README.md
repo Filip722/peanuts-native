@@ -29,6 +29,8 @@ Everything else is the provisional profile's guess, unchanged.
 - The original clock clamps its step to at least two vsyncs. On 1.0.1, the build-gated store at `main+0x43eb04` takes the host's vsync step instead. Keep 30 fps as the default while later battles and minigames at 60 fps are unverified.
 - An AYN Thor with Turnip 27.0.0-R2 ran from the castle entrance through the first rooftop battle's timer at 60 fps for 36 minutes. The timer lost 10.01 seconds over 10.00 seconds of video and sampled PSS peaked at 3,668 MiB. The Qualcomm driver reached the opening at 30 fps.
 
+- With the same warm Vulkan cache and 60 fps castle dungeon route on Turnip R2, adaptive holds repeatedly switched to two vsyncs. Median present time was 33.353 ms with holds enabled and 16.677 ms with them disabled. Keep `fps_hold off` for this profile.
+
 ## Mac routes
 
 - A fresh save reaches Peach's castle with Mario under control with `DM_KEYS="25:A~0.3,32:A*80/2.5"` (the title, which starts a new game on an empty save; A every 2.5 s through the opening; control at about 210 s, frame 6,300). With 60 presses the route stops on Luigi's "park the kart" line before the castle. Presses of 0.15 s at the title were sometimes missed; 0.3 s holds took.
@@ -39,4 +41,4 @@ Nothing new: every mechanism it needed was there. It is listed under [Same-pass 
 
 ## Open
 
-- Android checks still open: Qualcomm at 60 fps, clearing the first ring battle, Toad Town, later battles and minigames, and comparing frame holds on the same route. The iPhone remains untested.
+- Android checks still open: Qualcomm at 60 fps, clearing the first ring battle, Toad Town, and later battles and minigames. The iPhone remains untested.

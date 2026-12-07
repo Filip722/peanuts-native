@@ -44,4 +44,5 @@ shader_note	Paper Mario: The Origami King shaders
 fps_target	30
 fps_limit	30
 fps_modes	30,60
+# On Thor with Turnip R2, adaptive holds repeatedly fall back to two vsyncs in the castle dungeon at 60.
 fps_hold	off
