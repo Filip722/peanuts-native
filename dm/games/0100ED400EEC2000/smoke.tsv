@@ -1,0 +1,7 @@
+# Android: load the Spring Day 3 06:00 autosave, leave the farmhouse, and pick a weed.
+android_save	spring-3
+android_keys	f2430:A~.25,f3674:A~.25,f5012:A~.25,f6340:A~.25,f7890:LDown~.9,f8022:LLeft~1.75,f9140:LDown~.55,f10450:A~.14,f10506:A~.14,f10560:A~.14,f10616:A~.14,f10670:A~.14,f10726:A~.14,f10782:A~.14,f10836:A~.14,f10892:A~.14,f10946:A~.14,f11002:A~.14,f11058:A~.14,f11112:A~.14,f11168:A~.14,f11222:A~.14,f11278:A~.14,f11334:A~.14,f11388:A~.14,f11444:A~.14,f11498:A~.14,f11554:A~.14,f11608:A~.14,f11664:A~.14,f11720:A~.14,f11774:A~.14,f11830:A~.14,f11884:A~.14,f11940:A~.14,f13580:L.7/-.7~2.0,f13844:LDown~.55,f13934:A~.23
+android_secs	170
+android_reach	7200@160
+android_window	125	25
+android_shots	150
