@@ -21,9 +21,10 @@ romfs_marker	Data/StreamingAssets/BGM/BGM.awb
 zip_store	.assets:.awb:.bundle:.dat:.json:.ress:.usm
 
 # ---- Memory ----
-# The first scene load crossed 5.25 GiB of virtual alias space on Thor. Keep the hardware app pool.
-mem_reserve	0x200000000
-mem_alias	0x1d8000000
+# The 1.3.0 NPDM declares the Switch's 39-bit address space. Use its alias region without increasing the application pool.
+address_space	39
+mem_reserve	0x140000000
+mem_alias	0x118000000
 mem_stack	0x10000000
 app_pool	0xCD500000
 # the NPDM declares 16 MB of system resource
