@@ -607,7 +607,9 @@ class RewriteKey(unittest.TestCase):
         got = nsp.patch_files(REPO, tmp, ['main', 'sdk'])
         own = [REPO / 'dm/games' / gid / 'patches.tsv']   # its main's cuts and frame step stubs (data)
         self.assertEqual(got, [REPO / 'dm/tools/sdk_patches.py'] + own)
-        (tmp / 'main').write_bytes(b'NSO0' + bytes(0x3c) + bytes(16)); (tmp / 'sdk').write_bytes(b'NSO0' + bytes(0x3c) + bytes(16))
+        # A nonzero unregistered ID cannot be mistaken for a cut's zero-filled padding.
+        unknown = bytes.fromhex('5e' * 16)
+        (tmp / 'main').write_bytes(b'NSO0' + bytes(0x3c) + unknown); (tmp / 'sdk').write_bytes(b'NSO0' + bytes(0x3c) + unknown)
         sdk_wide = REPO / 'dm/tools/sdk_patches.py'   # its SDK-wide MATCH_CUTS apply to any build, so it always counts
         self.assertEqual(nsp.patch_files(REPO, tmp, ['main', 'sdk']), [sdk_wide])   # an unregistered build: no game's patch file counts
         self.assertEqual(nsp.patch_files(REPO, tmp, ['main', 'sdk'], gid), [sdk_wide] + own)
