@@ -26,8 +26,8 @@ Everything else is the provisional profile's guess, unchanged.
 
 ## Frame rate
 
-- The original clock clamps its step to at least two vsyncs. On 1.0.1, the build-gated store at `main+0x43eb04` takes the host's vsync step instead. Keep 30 fps as the default until the ring-battle timer is checked at 60.
-- On an AYN Thor with Turnip 27.0.0-R2, the castle-to-dungeon route at 60 fps measured a 16.675 ms median, 3,379 MiB peak PSS and 10.433 game seconds in 10.400 wall seconds. The Qualcomm driver only reached the opening at 30.
+- The original clock clamps its step to at least two vsyncs. On 1.0.1, the build-gated store at `main+0x43eb04` takes the host's vsync step instead. Keep 30 fps as the default while later battles and minigames at 60 fps are unverified.
+- An AYN Thor with Turnip 27.0.0-R2 ran from the castle entrance through the first rooftop battle's timer at 60 fps for 36 minutes. The timer lost 10.01 seconds over 10.00 seconds of video and sampled PSS peaked at 3,668 MiB. The Qualcomm driver reached the opening at 30 fps.
 
 ## Mac routes
 
@@ -39,4 +39,4 @@ Nothing new: every mechanism it needed was there. It is listed under [Same-pass 
 
 ## Open
 
-- Not tested on this Android route: ring battles, minigames or the rest of the story. The iPhone remains untested.
+- Android checks still open: Qualcomm at 60 fps, clearing the first ring battle, Toad Town, later battles and minigames, and comparing frame holds on the same route. The iPhone remains untested.
