@@ -8,9 +8,11 @@ Cleared both controller tutorial pages and reached the first room on Earth. Five
 
 A temporary display-paced test on Turnip reached 60 fps (median 16.674 ms, slowest 16.684 ms). The same 1.25-second forward input from the first room spawn moved the ball farther than at the original rate, as seen against the bowls, dice and red pushpin. No 60 fps setting is offered.
 
+A cold-cache Turnip run on the 94-cut build passed both tutorial pages and remained responsive in the first Earth room over a 33m39s session. The ball grew from 5 to 8 cm. At its original 30 fps, SurfaceFlinger measured 33.346 ms median, 33.361 ms p99 and 33.369 ms slowest. Sampled PSS peaked at 2,377.4 MiB. Six audio underruns occurred across three initial callback windows. The session included a brief input interruption. A separate Android smoke replay started with an empty save, passed both tutorials and rolled into the first room.
+
 ## Tested on
 
-AYN Thor, Snapdragon 8 Gen 2 (Adreno 740), 12 GB, Android 13, Turnip 27.0.0-R2 (git-2648b2059f). Qualcomm system Vulkan 1.3.128 (69e13475cb) also passed the tutorial and first room, with 30.02 seconds of recorded rolling at the original rate (median 33.356 ms, slowest 33.371 ms).
+AYN Thor, Snapdragon 8 Gen 2 (Adreno 740), 12 GB, Android 13, Turnip 27.0.0-R2 (git-2648b2059f). On the original eight-cut build, Qualcomm system Vulkan 1.3.128 (69e13475cb) also passed the tutorial and first room, with 30.02 seconds of recorded rolling at the original rate (median 33.356 ms, slowest 33.371 ms).
 
 ## Builds
 
@@ -22,11 +24,11 @@ The full split (6.049 s) and the targeted split (8.405 s) found 7,212 shaders. T
 
 ## Memory
 
-The initial profile reported 64 MiB in use, but the loaded modules occupied 98 MiB. The game used that report to size its heap. Its request for `0xc9400000` exceeded the application pool once the modules were counted. The game later aborted via its own observer at `main+0x102be94`; the launcher showed a CPU instruction error. Reporting 104 MiB in use preserves the application pool and gets the same accepted `0xc6c00000` request as the Thor budget probe. The game reserves the same virtual regions as the initial survey.
+The loaded modules occupy 98 MiB, so the profile reports 104 MiB in use. The game's accepted heap request is `0xc6c00000`, without increasing the application pool.
 
 ## Stream buffer
 
-After fixing the heap, the first room still froze at the King's load dialogue. Thread snapshots showed the main and graphics worker waiting on consecutive condition waits with no Vulkan work queued. The worker waited under `main+0x159e4cc`, just after the reader's sleeping flag and write-position recheck. This build uses the same [Unity stream handshake](../../../docs/reference/threads.md#unitys-stream-buffer-handshake-loses-a-wake-up-on-apple-cores) as other Unity 2018 games. The Unity 2018 finder matched all eight original sites and 86 additional inlined release-then-load pairs in the 1.2 executable. Use load acquire at those 94 sites. The rewriter checks the original instruction at every site and applies the cuts only to the 1.2 main build. The same transition reached the room using the rebuilt pack.
+The first room could freeze at the King's load dialogue, with both threads waiting and the graphics worker under `main+0x159e4cc`. The [Unity stream handshake](../../../docs/reference/threads.md#unitys-stream-buffer-handshake-loses-a-wake-up-on-apple-cores) finder matched the eight original sites and 86 additional inlined release-then-load pairs. The shared rewriter applies the load-acquires. The profile checks that the 1.2 main reaches 94, and the optional real-dump test compares their offsets and replacement words against the sites verified for this build.
 
 ## Open
 
