@@ -35,7 +35,9 @@ SDK 7 calls, one boot each; the import list against the hooks and every other ga
 
 The float sampler at `main+0x599650` blends adjacent samples, but Rose's opening crowd uses discrete rows of a texture atlas. The 1.3.2 patch holds the authored value for the four affected `TranslateV0` tracks and leaves other tracks unchanged. Rebuild an existing game pack to pick up the fix.
 
-The opening held 59.9 fps without crowd flicker on Thor with Turnip 27.0.0-R2. The same Postwick walk at 60 fps reached the same endpoint with and without the patch. Shield and later Sword stadiums were not checked for this specific flicker. [Issue #947](https://github.com/igawa6/peanuts-native/issues/947)
+The opening held 59.9 fps without crowd flicker on Thor with Turnip 27.0.0-R2. The same Postwick walk at 60 fps reached the same endpoint with and without the patch. A cold-cache Turnip run on the table-based build repeated the crowd result and reached the first Slumbering Weald encounter with Zacian. The earlier Qualcomm run covered a Postwick smoke test. [Issue #947](https://github.com/igawa6/peanuts-native/issues/947)
+
+The opening stadium on Qualcomm, later Sword stadiums, and Shield's opening remain open for this flicker check.
 
 ## Rendering
 
