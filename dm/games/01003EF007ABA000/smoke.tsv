@@ -1,0 +1,7 @@
+# Resume the Episode One Beacontown checkpoint and play the opening dialogue.
+android_save	episode-one-beacontown
+android_keys	f300:Plus,f1000:A,f1550:A,f2100:A,f2650:X,f3200:Y,f3750:B,f4300:A,f4850:X,f5400:LUp~2,f5850:LRight~2
+android_secs	85
+android_reach	3300@80
+android_window	57	20
+android_shots	44,75
