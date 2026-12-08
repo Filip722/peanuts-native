@@ -455,6 +455,7 @@ One row per profile; the notes are each profile's `README.md`.
 | `recommend <match> <setting>=<value> …` | Android, read by the launcher: the recommended settings per phone, rows in order, a later matching row winning. Only for a fact measured and written down in the game's note or `peanuts-docs/reference`, cited in a comment above the row. [Recommended settings](#recommended-settings). Fire Emblem Fortune's Weave (`04007EF01F8AE000`) |
 | `shader_groups`, `shader_note` | `shader_split.py` source groups and the map header note (Engage: `engine` for `data.unity3d` and `Resources/`, `assets` for the Addressables bundles). PEANUTS: the note of a game that draws through the Vulkan or OpenGL layer says "no NVN shaders" (Hades, Balatro), and `scripts/pack_android.py` reads those words: a split that finds no shader stops the pack unless the note has them or the profile has a `vk_capture.tsv` or `gl_capture.tsv` (`no_nvn_shaders`) |
 | `capture_keys` | PEANUTS: Android only. The buttons the build's run-time shader capture boot presses, in the host's `DM_KEYS` form (`8:A*45/3` = A every 3 s from 8 s on, 45 times). That boot starts on an empty save: a game that then waits for a button before it compiles its shaders gets none without it (Crash Team Racing Nitro-Fueled: Language Select). Button steps only; absent means no input. |
+| `guest_vulkan <main-build-id>` | Opt into the Android guest Vulkan path for the exact main build when its SPIR-V lives in RomFS. Prepare does not build an NVN shader library for that build. |
 
 ### Recommended settings
 
