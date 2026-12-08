@@ -1,0 +1,7 @@
+# Resume the copied Episode One save and interact with the opening dialogue.
+android_save	episode-one-treehouse
+android_keys	f300:Plus,f720:A,f1080:A,f1500:A,f1980:A,f2460:A,f2940:X,f3360:A,f3780:LRight~2
+android_secs	115
+android_reach	3000@108
+android_window	82	23
+android_shots	43,98
