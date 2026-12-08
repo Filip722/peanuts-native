@@ -1,0 +1,7 @@
+# Load the copied offline character, switch to Legacy, and walk across Rogue Encampment.
+android_save	camp
+android_keys	f180:A,f580:A,f990:A,f1420:A,f1780:A,f2250:ZL+Minus,f2580:LRight~2,f2770:LUp~2,f2960:LDown~2,f3150:LLeft~2
+android_secs	70
+android_reach	1500@65
+android_window	47	15
+android_shots	46,62
