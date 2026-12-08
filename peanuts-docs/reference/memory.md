@@ -744,6 +744,6 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 
 **Symptom and cause.** Minecraft Story Mode: The Complete Adventure aborted when its first worker thread tried to map a stack into a fixed low-address range outside the Android guest reservation.
 
-**Fix.** Use the host stack reservation after Horizon OS startup. Validate the known allocator layout and gate the change on the exact SDK 0.12.17 build ID.
+**Fix.** After Horizon OS startup, look for the exported resource manager in writable SDK data. Move its stack allocator into the host stack reservation only when its initialized bounds and guard match the legacy layout.
 
 **Found on.** An AYN Thor ran Episode One for 615.9 seconds on Turnip 27.0.0-R2. Stock Qualcomm Vulkan also resumed its checkpoint.
