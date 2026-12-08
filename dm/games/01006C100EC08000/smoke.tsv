@@ -1,0 +1,7 @@
+# Start the copied offline hero, skip the intro, and move in Squid Coast.
+android_save	camp
+android_keys	f900:A*26/180,f5700:LUp~2,f5940:LRight~2,f6180:LDown~2,f6420:LLeft~3,f6700:A
+android_secs	132
+android_reach	3600@128
+android_window	112	14
+android_shots	115,127

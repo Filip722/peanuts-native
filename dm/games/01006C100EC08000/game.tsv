@@ -1,0 +1,19 @@
+# PEANUTS: provisional Android profile for local testing.
+title_id	01006C100EC08000
+program_id	01006C100EC08000
+name	Minecraft Dungeons
+build	v1769472	1.17.0.0	main=13f573e3017996e41e3018a128ea6944	subsdk0=53b869228939cca9485d8d758b153cf4	sdk=430702781e271d4efb48530edff83534
+package	v1769472
+shader_versions	v1769472
+modules	main subsdk0 sdk
+romfs_marker	Dungeons/Content/Paks/pakchunk4-Switch.pak
+mem_reserve	0x1028000000
+mem_alias	0x1000000000
+sys_resource	0x5000000
+# PEANUTS: Unreal's rewriter-discovered t.MaxFPS and rhi.SyncInterval support 30 and 60 fps.
+fps_limit	60
+fps_modes	30,60
+fps_owned_default	1
+
+shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
+shader_note	Minecraft Dungeons NVN shaders
