@@ -1,0 +1,18 @@
+# PEANUTS: Undertale for Switch 1, update 1.11 (SDK 4.5.0). Android bring-up.
+# PEANUTS: Match the modules from the updated game. The host answers EGL; the game's NVIDIA OpenGL driver stays unloaded.
+title_id	010080B00AD66000
+program_id	010080B00AD66000
+name	Undertale
+build	v131072	1.11	main=24db41fcd513d080b4a3bfe4a0e46cf3	subsdk1=73f98f5f7a34d4c520bda7c1a19cd9bd	sdk=d95547528dcd684e2813ec83d338a472
+package	v131072
+modules	main subsdk1 sdk
+romfs_marker	game.win
+
+# PEANUTS: The memory layout is the survey's guess. The NPDM declares zero system resource.
+mem_reserve	0x100000000
+mem_alias	0x10000000
+sys_resource	0x0
+
+# PEANUTS: GameMaker passes GLSL to OpenGL at runtime.
+shader_groups	/=romfs
+shader_note	OpenGL compiles GLSL at runtime; no NVN shaders
