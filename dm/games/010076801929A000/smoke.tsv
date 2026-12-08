@@ -1,0 +1,7 @@
+# Load Spring 2, select Yes at the diary prompt, and walk around the farm.
+android_save	spring-2
+android_keys	f180:A,f460:A,f730:A,f1000:A,f1320:A,f1600:Left,f1700:A,f2100:LUp~2,f2260:LRight~2,f2420:LDown~2,f2580:LLeft~2
+android_secs	90
+android_reach	2200@87
+android_window	68	15
+android_shots	55,76
