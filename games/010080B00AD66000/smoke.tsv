@@ -1,0 +1,8 @@
+# Start a new game, select a one-letter name, and walk out of the flower bed.
+# The Android harness uses the NVN frame counter. For EGL verify the screenshots and [gl] game-present log.
+android_save	new
+android_keys	7:A*4/1.5,14:Down*8/0.55,19:Right*2/0.55,21:A,23:Right,25:A,32:Right~3,39:Right~2
+android_secs	55
+android_reach	900@45
+android_window	36	10
+android_shots	36,46
