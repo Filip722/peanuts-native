@@ -1,0 +1,34 @@
+# Splatoon 3, update 12.0.1 (v2883584), Switch 1.
+
+# ---- Identity ----
+title_id	0100C2500FC20000
+program_id	0100C2500FC20000
+
+# ---- App ----
+name	Splatoon 3
+
+# ---- Versions ----
+build	v2883584	12.0.1	main=90550d9101b015325e1a1c2d4195adb4	sdk=6a0a2600867712cd6f6c4dec53ae0d9c
+package	v2883584
+shader_versions	v2883584
+
+# ---- Files ----
+# every module main imports from
+modules	main sdk
+romfs_marker	Model/Fld_PlayerMake.bfres.zs
+
+# ---- Memory ----
+# guess: main sets a heap of at most the pool − 64 MB: a 3328 MB heap region
+mem_reserve	0x100000000
+# guess
+mem_alias	0x10000000
+# SetHeapSize checks the 114 MiB rewritten modules. Report those plus the profile tool's 4 MiB allowance.
+mem_used	0x7600000
+# the NPDM declares 0 MB of system resource: IsVirtualAddressMemoryEnabled is false, as on Horizon (Big Brain Academy: Brain vs. Brain sets a heap only then)
+sys_resource	0x0
+# the NPDM declares a 39-bit address space: the Switch's 64 GB alias region, reserved without commit
+address_space	39
+
+# ---- Shader split ----
+shader_groups	/Pack/=pack /UI/=ui /Model/=model /Sound/=sound /Layout/=layout /Bake/=bake /Phive/=phive /Locker/=locker /Gyml/=gyml /AnimationEvent/=animationevent /Banc/=banc /Component/=component /RSDB/=rsdb /CameraAnimation/=cameraanimation /Fest/=fest /Catalog/=catalog /Mals/=mals /Lib/=lib /NavTable/=navtable /Event/=event /Effect/=effect /UniqueSequenceSPL/=uniquesequencesp /System/=system /Env/=env
+shader_note	NVN shaders from update 12.0.1. All three add-on RomFS packages were included in the scan.
