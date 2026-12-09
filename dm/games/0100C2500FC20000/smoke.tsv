@@ -1,0 +1,6 @@
+# New save. Choose the default Inkling and Smallfry, then aim at Smallfry and walk into the tutorial.
+android_save	new
+android_keys	32:A~0.32,37:A~0.32,42:A~0.32,47:A~0.32,52:A~0.32,57:A~0.32,63:Right~0.25,65:A~0.32,73:A~0.32,80:Right~0.25,82:A~0.32,101:R-0.39/0~0.32,106:LUp~1.1,110:L-0.18/1~2.5
+android_secs	128
+android_reach	6000@122
+android_shots	121
