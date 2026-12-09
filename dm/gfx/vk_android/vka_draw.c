@@ -482,11 +482,17 @@ static void rt_range(const vka_img *im, const view_t *v, int has_v, uint32_t *lv
 // back after it (vkCmdCopyImage between size-compatible formats: a texel of one is a block of the other). Only levels whose size is a whole number of blocks; others are
 // not drawn into, as before, logged. DM_VK_BC_RT=0: none (the earlier behaviour)
 static int bc_fmt(const vka_fmt *f) { return f->bw > 1 || f->bh > 1; }   // (vka_tex.c compressed)
-static struct { int fmt; uint32_t w, h, nl; tex_t t; } g_bcsh[16]; static int g_nbcsh;   // (the recording thread only)
+typedef struct { int fmt; uint32_t w, h, nl; tex_t t; } bcsh_ent;
+static bcsh_ent *g_bcsh; static int g_nbcsh, g_bcsh_cap;   // (the recording thread only)
 static vka_img *bcrt_shadow(int fmt, uint32_t w, uint32_t h, uint32_t nl) {
     int k = 0; while (k < g_nbcsh && !(g_bcsh[k].fmt == fmt && g_bcsh[k].w == w && g_bcsh[k].h == h && g_bcsh[k].nl == nl)) k++;
     if (k == g_nbcsh) {
-        if (k == 16) { VRED_ONCE("block-compressed render targets: more than 16 shadow shapes: the rest are not drawn into"); return NULL; }
+        if (k == g_bcsh_cap) {
+            int cap = g_bcsh_cap ? 2 * g_bcsh_cap : 16;
+            bcsh_ent *next = realloc(g_bcsh, (size_t)cap * sizeof *next);
+            if (!next) { VRED_ONCE("block-compressed render targets: could not grow the shadow table"); return NULL; }
+            g_bcsh = next; g_bcsh_cap = cap;
+        }
         tex_t *t = &g_bcsh[k].t; memset(t, 0, sizeof *t);
         t->d.target = nl > 1 ? NVN_TEXTURE_TARGET_2D_ARRAY : NVN_TEXTURE_TARGET_2D; t->d.format = (uint32_t)fmt; t->d.width = w; t->d.height = h; t->d.depth = nl; t->d.levels = 1;
         nvn_tex_layout(&t->d, &t->L); t->serial = nvn_new_serial();
