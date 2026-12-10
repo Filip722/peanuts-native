@@ -1,0 +1,41 @@
+# Moving Out 2, Nintendo Switch, 1.3.315 (v327680).
+# Unity 2021.3.16f1 IL2CPP, FMOD, SDK 14.3.1, NVN.
+# See README.md for measured bring-up and remaining coverage.
+
+# ---- Identity ----
+title_id	010065D018172000
+program_id	010065D018172000
+
+# ---- App ----
+name	Moving Out 2
+ipa	MovingOut2.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+# 1.3.315: the update's NSP name; the dump folder has no control data (the survey's display version is "?")
+build	v327680	1.3.315	main=c552b6464e7348a7bb261a708b353137	subsdk0=75c83c09e25f9a4e60bd960815722e86	sdk=2587a39ac2547a780ec0e4b77e22afab
+package	v327680
+shader_versions	v327680
+
+# ---- Files ----
+# every module main imports from; subsdk0 is NintendoSDK_movie
+modules	main subsdk0 sdk
+romfs_marker	Data/StreamingAssets/aa/Switch/basecampaignlevels_scenes_all.bundle
+zip_store	.assets:.bank:.bundle:.dat:.json:.ress
+
+# ---- Memory ----
+# Keep the 6 GiB layout from #187. On Thor the allocator's opening region is
+# 3.14 GB and the observed alias watermark reached +5.26 GB after training.
+# These are virtual ranges, not the physical working set.
+mem_reserve	0x180000000
+mem_alias	0x158000000
+sys_resource	0x1000000
+
+# ---- Shader split (shader_split.py; Unity Shader and ComputeShader objects, read by unityfs.py) ----
+shader_groups	/Data/=data
+shader_note	Moving Out 2 shaders
+
+# Default to the measured native gameplay rate. The measured 60 fps option remains experimental.
+fps_limit	30
+fps_limit_present	1
+fps_modes	30,60

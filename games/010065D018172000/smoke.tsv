@@ -1,0 +1,7 @@
+# Android, fresh isolated save: title screen through the training dialogue to player movement.
+android_save	new
+android_keys	8:A~0.25*52/2,114:B~1.30,117:A~0.25*20/2,161:LUp+LLeft~1.10,165:LDown+LRight~0.50
+android_secs	174
+android_reach	4800@170
+android_window	159	10
+android_shots	158,168
