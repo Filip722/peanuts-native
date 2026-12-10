@@ -24,4 +24,4 @@ The Android-only smoke route was replayed from an empty isolated save: title and
 
 ## Found on this game
 
-- [Terminal IL2CPP method and context load before padding](../../../docs/reference/rewriter.md#terminal-il2cpp-method-and-context-load-before-padding).
+- [Terminal IL2CPP method and context load before padding](https://github.com/igawa6/peanuts-native/pull/2495).
