@@ -94,6 +94,13 @@ To enroll a cut for any game's own module:
 - **Fix:** `jump_guarded_paths`, tried after every other form so their sites come out the same: every edge into the load must be a guard of one register against one bound, and every path back from each guard (direct branches, fall-through, and the function's other switches, each a table of known targets) must meet `mov wI, wS` before a write of either register, a call or the function's start. Tests: `test_jump_copies.py` `GuardedPaths`. <!-- PEANUTS -->
 - **Found on:** Spyro Reignited Trilogy 1.01 (`010077B00E046000`) `main+0x22eb86c`, five targets; its `main`, `subsdk0` and `sdk` rewrite on the PC and on the phone. <!-- PEANUTS -->
 
+### Bounds check separated by a store and an argument move
+
+- **Symptom:** `AssertionError: jump table 50733c` while preparing Brothers: A Tale of Two Sons 1.0.02.
+- **Cause:** the table uses an index copied before earlier switches. A plain store through the previous x18 separates the compare from its branch, and an argument move separates the target computation from its indirect branch. The existing CFG proof expects both sequences to be adjacent.
+- **Fix:** allow precisely those instructions without allowing other paths to enter the guard or dispatch suffix. The existing proof still checks the copied index on every incoming path and bounds every target within the function.
+- **Found on:** Brothers: A Tale of Two Sons 1.0.02, main build `da9a24763ac1d536aed82508df498ccf`.
+
 ### 64-bit bounds check of the index
 
 - **Symptom:** `jump table <addr>` assertion in `patch_nso.py` on an offset table whose index is checked with a 64-bit compare (`cmp x22, #0x10; …; b.hi; adrp x18 + add x18; mov x0, x18; ldrsw x18, [x0, x22, lsl #2]; add x18, x18, x0; br x18`).

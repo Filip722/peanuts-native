@@ -653,6 +653,14 @@ class GuardedPaths(unittest.TestCase):
         self.assertIsNone(self.run_site(self.words(), 'jump_offsets', copy_first=True, far_base=True))
         self.assertEqual(self.run_site(self.words(w5=0x72000a03)), self.TARGETS)   # ands w3,w16,#7 on a path: the flags and another register (+0x22eb808)
 
+    def test_one_guard_with_a_scheduled_store_and_argument_move(self):
+        words = [ADRP(11, 0, self.TABLE), ADDI(11, 11, self.TABLE & 0xfff), mov(5, 3, False),
+                 B(12, 24), NOP, RET, cmp_w(3, 4), 0xb9000246, bhi(32, 84),
+                 0xb8a07800 | 5 << 16 | 11 << 5 | 18, ADDR(18, 18, 11), mov(3, 13), BR(18)] + [NOP] * 8 + [RET]
+        self.assertEqual(self.run_site(words), self.TARGETS)
+        words[3] = B(12, 32)  # a branch can bypass the comparison
+        self.assertIsNone(self.run_site(words))
+
     def test_writes_of_the_index_or_the_checked_register_and_calls_on_a_path(self):
         for word in (mov(0, 5, False), mov(18, 5, False), 0x94000000, BLR(1)):
             with self.subTest(word=hex(word)):
