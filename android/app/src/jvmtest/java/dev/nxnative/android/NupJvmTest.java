@@ -152,6 +152,7 @@ public final class NupJvmTest {
         picked(raw, d, t);
         // A .nup without the add-on: its aoc row's own .nup (beside it, with the add-on) is linked instead
         File nodlc = pack(repo, d, new File(t, "NoDlc.nup"), "python3", true, "--only", "base,update");
+        check(Nup.open(nodlc).addonRomfs().isEmpty(), "no bundled add-on roots for Prepare");
         Pack p = Pack.read(packDir(t, "pack-nodlc", raw.getName() + ":update/458752/romfs", "1	" + raw.getName() + ":addon/" + AOC + "/romfs"));
         check(Nup.open(nodlc).of(Nup.ADDON).isEmpty() && raw.getAbsolutePath().equals(p.aocLinks(nodlc).get("1.nup")), "no add-on in the game's .nup: the row's .nup " + p.aocLinks(nodlc));
         check(p.romfsPath(nodlc).equals(nodlc.getAbsolutePath() + ":update/458752/romfs"), "the game's own RomFS all the same");
@@ -334,6 +335,7 @@ public final class NupJvmTest {
 
     static void packRows(File nup, File t) throws IOException {
         String abs = nup.getAbsolutePath(), tag = nup.getName() + ": ";
+        check(Nup.open(nup).addonRomfs().equals(List.of(abs + ":addon/" + AOC + "/romfs")), tag + "bundled add-on RomFS for Prepare");
         Pack p = Pack.read(packDir(t, "pack-nup", nup.getName() + ":update/458752/romfs", "1\t" + nup.getName() + ":addon/" + AOC + "/romfs"));
         check(p.romfsPath(nup).equals(abs + ":update/458752/romfs"), tag + "DM_ROMFS " + p.romfsPath(nup));
         Map<String, String> l = p.aocLinks(nup);

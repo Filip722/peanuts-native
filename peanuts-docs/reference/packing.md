@@ -129,6 +129,13 @@
 - **Fix:** `Pack.aocLinks` links a `.nup` only when it has an addon package of that index with a RomFS (`hasAddon`), else no link and a `[RED] [nxlaunch] DLC: add-on <index> … the game runs without it` line; a folder game's missing DLC folder gets the same line. In the host, `aoc_load` reports an index as owned only when `dm_aoc_usable` opens it (a folder, a complete RomFS image, or a `.nup` with that add-on); one that does not is a `[RED] aoc: add-on content <index> … the game runs without it` line, and the game sees it as not owned, as on hardware without the DLC. `h_fs_MountAoc` mounts softly: files that no longer open answer "target not found" (fs 2-1002) with a `[RED]` line, never a FATAL. Applies to folder dumps and `.nup` alike. Tests: `t_fs` (a `.nup` without the add-on, a link to nothing, a cut-off image), `t_pctl` (the owned list leaves out what does not open), `NupJvmTest` (`test_nup.py`).
 - **Found on:** [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md#found-on-this-game): a player's `.nup` on v0.2.3 (Forgejo #30, Poco F5 Pro). Applies to every game with an `aoc` row.
 
+### Android Prepare misses shaders in a .nup add-on
+
+- **Symptom:** Prepare says required shaders are missing even though the .nup contains the add-on package with those shaders.
+- **Cause:** the desktop split was given the add-on RomFS roots, but Android Prepare only passed them for direct NSP or XCI input. A bundled .nup add-on could mount at runtime even when its shaders were never scanned.
+- **Fix:** pass each bundled add-on's RomFS selector to the Android shader splitter. Keep the existing direct NSP and XCI paths, and pass no extra arguments for a .nup without add-ons. The launcher test covers a renamed package with its add-on and one without an add-on.
+- **Found on:** Moving Out 1.0.6 on AYN Thor. The old split found the 17,282 base keys only. The corrected targeted split matched the desktop's 18,560 keys, including 1,278 unique to the add-on; Prepare completed and the game showed both add-ons as unlocked.
+
 ### A file whose meta NCA does not read as an NCA stops the import with Tap Retry (Android)
 
 - **Symptom:** Build stops at once at "Reading the game files", every time: the build log has `import: the importer returned -1: <id>.cnmt.nca: not an NCA (wrong header key?)` and the card says only `The import stopped. Tap Retry. …`. The base file's `base:` line has no `holds …` (the library's probe failed the same way, logcat `probe <file>: <id>.cnmt.nca: not an NCA (wrong header key?)`), while the update file's `update:` line has `holds update <id> v<n>`: the probe read the update's meta NCA with the same keys. New keys change nothing.

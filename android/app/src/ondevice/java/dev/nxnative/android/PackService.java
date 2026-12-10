@@ -1210,13 +1210,16 @@ public final class PackService extends Service {
                 argv = new String[] {upRomfs, upMain, new File(split, "pkg").getPath(),
                         new File(split, "shader_map.tsv").getPath(), new File(split, "shader_facts.tsv").getPath(), new File(split, "shader_pairs.tsv").getPath(),
                         new File(split, "pso_pairs.tsv").getPath()};
-                // PEANUTS begin: direct NSP/XCI add-ons for shader_split.py (joined by LIST_SEP '\u001f' so commas in paths stay intact)
+                // PEANUTS: pass add-on RomFS roots just as the desktop split does. LIST_SEP keeps commas in paths intact.
+                List<String> aocPaths = new ArrayList<>();
                 if (dev.peanuts.build.NspDirect.isDirect(dump)) {
-                    List<String> aocPaths = dev.peanuts.build.NspDirect.pythonAocPaths(dump);
-                    if (!aocPaths.isEmpty()) {
-                        argv = java.util.Arrays.copyOf(argv, argv.length + 1);
-                        argv[argv.length - 1] = String.join("\u001f", aocPaths);
-                    }
+                    aocPaths = dev.peanuts.build.NspDirect.pythonAocPaths(dump);
+                } else if (Nup.isNup(dump)) {
+                    aocPaths = Nup.open(dump).addonRomfs();
+                }
+                if (!aocPaths.isEmpty()) {
+                    argv = java.util.Arrays.copyOf(argv, argv.length + 1);
+                    argv[argv.length - 1] = String.join("\u001f", aocPaths);
                 }
                 // PEANUTS end
                 break;

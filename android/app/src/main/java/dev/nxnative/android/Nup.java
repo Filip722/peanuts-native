@@ -406,6 +406,15 @@ final class Nup {
         return out;
     }
 
+    /** RomFS inputs of add-ons stored in this container, for Prepare's shader split. */
+    List<String> addonRomfs() throws IOException {
+        List<String> paths = new ArrayList<>();
+        for (Pkg p : of(ADDON)) {
+            if (lookup(p, "romfs") != null) paths.add(spec(file, p.selector(), "romfs"));
+        }
+        return paths;
+    }
+
     /** PEANUTS: program N's highest-version update, else its base (null when the file has no package of it); 0 is newest() */
     Pkg newestOf(int program) {
         Pkg best = null, base = null;
