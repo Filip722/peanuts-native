@@ -254,6 +254,8 @@ OPTION_SETTINGS = {'pso_async': 'DM_VK_PSO_ASYNC'}   # `recommend` settings that
 OPTION_CLASSES, PATCH_CLASSES = ('choice', 'repair'), ('enhance', 'compat', 'repair')
 _PSO_ASYNC = "Background pipelines trade first-run stalls for draws skipped while their pipelines are made (vka_draw.c g_skip_warm); this game keeps what such draws would have made, so with them on its first run draws wrong until the pipeline cache is warm"
 OPTION_LEDGER = [   # (title ID, row, entry)
+    ('0100B7C00933A000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this title',
+     'why': _PSO_ASYNC + ': Moss and Olimar have incorrect colors on a cold launch; synchronous pipelines restore them'}),
     ('0100ACD0163D0000', 'DM_VK_ONE_LANE', {'class': 'choice', 'what': "the profile's subgroup_one_lane shaders run with one-invocation subgroups on any driver (vka_shader.c one_lane_env; by default only on Qualcomm's driver)",
      'why': "a player option since 2026-12-08, no longer recommended on Turnip: on Turnip 27.0.0-R2 with the default shuffle module the tile pass (752e5bf8b7496d94) and its helper (da62b52f4641ad83) run and the picture matches the option's (AYN Thor runs crow/cC; the earlier grey road squares were measured on an older Turnip build)"}),
     ('0100ACD0163D0000', 'DM_VK_TU_FLUSHALL', {'class': 'choice', 'what': "TU_DEBUG=flushall for Turnip: its caches flushed after every draw (GameActivity.settingsEnv; vka_dev.c logs it)",
@@ -292,6 +294,7 @@ _TSB_CHECK = ("a check, not a fix and no repair: the rewriter's Unity 2018 Threa
               "and the profile's `rule unity_tsb <count>` row only makes a rewrite where it changes fewer loads than the cut rows it listed until 2026-12-07 a [RED] line")
 _NIER = {'class': 'enhance', 'why': '60 fps and its dynamic-resolution floor: the console runs it at 30'}
 PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why'[, 'retire': a repair's only]})
+    ('0100B7C00933A000', 'cutscene fade scheduling uses the sequence frame rate', {'class': 'enhance', 'why': 'the fade scheduler needs the sequence rate when gameplay uses 60 fps'}),
     ('0100152000022000', 'extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records',
      {'class': 'enhance', 'why': "a mod's content (extra cups and tracks), not a repair, although its purpose says runtime; it is to move to a mod library (P5)"}),
     ('010029B0118E8000', 'frame limiter spin: its branch back cut', {'class': 'enhance', 'why': "the engine's 30 fps spin cut so the host's pacing and its 60 fps frame time hold"}),

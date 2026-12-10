@@ -1,0 +1,35 @@
+# Format 1. Sequence fade timing adapted from seedds/nxnative (MIT).
+# https://github.com/seedds/nxnative/blob/main/dm/games/0100B7C00933A000/patches.py
+format	1
+step_site	060f827bd2b38703e9ea11e3210d89bc	0x1ca4590	294c221e150140b9c81804f0084144f901a947bd0008211e1600381e
+step_label	060f827bd2b38703e9ea11e3210d89bc	fade_rate
+step_word	060f827bd2b38703e9ea11e3210d89bc	1e224c29	original end subframe
+step_word	060f827bd2b38703e9ea11e3210d89bc	b9400115	original end frame
+step_word	060f827bd2b38703e9ea11e3210d89bc	f9401e68	sequence player
+step_word	060f827bd2b38703e9ea11e3210d89bc	b9458109	rate numerator
+step_word	060f827bd2b38703e9ea11e3210d89bc	b9458508	rate denominator
+step_word	060f827bd2b38703e9ea11e3210d89bc	1e220121	convert numerator
+step_word	060f827bd2b38703e9ea11e3210d89bc	1e220102	convert denominator
+step_word	060f827bd2b38703e9ea11e3210d89bc	1e221821	divide to get sequence rate
+step_word	060f827bd2b38703e9ea11e3210d89bc	1e210800	convert fade seconds to sequence frames
+step_b	060f827bd2b38703e9ea11e3210d89bc	0x1ca45a8	original truncation and comparison
+step_put	060f827bd2b38703e9ea11e3210d89bc	0x1ca4590	b:fade_rate	cutscene fade scheduling uses the sequence frame rate
+step_site	1f66b8766b2e3b4b113ea2d2ef57ff26	0x1cc8fb8	280140f9
+step_label	1f66b8766b2e3b4b113ea2d2ef57ff26	retain_player
+step_word	1f66b8766b2e3b4b113ea2d2ef57ff26	f9400128	original sequence player lookup
+step_word	1f66b8766b2e3b4b113ea2d2ef57ff26	aa0803f0	keep the sequence player in x16
+step_b	1f66b8766b2e3b4b113ea2d2ef57ff26	0x1cc8fbc	return to the original path
+step_put	1f66b8766b2e3b4b113ea2d2ef57ff26	0x1cc8fb8	b:retain_player	retain the fade sequence player
+step_site	1f66b8766b2e3b4b113ea2d2ef57ff26	0x1cc902c	c81b0490085144f900a947bd
+step_label	1f66b8766b2e3b4b113ea2d2ef57ff26	fade_rate
+step_word	1f66b8766b2e3b4b113ea2d2ef57ff26	b9458608	sequence rate denominator
+step_word	1f66b8766b2e3b4b113ea2d2ef57ff26	340000c8	fall back to the original rate for a zero denominator
+step_word	1f66b8766b2e3b4b113ea2d2ef57ff26	1e220100	convert denominator
+step_word	1f66b8766b2e3b4b113ea2d2ef57ff26	b9458208	sequence rate numerator
+step_word	1f66b8766b2e3b4b113ea2d2ef57ff26	1e220101	convert numerator
+step_word	1f66b8766b2e3b4b113ea2d2ef57ff26	1e201820	divide to get sequence rate
+step_b	1f66b8766b2e3b4b113ea2d2ef57ff26	0x1cc9038	original fade duration in seconds
+step_adrp	1f66b8766b2e3b4b113ea2d2ef57ff26	x8	0xa0418a0	original engine rate fallback
+step_b	1f66b8766b2e3b4b113ea2d2ef57ff26	0x1cc9030	continue the original rate fallback
+step_put	1f66b8766b2e3b4b113ea2d2ef57ff26	0x1cc902c	b:fade_rate	cutscene fade scheduling uses the sequence frame rate
+binding	what=cutscene fade scheduling uses the sequence frame rate	now=build	goal=game	purpose=frame rate	why=the fade scheduler compares sequence frames after converting seconds with the engine rate	blocked=the scheduler layout differs across builds	checked=1.1.1 and 2.0.0 disassembly and the 2.0.0 Thor fade route
