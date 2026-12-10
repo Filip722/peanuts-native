@@ -1938,6 +1938,16 @@ def tail_call_at_end(insl, j):
         if 'x18' not in [p.reg_name(r) for r in p.regs_access()[1]]: continue
         return p.mnemonic == 'ldr' and bool(re.fullmatch(r'x18, \[(x\d+|sp)(, #(0x[0-9a-f]+|\d+))?\]', p.op_str))
     return False
+def method_pair_tail_call(insl, j, fn_end):
+    """Moving Out 2: an IL2CPP method and context load, followed by stack argument stores and a branch at the actual unwind range end (before padding)."""
+    if insl[j].address + 4 != fn_end: return False
+    suffix = j
+    while suffix and insl[suffix - 1].mnemonic in ('stp', 'str') and re.fullmatch(r'x\d+, (x\d+, )?\[sp(, #(0x[0-9a-f]+|\d+))?\]', insl[suffix - 1].op_str):
+        suffix -= 1
+    if not suffix: return False
+    load = insl[suffix - 1]
+    return load.mnemonic == 'ldp' and bool(re.fullmatch(r'x18, x17, \[x17(, #(0x[0-9a-f]+|\d+))?\]', load.op_str)) and all(
+        b.address == a.address + 4 for a, b in zip(insl[suffix - 1:j], insl[suffix:j + 1]))
 def tail_call(insl, j):
     """Keep the terminal rule, which proves no frame. A br x18 with code after it is a tail call only when the frame is provably gone: a jump inside a function needs that function's frame.
     A wrong accept is silent, where a rejection stops at `jump table <addr>`, so anything not proven here is rejected. Two forms (Warm Snow and Ori and the Blind Forest, Unity IL2CPP):
@@ -2180,6 +2190,7 @@ def analyse_fn(fa, fb):
                     fn_start, _ = func_of(ins.address)
                     fn_end = scheduled_bounds.get(fn_start)
                     bounds = (fn_start, fn_end) if fn_end is not None else None
+                    if method_pair_tail_call(insl, j, fn_end): tails.append(ins.address); continue
                     if scheduled := jump_scheduled_offsets(insl, j, IMG, MOD.segments[1], bounds):
                         tgt, scheduled_dispatches[ins.address] = scheduled
                 if not tgt: tgt = jump_guarded_paths(insl, j)   # PEANUTS(upstream-candidate): the same bounds check on each path into the load, the index copied before them all
