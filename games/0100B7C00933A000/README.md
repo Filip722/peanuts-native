@@ -24,7 +24,13 @@ Android (2.0.0, v327680): plays on a Retroid Pocket Duo (Adreno 722, 8 GB RAM, A
 
 ## Frame rate
 
-- **Current:** 30 fps, as on the Switch. The game steps a fixed frame time (`bUseFixedFrameRate=True` in `DefaultEngine.ini`, Unreal's default `FixedFrameRate` of 30) and asks for present interval 2 (`rhi.SyncInterval=2` in `SwitchDeviceProfiles.ini`, `r.VSync=1`), so a faster present rate would speed the game up, not smooth it. No `fps_target`.
+The profile defaults to 30 fps and offers 60 fps for both registered builds. On Android the engine's fixed step, `t.MaxFPS`, and `rhi.SyncInterval` move together. The build-gated fade stubs use the playback sequence's rate for fade timing at either cap, preserving the original fallback in 2.0.0.
+
+On AYN Thor with Turnip 27.0.0-R2, the 2.0.0 run covered 31m41s at 60 fps through the Olimar prologue, Porquillion and its narration, and the start of the rescue mission. Presents measured 16.672 ms median and 16.680 ms p99, with 3,781 MiB peak sampled game PSS. The longest gap was 8.454 s during the post-boss sequence. A live switch to 30 fps returned Unreal to a 1/30 step. The run did not measure long game-clock parity.
+
+## Android rendering
+
+With an empty pipeline cache on Thor, Background pipelines made Moss cyan and Olimar nearly white at the opening. The same cold start with synchronous pipelines rendered the original colors and the Rush tutorial inset. The profile defaults Background pipelines to off.
 
 ## Memory
 
@@ -71,4 +77,4 @@ General host changes first needed here; each applies to every game:
 
 ## Open
 
-- The engine region's gate (4.06 GB instead of the 4064 MB cut) has not been run on this game yet: check the boot into the Olimar prologue (`[mem] Unreal's engine region` in the log).
+- Later rescue missions, long game-clock parity, and a stock Qualcomm run with the 60 fps option remain open.
