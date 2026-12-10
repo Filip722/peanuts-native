@@ -37,6 +37,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Found on:** [FINAL FANTASY X/X-2 HD Remaster](../../dm/games/0100BC300CB48000/README.md); base and both supplied DLC packs yield 5,752 unique shaders.
 - **Check:** `test_vbf.py` covers raw and zlib blocks, shared/missing members, truncation, unaligned effects, loose shader keys and inconsistent lengths. All 5,752 programs translate on the Mac.
 
+### Headerless compute shaders in Phyre effects
+
+- **Symptom:** an NVN library made from Phyre effects lacks compute programs even though it contains the effect's graphics shaders.
+- **Cause:** the reader took only code areas with an NVN graphics header. An RYHP effect can place a headerless Maxwell compute area directly before its control section, with the same length fields.
+- **Fix:** accept the compute form only within an RYHP effect, with a nonzero Maxwell scheduling word, the control section's thread group and the same extent checks as the graphics path. Keep loose Phyre blobs on the graphics-only path.
+- **Found on:** Unravel Two 1.0.1, main build f04d4fe8bf580369c4a44a810645ece7. The six compute keys missing on Turnip R2 matched the original KIT members byte for byte.
+
 ### Telltale `.ttarch2` archives
 
 - **Cause:** Telltale Tool's `.ttarch2` containers (`NCTT` / `4ATT` header followed by a `ZCTT` table of chunked Deflate streams) pack `.t3fxpack` shader blobs where each NVN control section sits beside its code area, and 24 compute shaders omit the `CS_MAGIC` header.
