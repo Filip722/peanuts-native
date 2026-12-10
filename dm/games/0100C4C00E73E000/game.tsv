@@ -1,0 +1,40 @@
+# Moving Out, Nintendo Switch, 1.0.6 (v393216).
+# The exact build, add-ons and Android evidence are listed in README.md.
+
+# ---- Identity ----
+title_id	0100C4C00E73E000
+program_id	0100C4C00E73E000
+
+# ---- App ----
+name	Moving Out
+ipa	MovingOut.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+# 1.0.6: the update's NSP name; the dump folder has no control data (the survey's display version is "?")
+build	v393216	1.0.6	main=cb3172ed0c3bc646bfdf0451cba8a178	subsdk0=fbb0b46fb4fdbf4be47b76f2285f53ed	sdk=290c9a04234847a176aa1c375c16af99
+package	v393216
+shader_versions	v393216
+
+# ---- Files ----
+# every module main imports from; subsdk0 is NintendoSDK_movie
+modules	main subsdk0 sdk
+romfs_marker	Data/StreamingAssets/Switch/audio_music_e46dfad91d290d876a47a563915d7e68.abundle
+zip_store	.abundle:.dat:.mp4:.ress
+
+# ---- Memory ----
+# This layout was tested through the first job. Android reported an alias
+# watermark of +3.21 GB in the 4.38 GB virtual region.
+mem_reserve	0x140000000
+mem_alias	0x118000000
+sys_resource	0x1000000
+
+# ---- Graphics ----
+# PEANUTS: current AYN Thor log reports nvn depth mode near=0 (README.md, Tested on).
+depth_mode	zero
+
+# ---- Shader split (shader_split.py; Unity Shader and ComputeShader objects, read by unityfs.py) ----
+shader_groups	/Data/=data
+shader_note	Moving Out shaders
+
+# Use the game-owned rate. A separate 60 fps trial crashed in Pepperoni Palace.
