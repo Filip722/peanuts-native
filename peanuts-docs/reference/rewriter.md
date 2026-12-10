@@ -205,6 +205,13 @@ To enroll a cut for any game's own module:
 - **Found on:** [Ace Attorney Investigations Collection](../../dm/games/010005501E68C000/README.md) (Unity 2022.3 IL2CPP): `main+0x1d271bc` and `+0x204ebec`.
 - **Check:** every module the rewriter accepted before comes out byte-identical.
 
+### Terminal IL2CPP method and context load before padding
+
+- **Symptom:** `AssertionError: jump table d29e68` while preparing Moving Out 2 1.3.315.
+- **Cause:** the terminal `br x18` uses a method pointer loaded alongside its context with `ldp`. The analysis window extends to the next function's start, so alignment padding hides the true end from the existing terminal-tail rule.
+- **Fix:** accept the pair load and contiguous stack argument stores only when the branch ends the function's real unwind range. Use the existing indirect tail-call stub and leave the general terminal rule unchanged.
+- **Found on:** Moving Out 2 1.3.315, main build `c552b6464e7348a7bb261a708b353137`. Kaiyoti originally identified the pattern in Peanuts Native #190.
+
 ### Loaded method-pointer tail call before an error block
 
 - **Symptom:** `jump table 53e9c` while rewriting Warm Snow 2.1.4's Unity IL2CPP `main`, or `jump table 108bb70` on Ori and the Blind Forest: Definitive Edition.

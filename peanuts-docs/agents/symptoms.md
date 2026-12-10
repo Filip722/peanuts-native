@@ -96,6 +96,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - a rewritten TLS load faults at an unmapped low address after the game executes `mrs x18, tpidr_el0`. → [A TLS access uses the guest x18 register](../reference/rewriter.md#a-tls-access-uses-the-guest-x18-register)
 - `jump table <addr>` assertion in `patch_nso.py`, in a Unity / IL2CPP `main`, at a `blr x18`. → [Indirect calls through x18](../reference/rewriter.md#indirect-calls-through-x18)
 - `jump table <addr>` assertion on a `br x18` with no table in front of it. → [Indirect tail calls through x18 in IL2CPP thunks](../reference/rewriter.md#indirect-tail-calls-through-x18-in-il2cpp-thunks)
+- `AssertionError: jump table d29e68` while preparing Moving Out 2 1.3.315. → [Terminal IL2CPP method and context load before padding](../reference/rewriter.md#terminal-il2cpp-method-and-context-load-before-padding)
 - `jump table 53e9c` while rewriting Warm Snow 2.1.4's Unity IL2CPP `main`, or `jump table 108bb70` on Ori and the Blind Forest: Definitive Edition. → [Loaded method-pointer tail call before an error block](../reference/rewriter.md#loaded-method-pointer-tail-call-before-an-error-block)
 - job system hangs; a queue claims thousands of tasks but every slot is empty. → [Exit stub order in exclusive windows](../reference/rewriter.md#exit-stub-order-in-exclusive-windows)
 - `branch into window <addr>` assertion. → [Out-of-line retry blocks of atomic updates](../reference/rewriter.md#out-of-line-retry-blocks-of-atomic-updates)
