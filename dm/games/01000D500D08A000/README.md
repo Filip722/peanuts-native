@@ -26,7 +26,14 @@ files. A separate fresh-save replay moved the cart and passed 17,700 host
 frames at the 301-second checkpoint. That boot captured two GLSLC outputs
 before input. The final full and targeted PC splits matched all 984 keys
 including the two outputs, and the complete pack validated 1,054 Vulkan
-modules. Player-supplied shader outputs stay local.
+modules. Normal Library Build on the combined Android test build based on
+`24f42e1b109d` automatically captured both outputs and rebuilt the same map.
+The targeted pass matched the final profile byte for byte. With a cold
+Turnip cache, an empty save and baseline epoch 1, the recorded smoke moved
+both brothers and the cart, and the final sample read 19,102 presents and
+2,056,470 KiB PSS. There were no missing-shader or Vulkan device-loss lines.
+One startup color-clear diagnostic was logged with no observed visual issue.
+The captured shader outputs stay local.
 
 PSS peaked at 2,118,334 KiB among four samples, including bridge and village
 checkpoints. The NPDM's 39-bit address space gives a 64 GB virtual alias
@@ -41,6 +48,6 @@ not resident memory.
 
 The long run used native single-player control and did not test system
 Qualcomm, two-player mode, later chapters, or audio by listening. The long
-run used the initial 982-key pack. The final 984-key profile still needs the
-on-device automatic capture and a short rerun on the current default-gate
-epoch. The separate rewriter change must land before this profile.
+run used the initial 982-key pack. The final 984-key profile has the
+current-build smoke above, not a second 30-minute session. The separate
+rewriter change must land before this profile is ready for review.
