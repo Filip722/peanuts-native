@@ -35,7 +35,8 @@ sys_resource	0x1000000
 shader_groups	/Data/=data
 shader_note	Moving Out 2 shaders
 
-# Default to the measured native gameplay rate. The measured 60 fps option remains experimental.
+# Keep the measured native rate by default. Display pacing is required for the optional 60 fps (see README.md).
+present_interval	display
 fps_limit	30
 fps_limit_present	1
 fps_modes	30,60
