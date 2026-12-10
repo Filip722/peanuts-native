@@ -1,0 +1,7 @@
+# Android, empty save through the title and opening story to moving the cart.
+android_save	new
+android_keys	29:A~0.25,45:A~0.25,46:A~0.25,67:LDown~0.24,68:A~0.25,82:A~0.25,272:ZL+ZR+LRight+RRight~2.4,291:ZL+ZR+LRight+RRight~5.0
+android_secs	307
+android_reach	17700@306
+android_window	281	18
+android_shots	267,285,301
