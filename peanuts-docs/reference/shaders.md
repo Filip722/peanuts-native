@@ -555,6 +555,13 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Found on:** [DRAGON QUEST VII Reimagined](../../dm/games/0100A9D01C446000/README.md) (Unreal Engine 4.27): 62,901 unique shaders (10,114 vertex, 50,756 pixel, 1,968 compute, 63 geometry).
 - **Note:** its fragment shaders carry no output types either: one global shader writes integers bit-cast into a float output to an `R8Uint` target, listed in the profile's `shader_facts_manual.tsv` ([Integer fragment outputs declared by hand](#integer-fragment-outputs-declared-by-hand)).
 
+### Legacy Unreal PAK v5 relative compression offsets
+
+- **Symptom:** The Stretchers 1.0.0 fails shader discovery because its v5 Unreal pak footer is not recognized.
+- **Cause:** v5 uses the short legacy footer and directory with relative compressed-block offsets. The entry reader already applies relative offsets from v5 onward, but the footer and index allowlists did not include v5.
+- **Fix:** accept v5 alongside the other short-footer versions. The existing synthetic legacy-entry test covers stored and compressed members.
+- **Found on:** The Stretchers 1.0.0. The PC full and targeted splits agree on 4,913 distinct shaders.
+
 ### Unreal Engine 4.20 shader code archives (version 1, zlib)
 
 - **Symptom:** the split of an Unreal Engine 4.20 game ends with 0 shaders and no red line: its paks read, but nothing in them is taken.
