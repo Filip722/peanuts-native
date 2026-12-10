@@ -15,7 +15,7 @@ from nso_asm import STP, STUR, STRX
 tree = ast.parse((TOOLS / 'patch_nso.py').read_text())
 scope = {'re': re}
 exec(compile(ast.Module(body=[n for n in tree.body if isinstance(n, ast.FunctionDef)
-    and n.name in ('tail_call', 'tail_call_at_end')], type_ignores=[]), str(TOOLS / 'patch_nso.py'), 'exec'), scope)
+    and n.name in ('tail_call', 'tail_call_at_end', 'method_pair_tail_call')], type_ignores=[]), str(TOOLS / 'patch_nso.py'), 'exec'), scope)
 
 # Standard frame, null guard to error block, pointer load, argument move,
 # frame restore, tail jump, error call, trap padding.
@@ -69,6 +69,14 @@ class TailCall(unittest.TestCase):
             ins = decode(words)
             self.assertEqual(self.check(words, len(words) - 1), scope['tail_call_at_end'](ins, len(ins) - 1))
         self.assertTrue(self.check([0xf9400812, 0xb4000081, 0xaa0103e0, 0xd61f0240], 3))
+
+    def test_terminal_method_and_context_pair(self):
+        pair, store, branch = 0xa953c632, STRX(17, 31, 1), 0xd61f0240
+        check = scope['method_pair_tail_call']
+        words = [pair, store, branch, 0]  # the FDE ends at the branch, not the alignment padding
+        self.assertTrue(check(decode(words), 2, 12))
+        self.assertFalse(check(decode(words), 2, 16))
+        self.assertFalse(check(decode([pair, 0x52800012, branch]), 2, 12))  # mov w18, #0
 
     def test_clobbers_calls_branches_and_traps_rejected(self):
         for word in (0x52800012, 0xaa0003f2, 0x94000400, 0xd63f0000,
