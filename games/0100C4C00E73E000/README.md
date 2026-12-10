@@ -4,9 +4,9 @@
 
 Switch 1 update 1.0.6 and both bundled add-ons prepare and play on Android
 with the targeted add-on shader discovery fix in [#2488](https://github.com/igawa6/peanuts-native/pull/2488).
-Employees of the Month and Movers in Paradise were both mounted by the
-current build. An earlier bring-up also confirmed the add-on roster and
-the island access screen.
+Employees of the Month and Movers in Paradise were both mounted in the
+long run and displayed their unlock notices from a new save on the
+refreshed test build.
 
 The game-owned Turnip R2 session counted 30:43.78 over three in-job windows,
 excluding loading screens, pauses and a furniture stall. Holly's Home was
@@ -22,7 +22,10 @@ p99 33.326 ms and max 33.328 ms. A second 341-interval sample was 33.318,
 33.327 and 33.329 ms. Largest PSS of the two current samples was 1,811,103 KiB.
 The native log had no missing-shader or red runtime diagnostic line.
 It reports NVN depth mode near=0 and an alias watermark of +3.21 GB in
-the 4.38 GB virtual region.
+the 4.38 GB virtual region. A separate fresh-save cold replay on the test build
+based on `24f42e1b109d` reached coworker selection and moved in the first
+training room. It recorded 10,170 frames by 206 seconds from launch and
+loaded all 18,560 keys without missing-shader or red diagnostic lines.
 
 A separate experiment selected the optional 60 fps cap on this exact build
 and loaded Pepperoni Palace. It recorded about 60 fps, but UnityGfxDeviceWorker
@@ -37,5 +40,5 @@ until this is explained and retested.
 
 The game profile depends on the Android Prepare change in #2488. The native
 proof uses one controller and Assist Mode. Stock Qualcomm, multiplayer,
-and later island stages were not tested. A fresh scripted smoke route for
-the final profile remains to be verified.
+and later island stages were not tested. The long session used the earlier
+runtime base, and the refreshed smoke used the original default-gate epoch.

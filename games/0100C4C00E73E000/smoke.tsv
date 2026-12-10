@@ -1,0 +1,7 @@
+# Android, empty save through both add-on notices and the first training room.
+android_save	new
+android_keys	f2250:Plus~f18,f2272:R~f19,f2295:A~f15,f3140:A~f15,f4040:A~f15,f4940:A~f15,f6140:A~f15,f7040:A~f15,f7640:A~f15,f7665:ZR~f26,f7698:A~f15,f7724:ZR~f26,f7758:A~f15,f8820:A~f16,f8850:ZR~f20,f8890:A~f15,f9130:A~f14,f9170:L-0.60/0.80~f20,f9220:L0.62/-0.78~f17
+android_secs	210
+android_reach	9900@206
+android_window	193	12
+android_shots	188,205
