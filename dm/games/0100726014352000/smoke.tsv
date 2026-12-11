@@ -1,6 +1,7 @@
 # Load the copied offline character, switch to Legacy, and walk across Rogue Encampment.
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
 android_save	camp
-android_keys	f180:A,f580:A,f990:A,f1420:A,f1780:A,f2250:ZL+Minus,f2580:LRight~2,f2770:LUp~2,f2960:LDown~2,f3150:LLeft~2
+android_keys	f90:A,f290:A,f495:A,f710:A,f890:A,f1125:ZL+Minus,f1290:LRight~2,f1385:LUp~2,f1480:LDown~2,f1575:LLeft~2
 android_secs	70
 android_reach	1500@65
 android_window	47	15
