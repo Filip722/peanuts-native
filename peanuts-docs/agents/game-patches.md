@@ -283,11 +283,11 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 
 ### Diablo II: Resurrected
 
-[Diablo II: Resurrected](../../dm/games/0100726014352000/README.md), `0100726014352000`, [patches.py](../../dm/games/0100726014352000/patches.py).
+[Diablo II: Resurrected](../../dm/games/0100726014352000/README.md), `0100726014352000`, [patches.tsv](../../dm/games/0100726014352000/patches.tsv).
 
 - **`build` → `game`**, runtime, blocked: other game builds are not verified, checked: 1.0.34.0 only: offline play without a recent Battle.net login. The game reads a saved last-online time before allowing its offline mode
 
-- **1.0.34.0 `main`** `db0507f3…` ([patches.py:9](../../dm/games/0100726014352000/patches.py#L9))
+- **1.0.34.0 `main`** `db0507f3…` ([patches.tsv:8](../../dm/games/0100726014352000/patches.tsv#L8))
   - cut `+0x1979bc`: offline allowed (last online within 30 days): cset w8,lt → mov w8,#1
   - cut `+0x1979c4`: offline allowed (no "User Last Online" setting): mov w8,wzr → mov w8,#1
 
