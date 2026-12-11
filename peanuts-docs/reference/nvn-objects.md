@@ -323,7 +323,7 @@ Games read this count as a position in their own command memory and size their h
 
 - **Symptom:** an NVN title that never records fences or waits still spends submit-thread time walking every command list on Android.
 - **Cause:** the Vulkan worker's pre-submit walk fences sync objects and snapshots dependencies. It used to scan even before the game had recorded any of the three commands it needed to find. Event signals alone are handled by replay, and affect the pre-submit walk only if a wait follows.
-- **Fix:** recording `OP_FENCE_SYNC`, `OP_WAIT_SYNC` or `OP_WAIT_EVENT` enables the walk for the lifetime of the process. Before that, including for copies and calls of existing lists, there cannot be a relevant command to find. Queue-level waits and the replay's ordering are unchanged.
+- **Fix:** recording `OP_FENCE_SYNC`, `OP_WAIT_SYNC` or `OP_WAIT_EVENT` enables the walk for the lifetime of the process. Before that, including for copies and calls of existing lists, there cannot be a relevant command to find. Capture replay bypasses the NVN recorders, so decoding these commands also enables the walk before the first affected submission. Queue-level waits and the replay's ordering are unchanged.
 - **Found on:** [Breath of the Wild](../../dm/games/01007EF00011E000/README.md), 1.9.0, AYN Thor with Turnip 27.0.0-R2.
 
 ### GPU event and sync waits order work across queues on the Vulkan replay
