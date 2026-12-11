@@ -23,6 +23,7 @@ public final class DumpMetaJvmTest {
                 break;
             }
             case "control": System.out.println(rel(new File(a[1]), DumpLayout.controlDir(new File(a[1])))); break;
+            case "active-control": System.out.println(rel(new File(a[1]), DumpLayout.controlNacp(new File(a[1]), Long.parseLong(a[2])))); break;
             case "program": System.out.println(rel(new File(a[1]), DumpLayout.programDir(new File(a[1]), Integer.parseInt(a[2])))); break;
             case "playable": {   // the title a dump's card is for (Pack.playableIdOf), with the stub's profiles
                 try { System.out.println(Pack.playableIdOf(new File(a[1]))); } catch (java.io.IOException e) { System.out.println("error: " + e.getMessage()); }

@@ -1352,10 +1352,8 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Found on:** Monster Hunter Stories 2: Wings of Ruin (`0100E21011446000`, `1.5.2`, profile in #1429).
 <!-- PEANUTS end -->
 
-### report cache-storage limits from application control metadata
+### Cache storage limits for a folder dump
 
-**Symptom and cause.** Minecraft 1.26.62 needs accurate cache-storage limits during startup. The quota belongs to the running application version.
-
-**Fix.** Pass the selected build’s control.nacp to the host and report its quota and index maximum from GetCacheStorageMax, with base metadata as a fallback.
-
-**Found on.** The final test APK loaded a Creative save and completed Save & Quit on an AYN Thor with Turnip 27.0.0-R2.
+- **Symptom:** A folder dump can report zero cache storage even when the selected game's control.nacp declares a quota and an index maximum.
+- **Cause:** The `.nup` metadata reader added in #2458 has no package record to read for an extracted folder.
+- **Fix:** On Android, pass the selected build's control.nacp path to the host, using the base file if the update has none. The host checks it only for non-`.nup` launches and keeps the zero-limits fallback when no usable metadata exists.

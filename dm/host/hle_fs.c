@@ -932,27 +932,6 @@ HLE_FORCE("_ZN2nn2fs12MountRamDiskEPKcPvm", "RAM disk: a fresh writable host scr
     if (r != RES_OK) rmdir(path);
     return r;
 }
-// PEANUTS(upstream-candidate) begin: cache storage limits come from the application's control data.
-#define CACHE_MAX_SYM "_ZN2nn2fs18GetCacheStorageMaxEPiPl"
-HLE_FORCE(CACHE_MAX_SYM, "fsp-srv; cache storage limits from the application's control data", Result, h_fs_CacheMax, int *index, int64_t *size) {
-    const char *path = getenv("DM_CONTROL_NACP");
-    uint8_t fields[10];
-    int fd = path && *path ? open(path, O_RDONLY | O_CLOEXEC) : -1;
-    ssize_t read_size = fd < 0 ? -1 : pread(fd, fields, sizeof fields, 0x3180);
-    if (fd >= 0) close(fd);
-    if (read_size != sizeof fields) {
-        // The force table replaces relocations, not the SDK's definition returned by guest_sym.
-        Result (*sdk_cache_max)(int *, int64_t *) = guest_sym(CACHE_MAX_SYM);
-        if (sdk_cache_max) return sdk_cache_max(index, size);
-        LOG("[RED] fs: GetCacheStorageMax has no readable control.nacp or SDK implementation");
-        return RES_TARGET_NOT_FOUND;
-    }
-    if (size) memcpy(size, fields, sizeof *size);
-    if (index) *index = fields[8] | fields[9] << 8;
-    return RES_OK;
-}
-#undef CACHE_MAX_SYM
-// PEANUTS end
 // Cache storage (Tears of the Kingdom; its first list call opened fsp-srv and aborted in sm::Initialize): storage <index> is the host folder <temporary storage>_cache<index>,
 // created when it is created or mounted. The list reports none (a fresh console), so the game creates its storage at every boot; creating an existing one succeeds
 static const char *cache_dir(int index, char *b, size_t n) { char t[1024]; snprintf(b, n, "%s_cache%d", envdir("DM_TEMP", "run/platform/temp", t, sizeof t), index); return b; }
@@ -979,14 +958,23 @@ HLE_FORCE("_ZN2nn2fs15GetSaveDataSizeEPlS1_RKNS_7account3UidE", "fsp-srv; save d
 HLE_FORCE("_ZN2nn2fs18GetSaveDataSizeMaxEPlS1_", "fsp-srv; largest save data size: 256 MB data + 256 MB journal", Result, h_fs_SaveSizeMax, int64_t *size, int64_t *journal) {
     if (size) *size = 256 << 20; if (journal) *journal = 256 << 20; return RES_OK;
 }
+static int64_t cache_control_nacp(const char *romfs, uint8_t nacp[0x4000]) {
+    if (romfs && nup_is_spec(romfs)) return nup_meta_record(romfs, 2, nacp, 0x4000);
+    const char *path = getenv("DM_CONTROL_NACP");
+    int fd = path && *path ? open(path, O_RDONLY | O_CLOEXEC) : -1;
+    if (fd < 0) return -1;
+    ssize_t n = pread(fd, nacp + 0x3180, 10, 0x3180);
+    close(fd);
+    return n == 10 ? 0x318a : -1;
+}
 // nn::fs::GetCacheStorageMax(int *index_max, int64_t *size_max): the highest cache storage index and the most data and journal one may take, which the SDK reads from the
 // application's control data (NACP CacheStorageIndexMax +0x3188, CacheStorageDataAndJournalSizeMax +0x3180). The host reads them from the control data the .nup carries (the
-// package's meta record 2, nup_image.h nup_meta_record); without it (a folder dump, an NSP read in place) 0 and 0, a game that declared no cache storage. Without the take-over
+// package's meta record 2, nup_image.h nup_meta_record) or the selected build's control.nacp for an Android folder dump. Without metadata return 0 and 0. Without the take-over
 // the SDK's own reached a service object the host never made (Professor Layton and the New World of Steam: a null read at sdk+0x3bd07c, called at main+0x20e99c)
 HLE_FORCE("_ZN2nn2fs18GetCacheStorageMaxEPiPl", "fsp-srv; cache storage limits from the game's control data (NACP)", Result, h_fs_CacheMax, int *index_max, int64_t *size_max) {
     static uint8_t nacp[0x4000]; static int64_t n = -2; static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
     pthread_mutex_lock(&mu);
-    if (n == -2) { const char *r = getenv("DM_ROMFS"); n = r && nup_is_spec(r) ? nup_meta_record(r, 2, nacp, sizeof nacp) : -1; }
+    if (n == -2) n = cache_control_nacp(getenv("DM_ROMFS"), nacp);
     int imax = 0; int64_t smax = 0;
     if (n >= 0x318a) { uint16_t i16; memcpy(&i16, nacp + 0x3188, 2); memcpy(&smax, nacp + 0x3180, 8); imax = i16; }
     static int once; if (!once++) LOG("fs GetCacheStorageMax: index max %d, data and journal max %#llx (%s)", imax, (unsigned long long)smax, n >= 0x318a ? "the game's control data" : "no control data: none");

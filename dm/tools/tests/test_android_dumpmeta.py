@@ -103,6 +103,8 @@ class DumpMetaJvm(unittest.TestCase):
         control(k / 'base/program/0/control', {0: ('Game', 'S')}, '1.0.0')
         control(k / 'updates/65536/program/0/control', {0: ('Game', 'S')}, '1.0.1')
         self.assertEqual(self.java('control', k), 'updates/65536/program/0/control')   # 131072 has no control/: the newest that has one
+        self.assertEqual(self.java('active-control', k, 65536), 'updates/65536/program/0/control/control.nacp')
+        self.assertEqual(self.java('active-control', k, 131072), 'base/program/0/control/control.nacp')
         f = self.tmp / 'flat'   # the flattened layout: <version>/control
         program(f / 'base'); program(f / 'updates/65536'); control(f / 'updates/65536/control', {0: ('Game', 'S')}, '1.0.1')
         self.assertEqual(self.java('control', f), 'updates/65536/control')

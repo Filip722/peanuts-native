@@ -3,8 +3,6 @@ package dev.nxnative.android;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -142,18 +140,8 @@ public final class NupJvmTest {
         Zstd.contentSize(new byte[] {(byte) 0x28, (byte) 0xB5, 0x2F, (byte) 0xFD, 0x20, 0x05, 0x01, 0, 0});   // a header alone parses
         File d = new File(t, "Game");
         dump(d);
-        // PEANUTS begin: a folder's cache quota follows the running build's control record.
-        File baseControl = new File(d, "base/control/control.nacp");
-        File updateControl = new File(d, "updates/458752/program/0/control/control.nacp");
-        write(baseControl, new byte[0x4000]);
-        write(updateControl, new byte[0x4000]);
-        check(baseControl.equals(DumpLayout.controlNacp(d, 0)), "base build uses base control");
-        check(updateControl.equals(DumpLayout.controlNacp(d, 458752)), "update build uses update control");
-        check(baseControl.equals(DumpLayout.controlNacp(d, 655360)), "missing update control falls back to base");
-        // PEANUTS end
         File raw = pack(repo, d, new File(t, "game-raw.nup"), "python3", true);
         reader(raw, d, true);
-        controlRecords(raw, t);
         damage(raw, t);
         if (args.length > 2) {
             File z = pack(repo, d, new File(t, "game-zstd.nup"), args[2], false);
@@ -296,41 +284,6 @@ public final class NupJvmTest {
             return;
         }
         throw new AssertionError(what + ": opened");
-    }
-
-    /** Adds metadata to the raw fixture, whose packer does not write metadata records. */
-    static File withControlMeta(File raw, File out, byte[] base, byte[] update) throws IOException {
-        byte[] source = bytes(raw);
-        byte[] copy = Arrays.copyOf(source, source.length + base.length + update.length);
-        ByteBuffer le = ByteBuffer.wrap(copy).order(ByteOrder.LITTLE_ENDIAN);
-        int toc = (int) le.getLong(8), tocSize = (int) le.getLong(0x10);
-        le.putLong(0x40, copy.length);
-        int offset = source.length, pkg = toc + 0x30;
-        for (byte[] meta : new byte[][] {base, update}) {
-            le.putLong(pkg + 0x20, offset).putInt(pkg + 0x28, meta.length);
-            System.arraycopy(meta, 0, copy, offset, meta.length);
-            offset += meta.length;
-            pkg += 0x40;
-        }
-        var hash = Nup.sha256();
-        hash.update(copy, toc, tocSize);
-        System.arraycopy(hash.digest(), 0, copy, 0x18, 32);
-        Files.write(out.toPath(), copy);
-        return out;
-    }
-
-    static void controlRecords(File raw, File dir) throws IOException {
-        byte[] base = new byte[0x4000], update = new byte[0x4000];
-        base[0x3180] = 3;
-        update[0x3180] = 5;
-        Nup standard = Nup.open(withControlMeta(raw, new File(dir, "nacp-standard.nup"), tlvs(2, base), tlvs(2, update)));
-        check(Arrays.equals(standard.controlNacp("base"), base), "spec numbering: base control bytes");
-        check(Arrays.equals(standard.controlNacp("update/458752"), update), "selected update supplies control bytes");
-        check(Arrays.equals(standard.controlNacp("update/655360"), base), "missing update falls back to base");
-        Nup shifted = Nup.open(withControlMeta(raw, new File(dir, "nacp-shifted.nup"), tlvs(0, "META", 1, base), tlvs(1, update)));
-        check(Arrays.equals(shifted.controlNacp("update/458752"), update), "shifted update follows the file's numbering");
-        Nup shortUpdate = Nup.open(withControlMeta(raw, new File(dir, "nacp-short.nup"), tlvs(2, base), tlvs(2, new byte[0x3fff])));
-        check(Arrays.equals(shortUpdate.controlNacp("update/458752"), base), "a short update record falls back to base");
     }
 
     /** A damaged copy is refused: a TOC byte (its SHA-256), the size, the magic; a damaged file is refused when read whole */

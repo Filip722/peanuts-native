@@ -684,31 +684,6 @@ final class Nup {
         return out;
     }
 
-    // PEANUTS(upstream-candidate) begin: the running build's control data for filesystem queries.
-    byte[] controlNacp(String selector) throws IOException {
-        Pkg base = find("base"), selected = find(selector);
-        byte[] baseMeta = base == null ? null : metaBlock(base);
-        byte[] selectedMeta = selected == null || selected == base ? null : metaBlock(selected);
-        boolean shifted = Meta.shifted(baseMeta) || Meta.shifted(selectedMeta);
-        byte[] control = controlRecord(selectedMeta, shifted);
-        return control != null ? control : controlRecord(baseMeta, shifted);
-    }
-
-    private static byte[] controlRecord(byte[] meta, boolean shifted) {
-        if (meta == null) return null;
-        int type = shifted ? 1 : 2;
-        for (int offset = 0; offset + 8 <= meta.length; ) {
-            long length = u32(meta, offset + 4);
-            int start = offset + 8;
-            if (length > meta.length - start) break;
-            if (u16(meta, offset) == type && length == 0x4000)
-                return Arrays.copyOfRange(meta, start, start + (int) length);
-            offset = start + (int) length;
-        }
-        return null;
-    }
-    // PEANUTS end
-
     static MessageDigest sha256() {
         try {
             return MessageDigest.getInstance("SHA-256");
