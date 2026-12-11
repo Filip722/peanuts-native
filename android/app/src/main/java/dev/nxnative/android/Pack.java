@@ -208,7 +208,7 @@ final class Pack {
         String[] bank = prof.shaderInputs.split(":");
         try {
             Pack pack = read(dir);
-            if (bank.length == 2 && bank[0].equals("vulkan")) {   // PEANUTS: guest_vulkan (Hades): the game reads its SPIR-V from the RomFS; the identity is the whole check
+            if (bank[0].equals("vulkan") && (bank.length == 2 || (bank.length == 3 && bank[2].equals("hagi")))) {   // PEANUTS: guest_vulkan (Hades): the game reads its SPIR-V from the RomFS; the identity is the whole check
                 if (!pack.titleId.equals(prof.titleId) || !java.util.Arrays.asList(pack.modules).contains("main")
                         || !bank[1].equals(BuildCheck.builds(pack).get("main")) || pack.program != Profile.program(prof.titleId))
                     return "This pack is not for the registered guest Vulkan build.";

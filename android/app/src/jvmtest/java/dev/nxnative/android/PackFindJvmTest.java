@@ -83,7 +83,8 @@ public final class PackFindJvmTest {
         File repo = new File(args[0]), t = new File(args[1]);
         finder(new File(t, "finder"));
         guestShaders(new File(t, "guest"));
-        guestRomfs(new File(t, "guest-romfs"));   // PEANUTS: guest_vulkan: the main build is the check   // PEANUTS: no stale NVN fallback for a corrupt direct Vulkan pack.
+        guestRomfs(new File(t, "guest-hagi"), "0100000000001000");
+        guestRomfs(new File(t, "guest-romfs"), "0100535012974000");   // PEANUTS: guest_vulkan: the main build is the check   // PEANUTS: no stale NVN fallback for a corrupt direct Vulkan pack.
         keptKit(new File(t, "kept-kit"));
         scan(repo, new File(t, "scan"));
         System.out.println("ok " + n);
@@ -122,8 +123,7 @@ public final class PackFindJvmTest {
     }
 
     // PEANUTS: a guest_vulkan profile (Hades: SPIR-V in the RomFS): this main build only, never an NVN library
-    static void guestRomfs(File dir) throws IOException {
-        String id = "0100535012974000";
+    static void guestRomfs(File dir, String id) throws IOException {
         pack(dir, id, "abcd", BuildConfig.NX_DMSH_VK_CHAIN);
         check(Pack.guestVulkan(id), "vulkan: inputs select guest Vulkan");
         check(Pack.libraryProblem(dir, id) == null, "registered main build");

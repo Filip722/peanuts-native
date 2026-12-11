@@ -4,6 +4,7 @@
 #include "vka.h"
 #include "vk_android.h"
 #include "vka_guest_ext.h"
+#include "vka_guest_spirv.h"
 #include "vka_guest_crop.h"
 #include "game_profile.h"
 #include <dlfcn.h>
@@ -31,9 +32,25 @@ static VkResult fp_vkCreateGraphicsPipelines(VkDevice d, VkPipelineCache c, uint
     FP_IN; VkResult r = compile_pipelines(d, c, n, ci, NULL, out); FP_OUT; return r;
 }
 GUEST_BIGSTACK(fp_vkCreateGraphicsPipelines)
+// Only the launcher selects this path, after checking the profile against the pack.
+static int guest_hagi(void) { return guest_hagi_selected(getenv("DM_GUEST_VULKAN"), DM_GAME_ID); }
+
+static PFN_vkCreateShaderModule fpreal_vkCreateShaderModule;
+static VkResult fp_vkCreateShaderModule(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *out) __attribute__((used));
+static VkResult fp_vkCreateShaderModule(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *out) {
+    VkShaderModuleCreateInfo info = *ci;
+    uint32_t *fixed = guest_hagi() ? guest_ubo_indices(ci->pCode, &info.codeSize) : NULL;
+    if (fixed) {
+        static atomic_int logged; if (!atomic_exchange(&logged, 1)) VLOG("guest Vulkan: marked nonuniform UBO indices");
+        info.pCode = fixed;
+    }
+    FP_IN; VkResult r = fpreal_vkCreateShaderModule(d, &info, NULL, out); FP_OUT;
+    free(fixed);
+    return r;
+}
+GUEST_BIGSTACK(fp_vkCreateShaderModule)
 // The other calls the host FPCR matters for: (name, return, params, args)
 #define GUEST_FP(X) \
-    X(vkCreateShaderModule, VkResult, (VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *out), (d, ci, NULL, out)) \
     X(vkCreateComputePipelines, VkResult, (VkDevice d, VkPipelineCache c, uint32_t n, const VkComputePipelineCreateInfo *ci, const VkAllocationCallbacks *a, VkPipeline *out), (d, c, n, ci, NULL, out)) \
     X(vkDeviceWaitIdle, VkResult, (VkDevice d), (d)) \
     X(vkWaitForFences, VkResult, (VkDevice d, uint32_t n, const VkFence *f, VkBool32 all, uint64_t t), (d, n, f, all, t)) \
@@ -69,8 +86,23 @@ static PFN_vkCreateDevice fpreal_vkCreateDevice;
 static VkPhysicalDevice last_physical; static VkDevice last_device;
 static VkResult fp_vkCreateDevice(VkPhysicalDevice p, const VkDeviceCreateInfo *ci, const VkAllocationCallbacks *a, VkDevice *out) __attribute__((used));
 static VkResult fp_vkCreateDevice(VkPhysicalDevice p, const VkDeviceCreateInfo *ci, const VkAllocationCallbacks *a, VkDevice *out) {
-    FP_IN; VkResult r = fpreal_vkCreateDevice(p, ci, NULL, out); FP_OUT;
-    VLOG("guest vkCreateDevice: %d (%u queue families, %u extensions)", r, ci ? ci->queueCreateInfoCount : 0, ci ? ci->enabledExtensionCount : 0);
+    VkDeviceCreateInfo info = *ci;
+    VkPhysicalDeviceDescriptorIndexingFeatures indexing = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES,
+        .pNext = (void *)ci->pNext, .shaderUniformBufferArrayNonUniformIndexing = VK_TRUE};
+    const char **names = NULL;
+    if (guest_hagi()) {
+        // Hagi asks only for the swapchain extension. Its vertex shaders also need per-lane UBO selection.
+        names = malloc((ci->enabledExtensionCount + 1ull) * sizeof *names);
+        if (!names) return VK_ERROR_OUT_OF_HOST_MEMORY;
+        for (uint32_t i = 0; i < ci->enabledExtensionCount; ++i) names[i] = ci->ppEnabledExtensionNames[i];
+        names[info.enabledExtensionCount++] = VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME;
+        info.ppEnabledExtensionNames = names;
+        info.pNext = &indexing;
+    }
+    FP_IN; VkResult r = fpreal_vkCreateDevice(p, &info, NULL, out); FP_OUT;
+    free(names);
+    VLOG("guest vkCreateDevice: %d (%u queue families, %u extensions)", r, info.queueCreateInfoCount, info.enabledExtensionCount);
     if (r == VK_SUCCESS) { last_physical = p; last_device = *out; }
     return r;
 }
@@ -97,6 +129,7 @@ static void open_loader(void) {
     real_gdpa = (PFN_vkGetDeviceProcAddr)dlsym(loader, "vkGetDeviceProcAddr");
 #define LOADFP(f, ret, params, args) fpreal_##f = (PFN_##f)dlsym(loader, #f); if (!fpreal_##f) die("[RED] guest Vulkan: selected loader lacks " #f);
     GUEST_FP(LOADFP)
+    LOADFP(vkCreateShaderModule, , , )
     LOADFP(vkCreateDevice, , , )
     LOADFP(vkQueueSubmit, , , )
     LOADFP(vkQueueWaitIdle, , , )
@@ -379,7 +412,11 @@ static VkResult guest_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(VkPhysicalDevice
     GSurf *g = surf_of(s); VkResult r = VK_ERROR_SURFACE_LOST_KHR;
     if (g && surf_window(g) && vka_guest_begin_wsi(g->epoch)) { r = real_vkGetPhysicalDeviceSurfaceCapabilitiesKHR(d, g->real, out); vka_guest_end_wsi(); }
     pthread_mutex_unlock(&present_mu);
-    if (r == VK_SUCCESS && out->minImageCount > 3) {
+    if (r == VK_SUCCESS && guest_hagi()) {
+        // Hagi requires exactly two images and OPAQUE. GSwap provides its two images,
+        // and swap_window uses INHERIT on Android's opaque window when necessary.
+        guest_hagi_surface(out);
+    } else if (r == VK_SUCCESS && out->minImageCount > 3) {
         static int told; if (!told++) VLOG("guest surface caps for the guest: images from 3 (Android %u)", out->minImageCount);
         out->minImageCount = 3;
     }
@@ -768,6 +805,7 @@ static void *wrapped(const char *name) {
 #undef WRAPPED
 #define WRAPPED_FP(f, ret, params, args) if (!strcmp(name, #f)) return (void *)fp_##f##_bs;
     GUEST_FP(WRAPPED_FP)
+    WRAPPED_FP(vkCreateShaderModule, , , )
     WRAPPED_FP(vkCreateDevice, , , )
     WRAPPED_FP(vkQueueSubmit, , , )
     WRAPPED_FP(vkQueueWaitIdle, , , )

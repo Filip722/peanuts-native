@@ -67,7 +67,7 @@ def guest_vulkan_main(g, main_id):
     another build: the error names the version of the profile's build row with that main"""
     vk = g.values('guest_vulkan')   # SPIR-V from RomFS files (Hades): the main build alone identifies the guest Vulkan build
     if not vk: return None
-    if len(vk) != 1 or len(vk[0]) != 1 or not vk[0][0]: raise Error('guest_vulkan does not name one main build')
+    if len(vk) != 1 or not vk[0] or not vk[0][0] or vk[0][1:] not in ([], ['hagi']): raise Error('guest_vulkan does not name one main build')
     want = vk[0][0]
     if main_id != want:
         vers = [f'{b["display"]} ({v})' for v, b in g.builds().items() if b.get('main') == want]
@@ -80,7 +80,7 @@ def guest_vulkan_main(g, main_id):
 # PEANUTS: direct Vulkan titles supply shader modules themselves, not an NVN library.
 def verified_guest_bank(g, out, main_id):
     if guest_vulkan_main(g, main_id):   # PEANUTS: SPIR-V from RomFS files (Hades): the main build alone identifies the guest Vulkan build
-        print(f'guest Vulkan: main build {main_id} draws with its own SPIR-V (RomFS), no NVN shader library')
+        print(f'guest Vulkan: main build {main_id} draws with its own SPIR-V, no NVN shader library')
         return True
     rows = g.values('guest_spirv')
     if not rows: return False

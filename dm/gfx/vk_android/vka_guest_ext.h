@@ -7,8 +7,13 @@
 // The host-only test uses the vendored core and VI headers, without the NDK's Android header.
 #define GUEST_ANDROID_SURFACE "VK_KHR_android_surface"
 
+static inline int guest_hagi_selected(const char *selected, const char *title) {
+    size_t n = strlen(title);
+    return selected && n && !strncmp(selected, title, n) && !strcmp(selected + n, ":hagi");
+}
+
 static inline int guest_title_selected(const char *selected, const char *title) {
-    return selected && *selected && !strcmp(selected, title);
+    return selected && *selected && (!strcmp(selected, title) || guest_hagi_selected(selected, title));
 }
 
 static inline const char *android_extension_name(const char *name) {
@@ -21,4 +26,10 @@ static inline void guest_extension_names(VkExtensionProperties *props, uint32_t 
         strcpy(props[i].extensionName, VK_NN_VI_SURFACE_EXTENSION_NAME);
         props[i].specVersion = VK_NN_VI_SURFACE_SPEC_VERSION;
     }
+}
+
+static inline void guest_hagi_surface(VkSurfaceCapabilitiesKHR *caps) {
+    if (caps->minImageCount > 2) caps->minImageCount = 2;
+    if (caps->supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)
+        caps->supportedCompositeAlpha |= VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 }

@@ -20,7 +20,73 @@ class GuestVulkan(unittest.TestCase):
 #include <stdarg.h>
 #include "vka_guest_crop.h"
 #include "vka_guest_ext.h"
+#include "vka_guest_spirv.h"
 #include "vka_guest_wsi.h"
+static void check_hagi_surface(void) {
+    VkSurfaceCapabilitiesKHR caps = {.minImageCount = 4, .maxImageCount = 8,
+        .supportedCompositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR | VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR};
+    guest_hagi_surface(&caps);
+    assert(caps.minImageCount == 2 && caps.maxImageCount == 8);
+    assert(caps.supportedCompositeAlpha == (VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR |
+        VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR | VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR));
+
+    caps.minImageCount = 1;
+    caps.supportedCompositeAlpha = VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR;
+    guest_hagi_surface(&caps);
+    assert(caps.minImageCount == 1 && caps.supportedCompositeAlpha == VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR);
+}
+
+#define SPV(op, n) ((uint32_t)(n) << 16 | (op))
+static void check_nonuniform_ubo_index(void) {
+    enum { DYNAMIC_POINTER = 20, CONSTANT_POINTER = 22, NONUNIFORM = 5300 };
+    // Vertex shader adds two vec4s from a UBO array: one selected by a vertex input, one by a constant.
+    const uint32_t src[] = {
+        0x07230203, 0x00010000, 0, 25, 0,
+        SPV(17, 2), 1, SPV(17, 2), 28,                  // OpCapability Shader, UniformBufferArrayDynamicIndexing
+        SPV(14, 3), 0, 1, SPV(15, 7), 0, 17, 0x6e69616d, 0, 12, 14,
+        SPV(71, 3), 6, 2, SPV(72, 5), 6, 0, 35, 0,      // Block and member Offset
+        SPV(71, 4), 10, 34, 0, SPV(71, 4), 10, 33, 0,    // DescriptorSet and Binding
+        SPV(71, 4), 12, 30, 0, SPV(71, 4), 14, 11, 0,    // Input Location and output BuiltIn Position
+        SPV(19, 2), 1, SPV(33, 3), 2, 1, SPV(21, 4), 3, 32, 0,
+        SPV(22, 3), 4, 32, SPV(23, 4), 5, 4, 4, SPV(30, 3), 6, 5,
+        SPV(43, 4), 3, 7, 2, SPV(28, 4), 8, 6, 7, SPV(32, 4), 9, 2, 8,
+        SPV(59, 4), 9, 10, 2, SPV(32, 4), 11, 1, 3, SPV(59, 4), 11, 12, 1,
+        SPV(32, 4), 13, 3, 5, SPV(59, 4), 13, 14, 3,
+        SPV(32, 4), 15, 2, 5, SPV(43, 4), 3, 16, 0,
+        SPV(54, 5), 1, 17, 0, 2, SPV(248, 2), 18, SPV(61, 4), 3, 19, 12,
+        SPV(65, 6), 15, DYNAMIC_POINTER, 10, 19, 16,      // dynamic descriptor, constant member
+        SPV(61, 4), 5, 21, DYNAMIC_POINTER,
+        SPV(66, 6), 15, CONSTANT_POINTER, 10, 16, 16,     // constant descriptor and member
+        SPV(61, 4), 5, 23, CONSTANT_POINTER,
+        SPV(129, 5), 5, 24, 21, 23, SPV(62, 3), 14, 24, SPV(253, 1), SPV(56, 1),
+    };
+    size_t bytes = sizeof src;
+    uint32_t *out = guest_ubo_indices(src, &bytes);
+    assert(out && bytes > sizeof src);
+    unsigned shader_cap = 0, ubo_cap = 0, extension = 0, decorate = 0;
+    const char name[] = "SPV_EXT_descriptor_indexing";
+    for (size_t i = 5; i < bytes / sizeof *out;) {
+        unsigned n = out[i] >> 16;
+        assert(n && n <= bytes / sizeof *out - i);
+        if (out[i] == SPV(17, 2)) {
+            shader_cap += out[i + 1] == 5301;
+            ubo_cap += out[i + 1] == 5306;
+        }
+        if (out[i] == SPV(10, 1 + (sizeof name + 3) / 4))
+            extension += memcmp(out + i + 1, name, sizeof name) == 0;
+        if (out[i] == SPV(71, 3) && out[i + 2] == NONUNIFORM) {
+            assert(out[i + 1] == DYNAMIC_POINTER);
+            ++decorate;
+        }
+        i += n;
+    }
+    assert(shader_cap == 1 && ubo_cap == 1 && extension == 1 && decorate == 1);
+    size_t patched_bytes = bytes;
+    assert(!guest_ubo_indices(out, &bytes) && bytes == patched_bytes);
+    free(out);
+}
+#undef SPV
+
 static int submit_crop(struct ANativeWindow *win, int op, ...) {
     assert(win && op == 3);
     va_list ap; va_start(ap, op);
@@ -31,6 +97,8 @@ static int submit_crop(struct ANativeWindow *win, int op, ...) {
     return 1;
 }
 int main(void) {
+    check_hagi_surface();
+    check_nonuniform_ubo_index();
     guest_window_prefix window = {.magic = 0x5f776e64, .version = sizeof window, .perform = submit_crop};
     struct ANativeWindow *win = (struct ANativeWindow *)&window;
     guest_crop_rect r = guest_buffer_crop((int[]){384,216,1152,648}, 1920, 1080);
@@ -47,6 +115,10 @@ int main(void) {
     assert(!guest_title_selected("010090C022978003", "010090C022978000"));
     assert(!guest_title_selected("1", "010090C022978003"));
     assert(!guest_title_selected(NULL, "010090C022978003"));
+    assert(guest_title_selected("abcd:hagi", "abcd") && guest_hagi_selected("abcd:hagi", "abcd"));
+    assert(!guest_hagi_selected("abcd", "abcd"));
+    assert(!guest_title_selected("abcd:hagi", "abce"));
+    assert(!guest_title_selected("abcd:other", "abcd"));
     guest_window_state w = {0};
     guest_window_invalidate(&w); w.available = 1;
     uint64_t old_surface = w.epoch, old_swap = w.epoch;
@@ -91,7 +163,7 @@ int main(void) {
                     pack_android.verified_guest_bank(G(rows), out, main)
 
     def test_packer_guest_vulkan_row(self):
-        # PEANUTS (Hades): guest_vulkan <main build>: SPIR-V from RomFS files; only the main build is checked, one row with one value.
+        # PEANUTS (Hades): guest_vulkan <main build>: SPIR-V from RomFS files; the main build is checked, with an optional Hagi selector.
         class G:
             def __init__(self, rows): self.rows = rows
             def values(self, key): return self.rows if key == 'guest_vulkan' else []
@@ -100,7 +172,8 @@ int main(void) {
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             self.assertTrue(pack_android.verified_guest_bank(G([['aa']]), out, 'aa'))
-            for rows, main in (([['aa']], 'bb'), ([['aa'], ['aa']], 'aa'), ([['aa', 'bb']], 'aa'), ([['aa']], None), ([['']], '')):
+            self.assertTrue(pack_android.verified_guest_bank(G([['aa', 'hagi']]), out, 'aa'))
+            for rows, main in (([['aa', 'hagi']], 'bb'), ([['aa']], 'bb'), ([['aa'], ['aa']], 'aa'), ([['aa', 'bb']], 'aa'), ([['aa']], None), ([['']], '')):
                 with self.assertRaises(pack_android.Error):
                     pack_android.verified_guest_bank(G(rows), out, main)
         # PEANUTS: another main build (#2184, Hades' base game) is refused with the version the row's build is, which the launcher's card shows
