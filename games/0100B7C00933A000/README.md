@@ -10,6 +10,7 @@ Android (2.0.0, v327680): plays on a Retroid Pocket Duo (Adreno 722, 8 GB RAM, A
 
 - 1.1.1 (v262144) and 2.0.0 (v327680). 2.0.0 ships a new `main` (`1f66b8766b2e3b4b113ea2d2ef57ff26`; 1.1.1: `060f827bd2b38703e9ea11e3210d89bc`) and the same `subsdk0` (`38933ad3…`) and `sdk` (`30a1e87b…`) builds. No fixed `main` address is carried across: the engine region and FMallocBinned3 cuts are the rewriter's engine-wide rules, which find 2.0.0's sites themselves (the size store at `main+0x359e52c`, the constructor call at `main+0x359e738` → `main+0x36195c0`), and the SDK-wide cuts match the same `sdk` build at the same offsets; the Android rewrite of 2.0.0 takes the same 83 spin waits as 1.1.1.
 - 2.0.0 recompiled most of the game's shaders: its archives hold 16,242 shaders (14,726 game, 1,516 global), 15,779 distinct, of which 5,829 are 1.1.1's. The tables are the union of both versions (`shader_versions v262144 v327680`), 25,677 distinct; 1.1.1's split alone gives its earlier tables row for row.
+- Android Prepare scans one update at a time. [shader_optional.tsv](shader_optional.tsv) lists the 9,898 keys exclusive to 1.1.1 and the 9,950 exclusive to 2.0.0. Without it, Prepare rejects a complete 2.0.0 scan for missing the 1.1.1 keys.
 
 ## What it needs
 
