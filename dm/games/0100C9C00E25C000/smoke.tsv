@@ -1,0 +1,7 @@
+# Empty Android save through the update notices into Standard Golf on Rookie Course; take the first tee shot.
+android_save	new
+android_keys	f300:Plus~f10,f600:Plus~f10,f850:L+R~f16,f1000:A~f10*36/65,f3600:A~f10,f3680:A~f10
+android_secs	115
+android_reach	4200@108
+android_window	82	20
+android_shots	76,87,96,109
