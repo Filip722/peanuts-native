@@ -1210,7 +1210,7 @@ public final class PackService extends Service {
                 argv = new String[] {upRomfs, upMain, new File(split, "pkg").getPath(),
                         new File(split, "shader_map.tsv").getPath(), new File(split, "shader_facts.tsv").getPath(), new File(split, "shader_pairs.tsv").getPath(),
                         new File(split, "pso_pairs.tsv").getPath()};
-                // PEANUTS: pass add-on RomFS roots just as the desktop split does. LIST_SEP keeps commas in paths intact.
+                // PEANUTS begin: pass add-on RomFS roots just as the desktop split does. LIST_SEP keeps commas in paths intact.
                 List<String> aocPaths = new ArrayList<>();
                 if (dev.peanuts.build.NspDirect.isDirect(dump)) {
                     aocPaths = dev.peanuts.build.NspDirect.pythonAocPaths(dump);
