@@ -445,6 +445,7 @@ void vka_tex_join_mem(uint64_t *avail, uint64_t *reserve, int *pressed);   // Me
 void vka_tex_cache_stats(char *b, size_t n);        // the texture cache's limit, images, working set, MemAvailable, PSI and reserve, and the images it made and evicted (vka_texlimit.h)
 vka_img *vka_tex_acquire_tex(const tex_t *t);       // the present's pin: NULL when the serial has an image, else the image over the same storage and shape
 vka_img *vka_tex_acquire(uint64_t serial);          // a reference that keeps the image alive (the present thread), dropped with vka_tex_drop
+vka_img *vka_tex_acquire_present(uint64_t serial, vka_img *pin);   // own reference to the serial's image or, if absent, the present's pin
 void vka_tex_drop(vka_img *im);
 int vka_tex_live_refs(vka_img **out, int max);       // references to every live image (the replayer's --dump-gpu), each dropped with vka_tex_drop
 vka_img *vka_tex_ref(vka_img *im);                  // one more reference to im (dropped with vka_tex_drop)
@@ -827,7 +828,7 @@ void vka_fps_fg(int state, int mult);
 // to present before it (gen, at most VKA_FG_MAX, the present takes its own references), how long each image of this frame should stay (hold, seconds; 0 = the game's period)
 // and the output period for the window's frame rate (0 = frame generation off). Present thread only
 enum { VKA_FG_MAX = 3 };
-int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence, int format,
+int vka_fg_frame(uint64_t serial, vka_img *pin, const int *crop, double period, uint64_t fence, int format,
                  double acq_s, double game_wait_s, vka_img **gen, double *hold, double *out_period, uint64_t *wait_ns);   // wait_ns: its CPU wait for the frame's fence
 uint64_t vka_refresh_ns(void);   // vka_present.c: the panel's refresh period in ns from display timing, 0 when not known (present thread)
 #include "vka_tf.h"   // NVN transform feedback (vka_tf.c)

@@ -1734,9 +1734,15 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
     if (throttle) vka_up_throttle();
     return im;
 }
-vka_img *vka_tex_acquire(uint64_t serial) {
-    pthread_mutex_lock(&g_tmu); smap_ent *e = map_get(serial); vka_img *im = e ? e->im : NULL; if (im) { im->refs++; im->holds++; im->last_frame = vka_frame(); im->last_fence = vka_fence_last(); } pthread_mutex_unlock(&g_tmu); return im;
+vka_img *vka_tex_acquire_present(uint64_t serial, vka_img *pin) {
+    pthread_mutex_lock(&g_tmu);
+    smap_ent *e = map_get(serial); vka_img *by_serial = e ? e->im : NULL;
+    vka_img *im = vka_present_source(by_serial, pin);
+    if (im) { im->refs++; im->holds++; if (by_serial) im->last_frame = vka_frame(); im->last_fence = vka_fence_last(); }
+    pthread_mutex_unlock(&g_tmu);
+    return im;
 }
+vka_img *vka_tex_acquire(uint64_t serial) { return vka_tex_acquire_present(serial, NULL); }
 // the present's window texture: no pin when its serial has an image (the present thread takes it by serial, as before), else the live image
 // over the same storage and shape that vka_tex_get would share (vka_presentpin.h). AO Tennis 2 draws each frame through a new texture object over the window texture's
 // storage, so the window textures themselves never get an image of their own (the picture was black)

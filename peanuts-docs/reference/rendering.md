@@ -492,6 +492,7 @@ The replay on Metal (`engine/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layer
 - **Fix:** `vka_tex_acquire_tex` (`vka_tex.c`): nothing when the serial has an image (the present thread takes it by serial, as before), else the live image over the same storage and shape, as `vka_tex_get` would share (`vka_presentpin.h`). `gpb_present` (`vka_worker.c`) and `vka_present_inline` take it on the game's thread, the present item holds it (`pq_item.pin`, `vka_present_fill`), `present_one` uses it only when the serial still has no image, and the present thread drops it after `present_one`. On for every game (`DM_VK_PRESENT_BY_STORAGE`, default 1, no game row): a game whose window textures have images of their own presents exactly as before. `DM_VK_PRESENT_BY_STORAGE=0` turns it off: by serial on the present thread only.
 - **Found on:** AO Tennis 2 (010047000E9AA000): window textures serial 3 and 4 at `0x4034887000` / `0x40350f7000`, 1920x1080 RGBA8; with the fix the menus and a match draw, 59 fps on Turnip.
 - **Check:** AO Tennis 2's present finds an image for serials 3 and 4 from the first frame, and `nxctl.sh screenshot` writes the frame.
+- **Frame generation:** looking up only the serial skipped generation even when the game frame could be presented. `vka_fg_frame` and `present_one` each take a reference to the serial's image or, if still absent, the pinned image. The generation slot keeps its own reference until its fence completes.
 
 ### Live resolution variants share physical image storage
 

@@ -6,4 +6,6 @@
 #include <stddef.h>
 
 static inline void *vka_present_pin(const void *by_serial, void *(*search)(void *ctx), void *ctx) { return by_serial ? NULL : search(ctx); }
+// A serial can gain its own image while the present is queued. Both frame generation and presentation prefer it over the pin.
+static inline void *vka_present_source(void *by_serial, void *pin) { return by_serial ? by_serial : pin; }
 #endif

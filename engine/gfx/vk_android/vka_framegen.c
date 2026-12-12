@@ -54,9 +54,9 @@ int nxhost_framegen_status(char *buf, int n) {
 }
 
 #ifndef NX_LSFG
-int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence, int format,
+int vka_fg_frame(uint64_t serial, vka_img *pin, const int *crop, double period, uint64_t fence, int format,
                  double acq_s, double game_wait_s, vka_img **gen, double *hold, double *out_period, uint64_t *wait_ns) {
-    (void)serial; (void)crop; (void)period; (void)fence; (void)format; (void)acq_s; (void)game_wait_s; (void)gen;
+    (void)serial; (void)pin; (void)crop; (void)period; (void)fence; (void)format; (void)acq_s; (void)game_wait_s; (void)gen;
     settings_init(); *hold = 0; *out_period = 0; *wait_ns = 0;
     if (atomic_load(&g_on) > 0) { atomic_store(&g_state, -1); reason("%s", "not in this build (built without NX_LSFG)"); vka_fps_fg(-1, 1); }
     return 0;
@@ -306,7 +306,7 @@ static void fg_dump(unsigned k, uint64_t count, size_t ng) {
 }
 
 static int fence_step(void *f) { return (int)vk.vkWaitForFences(V.dev, 1, (VkFence *)f, VK_TRUE, 100000000ull); }
-int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence, int format,
+int vka_fg_frame(uint64_t serial, vka_img *pin, const int *crop, double period, uint64_t fence, int format,
                  double acq_s, double game_wait_s, vka_img **gen, double *hold, double *out_period, uint64_t *wait_ns) {
     settings_init();
     *hold = 0; *out_period = 0; *wait_ns = 0;
@@ -338,7 +338,8 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     else if (want > F.out_period + 1e-4) { if (!F.longer_since) F.longer_since = tnow; else if (tnow - F.longer_since >= 2.0) { F.out_period = want; F.longer_since = 0; } }
     else F.longer_since = 0;
     *out_period = F.out_period;
-    vka_img *im = vka_tex_acquire(serial);
+    // The queue drops its pin after presenting. The generation slot needs its own hold until its fence completes.
+    vka_img *im = vka_tex_acquire_present(serial, pin);
     if (!im) return 0;
     int cx = 0, cy = 0, cw = (int)im->w, ch = (int)im->h;
     if (crop && crop[2] > 0 && crop[3] > 0) { cx = crop[0]; cy = crop[1]; cw = crop[2]; ch = crop[3]; }
