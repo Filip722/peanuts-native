@@ -2,7 +2,8 @@
 # All of Mario's shaders → the "package directory" dmsh_build.py understands + the shader map + the translation query answer table (thread group / shared memory of compute shaders).
 # Sources (a full scan, not relying on file names): every file under RomFS (a zstd file is decompressed first, whatever its name: Mario's .zs, Paper Mario: The Thousand-Year Door's .zst; Yaz0 is decompressed, SARC is expanded member by member) and ExeFS main (NSO, lz4-decompressed), looking for
 #   · BNSH ('BNSH\0\0\0\0', carried by bfsha / particle effect esetb / UI layout blarc / embedded in main):
-#       +0x60 grsc block; +0x7c variation count u32; +0x80 variation table pointer (pointers are relative to the BNSH start). A variation is 0x40 bytes; the binary program is at +0x10;
+#       grsc block at +0x60 or the v2.1.11 header's first block offset (+0x16). In grsc, +0x1c variation count u32; +0x20 variation table pointer, relative to the BNSH start.
+#       A variation is 0x40 bytes; the binary program is at +0x10;
 #       the binary program has 6 stage pointers from +0x08: vertex, hull, domain, geometry, pixel, compute; the stage code descriptor has +0x08 control pointer, +0x10 code area pointer, +0x18 code area length, +0x1c control length.
 #   · BAHS (agl's sharcb: the agl / gsys resource packs, GameAglShader in the Secred pack): file header +0x1c code region start, +0x18 code region length;
 #       each binary entry in the table area is 16 bytes {code offset (relative to the code region, 0x100-aligned), 0, control length 0x880 / 0x88c (3D World 0x848), signed offset of the control relative to this entry's address}.
@@ -256,10 +257,23 @@ def check(where, st, ctl, code):
     if struct.unpack_from('<I', ctl, 0x704)[0] != len(code): return 'control +0x704 does not match the code area length'
     return None
 
+def bnsh_grsc(d, base):
+    """The grsc block of a BNSH. Skywalker Saga's v2.1.11 containers store it after the shader data and declare its offset in the file header."""
+    if d[base + 0x60:base + 0x64] == b'grsc': return base + 0x60
+    if base + 0x20 > len(d) or struct.unpack_from('<I', d, base + 8)[0] != 0x0002010b: return None
+    offset = struct.unpack_from('<H', d, base + 0x16)[0]
+    # These containers leave the size field zero. The containing asset supplies their bounds.
+    size = struct.unpack_from('<I', d, base + 0x1c)[0] or len(d) - base
+    grsc = base + offset
+    if 0x20 <= offset <= size - 0x28 and grsc + 0x28 <= len(d) and d[grsc:grsc + 4] == b'grsc': return grsc
+    return None
+
+
 def bnsh_shaders(d, base, label):
     where = f'{label} BNSH @{base:#x}'
-    if d[base + 0x60:base + 0x64] != b'grsc': red(f'{where} has no grsc block')
-    nvar, pvar = field(d, '<IQ', base + 0x7c, f'{where} grsc')
+    grsc = bnsh_grsc(d, base)
+    if grsc is None: red(f'{where} has no grsc block')
+    nvar, pvar = field(d, '<IQ', grsc + 0x1c, f'{where} grsc')
     out = []
     for v in range(nvar):
         prog = field(d, '<Q', base + pvar + 0x40 * v + 0x10, f'{where} variation {v}')[0]
@@ -1379,11 +1393,11 @@ def ttdat_jobs(files, parts=64):
     return jobs, {p for p, _, _ in dats}
 
 def ttdat_shaders(path, rel, ents, out):
-    """A range of a DAT archive's files (ttdat_jobs), each decoded (RFPK / ZIPX chunks, or stored) and scanned like a loose file; labels /<DAT>/<path in the archive>"""
+    """A range of a DAT archive's files (ttdat_jobs), each decoded (RFPK / ZIPX / OODL / DFLT chunks, or stored) and scanned like a loose file; labels /<DAT>/<path in the archive>"""
     import ttdat
     with open(path, 'rb') as f:
         for e in ents:
-            try: d = ttdat.read(path, e, f)
+            try: d = ttdat.read(path, e, f, oodle=oodle)
             except ValueError as x: print(f'[RED] /{rel}/{e[0]}: {x}; not scanned', flush=True); continue
             scan_blob(d, f'/{rel}/{e[0]}', out)
 
@@ -4086,7 +4100,7 @@ def scan_blob(d, label, out, depth=0, left=None):
     for m in re.finditer(b'BNSH\0\0\0\0', d):
         if m.start() + 0x20 > len(d): continue   # too near the end for a BNSH header
         size = struct.unpack_from('<I', d, m.start() + 0x1c)[0]
-        if m.start() + size <= len(d) and d[m.start() + 0x60:m.start() + 0x64] == b'grsc': out.extend(bnsh_shaders(d, m.start(), label))
+        if m.start() + size <= len(d) and bnsh_grsc(d, m.start()) is not None: out.extend(bnsh_shaders(d, m.start(), label))
     if MGFX in d: out.extend(mgfx_shaders(d, label))
     if NEEDLE in d: out.extend(needle_shaders(d, label))
     if SUMO_NX in d or NVNSH in d: out.extend(sumo_shaders(d, label))
@@ -4821,7 +4835,7 @@ def direct_blob(d, label, targets, found):
                 if d[:4] != b'BAHS': return False
                 found += bahs_shaders(d, label)
             else:
-                if off + 0x64 > len(d) or d[off:off + 8] != b'BNSH\0\0\0\0' or off + struct.unpack_from('<I', d, off + 0x1c)[0] > len(d) or d[off + 0x60:off + 0x64] != b'grsc': return False
+                if off + 0x64 > len(d) or d[off:off + 8] != b'BNSH\0\0\0\0' or off + struct.unpack_from('<I', d, off + 0x1c)[0] > len(d) or bnsh_grsc(d, off) is None: return False
                 found += bnsh_shaders(d, off, label)
         return True
     if d[:4] != b'SARC': return False
