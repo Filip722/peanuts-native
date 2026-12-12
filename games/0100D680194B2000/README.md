@@ -2,7 +2,7 @@
 
 ## Status
 
-A new file reached Day 3 in the Valley of Repose. The Reds brought back the Courage Reactor and Utter Scrap. After saving at sunset, loading a copy of the Day 2 result returned to Day 3 with 52 Reds. Plus skips the opening movie with the completed-wait fix.
+A new file reached Day 3 in the Valley of Repose. The Reds brought back the Courage Reactor and Utter Scrap. After saving at sunset, loading a copy of the Day 2 result returned to Day 3 with 52 Reds. On another run, the squad collected all three treasures in Emergence Cave. The cave exit save reloaded on the surface and carried 766 Pokos into Awakening Wood. Plus skips the opening movie with the completed-wait fix.
 
 Game owned gave 30.00 fps on foot (33.35 ms median and 50.04 ms maximum on the display). The same inputs at 60 fps reached the same landmarks at 59.96 fps (16.68 ms median and 16.69 ms maximum). The landing sequence kept a 1/30 s step. In play 10 game seconds took 10.00 s at Game owned and 10.02 s at 60 fps.
 
@@ -20,7 +20,7 @@ The audio timer can also mute queued sound on a single late wake. Three 256 ms g
 
 1.1.0 (v65536), main `9a257fab83444214ed6a9197000662a6`, over the base game. Hagi generates SPIR-V at run time, so there is no NVN shader file to target or pipeline key list from the NVN replay. The 39-bit layout gives the 4 GiB alias mapping room at +0.06 GiB. The game requested a 2.64 GiB heap in a 2.75 GiB region.
 
-The Android frame-rate choices are Game owned and 60 fps. The rows use [Hazerou's timing reference](https://github.com/ChanseyIsTheBest/NX-60FPS-RES-GFX-Cheats/tree/main/titles/0100D680194B2000) for this build. The movie and the landing stay at 30 fps. Gameplay changes the presentation interval, the time step and its scale together.
+The Android frame-rate choices are Game owned and 60 fps. The rows use [Hazerou's timing reference](https://github.com/ChanseyIsTheBest/NX-60FPS-RES-GFX-Cheats/tree/main/titles/0100D680194B2000) for this build. The opening movie and the observed landings stay at 30 fps. A cap on every value above 72 also held Awakening Wood at 30 fps on foot. The profile matches the movie (9) and the two landings (73 and 87) individually, leaving gameplay at 69–70 in the Valley and 83–84 in the Wood free to run at 60 fps. Gameplay changes the presentation interval, the time step and its scale together.
 
 ## Open
 

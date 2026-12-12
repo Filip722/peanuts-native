@@ -17,11 +17,13 @@ mem_alias	0x70000000
 # Hagi generates SPIR-V at run time and imports Vulkan directly.
 guest_vulkan	9a257fab83444214ed6a9197000662a6	hagi
 shader_note	Pikmin 2 has no NVN shaders (Hagi generates SPIR-V at run time)
-# Hazerou's Pikmin 2 timing values. Keep the movie (9) and landing (73) at 30.
+# Hazerou's timing values. The observed landings use 73 in the Valley and 87 in the Wood.
+# A blanket cap above 72 also slows normal play (83 and 84) in Awakening Wood.
 fps_limit	60
 fps_modes	60
 fpslocker	9a257fab83444214ed6a9197000662a6	flag_cap_u8	@0xc18080	1	9:30
-fpslocker	9a257fab83444214ed6a9197000662a6	flag_cap_u32_gt	@0xc18080	1	72:30
+fpslocker	9a257fab83444214ed6a9197000662a6	flag_cap_u8	@0xc18080	1	73:30
+fpslocker	9a257fab83444214ed6a9197000662a6	flag_cap_u8	@0xc18080	1	87:30
 fpslocker	9a257fab83444214ed6a9197000662a6	vsync_u32	0xc104b0/0x28	1	0
 fpslocker	9a257fab83444214ed6a9197000662a6	inverse_f32	0xc0c040/0xe0	1	1:1
 fpslocker	9a257fab83444214ed6a9197000662a6	inverse_f32	0xc0c040/0x100	1	60:1
