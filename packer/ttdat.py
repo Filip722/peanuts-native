@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 # PEANUTS: TT Games' DAT archives (LEGO CITY UNDERCOVER on the Switch: GAME.DAT, GAME0-2.DAT and the update's PATCH.DAT, 8.5 GB). The file's first u32 (little-endian) is where the
 # index is: with the top bit set, ((v ^ 0xffffffff) << 8) + 0x100, else v itself; the second u32 is the index's length. The index is big-endian: u32 length, '.CC40TAD', i32 version
-# (-11 in LEGO CITY UNDERCOVER and MARVEL Super Heroes, -12 in LEGO DC Super-Villains: the same layout, with more bytes after the file table that this does not read; no other version is read), u32 ?, u32 file count, u32 name count, u32 name table length, the name table (NUL-terminated strings), then one 12-byte entry per name
+# (-11 in LEGO CITY UNDERCOVER and MARVEL Super Heroes, -12 in LEGO DC Super-Villains, -13 in LEGO Star Wars: The Skywalker Saga), u32 ?, u32 file count, u32 name count, u32 name table length, the name table (NUL-terminated strings), then one 12-byte entry per name
 # {u16 last child (0 for a file), u16 previous sibling, u32 name offset, u16 parent, u16 file index}, then u32 0, i32 version again, u32 file count, and one 16-byte entry per file
-# {u64 offset, u32 stored length, u32 length | 0x80000000 when compressed}. A compressed file is a run of 'RFPK' chunks {u32 stored length, u32 length (little-endian), the stored bytes},
-# each stored as it is when the two lengths are equal, else a RefPack-like stream that the game's own `unref` (main+0xc77ee8 in 1.0.3, called by DecodeBuffer::Decode) decodes; unref() below is that function, op for op.
+# {-11/-12: u64 offset, u32 stored length, u32 length | 0x80000000 when compressed; -13: u32 compression flags, u32 offset, u32 stored length, u32 length}.
+# A compressed member is a run of chunks {magic, u32 stored length, u32 length (little-endian), payload}. RFPK uses RefPack or stores equal-length chunks.
+# ZIPX uses RC4, OODL uses Oodle, and DFLT uses a variant of raw DEFLATE.
 # The game's shaders are BNSH files inside its .nnx_shaders resources (a '.CC4HSER' resource header), read by shader_split.py's scan_blob (ttdat_jobs, ttdat_shaders).
 # Usage: ttdat.py <file.DAT> lists the files (offset, stored length, length, compressed, path).
-import struct, sys, os
+import struct, sys, os, zlib
 sys.path.insert(0, os.path.dirname(__file__))
 from romfs import open
 
 SIG = b'.CC40TAD'
 PACKED = 0x80000000
-KNOWN_VERSIONS = (-11, -12)
-RFPK, ZIPX = b'RFPK', b'ZIPX'
+KNOWN_VERSIONS = (-11, -12, -13)
+RFPK, ZIPX, OODL, DFLT = b'RFPK', b'ZIPX', b'OODL', b'DFLT'
 
 
 def index_at(head):
@@ -54,7 +55,16 @@ def files(path):
     v, n = struct.unpack_from('>iI', b, t + 4)
     if v != ver or n != nfiles: raise ValueError(f'file table: version {v}, {n} files (the header says {nfiles})')
     t += 12
-    ft = [struct.unpack_from('>QII', b, t + 16 * i) for i in range(nfiles)]
+    if t + 16 * nfiles > len(b): raise ValueError('file table is truncated')
+    if ver == -13:
+        ft = []
+        for i in range(nfiles):
+            flags, off, stored, size = struct.unpack_from('>IIII', b, t + 16 * i)
+            if off + stored > at[0]: raise ValueError(f'file {i}: extent past the index')
+            ft.append((off, stored, size, bool(flags)))
+    else:
+        ft = [(off, stored, size & ~PACKED, bool(size & PACKED))
+              for off, stored, size in struct.iter_unpack('>QII', b[t:t + 16 * nfiles])]
 
     def name(o): return st[o:st.index(b'\0', o)].decode('latin1')
     out, seen = [], set()
@@ -68,8 +78,7 @@ def files(path):
         else: raise ValueError(f'name {i}: its parents loop')
         if fid >= nfiles or fid in seen: raise ValueError(f'name {i}: file index {fid}')
         seen.add(fid)
-        off, stored, size = ft[fid]
-        out.append(('/'.join(reversed(parts)), off, stored, size & ~PACKED, bool(size & PACKED)))
+        out.append(('/'.join(reversed(parts)), *ft[fid]))
     return out
 
 
@@ -118,30 +127,49 @@ def rc4(key, data):
     return out
 
 
-def unpack(b, size):
+def dflt(data, size):
+    """One final DEFLATE block, with type 0 standing for dynamic Huffman coding in DFLT."""
+    if not data or data[0] & 7 not in (1, 3): raise ValueError('DFLT requires one final Huffman-coded block')
+    if data[0] & 7 == 1:
+        data = bytearray(data)
+        data[0] |= 4  # Standard DEFLATE encodes the dynamic Huffman block type as 2.
+    dec = zlib.decompressobj(-zlib.MAX_WBITS)
+    try: result = dec.decompress(data, size + 1)
+    except zlib.error as e: raise ValueError(f'DFLT: {e}') from e
+    if len(result) != size or not dec.eof or dec.unused_data or dec.unconsumed_tail:
+        raise ValueError('DFLT chunk does not match its stored and decoded lengths')
+    return result
+
+
+def unpack(b, size, oodle=None):
     """A compressed file's stored bytes → its bytes: 'RFPK' chunks (unref), or 'ZIPX' chunks {u32 stored length, u32 length, the bytes RC4-encrypted with the 4 bytes of the
-    length as the key} (DecodeBuffer::Decode's mode 6; the game's .txt files)"""
+    length as the key} (DecodeBuffer::Decode's mode 6; the game's .txt files), 'OODL' chunks decoded by the supplied Oodle worker, or 'DFLT' raw DEFLATE chunks"""
     out = bytearray(); i = 0
     while i < len(b):
         tag = b[i:i + 4]
         if i + 12 > len(b): raise ValueError(f'chunk at {i}: {len(b) - i} bytes, no whole header')
         z, u = struct.unpack_from('<II', b, i + 4)
-        if tag == RFPK: out += b[i + 12:i + 12 + z] if z == u else unref(b[i + 12:i + 12 + z], u)   # a chunk that would not shrink is stored (Decode: memcpy)
-        elif tag == ZIPX and z == u: out += rc4(struct.pack('<I', u), b[i + 12:i + 12 + z])
+        end = i + 12 + z
+        if end > len(b) or u > size - len(out): raise ValueError(f'chunk at {i}: extent outside the file')
+        body = b[i + 12:end]
+        if tag == RFPK: out += body if z == u else unref(body, u)   # a chunk that would not shrink is stored (Decode: memcpy)
+        elif tag == ZIPX and z == u: out += rc4(struct.pack('<I', u), body)
+        elif tag == OODL and oodle is not None: out += oodle(body, u)
+        elif tag == DFLT: out += dflt(body, u)
         else: raise ValueError(f'chunk {tag!r} at {i}: not known')
-        i += 12 + z
+        i = end
     if len(out) != size: raise ValueError(f'{len(out)} bytes decoded, the index says {size}')
     return bytes(out)
 
 
-def read(path, e, f=None):
+def read(path, e, f=None, *, oodle=None):
     """One file (an entry of files()) → its bytes"""
     _, off, stored, size, packed = e
     if f is None:
         with open(path, 'rb') as g: g.seek(off); b = g.read(stored)
     else: f.seek(off); b = f.read(stored)
     if len(b) != stored: raise ValueError(f'{len(b)} of {stored} bytes')
-    return unpack(b, size) if packed else b
+    return unpack(b, size, oodle) if packed else b
 
 
 if __name__ == '__main__':
