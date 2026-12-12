@@ -155,6 +155,21 @@ class Unref(unittest.TestCase):
         self.assertEqual(ttdat.unpack(zipx(b'//---- text'), 11), b'//---- text')
 
 
+def relocated_bnsh(block=None):
+    data = bytearray(fz.bnsh())
+    group = data[0x60:0x88]
+    if block is None:
+        block = len(data)
+        data.extend(group)
+    else:
+        data[block:block + len(group)] = group
+    data[0x60:0x88] = bytes(0x28)
+    struct.pack_into('<I', data, 8, 0x0002010b)
+    struct.pack_into('<H', data, 0x16, block)
+    struct.pack_into('<I', data, 0x1c, 0)
+    return data
+
+
 class Archive(unittest.TestCase):
     def files(self, top_bit=True, version=-11):
         sh = b'\0\0\0\x85.CC4HSER' + bytes(0x20) + fz.bnsh() + bytes(0x40)
@@ -181,14 +196,7 @@ class Archive(unittest.TestCase):
             self.assertEqual(ttdat.read(str(p), es[1]), b'some text')
 
     def test_index_version_13_split(self):
-        bnsh = bytearray(fz.bnsh())
-        block = len(bnsh)
-        bnsh.extend(bnsh[0x60:0x88])
-        bnsh[0x60:0x88] = bytes(0x28)
-        struct.pack_into('<I', bnsh, 8, 0x0002010b)
-        struct.pack_into('<H', bnsh, 0x16, block)
-        struct.pack_into('<I', bnsh, 0x1c, 0)
-        shader = b'\0\0\0\x85.CC4HSER' + bytes(0x20) + bnsh
+        shader = b'\0\0\0\x85.CC4HSER' + bytes(0x20) + relocated_bnsh()
         encoded = b'synthetic Oodle stream'
         chunk = b'OODL' + struct.pack('<II', len(encoded), len(shader)) + encoded
         with tempfile.TemporaryDirectory() as t:
@@ -202,6 +210,28 @@ class Archive(unittest.TestCase):
                 ss.ttdat_shaders(str(path), 'GAME.DAT', entries, found)
             decode.assert_called_once_with(encoded, len(shader))
             self.assertEqual(sorted(row[1] for row in found), ['ps', 'vs'])
+
+    def test_relocated_bnsh_cannot_read_past_declared_size(self):
+        block = 0x88
+        data = relocated_bnsh(block)
+        struct.pack_into('<I', data, 0x1c, block + 0x28)
+        found = []
+        with self.assertRaises(SystemExit):
+            ss.scan_blob(bytes(data), 'shader.nnx_shaders', found)
+        self.assertEqual(found, [])
+
+    def test_oodle_failure_keeps_shaders_from_other_members(self):
+        shader = fz.bnsh()
+        chunk = b'OODL' + struct.pack('<II', 4, len(shader)) + b'test'
+        with tempfile.TemporaryDirectory() as t:
+            path = Path(t) / 'GAME.DAT'
+            path.write_bytes(archive([('intact.bin', shader, len(shader), False),
+                                      ('unreadable.bin', chunk, len(shader), True)], version=-13))
+            jobs, _ = ss.ttdat_jobs([(str(path), 'GAME.DAT')], parts=1)
+            with patch.object(ss, 'oodle', side_effect=SystemExit('[RED] decoder refused the chunk')), contextlib.redirect_stdout(io.StringIO()):
+                _, found, _, bad = ss.scan_file(jobs[0])
+        self.assertEqual(sorted(row[1] for row in found.values()), ['ps', 'vs'])
+        self.assertEqual(bad, ('unreadable', '/GAME.DAT/unreadable.bin: decoder refused the chunk', 1))
 
     def test_index_version_13_extent_past_index(self):
         data = bytearray(archive([('loose.bin', b'data', 4, False)], version=-13))
