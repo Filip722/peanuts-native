@@ -31,3 +31,8 @@ class PhyreCompute(unittest.TestCase):
         self.assertEqual(ss.phyre_shaders(b'RAW!' + data[4:], '/synthetic'), [])
         struct.pack_into('<I', data, c + 0x748, 0)
         self.assertEqual(ss.phyre_shaders(bytes(data), '/synthetic'), [])
+        data[4:8] = ss.CS_MAGIC
+        self.assertEqual(ss.phyre_shaders(bytes(data), '/synthetic'), [])
+        data[4:8] = ss.GFX_MAGIC
+        struct.pack_into('<I', data, 4 + 0x30, 1 << 10)
+        self.assertEqual(ss.phyre_shaders(bytes(data), '/synthetic')[0][1], 'vs')
