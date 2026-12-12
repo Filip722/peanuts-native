@@ -148,7 +148,7 @@ Yes, both.
 never part of the app. The app looks for it in `Documents/Emulation/bios`, `Switch2`, `Download` and its own files; **Pick Lossless.dll**
 chooses it by hand. In the same sheet: **Frame generation (LSFG)** turns it on, **Target frame rate** is **Fixed**, **60**, **90** or **120**,
 **Frames per game frame** (with **Fixed**) is **2x**, **3x** or **4x**, and **Motion estimation resolution (lower is faster)** goes from 25%
-to 100%. The quick menu's **Performance** tab has the same rows while you play.
+to 100%. The **Graphics** summary shows the selected target, or the multiplier in **Fixed** mode. The quick menu's **Performance** tab has the same rows while you play.
 
 **Upscaler** (Settings › Graphics, and the game's **Graphics** area) is how the game's picture is scaled up to the screen: **Nearest neighbor**,
 **Bilinear**, **FSR 1**, **Native** or **SGSR 1** (the default). FSR and SGSR also sharpen it; with **FSR 1**, **FSR sharpness** sets how much.

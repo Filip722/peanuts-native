@@ -38,6 +38,10 @@ public final class PlayerWords {
 
     private static final Pattern HZ = Pattern.compile("^on, the display runs at (\\d+) Hz");
 
+    public static String frameGenMode(int target, int multiplier) {
+        return target > 0 ? "Target " + target + " fps" : multiplier + "x";
+    }
+
     /**
      * Frame generation's "Now:" line from the host's status (Native.frameGenStatus: "<state> <reason>", vka_framegen.c), in player words. null when the reason
      * is not one of the host's known ones (the caller keeps its own line)
