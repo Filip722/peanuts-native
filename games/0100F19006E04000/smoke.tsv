@@ -1,0 +1,8 @@
+# Empty save. Select Polish, pass the logos, accept the screen size and start a new game in slot 1.
+# The opening movie leads to the first miners on the drill. Move forward and attack.
+android_save	new
+android_keys	23:Down~0.13*8/0.32,28:A~0.2,51:X~0.2,54:X~0.2,57:X~0.2,60:X~0.2,63:X~0.2,69:Plus~0.2,75:A~0.2,85:A~0.2,93:A~0.2,99:A~0.2,105:A~0.2,111:A~0.2,240:LUp~1.6,243:Y~0.15*10/0.35,249:LRight~0.83,251:Y~0.15*7/0.35
+android_secs	262
+android_reach	7250@262
+android_window	238	20
+android_shots	80,116,237,254

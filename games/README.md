@@ -186,6 +186,7 @@ One row per profile; the notes are each profile's `README.md`.
 | [One Piece Pirate Warriors 4](01008FE00E2F6000/README.md) | `01008FE00E2F6000` | 1.0.0, 1.8.7 | 8.3.2 | Unknown | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [One Piece Odyssey Deluxe Edition](0100D9601A994000/README.md) | `0100D9601A994000` | 1.0.0 | 15.3.0 | Unreal Engine 4.25, CRIWARE | NVN <!-- PEANUTS: Peanuts-only profile --> |
 | [LEGO MARVEL Super Heroes](01006F600FFC8000/README.md) | `01006F600FFC8000` | 1.0.1 | 9.3.1 | TT Games' engine (Nu2), Havok | NVN <!-- PEANUTS: Peanuts-only profile --> |
+| [LEGO The Incredibles](0100F19006E04000/README.md) | `0100F19006E04000` | 1.0.2 | 4.4.0 | TT Games' engine (Nu2) | NVN |
 | [Luigi's Mansion 3](0100DCA0064A6000/README.md) | `0100DCA0064A6000` | 1.4.0 | 7.3.2 | Next Level Games' engine | NVN |
 | [Mario Kart 8 Deluxe](0100152000022000/README.md) | `0100152000022000` | 4.0.0, 4.0.1 | 4.4.0 | Nintendo (sead / agl / gsys, NintendoWare, Pia) | NVN |
 | [Mario & Luigi: Brothership](01006D0017F7A000/README.md) | `01006D0017F7A000` | 1.0.1 (Android unverified) | 12.3.2 | Unreal Engine 4.27 | NVN <!-- PEANUTS: Android profile --> |

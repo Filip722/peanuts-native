@@ -1,0 +1,42 @@
+# Android profile for LEGO The Incredibles 1.0.2 (v131072) with Parr Family Vacation Character Pack
+# TT Games Nu2, Nintendo SDK 4.4.0, NVN
+
+# ---- Identity ----
+title_id	0100F19006E04000
+program_id	0100F19006E04000
+
+# ---- App ----
+name	LEGO The Incredibles
+
+# ---- Versions ----
+build	v131072	1.0.2	main=414d247f3fd8084ebecb2de9c6b07f6e	subsdk0=3758eb95355911f578cd54846e006a5a	subsdk1=b9f54e24ea38aa8a4971f3ca35d60955	sdk=9de92bad67c4150268943ab4843ace65
+package	v131072
+shader_versions	v131072
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 subsdk1 sdk
+romfs_marker	GAME.DAT
+
+# ---- Memory ----
+# The heap probes settle at 3328 MiB (0xd0000000) after the modules load.
+mem_reserve	0x100000000
+# The host reserves the 64 GiB alias region from address_space instead of this fallback.
+mem_alias	0x10000000
+# The NPDM declares no system resource and a 39-bit address space.
+sys_resource	0x0
+address_space	39
+
+# ---- Renderer ----
+# Raise to the volume-mirror gate after the Vulkan dependency lands.
+baseline	3
+
+# ---- Shader split ----
+shader_groups	/=romfs
+shader_note	LEGO The Incredibles NVN shaders
+
+# ---- Frame rate ----
+# Start at the native 30 fps. Display pacing at 60 is optional.
+fps_limit	30
+fps_limit_present	1
+fps_modes	30,60
