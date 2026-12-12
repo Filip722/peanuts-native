@@ -54,7 +54,7 @@ profile, a commit author or committer not on a users.noreply.github.com address 
 peanuts-docs/reference/env_switches.tsv whose meaning or default changes without an epoch (a default gate, or a proven core fix: peanuts-docs/development/development.md, "Default gates"), a changed game.tsv
 without a baseline row while a default gate has an epoch above 0 (the gate lag, target 0); with --logs, a run built from a commit other than the head (docs aside) or from
 an unnamed one, a game build not in the profile's build rows, and for a new game: no run on a Turnip build, or a longest Turnip run under 10 minutes in the frame loop
-(Tier B, the release list: CONTRIBUTING.md, Device evidence; menus and scenes count: the log cannot tell them from play), fewer .keys files than drivers run (the Qualcomm
+(Tier B, the release list: CONTRIBUTING.md, Device evidence; menus and scenes count: the log cannot tell them from play), fewer .keys files than NVN drivers run (the Qualcomm
 system driver is a bonus, never required). Then a list of what no script can check (device runs, drivers, gameplay), to say in the PR.
 
 Usage:  pr_ready.py [--base <ref>] [--body <file>] [--labels <a,b>] [--kit-index <file>] [--impact] [--vk-work <dir>] [--logs <path>]... [--fetch] [<head>]
@@ -1037,9 +1037,16 @@ def log_items(path):
 def run_of(ld, opener):
     """A run log's facts through dm/tools/log_digest.py (None: not a game log): title ID, driver, host commit, game build, minutes in the frame loop"""
     dg, first, last = ld.Digest(ld.load_rules(), [], 0), None, None
+    guest_seconds, guest_device = 0, False
     with opener() as f:
         for line in f:
             dg.feed(line)
+            # vka_guest.c reports consecutive present windows in seconds. Its own device never runs the NVN pipeline recorder.
+            if line.startswith('[dm] [vk] host Vulkan device: none, the game draws with its own (DM_GUEST_VULKAN)'):
+                guest_device = True
+            if line.startswith('[dm] [vk] guest frame times:'):
+                m = re.match(r'\[dm\] \[vk\] guest frame times: last (\d+) s p50 ', line)
+                if m: guest_seconds += int(m.group(1))
             if line.startswith('[dm] [longframe] frame '):
                 m = ld.LONG_RX.match(line)
                 if m: last = float(m.group(2)); first = last if first is None else first
@@ -1054,11 +1061,11 @@ def run_of(ld, opener):
     if kind == 'system' and custom: kind = 'other'   # a custom build of Qualcomm's driver is not the system one
     gid = re.search(r'\b(01[0-9A-F]{14})\b', h.get('host_build', '') + ' ' + h.get('game', ''))
     commit = re.match(r'commit (\w+)', h.get('host_build', '')) or re.match(r'(\w+)$', env.get('DM_BUILD_COMMIT', ''))
-    # the frame loop's seconds: the longframe clock's span, or the timing windows' median frame times (300 frames each), whichever is longer
-    secs = max(last - first if first is not None else 0, sum(dg.perf.p50) * 300 / 1000)
+    # Use the longest estimate: the longframe clock, the 300-frame NVN windows or the guest's present windows.
+    secs = max(last - first if first is not None else 0, sum(dg.perf.p50) * 300 / 1000, guest_seconds)
     return {'gid': gid and gid.group(1), 'kind': kind, 'driver': custom or h.get('gpu_driver_picked') or (h.get('vk_driver') or '?').split(' (')[0],
             'r3': any(TURNIP_R3.search(t or '') for t in (custom, h.get('gpu_driver_picked'), h.get('readiness'), h.get('vk_driver'))),
-            'commit': commit and commit.group(1), 'build_id': env.get('PN_BUILD_ID', ''), 'minutes': secs / 60}
+            'commit': commit and commit.group(1), 'build_id': env.get('PN_BUILD_ID', ''), 'minutes': secs / 60, 'guest_device': guest_device}
 
 
 def fetch(urls, folder):
@@ -1114,7 +1121,7 @@ def run_findings(base, head, mb, logs, body=None, fetched=()):
         mine = [r for r in runs if r['gid'] == g]
         if not mine:
             fix.append(('run', f'{g}: a new game, and no run log of it among the logs given: attach the log of each run (Settings > Help > Share log)')); continue
-        kinds = {r['kind'] for r in mine}
+        kinds = {r['kind'] for r in mine if not r['guest_device']}
         # the evidence tiers (CONTRIBUTING.md, Device evidence): Tier A lands with any named phone's log; Tier B (the release list) needs PLAY_MIN minutes on a
         # named Turnip build that is not 27.0.0-R3 (an R3 run is a must-fix above); the Qualcomm system driver is a bonus, so its absence is never flagged
         turnip = [r['minutes'] for r in mine if r['kind'] == 'Turnip' and not r['r3']]

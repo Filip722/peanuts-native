@@ -700,6 +700,15 @@ class PrReady(unittest.TestCase):
         code, must, out = run()
         self.assertEqual(code, 1, out)
         self.assertIn('0100ACD0163D0000: a new game, and no run log of it', must)
+        # A direct Vulkan game presents on its own device, outside the NVN frame loop and pipeline recorder.
+        timing = '[dm] [vk] guest frame times: last 30 s p50 16.67 / p95 17.12 / max 22.00 ms (1800 frames)\n'
+        guest = log('Turnip_27.0.0-R2', self.git('rev-parse', 'HEAD')[:12], 0)
+        guest += '[dm] [vk] host Vulkan device: none, the game draws with its own (DM_GUEST_VULKAN)\n'
+        (logs / 'turnip.log').write_text(guest + timing * 2, encoding='utf-8')
+        out = run()[2]
+        self.assertIn('the longest Turnip run is 1.0 min in the frame loop', out)
+        self.assertNotIn('.keys file(s)', out)
+
         (logs / 'turnip.log').write_text(log('Turnip_27.0.0-R3', self.git('rev-parse', 'HEAD')[:12], 12), encoding='utf-8')
         code, must, out = run()
         self.assertIn('Turnip 27.0.0-R3 (Turnip_27.0.0-R3)', must)
