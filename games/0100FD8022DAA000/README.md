@@ -4,7 +4,7 @@ Update 1.4.0 (v393216) over the base game, SDK 18.3.5. NERD's Hagi Wii layer, as
 
 ## Status on Android
 
-Android Prepare and Play reach Sky Station Galaxy. The run began in Regular Mode and switched to Assist Mode at the first mission's checkpoint. Both pipes and the crystal on the underside worked. The phone's touch screen selects the file and directs the pointer. The game sets its own pace at about 60 fps.
+Android Prepare and Play reach Sky Station Galaxy. The run started in Regular Mode. With Assist Mode, the first Power Star saved and the file reloaded on Starship Mario. Play continued into Yoshi Star Galaxy. The phone's touch screen selects the file and directs the pointer. The game sets its own pace at about 60 fps.
 
 ## Tested on Android
 
@@ -78,6 +78,6 @@ General host changes first needed here; each applies to every game:
 
 ## Open
 
-- Android. Only Turnip was tested. The system driver and later galaxies are unchecked.
+- Android. The player heard gaps during the first star reward. Shorter waits reduced the [music dropouts](https://github.com/igawa6/peanuts-native/pull/2818) in a menu replay, but the left channel could still go silent. The reward needs a retest. Only Turnip was tested.
 - GX points and lines (the geometry shaders) are not translated; the player README lists one-pixel point and line effects as a known issue.
 - `game.tsv` says values marked "Galaxy's" are not measured for this game; none of its rows is marked so.
