@@ -37,6 +37,7 @@ shader_note	LEGO The Incredibles NVN shaders
 
 # ---- Frame rate ----
 # Start at the native 30 fps. Display pacing at 60 is optional.
+present_interval	display
 fps_limit	30
 fps_limit_present	1
 fps_modes	30,60
