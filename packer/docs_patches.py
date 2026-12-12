@@ -342,6 +342,9 @@ PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why
     ('0100ACD0163D0000', 'GMalloc rule check: 1 setup', {'class': 'enhance', 'why': "a check, not a fix and no repair: the rewriter's ue3_gmalloc rule cuts Unreal Engine 3's GMalloc setup in every main where it is proven (patch_nso.py ue3_gmalloc_sites) and the host's allocator runs in its object, and the profile's `rule ue3_gmalloc 1` row only makes a rewrite where it cuts none (the cut row listed until 2026-12-09) a [RED] line"}),
     ('0100B8E016F76000', '60 fps intervals and dynamic-resolution constants', _NIER),
     ('0100CE4010AAC000', 'ThreadedStreamBuffer rule check: 8 loads', {'class': 'enhance', 'why': _TSB_CHECK + ' (8 in main 1.0.3, as in 1.0.0)'}),
+    ('0100D680194B2000', 'Hagi audio buffer and queue locks', {'class': 'repair', 'why': "Pikmin 2's core 0 threads can overlap in audio setup and list updates on the host "
+     "(null buffer at main+0x3dbfe4, null link at main+0x3f03bc)", 'retire': "A same-core scheduler that preserves the audio worker's startup order and mutual exclusion "
+     "during priority raises. Check repeated starts and the Day 2 pellet collection without either lock."}),
     ('0100D7000C2C6000', 'ThreadedStreamBuffer rule check: 94 loads', {'class': 'enhance', 'why': _TSB_CHECK + ' (94 in main 1.2)'}),
     ('0100ECD018EBE000', 'frame step floor 2 → 1 vsync, and its frame step', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
     ('0100F2C0115B6000', '60 fps frame step and render scale', {'class': 'enhance', 'why': '60 fps and a render scale choice'}),

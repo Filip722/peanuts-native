@@ -1,0 +1,22 @@
+# Pikmin 2 1.1.0, Switch 1. Both pairs use the host's recursive OBS_GUEST_LOCK (38).
+# The low bit of its parameter releases the lock. The remaining bits select the lock.
+format	1
+
+# Lock 1. The audio thread creates two buffers during startup. The loading thread
+# can reach the load of the second buffer while it is still null (main+0x3dbfe4).
+# Hold from before audio setup to after both buffers are initialized. The reader
+# takes the same lock only across the pointer load, before raising its priority.
+obs	9a257fab83444214ed6a9197000662a6	0x3d8860	0x226	a9045ff8	audio setup enter
+obs	9a257fab83444214ed6a9197000662a6	0x3d8894	0x326	f9458ad6	audio setup leave
+obs	9a257fab83444214ed6a9197000662a6	0x3dbfb0	0x226	a9bc7bfd	audio buffer read enter
+obs	9a257fab83444214ed6a9197000662a6	0x3dbfcc	0x326	92401c09	audio buffer read leave
+
+# Lock 0. Both threads append to the same list. Its audio consumer also drains it.
+# Both sections already raise priority on core 0, but the host can run them in
+# parallel. A drain during an append leaves a null link at main+0x3f03bc.
+# The drain loop and its empty path both leave before restoring priority.
+obs	9a257fab83444214ed6a9197000662a6	0x3dd4c4	0x26	f9460c00	audio queue append enter
+obs	9a257fab83444214ed6a9197000662a6	0x3dd4d0	0x126	2a0003f3	audio queue append leave
+obs	9a257fab83444214ed6a9197000662a6	0x3dd524	0x26	f9460d08	audio queue drain enter
+obs	9a257fab83444214ed6a9197000662a6	0x3dd560	0x126	2a1303e0	audio queue drain leave
+binding	what=Hagi audio buffer and queue locks	now=build	goal=host	purpose=race	why=threads pinned to core 0 can run together on the host while the audio worker initializes its buffers or drains the list

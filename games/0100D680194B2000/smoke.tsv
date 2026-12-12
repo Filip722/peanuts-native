@@ -1,0 +1,7 @@
+# Start a new file, skip the opening movie and advance the ship's dialogue.
+# Check that Olimar walks away from the Red Pikmin and back in the Valley of Repose.
+android_save	new
+android_keys	12:A,15:A,18:A,21:A,24:Minus,26:Plus,29:A,33:Minus,35:A,38:Plus,40:A*170/0.46,124:LLeft~2.0,128:LUp~1.65,132:LDown~1.65,136:LRight~2,140:LLeft~4,146:L0/-1~1
+android_secs	166
+android_reach	4000@158
+android_shots	113,131,139,148
