@@ -383,7 +383,7 @@ static void fx_name(char *out, size_t n, int i, const char *tag) {
     else if (i == 10) snprintf(out, n, "sound/\xe9\x9f\xb3\xe6\xa5\xbd.bin");
     else snprintf(out, n, "%s%s%03d.bin", dirs[i % 9], tag, i);
 }
-static void fx_game(const FxKeys *k, const char *dir, const char *tag, uint64_t tid, int compressed, int xci, FxGame *g) {
+static void fx_game_ctl(const FxKeys *k, const char *dir, const char *tag, uint64_t tid, int compressed, int xci, FxGame *g, const FxCtl *ctl) {
     enum { NB = 64 };
     memset(g, 0, sizeof *g); g->tid = tid;
     snprintf(g->base, sizeof g->base, "%s/%s-base.%s", dir, tag, xci ? "xci" : "nsp"); snprintf(g->upd, sizeof g->upd, "%s/%s-update.nsp", dir, tag);
@@ -430,8 +430,11 @@ static void fx_game(const FxKeys *k, const char *dir, const char *tag, uint64_t 
     // the patch's hash layers are of the patched image (virt), which the patch carries: they are written into virt before it is cut into the patch
     if (compressed) { int np; fx_compress(&g->uimg, seg, ns, &virt, pseg, &np, &S->toff, &S->tsize, &S->tcnt); fx_layers(&virt, NX_FS_ROMFS, FX_HASH, S->hinfo); S->hinfo_set = 1; fx_patch(&virt, pseg, np, S); }
     else { fx_put(&virt, g->uimg.p, g->uimg.n); for (int i = 0; i < ns; i++) seg[i].v += FX_HASH; fx_layers(&virt, NX_FS_ROMFS, FX_HASH, S->hinfo); S->hinfo_set = 1; fx_patch(&virt, seg, ns, S); }
-    fx_title(k, g->upd, tid + 0x800, tid, 1, 0x20000, &un, 0, 0, 0);
+    fx_title_ctl(k, g->upd, tid + 0x800, tid, 1, 0x20000, &un, 0, 0, 0, ctl);
     free(virt.p); free(seg); free(pseg); free(bn.sec[0].body.p); free(bn.sec[1].body.p); free(un.sec[0].body.p); free(un.sec[1].body.p);
+}
+static void fx_game(const FxKeys *k, const char *dir, const char *tag, uint64_t tid, int compressed, int xci, FxGame *g) {
+    fx_game_ctl(k, dir, tag, tid, compressed, xci, g, NULL);
 }
 
 // ---- an add-on: one data NCA with a RomFS, encrypted with a title key

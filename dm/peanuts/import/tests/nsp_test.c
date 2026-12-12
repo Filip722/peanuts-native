@@ -433,7 +433,10 @@ int main(void) {
     { char t[20]; snprintf(t, sizeof t, "%016llx", (unsigned long long)TID); setenv("DM_PROGRAM_ID", t, 1); }   // the running game: the fixture's title
     strcpy(g_main.name, "main");
     if (nximport_keys(keys)) { printf("the fixture's keys do not load: %s\n", nximport_last_error()); return 2; }
-    fx_game(&k, dir, "plain", TID, 0, 0, &plain); fx_game(&k, dir, "lz4", TID, 1, 0, &comp); fx_game(&k, dir, "card", TID, 0, 1, &card);
+    uint8_t control[0x4000] = { [0x3183] = 8, [0x3188] = 3 }, record[0x4000];
+    FxCtl ctl = { .nacp = control, .nacp_n = sizeof control };
+    fx_game_ctl(&k, dir, "plain", TID, 0, 0, &plain, &ctl);
+    fx_game(&k, dir, "lz4", TID, 1, 0, &comp); fx_game(&k, dir, "card", TID, 0, 1, &card);
 
     test_importer(&plain, "a plain base and its patch");
     test_importer(&comp, "a compressed base and its compressed patch");
@@ -446,6 +449,7 @@ int main(void) {
       CHECK(a >= 0 && b >= 0 && mount_rom("dfd", spec, plain.ubuild) && !files_differ("dfd", plain.uf, plain.nuf), "DM_ROMFS=nsp:fd:<n>/<name>|fd:<n>/<name>: every file is the fixture's");
       CHECK(img_of("dfd") && img_of("dplain") && index_differs(img_of("dfd"), img_of("dplain")) < 0, "and its index is the one the paths give"); }
     snprintf(nup, sizeof nup, "%s/plain.nup", dir);
+    CHECK(cache_control_nacp(nup, record) == sizeof record && !memcmp(record, control, sizeof record), "read the selected update's cache limits from the .nup control record");
     snprintf(spec, sizeof spec, "%s|%s", plain.base, plain.upd); setenv("DM_NSP_ROMFS", spec, 1);   // the trial switch: the dumps, whatever DM_ROMFS names
     CHECK(mount_rom("dtrial", nup, plain.ubuild) && img_of("dtrial")->n > 1 && (img_of("dtrial")->e[img_of("dtrial")->n - 1].flags & IMG_ENT_NSP) && !files_differ("dtrial", plain.uf, plain.nuf),
           "DM_NSP_ROMFS=<base>|<update> mounts the dumps in place of the .nup DM_ROMFS names");

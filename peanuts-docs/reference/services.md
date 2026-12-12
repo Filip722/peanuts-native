@@ -1357,3 +1357,4 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Symptom:** A folder dump can report zero cache storage even when the selected game's control.nacp declares a quota and an index maximum.
 - **Cause:** The `.nup` metadata reader added in #2458 has no package record to read for an extracted folder.
 - **Fix:** On Android, pass the selected build's control.nacp path to the host, using the base file if the update has none. The host checks it only for non-`.nup` launches and keeps the zero-limits fallback when no usable metadata exists.
+- **Found on:** Minecraft Bedrock 1.26.62 uses these limits for its two cache stores. The folder case was reproduced with synthetic control data.
