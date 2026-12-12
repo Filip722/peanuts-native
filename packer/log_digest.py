@@ -457,9 +457,9 @@ class Perf:
 def perf_lines(p):
     out = []
     def r(d): return f"{d['min']:g} / {d['median']:g} / {d['max']:g}"
-    if 'fps_game' in p: out.append(f"fps (game, min / median / max of {p['fps_game']['n']} readings): {r(p['fps_game'])}; presented {r(p['fps_presented'])}")
+    if 'fps_game' in p: out.append(f"fps (game, min / median / max of {p['fps_game']['n']} readings): {r(p['fps_game'])}, queued {r(p['fps_presented'])} (including any generated frames)")
     if 'frame_p50_ms' in p: out.append(f"frame time p50 {r(p['frame_p50_ms'])} ms, p95 {r(p['frame_p95_ms'])} ms, worst {p['frame_max_ms']['max']:g} ms ({p['frame_p50_ms']['n']} windows of 300 frames)")
-    if 'on_screen' in p: out.append(f"on screen: {p['on_screen']['frames']} frames counted, {p['on_screen']['dropped']} dropped")
+    if 'on_screen' in p: out.append(f"on screen: {p['on_screen']['frames']} game frames counted, {p['on_screen']['dropped']} dropped")
     if 'footprint_mib' in p: out.append(f"memory footprint {r(p['footprint_mib'])} MiB" + (f"; GPU memory {r(p['vk_memory_mib'])} MiB" if 'vk_memory_mib' in p else ''))
     elif 'vk_memory_mib' in p: out.append(f"GPU memory {r(p['vk_memory_mib'])} MiB")
     if 'thermal_status' in p: out.append(f"thermal status {r(p['thermal_status'])} (0 none … 4 critical)")
@@ -486,12 +486,15 @@ GFX = (
     ('vegetation cut', '[dm] [vk] lower vegetation detail', False),
     ('texture pool read modules', r'[dm] [vk] texture pool reads: \d+ modules', False),
     ('texture pool reads', r'[dm] [vk] texture pool reads: \d+ readbacks', False),
+    ('texture re-uploads', '[dm] [vk] textures re-uploaded after a GPU write into their storage:', False),
     ('image cache limit', '[dm] [vk] image cache limit', True),
     ('image cache pruned', '[dm] [vk] image cache pruned', False),
     ('image cache over limit', '[dm] [vk] image cache: ', False),
     ('finalized pool evictions', '[dm] [vk] finalized pool ', False),
     ('pace', '[dm] [vk] pace up to frame', False),
     ('pace cost', '[dm] [vk] pace cost', False),
+    ('panel', '[dm] [vk] panel up to frame', False),
+    ('frame generation idle', '[dm] [vk] frame generation: not generating', False),
     ('long compiles', '[dm] [vk] long compile', False),
     ('pipeline cache', '[dm] [vk] pipeline cache: ', False),
     ('present interval', '[dm] [nvn] the game sets present interval', False),

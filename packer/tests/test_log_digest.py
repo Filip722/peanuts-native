@@ -177,6 +177,23 @@ class Verdicts(Base):
         self.assertEqual(h['switches'], ['DM_VK_DRIVER=Mainline_Turnip_v32', 'DM_WATCH_STALL=25'])
         self.assertEqual(d['errors']['groups'], []); self.assertEqual(d['errors']['expected_stubs'], {'lines': 1, 'groups': 1})
 
+    def test_queued_fps_and_game_frame_pacing(self):
+        d = self.digest(start() + [
+            '[dm] [vk] frame generation: not generating, the display runs at 60 Hz: no refresh left for a generated frame',
+            '[dm] [vk] fps: 30.0 game frames a second (33.3 ms), 60.0 presented (frame generation on)',
+            '[dm] [nvn] on-screen up to frame 600: 300 frames, dropped 0 (discarded 0), p99 33.34 ms; footprint 2000 MiB; brightness -1.00; thermal 0',
+            '[dm] [vk] panel up to frame 600: refresh 16.667 ms (60.00 Hz, measured); acquire pacer 33.334 ms a frame (panel); on-screen for 1 / 2 / 3 / 4+ refreshes: 1 / 298 / 1 / 0 frames',
+            '[dm] [vk] textures re-uploaded after a GPU write into their storage: 65536',
+        ])
+        self.assertEqual(d['perf']['fps_presented']['median'], 60)
+        out = L.render(d)
+        self.assertIn('queued 60 / 60 / 60', out)
+        self.assertIn('300 game frames counted, 0 dropped', out)
+        by = {e['label']: e['last'] for e in d['graphics']}
+        self.assertIn('1 / 298 / 1 / 0 frames', by['panel'])
+        self.assertIn('no refresh left', by['frame generation idle'])
+        self.assertIn('65536', by['texture re-uploads'])
+
     def test_settings_changed_block(self):
         adv = ['[nxlaunch] [adv] DM_VK_PIPELINE_CACHE=0 (Advanced, game)', '[nxlaunch] [adv] DM_FOO=<path> (env.txt)']
         d = self.digest(start()[:3] + adv + start()[3:] + frames(1))
