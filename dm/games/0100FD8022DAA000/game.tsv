@@ -23,6 +23,8 @@ package	v393216
 shader_versions	v393216
 
 # ---- Graphics ----
+# Android sends Hagi's runtime-generated SPIR-V directly to the Vulkan driver on this build.
+guest_vulkan	4c4513d976582b4a7a766401a8ea6dbf	hagi
 # main imports Vulkan, not NVN: the host's Vulkan layer (dm/gfx/vk/hle_vk.m). Hagi generates its GX shaders as SPIR-V at run time, and the RomFS has no SPIR-V file,
 # so the NSP script captures them by booting the game on the Mac (vk_capture.tsv lists the keys); vk_shaders.py translates the capture
 

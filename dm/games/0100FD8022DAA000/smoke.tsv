@@ -1,0 +1,7 @@
+# A clean file, handheld. Choose slot 1, the Mario icon and Regular Mode.
+# Check that Mario moves right and jumps in the first storybook stage.
+# The fifth 30 s guest Vulkan report crossed 8900 frames on Thor.
+android_save	new
+android_keys	35:A*4/1.5,45:T0.268x0.579,51:T0.641x0.778,57:T0.128x0.426,63:T0.641x0.778,69:T0.659x0.366,76:T0.8125x0.889,84:A*12/2.5,118:LRight+A~1.2*36/1.7,118.85:Y*36/1.7
+android_secs	195
+android_reach	8900@175
