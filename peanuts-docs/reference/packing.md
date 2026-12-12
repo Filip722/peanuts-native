@@ -135,6 +135,13 @@
 - **Fix:** `nx_nca_set_base` accepts the empty subsection table only when the relocation table starts at zero and all relocations refer to the base. Reads still go through the base section and its hash checks.
 - **Found on:** New Super Mario Bros. U Deluxe 1.0.2 (v131072), during import on Linux.
 
+### The split skips Unreal shader archives inside installed add-ons
+
+- **Symptom:** the split finds the main game's Unreal shaders, but misses shaders from the add-ons even when their RomFS roots are passed in.
+- **Cause:** the split decoded `.ushaderbytecode` archives only in the selected game's RomFS. The ordinary add-on scan skipped the compressed shaders inside the Unreal paks.
+- **Fix:** when `DM_UE_DECODE` is set, decode Unreal archives from each supplied add-on RomFS using the selected game's main. Cache each root's decoded archives separately. Full and targeted scans use the resulting shader records and retain the base source when a key is shared.
+- **Found on:** desktop splits of Kao the Kangaroo 1.5. VIP and Yooka X Kao each contributed 22 additional shader keys. Summer Drip's shaders were already present in the base game and update.
+
 ### A file whose meta NCA does not read as an NCA stops the import with Tap Retry (Android)
 
 - **Symptom:** Build stops at once at "Reading the game files", every time: the build log has `import: the importer returned -1: <id>.cnmt.nca: not an NCA (wrong header key?)` and the card says only `The import stopped. Tap Retry. …`. The base file's `base:` line has no `holds …` (the library's probe failed the same way, logcat `probe <file>: <id>.cnmt.nca: not an NCA (wrong header key?)`), while the update file's `update:` line has `holds update <id> v<n>`: the probe read the update's meta NCA with the same keys. New keys change nothing.
