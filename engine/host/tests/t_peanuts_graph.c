@@ -1,7 +1,11 @@
 // PEANUTS: the host's drawing of the overlay's frame-time bars (engine/peanuts/peanuts_graph.c), run on a PC: the background sampled left of the box, the 48 columns and
 // their places, the colours, premultiplied bytes, a short window, a box that does not fit, and the block / frame path with a stand-in for the host's overlay.
 #include "../../peanuts/peanuts_frametime.c"
+static int reads;
+static int read_window(float *ms, int n) { reads++; return pn_ft_read(ms, n); }
+#define pn_ft_read read_window
 #include "../../peanuts/peanuts_graph.c"
+#undef pn_ft_read
 #include <stdio.h>
 
 static int g_fail;
@@ -93,6 +97,13 @@ int main(void) {
     check(blk[(19 * W + 8) * 4 + 3] == 200, "slot 0 is not touched");
     peanuts_ovl_block(1, blk, W, H, W * 4);
     check(blk[(19 * W + 8) * 4 + 3] == 217, "slot 1: the caller's pixels get the bars");
+    check(reads == 1, "one frame-time window for the block and its copy");
+    uint8_t padded[H][W * 4 + 8];
+    memset(padded, 0, sizeof padded);
+    peanuts_ovl_block(1, padded, W, H, sizeof padded[0]);
+    int same = 1;
+    for (int r = 0; r < H; r++) if (memcmp(gr_copy + r * W * 4, padded[r], W * 4)) same = 0;
+    check(same, "the packed copy matches every painted row of a padded block");
     g_sets = 0; pn_graph_frame();
     check(g_sets == 1 && g_set_w == W && g_set_h == H && g_set_px[(19 * W + 8) * 4 + 3] == 217, "pn_graph_frame hands the copy to the host");
     pn_graph_rect(40, 4, 48, 16);   // beyond the block
@@ -140,6 +151,7 @@ int main(void) {
     check(blk[(H - 1) * W * 4 + 3] == 0 && blk[(H - 3) * W * 4 + 3] == 0 && blk[(H - 4) * W * 4 + 3] != 0, "the margin rows are now the bottom three");
     check(blk[(0 * W + 8) * 4 + 3] == 200 && blk[((8 - 3 + 13) * W + 8) * 4 + 3] == 217, "the bars are drawn 3 rows higher (rows 5..18)");
     check(blk[((8 - 3 + 14) * W + 8) * 4 + 3] == 200, "and not below the box");
+    check(!memcmp(gr_copy, blk, sizeof blk), "the copy includes the row rotation and the bars");
     g_sets = 0; pn_graph_frame();
     check(g_sets == 1 && g_set_px[((8 - 3 + 13) * W + 8) * 4 + 3] == 217 && g_set_px[((H - 1) * W) * 4 + 3] == 0, "pn_graph_frame uses the shifted box and the rotated copy");
     pn_graph_corner(1);

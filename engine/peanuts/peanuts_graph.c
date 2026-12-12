@@ -116,8 +116,8 @@ VIS void peanuts_ovl_block(int slot, void *px, int w, int h, int stride) {
         // a bottom place (bit 2): the margin's rows go below the text, in the caller's pixels (what the host draws) and in the copy
         gr_shift = corner & 2 ? lead_rows((const uint8_t *)px, stride, w, h) : 0;
         pn_graph_rotate_rows((uint8_t *)px, stride, w, h, gr_shift);
+        if (rect_ok()) draw_current((uint8_t *)px, stride);   // paint once so both copies use the same frame-time samples
         for (int r = 0; r < h; r++) memcpy(gr_copy + (size_t)r * w * 4, (const uint8_t *)px + (size_t)r * stride, (size_t)w * 4);
-        if (rect_ok()) { draw_current(gr_copy, w * 4); draw_current((uint8_t *)px, stride); }   // the caller's pixels too: no frame of stale bars
     }
     pthread_mutex_unlock(&gr_mu);
 }

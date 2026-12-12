@@ -443,6 +443,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** the host's present draws the overlay into the game's own images (`vka_present.c` `ovl_draw`, `nxhost_overlay_set`): the launcher draws each block (the build tag top left, the items top right) with the same styled `TextView`, never attached, into a bitmap only when its text or a colour changed (`Overlay.Block`), and hands the premultiplied pixels over through JNI; each present (generated frames too) copies a changed block into a small overlay image and draws the blocks over the picture in their corners with the rotated copy's shaders, a premultiplied blend and a render area of just the blocks (placement for every preTransform: `vka_ovl.h`, `engine/host/tests/t_android_ovl.c`). The app's window then stays still while the game runs, and the overlay costs one small draw in the present's own submission. The views show it only while the present has not drawn it yet or does not (`nxhost_overlay_state`: `DM_VK_OVERLAY=0`, live; a failed image or pipeline, logged red); their text is set only when it changed. The swapchain images always get attachment views now (FSR switched on during a run no longer needs a new swapchain first).
 - **Found on:** [Donkey Kong Bananza](../../games/040074A01BF12000/README.md) (issue #34, AYN Thor). Open: the phone comparison (overlay on with the present drawing it, `DM_VK_OVERLAY=0`, overlay off).
 
+### Duplicate work when the launcher refreshes the frame-time graph
+
+- **Symptom:** refreshing a stats block with a graph reads and sorts the same frame-time window twice under the graph lock.
+- **Cause:** `peanuts_ovl_block` painted the launcher's pixels and its packed copy separately. The two could also use different samples if a frame arrived between reads.
+- **Fix:** draw the bars once after moving the margin rows, then copy the painted rows without their padding. `pn_graph_frame` still refreshes the bars between launcher updates.
+- **Found on:** the host overlay test (`t_peanuts_graph.c`) with a count of the frame-time reads and a comparison of the painted pixels.
+
 ## CPU cost and pacing
 
 ### Arena buffer ownership on allocation
