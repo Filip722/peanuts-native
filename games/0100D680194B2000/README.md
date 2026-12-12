@@ -2,9 +2,9 @@
 
 ## Status
 
-A new file reached the Valley of Repose. Olimar and Louie reunited, recovered the Courage Reactor and saved at the end of Day 1. Reloading Day 2, the Reds collected pellets and grew from 20 to 30. Plus skips the opening movie with the completed-wait fix.
+A new file reached Day 3 in the Valley of Repose. The Reds brought back the Courage Reactor and Utter Scrap. After saving at sunset, loading a copy of the Day 2 result returned to Day 3 with 52 Reds. Plus skips the opening movie with the completed-wait fix.
 
-Game owned gave 900 frames in 30 s on foot (33.36 ms median, 50.04 ms maximum on the display). At 60 fps the same inputs reached the same landmarks, with 1,801 frames in 30 s (16.67 ms median, 16.68 ms maximum). The landing sequence kept a 1/30 s step. The game returned to 1/60 s and a scale of 1 in play.
+Game owned gave 30.00 fps on foot (33.35 ms median and 50.04 ms maximum on the display). The same inputs at 60 fps reached the same landmarks at 59.96 fps (16.68 ms median and 16.69 ms maximum). The landing sequence kept a 1/30 s step. In play 10 game seconds took 10.00 s at Game owned and 10.02 s at 60 fps.
 
 ## Tested on
 
@@ -14,6 +14,8 @@ Two temporary locks cover audio work that can overlap on the host. A loading thr
 
 On Day 2 a simultaneous list update crashed at `main+0x3f03bc`. A diagnostic pause of 0.5 ms during an append reproduced the same call stack. With the queue lock and the same pause, the replay reached 30 Reds with 38 waits, no simultaneous access and no unmatched exit at the last counter sample. The pause and counters are absent from this profile.
 
+The audio timer can also mute queued sound on a single late wake. Three 256 ms gaps appeared in a 48-minute run. A separate delay test reproduced the same gap length. The build-specific workaround still corrects a short delay, but keeps full mute recovery for startup and a delay of one audio period (17.48 ms) or more.
+
 ## Builds
 
 1.1.0 (v65536), main `9a257fab83444214ed6a9197000662a6`, over the base game. Hagi generates SPIR-V at run time, so there is no NVN shader file to target or pipeline key list from the NVN replay. The 39-bit layout gives the 4 GiB alias mapping room at +0.06 GiB. The game requested a 2.64 GiB heap in a 2.75 GiB region.
@@ -22,4 +24,4 @@ The Android frame-rate choices are Game owned and 60 fps. The rows use [Hazerou'
 
 ## Open
 
-Other updates, later days, multiplayer and the Qualcomm system driver have not been tested.
+Other updates, later areas, multiplayer and the Qualcomm system driver have not been tested.

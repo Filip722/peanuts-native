@@ -20,3 +20,15 @@ obs	9a257fab83444214ed6a9197000662a6	0x3dd4d0	0x126	2a0003f3	audio queue append 
 obs	9a257fab83444214ed6a9197000662a6	0x3dd524	0x26	f9460d08	audio queue drain enter
 obs	9a257fab83444214ed6a9197000662a6	0x3dd560	0x126	2a1303e0	audio queue drain leave
 binding	what=Hagi audio buffer and queue locks	now=build	goal=host	purpose=race	why=threads pinned to core 0 can run together on the host while the audio worker initializes its buffers or drains the list
+
+# Work around Android audio timer jitter. x20 holds time left in 19.2 MHz ticks.
+# A late wake normally starts a 273 ms mute even if the PCM queue has data.
+# Start recovery at one period late (17.48 ms). x22 holds one period
+# (335,702 ticks). 1 is the largest power of two that fits in one 1024-frame
+# output block at 48 kHz (409,600 ticks). With x22 zero the test is unchanged.
+# The padding after the mute function routes positive time to the normal wait
+# and a smaller miss to the game's existing deadline correction.
+# Both paths keep the countdown and the mixer's empty-queue handling.
+cut	9a257fab83444214ed6a9197000662a6	0x27500c	9f0200f1cc010054	9f0216ab2ca91454	keep zero-period and long-delay mute recovery after one timer period
+cut	9a257fab83444214ed6a9197000662a6	0x29e534	000000000000000000000000	9f0200f18c58eb54be5aff17	reschedule short delays without starting the 273 ms mute
+binding	what=Hagi audio timer recovery	now=build	goal=game	purpose=runtime	why=Android timer jitter can mute queued sound for a quarter second	checked=Pikmin 2 1.1.0 on AYN Thor, Turnip 27.0.0-R2

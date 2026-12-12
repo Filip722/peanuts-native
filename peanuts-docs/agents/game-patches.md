@@ -45,6 +45,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | `build` → `game` | dress-up slots: an empty slot skips the call that reads its handle | race | gap | judgement | 1 | [Pokémon Shield](../../games/01008DB008C2C000/README.md) | the game's own dress-up function: its four call sites can be found by the function's fingerprint in another build |
 | `build` → `game` | extra cups: cup table, track maps, names, pictures, pass check, cup select page 2, track records | runtime | gap | judgement | 1 | [Mario Kart 8 Deluxe](../../games/0100152000022000/README.md) | the game's own cup and track tables, read in many functions of this build; function fingerprints of those readers would carry the rows to 4.0.0 |
 | `build` → `game` | frame limiter spin: its branch back cut | frame rate | gap | judgement | 1 | [Need For Speed™ Hot Pursuit Remastered](../../games/010029B0118E8000/README.md) | the engine's own spin limiter; a function-matched rule could carry it over the game's updates |
+| `build` → `game` | Hagi audio timer recovery | runtime | gap | checked: Pikmin 2 1.1.0 on AYN Thor, Turnip 27.0.0-R2 | 1 | [Pikmin 2](../../games/0100D680194B2000/README.md) | Android timer jitter can mute queued sound for a quarter second |
 | `build` → `game` | interval controller: the lower bound and the GPU-time path | frame rate | gap | judgement | 1 | [The Legend of Zelda: Breath of the Wild](../../games/01007EF00011E000/README.md) | sead::GameFrameworkNx's interval controller in this build; Tears of the Kingdom shares sead but not this code |
 | `build` → `game` | job pool wake-up | race | gap | judgement | 1 | [FINAL FANTASY TACTICS - The Ivalice Chronicles](../../games/010038B015560000/README.md) | a lost wake-up in the game's own job pool, not a host or SDK difference |
 | `build` → `game` | PhysX completion task release | race | gap | judgement | 1 | [The Legend of Zelda: Link's Awakening](../../games/01006BB00C6F0000/README.md) | a lifetime race in the game's own completion task (its release slot serves this one vtable) |
@@ -113,7 +114,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Outer Wilds](#outer-wilds) | 0 | 0 | 0 | 0 | 8 | `build` → `engine` |
 | [Paper Mario: The Origami King](#paper-mario-the-origami-king) | 0 | 0 | 1 | 0 | 0 | `build` → `game` |
 | [Paper Mario: The Thousand-Year Door](#paper-mario-the-thousand-year-door) | 1 | 0 | 1 | 0 | 0 | `build` → `game` |
-| [Pikmin 2](#pikmin-2) | 0 | 8 | 0 | 0 | 0 | `build` → `host` |
+| [Pikmin 2](#pikmin-2) | 2 | 8 | 0 | 0 | 0 | `build` → `host`, `build` → `game` |
 | [Pokémon Brilliant Diamond](#pokémon-brilliant-diamond) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
 | [Pokémon Mystery Dungeon: Rescue Team DX](#pokémon-mystery-dungeon-rescue-team-dx) | 0 | 0 | 0 | 0 | 0 | `game` |
 | [Pokémon Shield](#pokémon-shield) | 4 | 0 | 0 | 0 | 1 | `build` → `game` ×2 |
@@ -1195,8 +1196,11 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 [Pikmin 2](../../games/0100D680194B2000/README.md), `0100D680194B2000`, [patches.tsv](../../games/0100D680194B2000/patches.tsv).
 
 - **`build` → `host`**, race, gap, judgement: Hagi audio buffer and queue locks. Threads pinned to core 0 can run together on the host while the audio worker initializes its buffers or drains the list
+- **`build` → `game`**, runtime, gap, checked: Pikmin 2 1.1.0 on AYN Thor, Turnip 27.0.0-R2: Hagi audio timer recovery. Android timer jitter can mute queued sound for a quarter second
 
 - **1.1.0 `main`** `9a257fab…` ([patches.tsv:9](../../games/0100D680194B2000/patches.tsv#L9))
+  - cut `+0x27500c`: keep zero-period and long-delay mute recovery after one timer period
+  - cut `+0x29e534`: reschedule short delays without starting the 273 ms mute
   - gate 550 at `+0x3d8860`: audio setup enter
   - gate 806 at `+0x3d8894`: audio setup leave
   - gate 550 at `+0x3dbfb0`: audio buffer read enter
@@ -1483,7 +1487,7 @@ Each profile row that sets a host switch for its game, and each patch of a profi
 | [Luigi's Mansion 3](../../games/0100DCA0064A6000/README.md) | `DM_LM3_FIXED_RES` | repair | option_patch words that pin the game's render scale and its docked cap to 1.0 (theboy181's Disable Dynamic Resolution, and the live scale pinned, #398) | the option itself is a real trade-off (more GPU time, a steady size), but the profile turns it on for every player (recommend any): without it the Vulkan replay keeps a GPU-written image for each live render size. A player choice from 2026-12-08 (#2177) to 0.2.0, when players' images grew from 436 to 4,710 MiB in about two minutes and Android closed the game (#2573, Adreno 660, no image family made) | the old sizes' images freed: image families (DM_VK_IMG_FAMILY) for every image of a render size, depth targets too, on every phone, or the superseded-image sweep (DM_VK_IMG_DEAD, #1992) taken by this game's baseline; the recommend row goes once a phone run at the game's own changing resolution keeps its images under 1,000 MiB for 20 minutes |
 | [Xenoblade Chronicles: Definitive Edition](../../games/0100FF500E34A000/README.md) | `DM_VK_TU_FLUSHALL` | repair | TU_DEBUG=flushall for Turnip: its caches flushed after every draw (GameActivity.settingsEnv; vka_dev.c logs it) | recommended on the Adreno 840 with Turnip Gen8 V39-patched (driverVersion 0x06863063) only: there the GPU stops in a late part of a normal field frame and the device is lost after 2 to 36 min, at 30 and at 60 fps (a player's phone and a Galaxy Z Fold 8); with the option the Fold played the same save for 44 min without it. The cause in the driver is not found | the recommend row goes once a run of 45 min in the Colony 9 field on that GPU and driver build (or the driver build that replaces it) has no GPU hang with the option off |
 
-### Profile code: 30 enhance, 1 repair
+### Profile code: 30 enhance, 2 repair
 
 | Game | Patch | Class | Why | Retired by |
 |---|---|---|---|---|
@@ -1514,6 +1518,7 @@ Each profile row that sets a host switch for its game, and each patch of a profi
 | [NieR:Automata The End of YoRHa Edition (0100B8E016F76000)](../../games/0100B8E016F76000/README.md) | 60 fps intervals and dynamic-resolution constants | enhance | 60 fps and its dynamic-resolution floor: the console runs it at 30 | — |
 | [FINAL FANTASY CRYSTAL CHRONICLES Remastered Edition](../../games/0100CE4010AAC000/README.md) | ThreadedStreamBuffer rule check: 8 loads | enhance | a check, not a fix and no repair: the rewriter's Unity 2018 ThreadedStreamBuffer rule makes the load-acquires for every Unity 2018 module (patch_nso.py unity_tsb_sites), and the profile's `rule unity_tsb <count>` row only makes a rewrite where it changes fewer loads than the cut rows it listed until 2026-12-07 a [RED] line (8 in main 1.0.3, as in 1.0.0) | — |
 | [Pikmin 2](../../games/0100D680194B2000/README.md) | Hagi audio buffer and queue locks | repair | Pikmin 2's core 0 threads can overlap in audio setup and list updates on the host (null buffer at main+0x3dbfe4, null link at main+0x3f03bc) | A same-core scheduler that preserves the audio worker's startup order and mutual exclusion during priority raises. Check repeated starts and the Day 2 pellet collection without either lock. |
+| [Pikmin 2](../../games/0100D680194B2000/README.md) | Hagi audio timer recovery | repair | One late wake on Android can silence a quarter second of queued audio. | A host timer that keeps the Hagi audio thread on schedule. Check for 12-block mutes during the first days without the cuts. |
 | [Katamari Damacy REROLL](../../games/0100D7000C2C6000/README.md) | ThreadedStreamBuffer rule check: 94 loads | enhance | a check, not a fix and no repair: the rewriter's Unity 2018 ThreadedStreamBuffer rule makes the load-acquires for every Unity 2018 module (patch_nso.py unity_tsb_sites), and the profile's `rule unity_tsb <count>` row only makes a rewrite where it changes fewer loads than the cut rows it listed until 2026-12-07 a [RED] line (94 in main 1.2) | — |
 | [Paper Mario: The Thousand-Year Door](../../games/0100ECD018EBE000/README.md) | frame step floor 2 → 1 vsync, and its frame step | enhance | 60 fps: the console runs it at 30 | — |
 | [The Legend of Zelda: Tears of the Kingdom](../../games/0100F2C0115B6000/README.md) | 60 fps frame step and render scale | enhance | 60 fps and a render scale choice | — |

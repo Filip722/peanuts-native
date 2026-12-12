@@ -345,6 +345,8 @@ PATCH_LEDGER = [   # (title ID, the BINDING entry's 'what', entry {'class', 'why
     ('0100D680194B2000', 'Hagi audio buffer and queue locks', {'class': 'repair', 'why': "Pikmin 2's core 0 threads can overlap in audio setup and list updates on the host "
      "(null buffer at main+0x3dbfe4, null link at main+0x3f03bc)", 'retire': "A same-core scheduler that preserves the audio worker's startup order and mutual exclusion "
      "during priority raises. Check repeated starts and the Day 2 pellet collection without either lock."}),
+    ('0100D680194B2000', 'Hagi audio timer recovery', {'class': 'repair', 'why': "One late wake on Android can silence a quarter second of queued audio.",
+     'retire': "A host timer that keeps the Hagi audio thread on schedule. Check for 12-block mutes during the first days without the cuts."}),
     ('0100D7000C2C6000', 'ThreadedStreamBuffer rule check: 94 loads', {'class': 'enhance', 'why': _TSB_CHECK + ' (94 in main 1.2)'}),
     ('0100ECD018EBE000', 'frame step floor 2 → 1 vsync, and its frame step', {'class': 'enhance', 'why': '60 fps: the console runs it at 30'}),
     ('0100F2C0115B6000', '60 fps frame step and render scale', {'class': 'enhance', 'why': '60 fps and a render scale choice'}),
