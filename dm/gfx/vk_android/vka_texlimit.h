@@ -160,6 +160,30 @@ static inline int vktl_dead_kind(uint64_t cur_frame, uint64_t last_frame, int gp
     if (!gpu_owned || busy || fence_pending || !last_frame || cur_frame <= last_frame || cur_frame - last_frame < (uint64_t)VKTL_GPU_FRAMES) return 0;
     return newer_used ? 2 : owner_gone ? 1 : 0;
 }
+// PEANUTS begin: which GPU-written images the pressure door (allow_gpu above) may take. One the game draws in frame after frame and reads only while it draws it (the scene,
+// a shadow map, a reflection target) is drawn again before it is next read, so made again empty it loses nothing. One the game draws once and then only samples (a map of
+// the floor or terrain baked at an area load, a lookup or reflection texture made while loading) has its content nowhere else: made again it is zeros or garbage until the
+// area reloads (peanuts-docs/reference/memory.md "A GPU-drawn image the game draws once, evicted under memory pressure"). A frame number and a run count per image tell them apart.
+enum { VKTL_REDRAW_FRAMES = 4,    // the most frames between two GPU writes of one run, and between the last write and the last use, of an image the game redraws (round-robin cascades)
+       VKTL_REDRAW_RUN = 3 };     // the distinct frames a run needs: a bake split over two frames (cleared in one, drawn or its mips made in the next) is not a redraw
+// A GPU write in frame `frame` (0: not counted). *last: the newest frame written; *run: how many distinct frames in a row were written at most VKTL_REDRAW_FRAMES apart
+// (saturates at 255; a gap longer than that starts a new run of 1)
+static inline void vktl_gpu_wrote(uint64_t *last, uint32_t *run, uint64_t frame) {
+    if (!frame || frame == *last) return;
+    if (*last && frame > *last && frame - *last <= (uint64_t)VKTL_REDRAW_FRAMES) { if (*run < 255) (*run)++; }
+    else *run = 1;
+    *last = frame;
+}
+// Redrawn: a run of at least VKTL_REDRAW_RUN written frames, and last used no more than VKTL_REDRAW_FRAMES after its last write (read while it was being drawn, not for
+// minutes after). One or two writes, writes far apart (two area loads), or reads long after the last write: drawn once
+static inline int vktl_gpu_redrawn(uint64_t last_frame, uint64_t wr_last, uint32_t wr_run) {
+    return wr_last && wr_run >= VKTL_REDRAW_RUN && last_frame <= wr_last + (uint64_t)VKTL_REDRAW_FRAMES;
+}
+// vktl_evictable's allow_gpu for one image: the pressure door (shrink), and with the guard on (DM_VK_IMG_GPU_ONCE, default 1) only for a redrawn image. Guard off: the door alone
+static inline int vktl_gpu_allow(int shrink, int guard, uint64_t last_frame, uint64_t wr_last, uint32_t wr_run) {
+    return shrink && (!guard || vktl_gpu_redrawn(last_frame, wr_last, wr_run));
+}
+// PEANUTS end
 // Eviction order: images that can be uploaded again before GPU-only ones, then least recently used first (qsort-style: < 0 = a goes first)
 static inline int vktl_order(int gpu_a, uint64_t last_a, int gpu_b, uint64_t last_b) {
     if (gpu_a != gpu_b) return gpu_a - gpu_b;

@@ -1954,8 +1954,15 @@ static vktl_cfg img_cfg(void) {
 }
 enum { IK_GPU, IK_ZERO_SHARED, IK_BC, IK_RAW, IK_SPARSE, IK_CLEARED, IK_N };
 static const char *const ik_name[IK_N] = {"GPU-written", "zero-shared, not yet written", "from storage, block-compressed", "from storage, uncompressed", "sparse", "cleared, never written"};
-enum { IR_HELD, IR_NEW, IR_FENCE, IR_RECENT, IR_WS, IR_GPU_GRACE, IR_EVICTABLE, IR_N };
-static const char *const ir_name[IR_N] = {"held", "never used", "GPU not done", "used in the last 2 frames", "in the working set", "GPU-written, kept", "evictable"};
+enum { IR_HELD, IR_NEW, IR_FENCE, IR_RECENT, IR_WS, IR_GPU_GRACE, IR_GPU_ONCE, IR_EVICTABLE, IR_N };
+static const char *const ir_name[IR_N] = {"held", "never used", "GPU not done", "used in the last 2 frames", "in the working set", "GPU-written, kept", "GPU-drawn once, kept under pressure", "evictable"};
+// PEANUTS: DM_VK_IMG_GPU_ONCE (live, default 1 behind a default gate, env_switches.tsv): under memory pressure only a GPU-written image the game redraws may go (vktl_gpu_redrawn); 0 = any unused for VKTL_GPU_FRAMES, as before.
+// A level child's content is its parent's image, so the parent's writes count (a draw into the parent does not stamp the child). A GL texture's image (gl_ahb) keeps the age
+// rule: its content is GL's AHardwareBuffer, which outlives the import, so the image made again from it (img_create_gl) loses nothing
+static int gpu_once_guard(void) { return VKA_ENV("DM_VK_IMG_GPU_ONCE", 1) != 0; }
+static int gpu_allow(const vka_img *im, int guard) { const vka_img *w = im->par ? im->par : im; return vktl_gpu_allow(g_psi_shrink, guard && !im->gl_ahb, im->last_frame, w->wr_last, w->wr_run); }
+static _Thread_local int t_no_wr_stamp;   // PEANUTS: set around a vka_img_written that is not a GPU write of this frame (write_tex: a bindless slot written), so no redraw is counted
+static uint64_t g_gpu_ev_n, g_gpu_ev_b, g_gpu_once_b; static int g_gpu_once_n;   // PEANUTS: GPU-written images evicted (since start); drawn-once ones the last pressed prune kept (vka_tex_prune_locked)
 static int img_kind(const vka_img *im) {
     if (im->gpu_owned) return IK_GPU;
     if (im->m.z) return IK_ZERO_SHARED;
@@ -1973,6 +1980,7 @@ static int img_keep_reason(const vka_img *im, uint64_t cur, uint64_t done, int w
     if (age < VKTL_KEEP_FRAMES) return IR_RECENT;
     if (ws) return IR_WS;
     if (im->gpu_owned && !(g_psi_shrink && age >= VKTL_GPU_FRAMES)) return IR_GPU_GRACE;
+    if (im->gpu_owned && !gpu_allow(im, gpu_once_guard())) return IR_GPU_ONCE;   // PEANUTS
     return IR_EVICTABLE;
 }
 void vka_tex_kind_log(void) {
@@ -2151,7 +2159,7 @@ static void bc_sync_flush_locked(VkCommandBuffer cb, const int *ids, int nids, v
                     }
                 }
                 if (nreg) vk.vkCmdCopyImage(cb, src->img, VK_IMAGE_LAYOUT_GENERAL, dst->img, VK_IMAGE_LAYOUT_GENERAL, nreg, reg);
-                dst->gpu_owned = 1; tf_gpu_wrote_locked(dst);
+                dst->gpu_owned = 1; vktl_gpu_wrote(&dst->wr_last, &dst->wr_run, vka_frame()); tf_gpu_wrote_locked(dst);   // PEANUTS: (vktl_gpu_redrawn)
                 static _Atomic int n_bc;
                 if (atomic_fetch_add(&n_bc, 1) < 8)
                     VLOG("bc alias sync: %s (%s%u reg) src serial=%llu (%ux%u fmt=%d) -> dst serial=%llu (%ux%u fmt=%d) mem=%p",   // PEANUTS
@@ -2286,10 +2294,11 @@ static void img_diag(const vktl_in *in, uint64_t lim, uint64_t imgs, const vktl_
     if (now < next) return;
     next = now + (uint64_t)(secs * 1e9);
     double full = -1; if (c->psi) { double some = in->psi_some10; psi_read(&some, &full); }
-    VLOG("image cache pressure: limit %.0f MiB, images %.0f MiB (working set %.0f MiB in %d frames), MemAvailable %.0f MiB of %.0f MiB (reserve %.0f), PSI some avg10 %.1f %% / full %.1f %%; %s; since the last line made %llu images (%.0f MiB), evicted %llu (%.0f MiB)",
+    VLOG("image cache pressure: limit %.0f MiB, images %.0f MiB (working set %.0f MiB in %d frames), MemAvailable %.0f MiB of %.0f MiB (reserve %.0f), PSI some avg10 %.1f %% / full %.1f %%; %s; since the last line made %llu images (%.0f MiB), evicted %llu (%.0f MiB); GPU-written: evicted %llu (%.0f MiB) since start, drawn once and kept at the last pressed prune %d (%.0f MiB)",
          lim / 1048576.0, imgs / 1048576.0, in->ws_bytes / 1048576.0, VKTL_WS_FRAMES, in->mem_avail / 1048576.0, in->mem_total / 1048576.0, vktl_reserve(in->mem_total, c, pressed) / 1048576.0,
          in->psi_some10 < 0 ? 0 : in->psi_some10, full < 0 ? 0 : full, !c->psi ? "pressure term off (DM_VK_IMG_PSI=0)" : pressed ? "under memory pressure: an eighth of RAM reserved, what is not the working set given back from the shrink mark" : "no memory pressure: the RAM rule",
-         (unsigned long long)(g_img_made_n - last_n), (g_img_made_b - last_b) / 1048576.0, (unsigned long long)(g_img_evict_n - last_en), (g_img_evict_b - last_eb) / 1048576.0);
+         (unsigned long long)(g_img_made_n - last_n), (g_img_made_b - last_b) / 1048576.0, (unsigned long long)(g_img_evict_n - last_en), (g_img_evict_b - last_eb) / 1048576.0,
+         (unsigned long long)g_gpu_ev_n, g_gpu_ev_b / 1048576.0, g_gpu_once_n, g_gpu_once_b / 1048576.0);
     last_n = g_img_made_n; last_b = g_img_made_b; last_en = g_img_evict_n; last_eb = g_img_evict_b;
 }
 void vka_tex_cache_stats(char *b, size_t n) {   // the `ctl stats` line's texture-cache state (vka_ctl.c): the same numbers as img_diag, plus the counters since start
@@ -2301,11 +2310,12 @@ void vka_tex_cache_stats(char *b, size_t n) {   // the `ctl stats` line's textur
                    if (r > 0) { buf[r] = 0; in.mem_total = meminfo_kb(buf, "MemTotal:") << 10; in.mem_avail = meminfo_kb(buf, "MemAvailable:") << 10; } }
     double full = -1; if (c.psi) psi_read(&in.psi_some10, &full);
     int pressed = g_psi.pressed;
-    snprintf(b, n, "texture cache: limit %.0f MiB, images %.0f MiB in %d (working set %.0f MiB), MemAvailable %.0f of %.0f MiB (reserve %.0f, %s), PSI some avg10 %.1f %% / full %.1f %% (%s); made %llu images (%.0f MiB), evicted %llu (%.0f MiB)",
+    snprintf(b, n, "texture cache: limit %.0f MiB, images %.0f MiB in %d (working set %.0f MiB), MemAvailable %.0f of %.0f MiB (reserve %.0f, %s), PSI some avg10 %.1f %% / full %.1f %% (%s); made %llu images (%.0f MiB), evicted %llu (%.0f MiB); GPU-written evicted %llu (%.0f MiB), drawn once kept %d (%.0f MiB)",
              g_img_lim / 1048576.0, in.img_bytes / 1048576.0, g_nlive, g_img_ws / 1048576.0, in.mem_avail / 1048576.0, in.mem_total / 1048576.0,
              vktl_reserve(in.mem_total, &c, pressed) / 1048576.0, c.mb > 0 ? "DM_VK_IMG_RESERVE_MB" : !c.psi ? "an eighth: no pressure term" : pressed ? "an eighth: under pressure" : "a 32nd: no pressure",
              in.psi_some10 < 0 ? 0 : in.psi_some10, full < 0 ? 0 : full, c.psi == 0 ? "pressure term off" : pressed ? "pressed" : "the RAM rule",
-             (unsigned long long)g_img_made_n, g_img_made_b / 1048576.0, (unsigned long long)g_img_evict_n, g_img_evict_b / 1048576.0);
+             (unsigned long long)g_img_made_n, g_img_made_b / 1048576.0, (unsigned long long)g_img_evict_n, g_img_evict_b / 1048576.0,
+             (unsigned long long)g_gpu_ev_n, g_gpu_ev_b / 1048576.0, g_gpu_once_n, g_gpu_once_b / 1048576.0);
     pthread_mutex_unlock(&g_tmu);
 }
 // The memory a pool join may count on (vka_mem.c join_cap, vka_place.h vkp_join_cap_auto): MemAvailable (*avail), the RAM reserve the texture cache keeps out of it
@@ -2410,7 +2420,7 @@ static void vka_tex_prune_locked(void) {
             smap_ent *se = map_get(te->t.serial);
             if (se && se->im && se->im->pool_frame != cur_frame) { se->im->pool_frame = cur_frame; npool++; }
         }
-    uint64_t gpu_kept = 0; int ngpu_kept = 0;
+    uint64_t gpu_kept = 0, once_b = 0; int ngpu_kept = 0, once_n = 0, guard = gpu_once_guard();
     // The shipped pressure policy (DM_VK_IMG_PSI=1) also keeps the working set out of the candidates: the target is never under it, but the array order is the LRU order and
     // a GPU-only image is protected for 120 frames, so the oldest candidate can be one the scene used 3 frames ago (and g_img_ws is up to 60 frames stale). With the pressure
     // term off (DM_VK_IMG_PSI=0) there is none of that: the cache is the build before this rule. A pinned limit replaces the rule, and this guard with it
@@ -2422,9 +2432,19 @@ static void vka_tex_prune_locked(void) {
         if (vktl_skip_ws(&cfg, pinned, cur_frame, im->last_frame)) continue;
         // PEANUTS(upstream-candidate): + rw_pend + cpu_dirty: a texture the game only writes (WriteTexels, no draw for two frames) has region writes or a whole redo upload queued
         // that hold/need the image; evicted, it was freed at once and the next prepare copied into, and released, whatever had taken its memory since (vka.h rw_pend; found after DM_RES_SCALE's first device run)
-        if (vktl_evictable(cur_frame, im->last_frame, im->holds + (int)im->rw_pend + im->cpu_dirty, im->gpu_owned, im->is_video && video, im->last_fence && done_fence < im->last_fence, g_psi_shrink))
+        // PEANUTS: a GPU-written image goes through the pressure door only if the game redraws it (gpu_allow); one the door would take but drawn once is counted
+        int hold = im->holds + (int)im->rw_pend + im->cpu_dirty, vid = im->is_video && video, fen = im->last_fence && done_fence < im->last_fence;
+        if (vktl_evictable(cur_frame, im->last_frame, hold, im->gpu_owned, vid, fen, im->gpu_owned && gpu_allow(im, guard)))
             c[nc++] = (prune_ent){im, im->last_frame, im->gpu_owned != 0};
-        else if (im->gpu_owned) { gpu_kept += im->bytes; ngpu_kept++; }
+        else if (im->gpu_owned) {
+            gpu_kept += im->bytes; ngpu_kept++;
+            if (g_psi_shrink && vktl_evictable(cur_frame, im->last_frame, hold, 1, vid, fen, 1)) { once_b += im->bytes; once_n++; }
+        }
+    }
+    if (g_psi_shrink) {   // PEANUTS: what the guard kept at this pressed prune (the ctl stats and DM_VK_MEMLOG img lines)
+        g_gpu_once_n = once_n; g_gpu_once_b = once_b;
+        static _Atomic int nk;
+        if (once_n && atomic_fetch_add(&nk, 1) < 8) VLOG("image cache: under memory pressure, %d GPU-written images the game drew once (%.1f MiB) kept: made again they would come back empty (DM_VK_IMG_GPU_ONCE)", once_n, once_b / 1048576.0);
     }
     qsort(c, (size_t)nc, sizeof *c, prune_cmp);
     uint64_t target = vktl_target(limit_bytes, g_img_ws, &cfg, pressed), bytes_freed = 0; int pruned = 0;
@@ -2444,6 +2464,7 @@ static void vka_tex_prune_locked(void) {
         }
         img_evict_locked(c[k].im);
         uint64_t after = g_img_bytes + vka_imem_zbytes(), b = before > after ? before - after : 0;
+        if (c[k].gpu) { g_gpu_ev_n++; g_gpu_ev_b += b; }   // PEANUTS
         pruned++; bytes_freed += b; total_bytes = after; last_age = cur_frame - c[k].last;   // (skipped candidates break the array's order: not c[pruned - 1])
     }
     if (budget_ns) { prune_ns += now_ns() - t_prune; g_prune_more = cut; }
@@ -3275,6 +3296,7 @@ static void img_written_core(vka_img *im, int color_level, int bc_mode, const bc
         VLOG("large image serial %llu %ux%u layers %u format %#x (%.1f MiB): first GPU write at frame %llu (%s:%d), sampled by %u draws before, %u other textures over its storage", (unsigned long long)im->serial,
              im->w, im->h, im->layers, im->d.format, im->m.size / 1048576.0, (unsigned long long)vka_frame(), file, line, im->nsamp, im->novl); }
     im->gpu_owned = 1;
+    if (!t_no_wr_stamp) vktl_gpu_wrote(&im->wr_last, &im->wr_run, vka_frame());   // PEANUTS: drawn once or redrawn (vktl_gpu_redrawn, the pressure prune)
     tf_gpu_wrote_locked(im);   // (texture follow: the GPU-written ranges)
     im->last_fence = vka_fence_last();
     if (bc_mode == 0) bc_sync_queue_locked(im); // PEANUTS (PR #167)
@@ -4270,7 +4292,8 @@ static void write_tex(int id, VkCommandBuffer cb, VkWriteDescriptorSet *w, VkDes
         if (want && im) { g_pfb_made++; g_pfb_made_b += im->bytes; if (g_pfb_st[id] & PFB_MADE) g_pfb_again++; g_pfb_st[id] |= PFB_MADE; }   // (again: an ID whose image a read made before, evicted since)
     }
     im_unhold_locked(im);
-    if (im && e->img) { pthread_mutex_unlock(&g_tmu); vka_img_written(im); pthread_mutex_lock(&g_tmu); }   // an image registration: shaders write it (vka_tex_id_view)
+    // PEANUTS: t_no_wr_stamp: the slot is written whenever it is made or dirtied again (redirty_ids after an eviction), not when a shader writes the image, so it counts no redraw
+    if (im && e->img) { pthread_mutex_unlock(&g_tmu); t_no_wr_stamp = 1; vka_img_written(im); t_no_wr_stamp = 0; pthread_mutex_lock(&g_tmu); }   // an image registration: shaders write it (vka_tex_id_view)
     *ii = (VkDescriptorImageInfo){VK_NULL_HANDLE, view, VK_IMAGE_LAYOUT_GENERAL};
     *w = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_set, .dstBinding = e->img ? 2 : 0, .dstArrayElement = (uint32_t)id, .descriptorCount = 1,
                                 .descriptorType = e->img ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = ii};
