@@ -136,6 +136,24 @@ class RawShaders(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<I', out[0][3], 0x34)[0], 0x11111111)   # the nearer code area, the one before
         self.assertNotIn('[RED]', log)
 
+    def test_source_reference_identifies_detached_code(self):
+        code_at, source = 0x2600, 0x800
+        d = bytearray(image([code_at]))
+        struct.pack_into('<I', d, CTL + 0x14, source)
+        d[CTL + source:CTL + source + 9] = b'!!NVvp5.0'
+        struct.pack_into('<6I', d, 0x100,
+                         adrp(5, 0x100, CTL), add(5, CTL & 0xfff),
+                         adrp(1, 0x108, code_at), add(1, code_at & 0xfff),
+                         0x52800002 | NCODE << 5, 0x94000001)
+        found, log = self.shaders(bytes(d))
+        self.assertEqual([(stage, code) for _, stage, _, code in found], [('vs', d[code_at:code_at + NCODE])])
+        self.assertNotIn('[RED]', log)
+
+        struct.pack_into('<I', d, 0x110, 0x52800002)  # zero size instead of the exact shader byte count
+        found, log = self.shaders(bytes(d))
+        self.assertEqual(found, [])
+        self.assertIn('[RED]', log)
+
     def test_unaligned_control_section_takes_the_area_before_it(self):
         # the case the aligned scan leaves out (FFXII's control 0xfca50d, code area at 0xfca30d): an odd offset,
         # its code area the NRAW bytes right before it, nothing after it
