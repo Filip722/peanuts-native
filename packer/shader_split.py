@@ -273,6 +273,8 @@ def bnsh_shaders(d, base, label):
     where = f'{label} BNSH @{base:#x}'
     grsc = bnsh_grsc(d, base)
     if grsc is None: red(f'{where} has no grsc block')
+    if grsc != base + 0x60 and (size := struct.unpack_from('<I', d, base + 0x1c)[0]):
+        d = d[:base + size]
     nvar, pvar = field(d, '<IQ', grsc + 0x1c, f'{where} grsc')
     out = []
     for v in range(nvar):
@@ -1395,11 +1397,18 @@ def ttdat_jobs(files, parts=64):
 def ttdat_shaders(path, rel, ents, out):
     """A range of a DAT archive's files (ttdat_jobs), each decoded (RFPK / ZIPX / OODL / DFLT chunks, or stored) and scanned like a loose file; labels /<DAT>/<path in the archive>"""
     import ttdat
+    first, lost = '', 0
     with open(path, 'rb') as f:
         for e in ents:
+            member = f'/{rel}/{e[0]}'
             try: d = ttdat.read(path, e, f, oodle=oodle)
-            except ValueError as x: print(f'[RED] /{rel}/{e[0]}: {x}; not scanned', flush=True); continue
-            scan_blob(d, f'/{rel}/{e[0]}', out)
+            except (ValueError, SystemExit) as x:   # Oodle reports a failed decode through red().
+                why = unreadable_why(x, member)
+                print(f'[RED] {why}; not scanned', flush=True)
+                first, lost = first or why, lost + 1
+                continue
+            scan_blob(d, member, out)
+    return ('unreadable', first, lost) if lost else None
 
 # PEANUTS: Split Diablo III packages by byte range.
 D3CPK = b'D3CPK'   # job tag of a Diablo III package's byte range (d3cpk_jobs)
