@@ -252,10 +252,55 @@ int main(void) {
     return 0;
 }
 '''
+        self.run_c(harness)
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_frame_generation_waits_only_for_submitted_inputs(self):
+        src = (ROOT / 'dm/gfx/vk_android/vka_framegen.c').read_text(encoding='utf-8')
+        reuse = src.index('\n', src.index('    }', src.index('if (!F.fr[k].cb)')))
+        submit = src.index('\n', src.index('VkResult r = vk.vkQueueSubmit(V.q, 1, &si, F.fr[k].fence)'))
+        self.run_c(r'''
+#include <assert.h>
+#include <stdatomic.h>
+#include <vulkan/vulkan_core.h>
+static struct { struct { void *held; VkFence fence; int submitted; } fr[1]; struct { int issued; } pacer; int count, warm_streak; } F;
+static struct { VkDevice dev; } V;
+static int image, drops, waits, lost;
+static void wait_fence(VkDevice dev, ...) { (void)dev; waits++; }
+static struct { void (*vkWaitForFences)(VkDevice, ...); } vk = {wait_fence};
+#define VRED(...) ((void)0)
+#define vka_device_lost(what) (lost++)
+static void vka_tex_drop(void *im) { assert(im == &image); drops++; }
+static void reuse(void) {
+    int k = 0;
+''' + src[reuse:src.index('vk.vkResetFences', reuse)] + r'''
+}
+static int submit(VkResult r) {
+    int k = 0, count = F.count, ng = 1;
+    void *im = &image;
+    F.count = count + 1;
+    F.pacer.issued = F.warm_streak = 1;
+''' + src[submit:src.index('    { static int last, left;', submit)] + r'''
+    return ng;
+}
+int main(void) {
+    assert(!submit(VK_ERROR_OUT_OF_DEVICE_MEMORY));
+    reuse();
+    assert(!waits && drops == 1 && !F.count && !F.warm_streak && !F.pacer.issued);
+    assert(submit(VK_SUCCESS) && F.count == 1 && drops == 1);
+    reuse();
+    assert(waits == 1 && drops == 2);
+    assert(!submit(VK_ERROR_DEVICE_LOST) && lost == 1);
+    return 0;
+}
+''')
+
+    def run_c(self, harness):
         with tempfile.TemporaryDirectory(prefix='running-display-fg-') as td:
             source, exe = Path(td) / 'requested.c', Path(td) / 'requested'
             source.write_text(harness)
-            compiled = subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', str(source), '-o', str(exe)], capture_output=True, text=True)
+            compiled = subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(ROOT / 'dm/third_party/vulkan-headers/include'),
+                                       str(source), '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             subprocess.run([str(exe)], check=True)
 

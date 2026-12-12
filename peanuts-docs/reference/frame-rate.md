@@ -396,6 +396,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** `vka_framegen.c` makes no more generated frames than the refreshes in the game's own requested period leave room for (refreshes a frame - 1, from display timing, `vka_refresh_ns`); the pacer counts the capped number. While frame generation is on, `vka_present.c` reads the refresh again every 240 presents, since the panel may change on its own (LTPO, thermal). The frame-generation status says `not generating, the display runs at 60 Hz`. `DM_VK_FG_REFRESH_CAP=0` (live) generates the multiplier's count regardless, for a driver whose display timing reports a refresh the panel does not run at. Commits 56c96aa5, bbad2c10.
 - **Found on:** [Donkey Kong Bananza](../../dm/games/040074A01BF12000/README.md) on the Honor PNM-N49, 2026-11-03: int-792f6e4d t1 (frame generation on, panel 60 Hz) 51.5 s to the level against 33.4 s with it off; with the cap (dkb-load f1, panel 60 Hz, frame generation on) 33.6 s, menus at 60 fps not generating, the level generating 31.9 -> 59.9 fps.
 
+### Frame generation stops presenting after a failed submission
+
+- **Symptom:** on Android the log reports a frame generation submission error. The present thread can stop three game frames later.
+- **Cause:** the thread reset a slot's fence before submitting its work. When the queue rejected the work, nothing would signal that fence. The thread waited indefinitely when it reused the slot.
+- **Fix:** only wait for work the queue accepted. Release a rejected input, reuse its history index on the next frame and restart warm-up. A lost device follows the renderer's GPU hang path.
+- **Check:** the host test in `peanuts/tests/test_running_display.py` covers rejection, successful reuse and device loss. No device run yet.
+
 ### Frame generation stuck at half speed after a slowdown
 
 <!-- PEANUTS begin (upstream-candidate): break LSFG slowdown feedback loop -->
