@@ -2,6 +2,18 @@
 
 Update 1.3.1 (v327680) over the base game, SDK 18.3.5. The Wii game (codename Comet) on NERD's Hagi layer, on **Vulkan**. The PowerPC code is statically recompiled into `main` (`hagi.config`: `Cpu` `Jit false`, `Statifier true`), so there is no JIT. Hagi stands in for the Wii hardware: GX on Vulkan, the DSP with its ROMs in `data/dsp`, the disc from the RomFS, HD texture packs in `data/texture_replace` and `data/ondemand_texture_replace`. Modules `main`, `subsdk0` (NintendoSDK_movie, for the WebM movies in `data/video_replace`) and `sdk`; `subsdk1` (GLSLC), `subsdk2` (`nn::pcm`) and `subsdk3` / `subsdk4` (NVIDIA's OpenGL and Vulkan drivers) are not loaded. Its `subsdk0` and `sdk` builds are also Super Mario Galaxy 2's ([0100FD8022DAA000](../0100FD8022DAA000/README.md)) and Monster Train 2's ([010051701FB46000](../010051701FB46000/README.md)). Plays on the iPhone.
 
+## Status on Android
+
+Android Prepare and Play reach the Star Festival. The phone's touch screen selects the file and directs the pointer. The game sets its own pace at about 60 fps.
+
+## Tested on Android
+
+AYN Thor, Snapdragon 8 Gen 2, Adreno 740, 12 GB, Android 13, Turnip 27.0.0 R2 (`2648b2059f`).
+
+## Builds for Android
+
+1.3.1 (v327680), main `9d08cadcbcc1cea428381745291f8bc2`. The [Hagi selector](../../../peanuts-docs/reference/rendering.md#hagi-stops-before-its-first-frame-or-stretches-moving-characters) gives the game an opaque two-image surface and lets each vertex select its own transform buffer. Hagi generates the Vulkan shaders at run time, so Prepare skips the NVN split and library.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -82,6 +94,8 @@ General host changes first needed here; each applies to every game:
 - **The phone's gyro turned a quarter turn on iPhone Duo's inner display** (GitHub issue #569; iOS 27's `deviceMotionBody`, device test open): [The phone's motion in the picture's frame](../../../peanuts-docs/reference/services.md#the-phones-motion-in-the-pictures-frame).
 
 ## Open
+
+- Android. Two fresh runs stalled after six frames of the first town-square movie while the screen stayed black and the host kept presenting. Both runs with movie tracing crossed that point, including one with file tracing that passed both movies and reached Gateway Galaxy. The resulting save loaded at the rabbits without tracing. The cause is still open. No stock driver run.
 
 - GX points and lines (the geometry shaders) are not done. The player README lists it as a known issue: effects drawn as points or lines come out one pixel wide.
 - The capture timing differs between sources: the game notes say the modules are created in about 15 s on the Mac (the capture "under a minute"); [development.md, The packing script in detail](../../../peanuts-docs/development/development.md#the-packing-script-in-detail) says 3,089 keys about 7 s after launch.
