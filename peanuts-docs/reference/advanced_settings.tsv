@@ -426,6 +426,8 @@ DM_VK_GW_SORT_KEEP	developer	Graphics			text			both
 DM_VK_HANG_EXIT	developer	Graphics			text			both						
 DM_VK_HANG_S	developer	Graphics			text			both						
 DM_VK_HOOKDIR	developer	Diagnostics			text			both						
+DM_VK_I64_ADDR_LOWER	developer	Graphics			text			both						
+DM_VK_I64_SPV_DIR	internal	Diagnostics			text			both						test harness
 DM_VK_IMGMEM	developer	Memory			text			both						
 DM_VK_IMG_DEAD	developer	Memory			text			both						
 DM_VK_IMG_DECL	developer	Graphics			text		0 with Qualcomm's driver, 1 with others	both						
