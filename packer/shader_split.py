@@ -2744,6 +2744,53 @@ def phyre_shaders(d, label):
     return out
 
 
+def shader_copy_source(d, ctl, uses):
+    """Find headed NVN code copied near a reference to its source-bearing control section.
+
+    Adapted from nxnative commit 9f834e41 (seedds/nxnative#2785), copyright (c) 2026 seedds. See LICENSE.
+    It uses the assembly's stage and the copy call's address and byte count. Ambiguous sources stay unresolved.
+    """
+    if len(ctl) < 0x760: return None
+    source = struct.unpack_from('<I', ctl, 0x14)[0]
+    stage = {b'!!NVvp5.0': 'vs', b'!!NVfp5.0': 'ps'}.get(ctl[source:source + 9])
+    size = struct.unpack_from('<I', ctl, 0x704)[0]
+    if not stage or not 0x34 <= size <= 0xffff: return None
+
+    def branch(ins):
+        return (ins & 0x7c000000 == 0x14000000                   # B / BL
+                or ins & 0xfe000000 == 0xd6000000               # BR / BLR / RET and authenticated forms
+                or ins & 0xff000010 == 0x54000000               # B.cond
+                or ins & 0x7e000000 in (0x34000000, 0x36000000))  # CBZ / CBNZ / TBZ / TBNZ
+
+    candidates = set()
+    for use in uses:
+        for pc in range(max(0, use - 0x34), min(len(d) - 7, use + 0x34), 4):
+            page, add = struct.unpack_from('<II', d, pc)
+            if page & 0x9f00001f != 0x90000001 or add & 0xffc003ff != 0x91000021: continue  # ADRP/ADD x1
+            delta = (page >> 5 & 0x7ffff) << 2 | page >> 29 & 3
+            if delta & 0x100000: delta -= 0x200000
+            address = (pc & ~0xfff) + (delta << 12) + (add >> 10 & 0xfff)
+            if not 0 <= address <= len(d) - size or d[address:address + 4] != GFX_MAGIC: continue
+            code = d[address:address + size]
+            if sph_stage(code) != stage or check('referenced shader', stage, ctl, code): continue
+            length = False
+            for at in range(pc + 8, min(len(d) - 3, pc + 0x20), 4):
+                ins = struct.unpack_from('<I', d, at)[0]
+                if ins >> 26 == 0x25:  # BL with x1 and w2 set in this straight-line sequence
+                    first, last = sorted((use, at))
+                    if length and not any(branch(word) for word, in struct.iter_unpack('<I', d[first + 4:last])):
+                        candidates.add(address)
+                    break
+                if ins == (0x52800002 | size << 5): length = True   # MOV w2, #size
+                elif ins & 0xffe0ffff == 0xaa0003e0: continue       # MOV x0, Xn
+                elif ins & 0xffc003e0 == 0xf90003e0: continue       # STR Xt, [sp, #offset]
+                elif ins & 31 > 2 and ins & 0xff000000 in (0x91000000, 0x8b000000): continue
+                else: break
+    if len(candidates) != 1: return None
+    address, = candidates
+    return stage, d[address:address + size], address
+
+
 def raw_shaders(d, label, known=()):
     """Control sections in main that are in no GLSLC output and no BNSH file: a shader compiled offline whose control section and code area the code hands to nvnShaderData itself (Advance Wars 1+2:
     Re-Boot Camp, Unity 2020.2 with Bink 2: the movie player's 32: 2 vertex, 22 pixel and 8 compute shaders; without them its movies drew white). Most are 0x20-byte records in data {code area
@@ -2807,6 +2854,8 @@ def raw_shaders(d, label, known=()):
                 if chosen: break
         if not chosen and not found: found = flush_code(d, label, c, nctl, n, ctl)   # PEANUTS(upstream-candidate): neither neighbour passes (flush_code)
         if not chosen and len(found) != 1: found = []   # both neighbours pass the checks, so which one the control section owns stays unknown
+        if not found and c not in code_of and c in built:
+            if copied := shader_copy_source(d, ctl, built[c]): found = [copied]
         for st, code, k in found: out.append((f'{label}#RAW@{c:#x}', st, ctl, code)); taken += [(c, c + nctl), (k, k + n)]; why = None
         if why: print(f'[RED] {label} control section @{c:#x}: {why}; left out', flush=True)
     for c in raws:
