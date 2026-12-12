@@ -113,17 +113,9 @@ void dm_legacy_stack_region(void) {
         module_t *sdk = &g_mod[i];
         if (strcmp(sdk->name, "sdk")) continue;
 
-        // nnosInitialize constructs the stack allocator at +0x40 in the exported resource manager.
-        // Its u64 fields at +8, +16 and +24 are the first page, end page plus the guard, and guard pages.
         const char *name = "_ZN2nn2os6detail26g_OsResourceManagerStorageE";
-        uintptr_t resource = (uintptr_t)module_sym(sdk, name), base = (uintptr_t)sdk->base;
-        if (resource < base || resource % _Alignof(uint64_t)) return;
-        size_t off = resource - base;
-        const size_t stack_off = 0x40;
-        if (off < sdk->data_off || off > sdk->key_page_off || sdk->key_page_off - off < stack_off + 4 * sizeof(uint64_t)) return;
-
-        uint64_t *stack = (uint64_t *)(sdk->base + off + stack_off);
-        if (stack[1] != 0x8000 || stack[2] != 0x80004 || stack[3] != 4) return;
+        uint64_t *stack = guest_legacy_stack(sdk->base, sdk->data_off, sdk->key_page_off, module_sym(sdk, name));
+        if (!stack) return;
         mem_init();
         const uint64_t sdk_page = 0x1000;
         stack[1] = (uint64_t)(uintptr_t)g_stack / sdk_page;

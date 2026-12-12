@@ -740,10 +740,9 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 - **Checks:** `python3 -m unittest peanuts.tests.test_placed_memory_probe`; `python3 dm/tools/tests/test_android_readiness.py`. Mock drivers cover rejected remaps, wrong addresses, lost bytes, initial-map and unmap failures, cleanup and a valid remap. Readiness checks cover a failed advertised feature and a tested alias rescuing it. The probe passed during a Three Houses launch on AYN Thor/Turnip V39; no Mali device was available, so neither a working Mali fallback nor corrected Sword rendering is claimed.
 <!-- PEANUTS end -->
 
-### relocate the legacy SDK thread-stack allocator
+### Relocate the legacy SDK thread-stack allocator
 
-**Symptom and cause.** Minecraft Story Mode: The Complete Adventure aborted when its first worker thread tried to map a stack into a fixed low-address range outside the Android guest reservation.
-
-**Fix.** After Horizon OS startup, look for the exported resource manager in writable SDK data. Move its stack allocator into the host stack reservation only when its initialized bounds and guard match the legacy layout.
-
-**Found on.** An AYN Thor ran Episode One for 615.9 seconds on Turnip 27.0.0-R2. Stock Qualcomm Vulkan also resumed its checkpoint.
+- **Symptom:** The game aborts when its first worker thread tries to map a stack outside the Android guest reservation.
+- **Cause:** SDK 0.12.17 sets fixed stack bounds before the stack-region GetInfo types existed.
+- **Fix:** After Horizon startup, use the host stack reservation only if the exported resource manager lies in writable SDK data and the initialized page bounds and guard match the legacy layout.
+- **Found on:** Minecraft: Story Mode - The Complete Adventure 1.0.0.
