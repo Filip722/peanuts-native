@@ -98,7 +98,7 @@ Most service calls can be found before they crash, before the first boot or the 
 
 - **Symptom:** a cutscene aborts with Result `0x7802` (`ResultMountNameAlreadyExists`) on the next `nn::fs::MountRamDisk`.
 - **Cause:** the SDK mounted the scratch disk in its own table, while the host handled `Unmount` and saw no matching entry in its table. The SDK still owned the name on the next mount.
-- **Fix:** handle the RAM-disk mount with an empty writable host directory in the same table as `Unmount` and the file hooks. Unmount removes only that directory. The directory uses host temporary storage rather than the guest buffer.
+- **Fix:** handle the RAM-disk mount with an empty writable host directory in the same table as `Unmount` and the file hooks. Unmount removes only that directory. The directories live in `<temporary storage>_ramdisk`, beside the game's temporary storage rather than in the guest buffer or inside `temp:`, and the first RAM-disk mount of a run removes any a killed run left there.
 - **Found on:** [Paper Mario: The Thousand-Year Door](../../dm/games/0100ECD018EBE000/README.md) 1.0.1, during the Chapter 3 Glitz Pit cutscene ([issue #1620](https://github.com/igawa6/peanuts-native/issues/1620)).
 
 ### The SDK's own `fs::IsMounted` reads an empty mount table

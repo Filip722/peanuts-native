@@ -912,11 +912,18 @@ HLE_FORCE("_ZN2nn2fs21MountTemporaryStorageEPKc", "fsp-srv; temporary storage â†
 }
 // Keep this scratch mount in the same table as Unmount and the file hooks. The SDK's private
 // mount table otherwise retains the name after our Unmount (Paper Mario: The Thousand-Year Door).
+// Each mount is a fresh folder under <temporary storage>_ramdisk, beside the game's temporary storage (not inside it, where the game's temp: mount
+// would list it); a RAM disk does not outlive the process, so the first mount of a run removes the folders a killed run left there
+static const char *ramdisk_root(char *b, size_t n) { char t[1024]; return snprintf(b, n, "%s_ramdisk", envdir("DM_TEMP", "run/platform/temp", t, sizeof t)) < (int)n ? b : NULL; }
+static pthread_once_t g_ramdisk_once = PTHREAD_ONCE_INIT;
+static void ramdisk_clear_stale(void) { char b[1100]; const char *r = ramdisk_root(b, sizeof b); struct stat st; if (r && !lstat(r, &st) && rm_tree(r)) err_res("remove stale scratch disks", r); }
 HLE_FORCE("_ZN2nn2fs12MountRamDiskEPKcPvm", "RAM disk: a fresh writable host scratch directory, removed at unmount", Result, h_fs_MountRamDisk, const char *name, void *buffer, size_t size) {
     (void)buffer; (void)size;
     if (!name || !*name || strlen(name) >= sizeof g_mnt[0].name) return RES_FAIL;
-    char fallback[1024], path[1024];
-    const char *root = envdir("DM_TEMP", "run/platform/temp", fallback, sizeof fallback);
+    pthread_once(&g_ramdisk_once, ramdisk_clear_stale);
+    char rootb[1100], path[sizeof g_mnt[0].dir];   // the mount keeps at most this much of it
+    const char *root = ramdisk_root(rootb, sizeof rootb);
+    if (!root) return RES_FAIL;
     if (mkdir(root, 0755) && errno != EEXIST) return err_res("mkdir scratch root", root);
     // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling): checked length before using the path
     if (snprintf(path, sizeof path, "%s/ramdisk.XXXXXX", root) >= (int)sizeof path) return RES_FAIL;
@@ -1199,7 +1206,7 @@ HLE_FORCE("_ZN2nn2fs7UnmountEPKc", "fsp-srv; frees a non-save mount (closing its
     PATH_LOCK(); pthread_mutex_lock(&g_lock);
     int multi = dm_account_users() >= 2;
     int detach_si = -1;
-    const char *scratch_dir = NULL;
+    char scratch_dir[sizeof g_mnt[0].dir] = "";   // copied under the lock: a later mount may take the entry
     for (int i = 0; i < g_nmnt; i++) {
         if (strcmp(g_mnt[i].name, name)) continue;
         if (g_mnt[i].save) {
@@ -1212,14 +1219,14 @@ HLE_FORCE("_ZN2nn2fs7UnmountEPKc", "fsp-srv; frees a non-save mount (closing its
             g_mnt[i].name[0] = 0;
             g_mnt[i].overlay[0] = 0;
             g_mnt[i].img = NULL;
-            if (g_mnt[i].scratch) scratch_dir = g_mnt[i].dir;
+            if (g_mnt[i].scratch) strlcpy(scratch_dir, g_mnt[i].dir, sizeof scratch_dir);
             detach_si = g_mnt[i].img_slot;
             g_mnt[i].img_slot = -1;
         }
     }
     pthread_mutex_unlock(&g_lock);
     if (detach_si >= 0) img_slot_detach(detach_si);
-    if (scratch_dir && rm_tree(scratch_dir)) err_res("remove scratch disk", scratch_dir);
+    if (scratch_dir[0] && rm_tree(scratch_dir)) err_res("remove scratch disk", scratch_dir);
 }
 // PEANUTS end
 
