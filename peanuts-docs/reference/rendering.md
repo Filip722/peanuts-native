@@ -1062,6 +1062,7 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
   - Not covered: lines (refused, red line); indirect-count multi-draws of mesh draws (skipped); a task dispatch past 65,535 workgroups (cut); storage writes of a later draw in the same pass that a mesh shader reads (the look-ahead runs it before them).
 - **Check:** `t_android_memu` (`dm/host/tests`): hand-written task, triangle, points and per-primitive fixtures converted and passed by `spirv-val`; with `DM_VK_MEMU_LIB=<dmsh_vk.lib>` every task and mesh module of a library (OoT: 20 task and 500 mesh modules at both GL depth values, 15 pixel shaders, all valid). The compute forms were also run against the original modules in a SPIR-V interpreter (one workgroup, random inputs, mesh-only and task configurations): 490 of the 500 mesh modules (10 too large for the interpreter) and all 20 task modules give bit-identical outputs. Not yet on the phone.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md#found-on-this-game) on Turnip V39 (no mesh shading).
+- **Diagnostic:** `DM_VK_DRAW_SKIP_KEY` can skip a mesh draw by its shader key on either mesh path. The replay still checks for a live value on each mesh draw, but formats the 16-digit key only when the list is nonempty.
 
 ### Mesh draws through compute: white streaks where a depth prepass and an EQUAL pass meet
 
