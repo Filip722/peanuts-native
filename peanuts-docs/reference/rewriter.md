@@ -453,10 +453,9 @@ To enroll a cut for any game's own module:
 
 Rewrite every extracted module of every title with the old and the new `patch_nso.py` and compare all outputs; only `build_src.sha256` (the rewriter's own hash) may differ for titles the change is not meant for.
 
-### extend ARM64 branches across large module patch areas
+### Extend ARM64 branches across large module patch areas
 
-**Symptom and cause.** Minecraft 1.26.62 could not be packed because its ARM64 text and patch areas exceeded direct branch reach.
-
-**Fix.** Port nxnative’s checked branch hops and patch-area distribution (seedds/nxnative@81f8e8ce9882). Use alignment padding for the extra branch and keep direct branches when they reach.
-
-**Found on.** The main module rewrote with 39,867 hops, then ran 10m 12s in Creative on an AYN Thor with Turnip 27.0.0-R2.
+- **Symptom:** Android Prepare stops when a branch to a patch area is out of range.
+- **Cause:** A large module can leave sites beyond the reach of a direct AArch64 branch to either patch area.
+- **Fix:** Use the checked branch hops and patch-area distribution from seedds/nxnative@81f8e8ce9882. Keep direct branches where they reach and use alignment padding for a second branch where required.
+- **Found on:** Minecraft Bedrock 1.26.62. Its main module rewrote with 39,867 hops, then ran for 612 seconds in Creative on an AYN Thor with Turnip 27.0.0-R2.
