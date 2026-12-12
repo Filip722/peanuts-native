@@ -375,6 +375,13 @@ Games read this count as a position in their own command memory and size their h
 - **Check:** `t_android_qsched` (engine/host/tests) runs the scheduler with a stand-in replay: the consumer submitted before its producer, the predicates and their wrap, queued `WRITE` and `ADD` values, a store through memory, a queue's backlog behind its park, a continuation inside a called list, a never-fenced and a parked-fence sync wait, a queue-level wait, the timeline signals and the effects' order, and each safety valve.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../games/0400486024DEC000/README.md#found-on-this-game) (upstream's trace on an M4 Pro; the Android port is pending its phone check). A general queue contract: no game key or shader-key check. The wait on a sync not yet fenced: DRAGON BALL Sparking! ZERO, upstream.
 
+### Empty waits crowd out GPU events and reports (Android)
+
+- **Symptom:** `completion effects of more than 64 unsignalled commits: dropped` can appear even with one wait outstanding. An event, counter report or query completion can be lost.
+- **Cause:** a submission parked before its first draw or event could leave an empty entry in `vka_exec.c`'s `g_carry`. Its fence advanced when it resumed, but `carry_take` returned early when there were no effects to collect. Repeating this filled the table with already covered fences.
+- **Fix:** reserve a slot only when a submission has effects to carry. A signalling submission with no effects of its own still collects earlier work.
+- **Check:** `test_vk_android_oq_flush.py` parks and finishes one empty submission at a time, then checks that the next deferred query reaches the counter and returns its slot.
+
 ### A gate opened by its time while the host held the game's thread (Android)
 
 - **Symptom:** (Android) `[RED] vk: a GPU wait for the CPU (event …: wants == N, holds N-3; submission …) waited 200 ms with the GPU idle (… ms in all): opened, and its event parks the replay from now on`, logged while frame generation makes its chain (`[vk] frame generation: chain for 2560x1440 made in 327.0 ms` right after); from then on that event's waits park the replay, for the rest of the run.
