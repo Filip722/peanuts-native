@@ -4,7 +4,7 @@
 
 The 12.0.1 profile targets offline play. With the DLC shader discovery and compressed render-target fixes, Android Prepare accepted the local NUP and the opening tutorial reached player control. Cold background pipeline compilation can omit the tutorial's lighting or ground ink. Disabling background pipelines on Turnip restored the opening on a cold pipeline cache.
 
-The SDK sizes its heap from the reported memory usage. The default 64 MiB leaves a request that does not fit once the 114 MiB of loaded modules are counted. The profile reports 118 MiB, including the profile tool's 4 MiB allowance, so the heap request fits. The NPDM declares a 39-bit address space, so the host uses the Switch's 64 GiB virtual alias region.
+The SDK sizes its heap from the reported memory usage. The default 64 MiB leaves a request that does not fit once the 114 MiB of loaded modules are counted. The profile reports 118 MiB, including the profile tool's 4 MiB allowance, so the heap request fits. The Turnip run used 3.09 GiB of the 3.25 GiB heap region. The NPDM declares a 39-bit address space, so the host uses the Switch's 64 GiB virtual alias region.
 
 ## Tested on
 
@@ -24,4 +24,4 @@ The full and targeted scans agreed on 31,224 shader keys, including 3,937 first 
 - [Compressed render-target shadows](../../../peanuts-docs/reference/rendering.md#block-compressed-textures-as-render-targets-on-the-vulkan-replay) restored character materials and menu labels. Separately, a warm pipeline cache or turning off Background pipelines restores the tutorial lighting and visible ink on Turnip. Correct cold startup with default pipeline settings remains open.
 - Android killed the game during cold startup with graphics pipeline prewarming enabled. With both startup prewarming and Background pipelines off, the cold Turnip run passed the smoke route but Android still killed it near the first shooting area. A full active soak, progression to Splatsville, and both Expansion Pass destinations in game remain unverified. There is no second-screen companion.
 - Qualcomm's stock driver reached character creation, but rendered corrupted character geometry and Android killed that run before player control, even with RAM saver on.
-- `mem_reserve` and the fallback `mem_alias` retain the survey's values. The observed 64 GiB virtual alias size is not process memory. The base and older updates are unregistered, and online features are out of scope.
+- The base and older updates are unregistered, and online features are out of scope.

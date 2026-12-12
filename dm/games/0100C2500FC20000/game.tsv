@@ -18,9 +18,9 @@ modules	main sdk
 romfs_marker	Model/Fld_PlayerMake.bfres.zs
 
 # ---- Memory ----
-# guess: main sets a heap of at most the pool − 64 MB: a 3328 MB heap region
+# Thor used a 3.09 GiB heap in this 3.25 GiB region. Android expands the 256 MiB
+# fallback alias region to 64 GiB for the 39-bit address space declared below.
 mem_reserve	0x100000000
-# guess
 mem_alias	0x10000000
 # SetHeapSize checks the 114 MiB rewritten modules. Report those plus the profile tool's 4 MiB allowance.
 mem_used	0x7600000
