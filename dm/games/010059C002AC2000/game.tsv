@@ -1,4 +1,3 @@
-# PEANUTS: provisional Android profile for local testing.
 title_id	010059C002AC2000
 program_id	010059C002AC2000
 name	Minecraft: Story Mode - The Complete Adventure
@@ -7,6 +6,7 @@ package	v0
 shader_versions	v0
 modules	main subsdk0 subsdk1 subsdk2 sdk
 romfs_marker	MCSM_nx_Minecraft108_ms.ttarch2
+# Episode One used a 3.14 GiB heap in this 4 GiB reservation (3.25 GiB heap, 256 MiB alias).
 mem_reserve	0x100000000
 mem_alias	0x10000000
 sys_resource	0x0
