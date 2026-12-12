@@ -22,7 +22,7 @@ class EnvSwitches(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('cc'), 'needs a C compiler')
     def test_dispatch_switches_follow_live_changes(self):
-        source = (REPO / 'engine/gfx/vk_android/vka_draw.c').read_text()
+        source = (REPO / 'engine/gfx/vk_android/vka_draw.c').read_text(encoding='utf-8')
         start = source.index('unsigned long long di = nd++;', source.index('void vka_dispatch('))
         end = source.index('if (lg) VLOG("dispatch ', start)
         code = r'''
@@ -58,7 +58,7 @@ int main(void) {
 '''
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / 'dispatch'
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-x', 'c', '-', '-o', str(exe)], input=code, text=True, check=True)
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-x', 'c', '-', '-o', str(exe)], input=code, text=True, encoding='utf-8', check=True)
             subprocess.run([str(exe)], env={}, check=True)
 
 
