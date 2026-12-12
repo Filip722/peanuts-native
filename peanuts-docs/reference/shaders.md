@@ -275,6 +275,8 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 - **Found on:** [LEGO CITY UNDERCOVER](../../games/010085500130A000/README.md): 5 archives, 75,792 files, 24,393 shaders (23,731 first found in 1,053 of the 3,527 `.nnx_shaders` files, 662 in `main`).
 - **Version -12:** the same layout, with more bytes after the file table that the reader does not need. Until the reader took -12 the split ended with `[RED] /GAME.DAT: the DAT index cannot be read (index version -12: only -11 is known); scanned as one file` for each archive and found only the shaders in `main`. Test: `test_split_ttdat.py`.
 - **Found on (version -12):** LEGO DC Super-Villains (`010070D009FEC000`): 8 archives, 13,959 shaders (13,498 from the DAT files, 461 in `main`).
+- **Version -13** stores compression flags, file offset, stored size and decoded size as four big-endian words. Read OODL chunks with the existing Oodle worker and restore the final Huffman block type before inflating DFLT chunks. Some BNSH 2.1.11 members place `grsc` after the shader payload. Read the first block offset at +0x16 when the usual +0x60 location has no `grsc`.
+- LEGO Star Wars: The Skywalker Saga 1.10.0 (`010042D00D900000`) yielded 97,648 shader keys in seven DAT archives. The full and targeted scans agreed on every table.
 
 ### Gust's chunked zlib `.gz` files
 
