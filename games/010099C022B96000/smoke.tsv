@@ -1,0 +1,7 @@
+# A clean file, handheld. Pick slot 1 and the first icon, play and advance the story.
+# On Thor the Star Festival accepts movement at 142 s. Check that Mario moves toward town.
+# The guest Vulkan frame-time log passed 9000 presents in its fifth 30 s window.
+android_save	new
+android_keys	35:A*4/1.5,45:T0.375x0.70,48:T0.64x0.775,51:T0.25x0.43,54:T0.64x0.775,59:T0.66x0.37,69:T0.82x0.89,76:A*40/1.4,142:LUp~3,145.3:LUp+B~0.5,146:LUp~3.5
+android_secs	175
+android_reach	9000@170
