@@ -58,6 +58,8 @@ shader_note	Pikmin 4 shaders
 fps_target	60
 fps_limit	30
 fps_modes	30,60
+# At 60 fps the opening sequence plays nearly twice as fast (README.md, Open).
+fps_limit_present	1
 # Synchronous pipeline creation keeps the opening scene correctly lit on the first launch (README.md, Android rendering).
 recommend	any	pso_async=off
 fpslocker	060f827bd2b38703e9ea11e3210d89bc	target_f32	0x9fbf880/0x7a8	1	0

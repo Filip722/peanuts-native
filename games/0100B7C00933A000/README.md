@@ -27,7 +27,7 @@ Android (2.0.0, v327680): plays on a Retroid Pocket Duo (Adreno 722, 8 GB RAM, A
 
 ## Frame rate
 
-The profile defaults to 30 fps and offers 60 fps for both registered builds. On Android the engine's fixed step, `t.MaxFPS`, and `rhi.SyncInterval` move together. The build-gated fade stubs use the playback sequence's rate for fade timing at either cap, preserving the original fallback in 2.0.0.
+The profile defaults to 30 fps and marks the frame-rate cap experimental because the opening sequence speeds up at 60 fps on 2.0.0. On Android the engine's fixed step, `t.MaxFPS`, and `rhi.SyncInterval` move together. The build-gated fade stubs use the playback sequence's rate for fade timing at either cap, preserving the original fallback in 2.0.0.
 
 ## Tested on
 
@@ -83,4 +83,4 @@ General host changes first needed here; each applies to every game:
 ## Open
 
 - At 60 fps the opening sequence between the loading screen and the next fade took 14.28 s versus 27.98 s at 30 fps. The fade stubs do not correct the speed of the scene itself. Keep 30 fps for normal sequence timing.
-- Later rescue missions, long game-clock parity, and a stock Qualcomm run with the 60 fps option remain open.
+- Later rescue missions and long game-clock parity remain open. The 1.1.1 Qualcomm system driver run crashed on the copied prologue save (`vulkan.adreno.so+0x1ed124`, `stock/game.log` in the 1.1.1 evidence archive). System Vulkan on 2.0.0 and a fresh-save Qualcomm retest remain open.
