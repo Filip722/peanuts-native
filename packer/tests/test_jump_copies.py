@@ -1,5 +1,6 @@
 """Exercise offset jump-table recognition on real AArch64 instructions and synthetic modules, without game files."""
 import ast
+import bisect
 import os
 from pathlib import Path
 import re
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 # PEANUTS(upstream-candidate): instruction groups for scheduled dispatch checks.
 from capstone import (Cs, CS_ARCH_ARM64, CS_MODE_ARM, CS_GRP_CALL, CS_GRP_INT, CS_GRP_IRET, CS_GRP_JUMP, CS_GRP_RET)
@@ -29,6 +31,38 @@ exec(compile(ast.Module(body=[n for n in tree.body if isinstance(n, ast.Function
 
 
 def mov(dst, src, wide=True): return (0xaa0003e0 if wide else 0x2a0003e0) | src << 16 | dst
+
+
+class BranchReach(unittest.TestCase):
+    def setUp(self):
+        # Run the rewriter's layout and branch code with a large virtual bss and one padding word after a return.
+        src = (TOOLS / 'patch_nso.py').read_text()
+        image = bytearray(0x40)
+        struct.pack_into('<I', image, 0x38, 0xd65f03c0)
+        self.stats = []
+        self.env = dict(MOD=SimpleNamespace(image=range(0x9000000), text_end=0x9000000), bss=0x7000000,
+                        os=os, bisect=bisect, struct=struct, B=B, IMG=image, ORIG_TEXT=bytes(image),
+                        starts=[0x40], DATA_BLOCKS=[], stat=self.stats.append)
+        exec(src[src.index('NEAR_PATCH_OFF ='):src.index('IMG = MOD.image')], self.env)
+        exec(src[src.index('REACH = (1 << 27)'):src.index('# ---- Linear scan')], self.env)
+
+    def test_patch_areas_leave_a_gap(self):
+        self.assertTrue(self.env['GAP'])
+        self.assertLess(self.env['SPLIT'], self.env['BACK_MIN'])
+        self.assertGreater(self.env['FRONT'], 0)
+
+    def test_direct_and_hopped_branches(self):
+        branch = self.env['BX']
+        for delta in ((1 << 27) - 4, -(1 << 27)):
+            self.assertEqual(branch(0, delta), B(0, delta))
+        self.assertEqual(self.stats, [])
+        src, dst = -(1 << 26), 1 << 26
+        self.assertEqual(branch(src, dst), B(src, 0x3c))
+        self.assertEqual(struct.unpack_from('<I', self.env['IMG'], 0x3c)[0], B(0x3c, dst))
+        self.assertEqual(branch(src - 4, dst), B(src - 4, 0x3c))
+        self.assertEqual(self.stats, ['hop'])
+        with self.assertRaisesRegex(AssertionError, 'no padding word'):
+            branch(dst, src - 4)
 
 
 class CopiedBase(unittest.TestCase):
