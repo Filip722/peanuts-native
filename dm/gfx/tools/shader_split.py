@@ -2654,7 +2654,7 @@ def phyre_shaders(d, label):
         ctl, code = d[c:c + cn], d[k:c]
         if code[:4] == GFX_MAGIC:
             st = sph_stage(code)
-        elif d.startswith(b'RYHP') and sched_word(code) and glslc_stage(ctl, code) == 'cs':
+        elif d.startswith(b'RYHP') and code[:4] != CS_MAGIC and sched_word(code) and glslc_stage(ctl, code) == 'cs':
             st = 'cs'
         else:
             continue
