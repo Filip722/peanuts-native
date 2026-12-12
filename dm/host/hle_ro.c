@@ -42,7 +42,7 @@ HLE_FORCE("_ZN2nn2ro12LookupSymbolEPmPKc", "look up a definition by name in the 
     void *p = name ? guest_sym(name) : NULL;
     if (!p && g_eos_loads > 0 && eos_defined(name)) p = nro_import_stub(name);   // the stand-in "defines" the SDK's EOS_* functions: its stubs (hle_eos.c)
 #ifdef __ANDROID__
-    if (!p && name) p = vka_guest_import(name);   // the active guest Vulkan profile supplies procedures in place of its driver module
+    if (!p && name) p = vka_guest_lookup(name);   // the active guest Vulkan profile supplies procedures in place of its driver module
 #endif
     static int n; if (n++ < 40) LOG("ro::LookupSymbol %s → %p", name ? name : "(null)", p);
     if (!p) { static int red; if (!red++) LOG("[RED] ro::LookupSymbol cannot find %s (first case)", name ? name : "(null)"); return RO_FAIL; }

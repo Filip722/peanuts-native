@@ -41,6 +41,9 @@ int main(void) {
     assert(guest_set_buffer_crop(win, &r) == 0);  // outside this swapchain
     window.version = 8;
     assert(guest_set_buffer_crop(win, &r) < 0);  // no call through a truncated producer
+    assert(guest_lookup_api(VK_API_VERSION_1_0, VK_API_VERSION_1_0) == VK_API_VERSION_1_0);
+    assert(guest_lookup_api(VK_API_VERSION_1_0, VK_API_VERSION_1_2) == VK_API_VERSION_1_1);
+    assert(guest_lookup_api(VK_API_VERSION_1_2, VK_API_VERSION_1_2) == VK_API_VERSION_1_2);
     assert(guest_title_selected("010090C022978001", "010090C022978001"));
     assert(!guest_title_selected("010090C022978001", "010090C022978003"));
     assert(guest_title_selected("010090C022978003", "010090C022978003"));

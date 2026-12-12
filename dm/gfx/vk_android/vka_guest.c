@@ -125,20 +125,26 @@ static VkResult create(const VkInstanceCreateInfo *in, const VkAllocationCallbac
     for (uint32_t i = 0; i < in->enabledExtensionCount; ++i) names[i] = android_extension_name(in->ppEnabledExtensionNames[i]);
     VkInstanceCreateInfo ci = *in;
     ci.ppEnabledExtensionNames = names;
-    // PEANUTS: some Switch games request Vulkan 1.0 but look up promoted 1.1 procedures by their core names.
+    FP_IN; VkResult r = create_instance(&ci, NULL, instance); FP_OUT;
+    if (names != local) free(names);
+    VLOG("guest vkCreateInstance: %d", r);
+    return r;
+}
+
+// A guest that loads its driver through ro::LookupSymbol can ask for core 1.1 procedures after requesting a 1.0 instance.
+// Only this entry negotiates 1.1. Direct imports and vkGetInstanceProcAddr keep the original create entry above.
+static VkResult lookup_create(const VkInstanceCreateInfo *in, const VkAllocationCallbacks *alloc, VkInstance *instance) {
     VkApplicationInfo app = in->pApplicationInfo ? *in->pApplicationInfo : (VkApplicationInfo){.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO};
     const uint32_t guest_api = app.apiVersion;
     if (guest_api < VK_API_VERSION_1_1) {
         PFN_vkEnumerateInstanceVersion version = (PFN_vkEnumerateInstanceVersion)gipa(VK_NULL_HANDLE, "vkEnumerateInstanceVersion");
         uint32_t supported = VK_API_VERSION_1_0;
-        if (version && version(&supported) == VK_SUCCESS && supported >= VK_API_VERSION_1_1)
-            app.apiVersion = VK_API_VERSION_1_1;
+        if (version && version(&supported) == VK_SUCCESS) app.apiVersion = guest_lookup_api(guest_api, supported);
     }
-    ci.pApplicationInfo = &app;
-    FP_IN; VkResult r = create_instance(&ci, NULL, instance); FP_OUT;
-    if (names != local) free(names);
-    VLOG("guest vkCreateInstance: %d (guest API %#x, host API %#x)", r, guest_api, app.apiVersion);
-    return r;
+    VkInstanceCreateInfo ci = *in;
+    if (app.apiVersion != guest_api) ci.pApplicationInfo = &app;
+    VLOG("guest ro::LookupSymbol vkCreateInstance: guest API %#x, host API %#x", guest_api, app.apiVersion);
+    return create(&ci, alloc, instance);
 }
 
 // PEANUTS (Hades): the guest's swapchain outlives the Android window. On the Switch the VI layer never goes away, so a Switch game has no path for a lost
@@ -706,10 +712,11 @@ static void load_noalloc(void) {
 GUEST_WSI(BS_WSI)
 #undef BS_WSI
 GUEST_BIGSTACK(create)
+GUEST_BIGSTACK(lookup_create)
 GUEST_BIGSTACK(surface)
 // The entries above name these functions only from assembly: keep them (and their names) at -O2.
 #define KEEP_WSI(f) (void *)guest_##f,
-static void *const keep_bigstack_targets[] __attribute__((used)) = { GUEST_WSI(KEEP_WSI) (void *)create, (void *)surface };
+static void *const keep_bigstack_targets[] __attribute__((used)) = { GUEST_WSI(KEEP_WSI) (void *)create, (void *)lookup_create, (void *)surface };
 #undef KEEP_WSI
 
 // Only these direct, platform-independent loader exports are exposed. Never resolve arbitrary
@@ -833,5 +840,10 @@ void *vka_guest_import(const char *name) {
     fn = dlsym(loader, name);
     if (!fn) VRED("guest Vulkan: the selected Android loader does not export %s (named stub)", name);
     return fn;
+}
+
+void *vka_guest_lookup(const char *name) {
+    void *p = vka_guest_import(name);
+    return p == (void *)create_bs ? (void *)lookup_create_bs : p;
 }
 #endif

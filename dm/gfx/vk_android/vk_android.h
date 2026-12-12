@@ -5,6 +5,7 @@
 struct ANativeWindow;
 // PEANUTS: opt-in guest Vulkan. A WSI call holds its window generation until it returns.
 void *vka_guest_import(const char *name);
+void *vka_guest_lookup(const char *name);   // ro::LookupSymbol, after guest definitions
 int vka_guest_enabled(void);
 struct ANativeWindow *vka_guest_acquire_window(uint64_t *epoch);
 struct ANativeWindow *vka_guest_begin_wsi(uint64_t epoch);
