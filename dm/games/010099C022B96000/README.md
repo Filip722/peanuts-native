@@ -12,7 +12,7 @@ AYN Thor, Snapdragon 8 Gen 2, Adreno 740, 12 GB, Android 13, Turnip 27.0.0 R2 (`
 
 ## Builds for Android
 
-1.3.1 (v327680), main `9d08cadcbcc1cea428381745291f8bc2`. The [Hagi selector](../../../peanuts-docs/reference/rendering.md#hagi-stops-before-its-first-frame-or-stretches-moving-characters) gives the game an opaque two-image surface and lets each vertex select its own transform buffer. Hagi generates the Vulkan shaders at run time, so Prepare skips the NVN split and library.
+1.3.1 (v327680), main `9d08cadcbcc1cea428381745291f8bc2`. The Hagi selector gives the game an opaque two-image surface and lets each vertex select its own transform buffer. Hagi generates the Vulkan shaders at run time, so Prepare skips the NVN split and library.
 
 ## What it needs
 
