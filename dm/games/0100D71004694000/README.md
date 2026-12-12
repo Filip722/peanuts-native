@@ -16,8 +16,8 @@ RenderDragon uses SPIR-V in RomFS and Vulkan entry points resolved by name.
 - The Android rewriter places branch islands within range of the generated
   gates in the large main module.
 - The host reads the application's NACP cache quotas for
-  `nn::fs::GetCacheStorageMax`. The app passes the selected NUP version's
-  control data to the host.
+  `nn::fs::GetCacheStorageMax`. For a `.nup`, the host reads the selected update's
+  control record directly.
 - The Android Vulkan loader exposes the 1.1 procedures that the game resolves
   by name after requesting a 1.0 instance. The Vulkan profile is keyed to the
   tested main build.
@@ -31,9 +31,9 @@ and supported movement and block interaction in a short gameplay test.
 Online play and Marketplace remain untested. This profile leaves frame pacing
 to the game.
 
-The final Android build also loaded the same Creative save on Turnip
-and completed Save & Quit. Its log confirmed that the launcher passed the
-selected NACP and the host created a Vulkan 1.1 instance.
+A Turnip replay with the host's package reader from #2458 loaded Creative
+and completed Save & Quit. The log showed a cache index maximum of 1, two
+created cache stores and a Vulkan 1.1 instance through the SDK lookup.
 
 ## Open
 
