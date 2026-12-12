@@ -27,6 +27,10 @@ int main(void) {
     CHECK(vka_present_pin(NULL, search, &c) == NULL, "a miss with nothing over the storage takes no pin");
     CHECK(c.searches == 1, "searched %d times", c.searches);
 
+    CHECK(vka_present_source(NULL, &storage_img) == &storage_img, "frame generation lost the pinned source");
+    CHECK(vka_present_source(&serial_img, &storage_img) == &serial_img, "a late serial image must take priority");
+    CHECK(vka_present_source(NULL, NULL) == NULL, "a missing source must stay missing");
+
     if (fails) { printf("t_android_presentpin: %d failed\n", fails); return 1; }
     printf("t_android_presentpin: ok\n");
     return 0;
