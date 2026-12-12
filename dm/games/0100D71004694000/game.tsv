@@ -1,4 +1,3 @@
-# PEANUTS: Android test profile based on nxnative's Minecraft 1.26.62 profile.
 title_id	0100D71004694000
 program_id	0100D71004694000
 name	Minecraft
@@ -13,7 +12,7 @@ guest_vulkan	84306c1f3543e39becef959079766644
 romfs_marker	resource_packs/vanilla/__brarchive/font/smooth.brarchive
 zip_store	.bin:.dat:.fsb:.hdr:.ldb:.nro:.ogg:.otf:.png
 
-# The NPDM declares 16 MiB of system resource. The game maps memory in the alias region.
+# NPDM system resource is 16 MiB. Creative reached +3.50 GiB of the 4.375 GiB alias range on Thor.
 mem_reserve	0x140000000
 mem_alias	0x118000000
 sys_resource	0x1000000
