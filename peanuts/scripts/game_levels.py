@@ -21,9 +21,13 @@ sys.path.insert(0, str(ROOT / 'dm/tools'))
 import check_game_ids  # noqa: E402
 
 
-def core_gap_keys():
+def core_gap_keys(settings):
     import docs_patches
-    return sorted(k for k, _, b in docs_patches.SWITCH_BINDING if b.get('goal') == 'host' and b.get('now') == 'game')
+    gaps = set()
+    for k, v in settings:
+        b = docs_patches.classify(docs_patches.SWITCH_BINDING, k, v)
+        if b and b.get('goal') == 'host' and b.get('now') == 'game': gaps.add(k)
+    return sorted(gaps)
 
 
 # Each profile row that sets a DM_ switch, and each entry of a profile code's BINDING, is classified in docs_patches.py's ledgers (OPTION_LEDGER, PATCH_LEDGER): choice or enhancement,
@@ -40,17 +44,16 @@ def ledger(root=ROOT):
 
 
 def profile(root, tid):
-    keys, options = set(), []
+    settings, options = [], []
     for l in (root / 'dm/games' / tid / 'game.tsv').read_text(encoding='utf-8', errors='replace').splitlines():
         if not l.strip() or l.startswith('#'): continue
         p = l.split('\t')
-        keys.add(p[0])
+        settings.append((p[0], ' '.join(p[1:])))
         if p[0] == 'option' and len(p) > 1 and p[1].startswith('DM_'): options.append(p[1])
-    return keys, options
+    return settings, options
 
 
 def levels(root=ROOT):
-    gap = set(core_gap_keys())
     named = {}
     for p, _, ident, kind, _ in check_game_ids.findings(root):
         tid = ident if kind == 'title' else kind.split()[-1]
@@ -61,8 +64,8 @@ def levels(root=ROOT):
     rows = []
     for d in sorted((root / 'dm/games').glob('*/game.tsv')):
         tid = d.parent.name.upper()
-        keys, options = profile(root, d.parent.name)
-        gaps = sorted(keys & gap)
+        settings, options = profile(root, d.parent.name)
+        gaps = core_gap_keys(settings)
         code, data = (d.parent / 'patches.py').is_file(), (d.parent / 'patches.tsv').is_file()   # profile code; the patch tables as data
         pc, oc = led['patches'].get(tid, []), led['options'].get(tid, [])
         lvl = 3 if tid in named else 2 if code else 1 if gaps or oc.count('repair') or oc.count(None) else 0   # a choice option row is an enhancement (P2): L0
