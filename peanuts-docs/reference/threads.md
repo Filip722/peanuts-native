@@ -247,6 +247,14 @@ The yield back-off (`DM_SPIN=backoff=`), yield pacing (`DM_SPIN=pace=0`) and the
 - **Fix:** sleeps under 20 µs take the yield path and its back-off (plain yields for the first 2 ms of a run, then short sleeps).
 - **Found on:** [Super Mario Galaxy](../../dm/games/010099C022B96000/README.md): Hagi polls with `SleepThread(100 ns)` (`main+0x517c`), 1.4 billion calls in 200 s, and the render thread nearly as busy. The two threads went from 199 s and 171 s of CPU per 200 s to 5 s and 19 s per 120 s, at the same frame rate.
 
+### Hagi music cuts out with no audio underruns
+
+- **Symptom:** title music drops out for about 1.3 seconds at a time. AudioOut keeps receiving blocks. Both front channels already contain silence in a `DM_AUDIO_DUMP` capture.
+- **Cause:** Hagi polls with 100 ns sleeps. When the yield path backs these off, the game stops supplying music. The thread appending AudioOut blocks is a different thread.
+- **Fix:** the verified Hagi launch sets `DM_SPIN=short=yield`. Positive sleeps below 20 µs yield without the extra sleeps. This costs more CPU time. Ordinary yields, spin gates and timed waits keep their back-off.
+- **Check:** allowing only ordinary yields to skip the back-off still gave eight gaps in 43 seconds. Changing short sleeps on just one guest core could silence one channel. Check both channels separately. The host test is `dm/host/tests/t_peanuts_yieldpace.c`.
+- **Found on:** [Super Mario Galaxy 2](../../dm/games/0100FD8022DAA000/README.md), 1.4.0 on AYN Thor.
+
 ### Short timed waits are polls
 
 - **Symptom:** a thread polls at full speed although the power line's yields (if any) show no back-off sleeps; a `sample` of the host shows it in `svc_thread` → `block` → `pthread_cond_wait` with timeouts of nanoseconds, between plain `cthread_yield`s.

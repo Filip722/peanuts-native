@@ -49,6 +49,7 @@ static int test_sched_yield(void) { clk += 1000; return 0; }   // a plain yield 
 
 // ---- the host services hle_thread.c takes from other files ----
 struct dm_flags g_flag;
+void gate_obs_set(int id, void (*fn)(uint64_t *, int)) { (void)id; (void)fn; }
 uint64_t g_t0_ns;
 void crash_thread_init(void) {}
 void guest_thread_init(void) {}
@@ -80,33 +81,37 @@ module_t *module_of(const void *p) { (void)p; return NULL; }
 
 // ---- the test ----
 static uint64_t regs[32];
-static void yield1(void) { for (int i = 0; i < 32; i++) regs[i] = 0; for (int i = 19; i <= 28; i++) regs[i] = 0x1000 + i; svc_thread(0x0B, regs); }
+static void yield1(uint64_t ns) { for (int i = 0; i < 32; i++) regs[i] = 0; for (int i = 19; i <= 28; i++) regs[i] = 0x1000 + i; regs[0] = ns; svc_thread(0x0B, regs); }
 static void other_svc(void) { uint64_t r[32] = {0}; r[1] = 0xFFFF8000; svc_thread(0x0C, r); }   // GetThreadPriority of the current thread: any other SVC ends a run
 // One wait: yields until the clock reaches dl; returns the clock (when the poll sees the deadline passed and leaves)
-static uint64_t wait_until(uint64_t dl) { other_svc(); while (clk < dl) yield1(); return clk; }
+static uint64_t wait_until(uint64_t dl) { other_svc(); while (clk < dl) yield1(0); return clk; }
 // The run length at which the first back-off sleep came, for a wait of 3 ms
-static uint64_t first_sleep_at(void) {
+static uint64_t first_sleep_at(uint64_t ns) {
     clk += 100000; other_svc();
     uint64_t t0 = clk, s0 = n_sleeps;
-    while (n_sleeps == s0 && clk - t0 < 3000000) yield1();
+    while (n_sleeps == s0 && clk - t0 < 3000000) yield1(ns);
     return n_sleeps == s0 ? 0 : clk - last_sleep - t0;
 }
 int main(void) {
     alarm(20);
+    setenv("DM_SPIN", "short=yield", 1);
     svc_thread_main_init();
     thr_t *other = calloc(1, sizeof *other);
     other->started = other->entered = 1; other->handle = 0x2000;
     pthread_mutex_lock(&G); other->all = g_all; g_all = other; pthread_mutex_unlock(&G);
 
+    // Hagi's positive 100 ns sleeps keep yielding. The ordinary yields below still back off.
+    assert(first_sleep_at(100) == 0);
+
     // Another guest thread works: the back-off keeps its 2 ms start (handoffs between working threads, Tears of the Kingdom's main thread)
-    uint64_t at = first_sleep_at();
+    uint64_t at = first_sleep_at(0);
     printf("busy peer: first back-off sleep after %.0f µs of yields\n", at / 1e3);
     assert(at >= 2000000);
     puts("PASS: with another guest thread at work, yields back off after 2 ms, not before");
 
     // The other thread sleeps: nothing else in the game works, so the wait backs off after YIELD_IDLE_NS
     other->sleeping = 1;
-    at = first_sleep_at();
+    at = first_sleep_at(0);
     printf("idle: first back-off sleep after %.0f µs of yields\n", at / 1e3);
     assert(at >= YIELD_IDLE_NS && at < YIELD_IDLE_NS + 120000);
     other->sleeping = 0;
@@ -114,7 +119,7 @@ int main(void) {
 
     // The other thread waits at a yield itself (it polls too): it is not busy
     atomic_store(&other->ypoll_until, ~0ull);
-    at = first_sleep_at();
+    at = first_sleep_at(0);
     assert(at >= YIELD_IDLE_NS && at < YIELD_IDLE_NS + 220000);
     atomic_store(&other->ypoll_until, 0);
     puts("PASS: a thread that waits at a yield does not count as busy");

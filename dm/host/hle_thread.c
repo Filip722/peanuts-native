@@ -1402,8 +1402,8 @@ static int svc_thread_impl(int num, uint64_t *regs);
 // Mac frame p95 34.5 → 41 ms with 7 drops per 300 frames; on the iPhone the threads also looked idle to the performance controller, which kept them on efficiency cores at 1.5 GHz.
 // Waits under 2 ms are handoffs between threads that do work; waits beyond it are limiters and idle polls (a wait while no other guest thread works backs off sooner: yield pacing, below). Returns the sleep for a yield whose run started `run_ns` ago (0 = plain yield).
 // DM_SPIN=backoff=0 turns it off; DM_SPIN=backoff=<cap µs>[:<start µs>] sets the cap and the run length after which it starts (default 250:2000)
-// DM_SPIN is a comma list: 0 (the spin gate returns at once), poll=<µs>, backoff=0|<cap µs>[:<start µs>], pace=0 (no yield pacing, for an A/B run)
-static struct { int init, gate_off, pace_off; long long poll_us; char backoff[32]; } g_spincfg = { .poll_us = -1 };
+// DM_SPIN is a comma list: 0 (the spin gate returns at once), poll=<µs>, short=yield, backoff=0|<cap µs>[:<start µs>], pace=0 (no yield pacing, for an A/B run)
+static struct { int init, gate_off, pace_off, short_yield; long long poll_us; char backoff[32]; } g_spincfg = { .poll_us = -1 };
 static void spin_env(void) {
     if (g_spincfg.init) return;
     const char *e = getenv("DM_SPIN"); if (!e) { g_spincfg.init = 1; return; }
@@ -1412,6 +1412,7 @@ static void spin_env(void) {
         if (!strcmp(t, "0")) g_spincfg.gate_off = 1;
         else if (!strncmp(t, "poll=", 5)) g_spincfg.poll_us = strtoll(t + 5, 0, 10);
         else if (!strncmp(t, "backoff=", 8)) strlcpy(g_spincfg.backoff, t + 8, sizeof g_spincfg.backoff);
+        else if (!strcmp(t, "short=yield")) g_spincfg.short_yield = 1;
         else if (!strcmp(t, "pace=0")) g_spincfg.pace_off = 1;
     }
     g_spincfg.init = 1;
@@ -1480,8 +1481,10 @@ static void yield_learn(thr_t *me, uint64_t sig, uint64_t end) {
     me->lw_sig = sig; me->lw_end = end;
 }
 // One step of a wait at a yield whose run began at me->yrun_t0
-static void yield_wait(thr_t *me, uint64_t sig, uint64_t now) {
+static void yield_wait(thr_t *me, uint64_t sig, uint64_t now, int short_sleep) {
     uint64_t run = now - me->yrun_t0, bo = yield_backoff_ns(run);
+    // Hagi polls with 100 ns sleeps. Backing those off can interrupt the music for over a second.
+    if (short_sleep && g_spincfg.short_yield) { sched_yield(); return; }
     if (g_yb_cap && yield_pace_on()) {
         if (!bo && run >= YIELD_IDLE_NS && yield_others_idle(me, now)) { bo = yield_sleep_ns(run); atomic_fetch_add_explicit(&g_y_early, 1, memory_order_relaxed); }
         if (bo && me->lw_n >= 3 && sig == me->lw_sig) {
@@ -1531,7 +1534,7 @@ static void thr_yield(thr_t *me, const uint64_t *regs) {
         me->yrun_t0 = me->yrun_t0_y = y0;
     }
     me->yrun_svc = me->nsvc; me->yrun_sig2 = me->yrun_sig; me->yrun_sig = sig;
-    if (!moved) yield_wait(me, sig, y0);
+    if (!moved) yield_wait(me, sig, y0, (int64_t)regs[0] > 0);
     me->poll_ret = now_ns();
     atomic_store_explicit(&me->ypoll_until, !moved && me->poll_ret - me->yrun_t0 >= YIELD_IDLE_NS ? me->poll_ret + SPIN_GAP_NS : 0, memory_order_relaxed);
     yield_report(me->poll_ret);

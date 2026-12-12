@@ -1064,7 +1064,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (Pack.guestVulkan(id)) {  // PEANUTS: authorize guest Vulkan only for a verified build, not an env.txt override.
                 String why = Pack.libraryProblem(packDir, id);
                 if (why != null) throw new IOException(why);
-                env.add("DM_GUEST_VULKAN=" + id + (Profile.of(id).shaderInputs.endsWith(":hagi") ? ":hagi" : ""));
+                boolean hagi = Profile.of(id).shaderInputs.endsWith(":hagi");
+                env.add("DM_GUEST_VULKAN=" + id + (hagi ? ":hagi" : ""));
+                if (hagi) env.add("DM_SPIN=short=yield");  // Hagi polls with 100 ns sleeps. Added sleeps break up the music.
             }
             // PEANUTS begin: direct NSP/XCI runtime launch needs DM_NX_KEYS (prod.keys in app files)
             if (romfs.startsWith("nsp:") || dev.peanuts.build.NspDirect.isDirect(game)) {
