@@ -10,6 +10,5 @@ romfs_marker	MCSM_nx_Minecraft108_ms.ttarch2
 mem_reserve	0x100000000
 mem_alias	0x10000000
 sys_resource	0x0
-# PEANUTS: RenderDevice::Initialize requires NVN major 52 and minor at least 32.
 shader_groups	/=romfs
 shader_note	Minecraft: Story Mode - The Complete Adventure NVN shaders
