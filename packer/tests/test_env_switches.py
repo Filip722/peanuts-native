@@ -3,6 +3,7 @@ A switch the code reads that the table does not list, a row for a switch nothing
 that only packer/docs_patches.py OPTION_LEDGER names is no switch the code reads and needs no row. So does a default gate
 (peanuts-docs/development/development.md "Default gates") that cannot hold, or a engine/gfx/vk_android/vka_dgates.h that is not the table's default gates."""
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,47 @@ class EnvSwitches(unittest.TestCase):
     def test_table_is_current_and_complete(self):
         r = subprocess.run([sys.executable, str(REPO / 'packer/env_switches.py'), '--check'], cwd=REPO, capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    @unittest.skipUnless(shutil.which('cc'), 'needs a C compiler')
+    def test_dispatch_switches_follow_live_changes(self):
+        source = (REPO / 'engine/gfx/vk_android/vka_draw.c').read_text()
+        start = source.index('unsigned long long di = nd++;', source.index('void vka_dispatch('))
+        end = source.index('if (lg) VLOG("dispatch ', start)
+        code = r'''
+#define _POSIX_C_SOURCE 200809L
+#include <assert.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <stdatomic.h>
+static _Atomic uint32_t vka_env_gen = 1;
+static int reads;
+#define getenv(key) (reads++, getenv(key))
+#define VKA_ENV(key, def) 0
+#define vka_is_ndve_key(key) 0
+#define bisect_drop(sh) 0
+static int skipped(unsigned long long nd) {
+    struct shader { uint64_t key; } cs = {0xaf}, *sh[] = {[5] = &cs};
+''' + source[start:end] + r'''
+    return skip;
+}
+int main(void) {
+    assert(!skipped(1));
+    int first = reads;
+    assert(!skipped(2) && reads == first);
+    setenv("DM_VK_DISPATCH_SKIP", "2,3", 1); vka_env_gen++;
+    assert(!skipped(1) && skipped(2) && skipped(3) && !skipped(4));
+    unsetenv("DM_VK_DISPATCH_SKIP"); vka_env_gen++;
+    assert(!skipped(2));
+    setenv("DM_VK_DISPATCH_SKIP_KEY", "1,af", 1); vka_env_gen++;
+    assert(skipped(1));
+    unsetenv("DM_VK_DISPATCH_SKIP_KEY"); vka_env_gen++;
+    assert(!skipped(1));
+}
+'''
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / 'dispatch'
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-x', 'c', '-', '-o', str(exe)], input=code, text=True, check=True)
+            subprocess.run([str(exe)], env={}, check=True)
 
 
 class LedgerOptions(unittest.TestCase):

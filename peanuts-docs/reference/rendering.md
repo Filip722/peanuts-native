@@ -1051,6 +1051,13 @@ The replay on Metal (`engine/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layer
 - **Fix:** non-indexed fans draw through a shared `(0, i, i+1)` index buffer with `first` as the base vertex; indexed fans and quads are expanded on the CPU into a 32-bit triangle list in the frame arena at replay (`nvn_mtl.m`, as for 8-bit indices).
 - **Found on:** [13 Sentinels: Aegis Rim](../../games/01003FC01670C000/README.md).
 
+### Environment lookups on every compute dispatch (Android)
+
+- **Symptom:** the replay thread walks the environment twice per compute dispatch even with dispatch diagnostics off.
+- **Cause:** `vka_dispatch` checks both `DM_VK_DISPATCH_SKIP` and `DM_VK_DISPATCH_SKIP_KEY` for every dispatch.
+- **Fix:** remember the environment generation in which both switches were absent. A live settings change makes the next dispatch check again. When either switch is set, the existing range and shader key parsers still run.
+- **Found on:** the host dispatch test in `test_env_switches.py`, which counts reads and changes both switches while running.
+
 ### Indirect draws and dispatches read by the GPU
 
 - **Symptom:** indirect draws whose record the GPU writes earlier in the frame cannot be read on the CPU at replay; GPU-driven effects drawn as indirect quads, which Metal has no primitive for.
