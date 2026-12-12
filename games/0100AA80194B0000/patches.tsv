@@ -1,0 +1,13 @@
+format	1
+
+# Work around Android audio timer jitter. x20 holds time left in 19.2 MHz ticks.
+# A late wake normally starts 100 mute cycles even if the PCM queue has data.
+# Start recovery at eight periods late (19.98 ms). x22 holds one period
+# (47,957 ticks). 8 is the largest power of two that fits in one 1024-frame
+# output block at 48 kHz (409,600 ticks). With x22 zero the test is unchanged.
+# The padding after the mute function routes positive time to the normal wait
+# and a smaller miss to the game's existing deadline correction.
+# Both paths keep the countdown and the mixer's empty-queue handling.
+cut	3a8e744d8f65cdeadaa1ca6782c4a12d	0x18f9cc	9f0200f1cc010054	9f0e16ab2c8d1754	keep zero-period and long-delay mute recovery after eight timer periods
+cut	3a8e744d8f65cdeadaa1ca6782c4a12d	0x1beb74	000000000000000000000000	9f0200f18c74e8549e43ff17	reschedule short delays without starting the 100-cycle mute
+binding	what=Hagi audio timer recovery	now=build	goal=game	purpose=runtime	why=Android timer jitter can mute queued sound for a quarter second	checked=Pikmin 1 1.1.0 on AYN Thor, Turnip 27.0.0-R2

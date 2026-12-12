@@ -1,0 +1,7 @@
+# Start a new file, let the opening finish and advance Olimar's dialogue.
+# Check the flower by the ship, the walk past the plants and the approach to the log.
+android_save	new
+android_keys	8:A,11:A,14:A,17:A,87:A*90/0.4,130:LLeft~2.0,134:LUp~1.65,138:LDown~1.65,142:LRight~2,146:LLeft~4,152:L0/-1~1
+android_secs	166
+android_reach	4100@158
+android_shots	123,137,151

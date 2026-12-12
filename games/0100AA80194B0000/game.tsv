@@ -1,0 +1,24 @@
+title_id	0100AA80194B0000
+program_id	0100AA80194B0000
+name	Pikmin 1
+op_mode	handheld
+build	v65536	1.1.0	main=3a8e744d8f65cdeadaa1ca6782c4a12d	subsdk0=c781dd63daf0ddcdb9975da50a198f93	sdk=2aef2cffb104ee7c9e212fd2f4c731e9
+package	v65536
+baseline	3
+shader_versions	v65536
+modules	main subsdk0 sdk
+romfs_marker	hagi.config
+# NPDM 1.1.0 declares a 39-bit address space and 8 MiB of system resource.
+address_space	39
+sys_resource	0x800000
+# SetHeapSize requested 0xa9200000 bytes on Thor. Rounded up to 128 MiB, the heap needs 2.75 GiB.
+mem_reserve	0x140000000
+mem_alias	0x70000000
+# Hagi generates SPIR-V at run time and imports Vulkan directly.
+guest_vulkan	3a8e744d8f65cdeadaa1ca6782c4a12d	hagi
+shader_note	Pikmin 1 has no NVN shaders (Hagi generates SPIR-V at run time)
+# Hazerou's Pikmin 1 timing values. The opening movie sets the scene flag to 128.
+fps_limit	60
+fps_modes	30,60
+fpslocker	3a8e744d8f65cdeadaa1ca6782c4a12d	flag_cap_u32_gt	@0x749a3c	1	0:30
+fpslocker	3a8e744d8f65cdeadaa1ca6782c4a12d	vsync_u32	@0x7606a0	1	0
