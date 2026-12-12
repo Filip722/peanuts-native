@@ -397,6 +397,8 @@ class Kept(unittest.TestCase):
 
     def test_wiring(self):
         src = (REPO / 'app/src/main/java/dev/peanuts/app/PackCheck.java').read_text(encoding='utf-8')
+        self.assertEqual(src.count('p.gameVersion(game)'), 1, 'resolve the build once for the verdict stamp and all module keys')
+        self.assertIn('BuildCheck.Mod nso = mod(game, gv, m)', src, 'check the module from the version used for the stamp')
         self.assertIn('new RewriteKey.Accepts(keyCache(c), nso::source, t, BuildConfig.NX_REWRITER.split(" "), gd, m, nso::hash, packGt)', src)
         self.assertIn('if (!ok.test(have)) return false;', src)
         self.assertNotIn('ok.contains(', src, 'every question goes through the kept answers')

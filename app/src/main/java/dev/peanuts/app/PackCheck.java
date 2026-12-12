@@ -111,7 +111,7 @@ final class PackCheck {
         Boolean r;
         synchronized (CODE_LOCK) {
             synchronized (codeCache) { if (codeCache.containsKey(id.toString())) return codeCache.get(id.toString()); }   // another card made it while this one waited
-            try { r = codeNow(c, p, game); } catch (OutOfMemoryError e) { android.util.Log.w("nxnative", p.titleId + ": the code check ran out of memory; its result is left unknown"); return null; }
+            try { r = codeNow(c, p, game, gv); } catch (OutOfMemoryError e) { android.util.Log.w("nxnative", p.titleId + ": the code check ran out of memory; its result is left unknown"); return null; }
         }
         if (apk != null) Verdict.keep((k, v) -> Prefs.open(c, "packcheck").edit().putString(k, v).commit(), slot, stamp, r);
         synchronized (codeCache) { codeCache.put(id.toString(), r); }
@@ -134,7 +134,7 @@ final class PackCheck {
         return keyCache;
     }
 
-    private static Boolean codeNow(Context c, Pack p, File game) {
+    private static Boolean codeNow(Context c, Pack p, File game, String gv) {
         Map<String, byte[]> t = tools(c);
         if (t == null) return null;
         String gd = "games/" + p.titleId + "/";
@@ -151,7 +151,7 @@ final class PackCheck {
         try { if (gf.isFile()) packGt = Files.readAllBytes(gf.toPath()); } catch (IOException e) { packGt = null; }
         for (String m : p.modules) {
             File kf = new File(p.dir, m + ".android.key");
-            BuildCheck.Mod nso = mod(game, p.gameVersion(game), m);
+            BuildCheck.Mod nso = mod(game, gv, m);
             if (!kf.isFile()) { android.util.Log.w("nxnative", p.titleId + ": the pack has no " + kf.getName() + ": its rewrite did not finish (or the pack is from before keys); ⋯ › Prepare again remakes it"); return null; }
             if (!nso.exists()) return null;
             try {
