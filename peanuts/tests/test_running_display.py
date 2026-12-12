@@ -263,34 +263,32 @@ int main(void) {
 #include <assert.h>
 #include <stdatomic.h>
 #include <vulkan/vulkan_core.h>
-static struct { struct { void *held; VkFence fence; int submitted; } fr[1]; struct { int issued; } pacer; int count, warm_streak; } F;
+static struct { struct { void *held; VkFence fence; int submitted; } fr[1]; struct { int issued; } pacer; int count, warm_streak, prev_ng; } F;
 static struct { VkDevice dev; } V;
-static int image, drops, waits, lost;
-static void wait_fence(VkDevice dev, ...) { (void)dev; waits++; }
-static struct { void (*vkWaitForFences)(VkDevice, ...); } vk = {wait_fence};
+static int image, next, drops, waits, lost;
+static VkResult wait_result;
+static VkResult wait_fence(VkDevice dev, ...) { (void)dev; waits++; return wait_result; }
+static struct { VkResult (*vkWaitForFences)(VkDevice, ...); } vk = {wait_fence};
 #define VRED(...) ((void)0)
 #define vka_device_lost(what) (lost++)
-static void vka_tex_drop(void *im) { assert(im == &image); drops++; }
-static void reuse(void) {
-    int k = 0;
-''' + src[reuse:src.index('vk.vkResetFences', reuse)] + r'''
-}
-static int submit(VkResult r) {
+static void vka_tex_drop(void *im) { assert(im == (wait_result ? &next : &image)); drops++; }
+static int frame(void *im, VkResult r) {
     int k = 0, count = F.count, ng = 1;
-    void *im = &image;
     F.count = count + 1;
     F.pacer.issued = F.warm_streak = 1;
-''' + src[submit:src.index('    { static int last, left;', submit)] + r'''
+''' + src[reuse:src.index('vk.vkResetFences', reuse)] + src[submit:src.index('    { static int last, left;', submit)] + r'''
     return ng;
 }
 int main(void) {
-    assert(!submit(VK_ERROR_OUT_OF_DEVICE_MEMORY));
-    reuse();
-    assert(!waits && drops == 1 && !F.count && !F.warm_streak && !F.pacer.issued);
-    assert(submit(VK_SUCCESS) && F.count == 1 && drops == 1);
-    reuse();
-    assert(waits == 1 && drops == 2);
-    assert(!submit(VK_ERROR_DEVICE_LOST) && lost == 1);
+    assert(!frame(&image, VK_ERROR_OUT_OF_DEVICE_MEMORY));
+    assert(drops == 1 && !F.count && !F.warm_streak && !F.pacer.issued);
+    assert(frame(&image, VK_SUCCESS) && !waits && F.count == 1 && drops == 1);
+    wait_result = VK_ERROR_OUT_OF_HOST_MEMORY;
+    assert(!frame(&next, VK_SUCCESS));
+    assert(waits == 1 && drops == 2 && F.count == 1 && F.fr[0].held == &image);
+    wait_result = VK_SUCCESS;
+    assert(frame(&image, VK_SUCCESS) && waits == 2 && drops == 3);
+    assert(!frame(&image, VK_ERROR_DEVICE_LOST) && lost == 1);
     return 0;
 }
 ''')

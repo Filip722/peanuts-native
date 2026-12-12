@@ -400,8 +400,8 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 
 - **Symptom:** on Android the log reports a frame generation submission error. The present thread can stop three game frames later.
 - **Cause:** the thread reset a slot's fence before submitting its work. When the queue rejected the work, nothing would signal that fence. The thread waited indefinitely when it reused the slot.
-- **Fix:** only wait for work the queue accepted. Release a rejected input, reuse its history index on the next frame and restart warm-up. A lost device follows the renderer's GPU hang path.
-- **Check:** the host test in `peanuts/tests/test_running_display.py` covers rejection, successful reuse and device loss. No device run yet.
+- **Fix:** only wait for work the queue accepted. Release a rejected input, reuse its history index on the next frame and restart warm-up. If the wait itself fails, keep the old input until a successful wait. A lost device follows the renderer's GPU hang path.
+- **Check:** the host test in `peanuts/tests/test_running_display.py` covers rejection, a failed wait and retry, successful reuse and device loss. No device run yet.
 
 ### Frame generation stuck at half speed after a slowdown
 
