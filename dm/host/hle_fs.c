@@ -61,6 +61,7 @@ typedef struct {
     int mount_refs;                  // duplicate mount count for non-save mounts
     // PEANUTS end
     int ro;
+    int scratch;                     // owns an empty host directory for a RAM-disk mount
     int txn_root;                    // canonical mount entry for this backing transaction, or -1
     int save;                        // mounted as save data (a transaction, or its read-only fallback): Unmount frees its name (h_fs_Unmount)
     _Atomic int poison;              // failure state belongs to this backing, not to the process
@@ -348,11 +349,12 @@ static int img_path_ref(const char *p, int *mi, int64_t *k, int *si, uint16_t *g
 // PEANUTS: the RomFS overlay is attached inside the RomFS mount
 // rom: the game's own RomFS (nn::fs::MountRom, under whatever name the game gives it: "rom", Trinity's "data", ...): the mods' folders (DM_ROMFS_OVERLAY) attach to it
 // PEANUTS: rom 2 is the SD card (h_fs_MountSdCard): the mods' SD card folders (DM_SDCARD_OVERLAY) attach to it the same way
-static Result mount_rom_ex(const char *name, const char *dir, int ro, int txn, int soft, int rom) {
+static Result mount_rom_ex(const char *name, const char *dir, int ro, int txn, int soft, int rom, int scratch) {
     pthread_once(&g_txn_lock_once, txn_locks_init);
     PATH_LOCK(); pthread_mutex_lock(&g_lock);
     for (int i = 0; i < g_nmnt; i++)
         if (!strcmp(g_mnt[i].name, name)) {
+            if (scratch) { pthread_mutex_unlock(&g_lock); return RES_MOUNT_NAME_EXISTS; }
             // PEANUTS begin: duplicate non-save mounts of the same dir increment mount_refs so a single Unmount keeps them mounted; a different dir returns 0x7802 (MountNameAlreadyExists)
             if (!g_mnt[i].save) {
                 if (!txn && !strcmp(g_mnt[i].dir, dir)) { g_mnt[i].mount_refs++; pthread_mutex_unlock(&g_lock); return RES_OK; }
@@ -381,7 +383,7 @@ static Result mount_rom_ex(const char *name, const char *dir, int ro, int txn, i
     if (s == g_nmnt && g_nmnt >= MAX_MOUNT) die("mount table full");
     strlcpy(g_mnt[s].name, name, sizeof g_mnt[0].name);
     g_mnt[s].ro = ro; g_mnt[s].overlay[0] = 0; g_mnt[s].commit[0] = 0;
-    g_mnt[s].txn_root = -1; g_mnt[s].save = txn;
+    g_mnt[s].txn_root = -1; g_mnt[s].save = txn; g_mnt[s].scratch = scratch;
     g_mnt[s].img_slot = -1; g_mnt[s].mount_refs = txn ? 0 : 1;   // PEANUTS: non-save mount refcount and detached image slot
     atomic_store(&g_mnt[s].poison, 0);
     atomic_store(&g_mnt[s].first_write_ns, 0);
@@ -463,7 +465,7 @@ static Result mount_rom_ex(const char *name, const char *dir, int ro, int txn, i
     return RES_OK;
 }
 // PEANUTS: the RomFS overlay is attached inside the RomFS mount
-static Result mount_ex(const char *name, const char *dir, int ro, int txn, int soft) { return mount_rom_ex(name, dir, ro, txn, soft, 0); }
+static Result mount_ex(const char *name, const char *dir, int ro, int txn, int soft) { return mount_rom_ex(name, dir, ro, txn, soft, 0, 0); }
 static Result mount(const char *name, const char *dir, int ro) { return mount_ex(name, dir, ro, 0, 0); }
 
 // APFS is case-insensitive by default, Horizon paths are case-sensitive: every component is looked up exactly by guest name.
@@ -695,7 +697,7 @@ HLE_FORCE("_ZN2nn2fs8MountRomEPKcPvm", "fsp-srv; rom → host RomFS directory", 
         return RES_TARGET_NOT_FOUND;
     }
     // PEANUTS: the RomFS overlay is attached inside the RomFS mount
-    return mount_rom_ex(name, nd && *nd ? nb : envdir("DM_ROMFS", "romfs", b, sizeof b), 1, 0, 0, 1);   // the overlay attaches inside the mount, whatever the name
+    return mount_rom_ex(name, nd && *nd ? nb : envdir("DM_ROMFS", "romfs", b, sizeof b), 1, 0, 0, 1, 0);   // the overlay attaches inside the mount, whatever the name
 }
 // SDK 19+ overloads with a program index after the name (Metroid Prime 4: Beyond; a Switch 2 Edition's program 1, which reads program 0's RomFS too: Super Mario Bros. Wonder
 // mounts its own as "content" and the original's as "conorig"). Index n mounts DM_ROMFS_PROGRAM_<n> (a directory or a RomFS / .nup spec, as DM_ROMFS); without one, index 0
@@ -896,7 +898,7 @@ static Result mount_sd(const char *name) {
     char *roots = ov ? strdup(ov) : NULL, *save = NULL;
     for (char *r = roots ? strtok_r(roots, ":", &save) : NULL; r; r = strtok_r(NULL, ":", &save)) sd_mirror_dirs(r, d);
     free(roots);
-    return mount_rom_ex(name, d, 0, 0, 0, 2);
+    return mount_rom_ex(name, d, 0, 0, 0, 2, 0);
 }
 HLE_FORCE("_ZN2nn2fs19MountSdCardForDebugEPKc", "fsp-srv; the SD card → host directory DM_SDCARD, the mods' SD card files first", Result, h_fs_MountSdDebug, const char *name) {
     dm_thread_service_request(); return mount_sd(name);
@@ -907,6 +909,28 @@ HLE_FORCE("_ZN2nn2fs11MountSdCardEPKc", "fsp-srv; the SD card → host directory
 // PEANUTS end
 HLE_FORCE("_ZN2nn2fs21MountTemporaryStorageEPKc", "fsp-srv; temporary storage → host directory", Result, h_fs_MountTemp, const char *name) {
     char b[1024]; return mount(name, envdir("DM_TEMP", "run/platform/temp", b, sizeof b), 0);
+}
+// Keep this scratch mount in the same table as Unmount and the file hooks. The SDK's private
+// mount table otherwise retains the name after our Unmount (Paper Mario: The Thousand-Year Door).
+// Each mount is a fresh folder under <temporary storage>_ramdisk, beside the game's temporary storage (not inside it, where the game's temp: mount
+// would list it); a RAM disk does not outlive the process, so the first mount of a run removes the folders a killed run left there
+static const char *ramdisk_root(char *b, size_t n) { char t[1024]; return snprintf(b, n, "%s_ramdisk", envdir("DM_TEMP", "run/platform/temp", t, sizeof t)) < (int)n ? b : NULL; }
+static pthread_once_t g_ramdisk_once = PTHREAD_ONCE_INIT;
+static void ramdisk_clear_stale(void) { char b[1100]; const char *r = ramdisk_root(b, sizeof b); struct stat st; if (r && !lstat(r, &st) && rm_tree(r)) err_res("remove stale scratch disks", r); }
+HLE_FORCE("_ZN2nn2fs12MountRamDiskEPKcPvm", "RAM disk: a fresh writable host scratch directory, removed at unmount", Result, h_fs_MountRamDisk, const char *name, void *buffer, size_t size) {
+    (void)buffer; (void)size;
+    if (!name || !*name || strlen(name) >= sizeof g_mnt[0].name) return RES_FAIL;
+    pthread_once(&g_ramdisk_once, ramdisk_clear_stale);
+    char rootb[1100], path[sizeof g_mnt[0].dir];   // the mount keeps at most this much of it
+    const char *root = ramdisk_root(rootb, sizeof rootb);
+    if (!root) return RES_FAIL;
+    if (mkdir(root, 0755) && errno != EEXIST) return err_res("mkdir scratch root", root);
+    // NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling): checked length before using the path
+    if (snprintf(path, sizeof path, "%s/ramdisk.XXXXXX", root) >= (int)sizeof path) return RES_FAIL;
+    if (!mkdtemp(path)) return err_res("mkdir scratch disk", path);
+    Result r = mount_rom_ex(name, path, 0, 0, 0, 0, 1);
+    if (r != RES_OK) rmdir(path);
+    return r;
 }
 // Cache storage (Tears of the Kingdom; its first list call opened fsp-srv and aborted in sm::Initialize): storage <index> is the host folder <temporary storage>_cache<index>,
 // created when it is created or mounted. The list reports none (a fresh console), so the game creates its storage at every boot; creating an existing one succeeds
@@ -1182,6 +1206,7 @@ HLE_FORCE("_ZN2nn2fs7UnmountEPKc", "fsp-srv; frees a non-save mount (closing its
     PATH_LOCK(); pthread_mutex_lock(&g_lock);
     int multi = dm_account_users() >= 2;
     int detach_si = -1;
+    char scratch_dir[sizeof g_mnt[0].dir] = "";   // copied under the lock: a later mount may take the entry
     for (int i = 0; i < g_nmnt; i++) {
         if (strcmp(g_mnt[i].name, name)) continue;
         if (g_mnt[i].save) {
@@ -1194,12 +1219,14 @@ HLE_FORCE("_ZN2nn2fs7UnmountEPKc", "fsp-srv; frees a non-save mount (closing its
             g_mnt[i].name[0] = 0;
             g_mnt[i].overlay[0] = 0;
             g_mnt[i].img = NULL;
+            if (g_mnt[i].scratch) strlcpy(scratch_dir, g_mnt[i].dir, sizeof scratch_dir);
             detach_si = g_mnt[i].img_slot;
             g_mnt[i].img_slot = -1;
         }
     }
     pthread_mutex_unlock(&g_lock);
     if (detach_si >= 0) img_slot_detach(detach_si);
+    if (scratch_dir[0] && rm_tree(scratch_dir)) err_res("remove scratch disk", scratch_dir);
 }
 // PEANUTS end
 
