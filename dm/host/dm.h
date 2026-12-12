@@ -106,7 +106,8 @@ void nro_load(module_t *m);     // relocate an NRO against the loaded modules an
 void nro_unload(module_t *m);   // take an NRO out of the lookups and bind the imports that pointed into it again
 int svc_nro_deactivate(module_t *m);   // mark inactive under the memory map lock, refusing while a stack borrows its data
 void *module_sym(module_t *m, const char *name);
-int dm_sdk_major(void);   // SDK major version from the sdk module's version string (loader.c); 0 = unknown
+int dm_sdk_major(void);   // SDK major version from the sdk module's version string (loader.c); 0 = unknown or pre-1.0
+int dm_sdk_nvn52(void);   // the SDK version string identifies NVN 52
 int dm_sdk_ounce(void);   // 1 when the sdk module was built for the Switch 2 (its spec string "spec: Ounce", loader.c)
 int dm_sdk_nvn2_item(unsigned item, int *out);   // a constant NVN2's own nvnDeviceGetInteger answers for item, read from the sdk module (loader.c); 0 when it has none
 #define DM_SDK_OLD(major) ((major) > 0 && (major) <= 10)   // SDK 10 and older: NVN API 53, the shared-font address points at the TTF itself

@@ -117,6 +117,10 @@ int dm_game_imports(const char *prefix) {
     return 0;
 }
 
+// SDK 0.12.17 reports NVN 52.32. Its major alone is indistinguishable from an SDK without a version string.
+static int sdk_nvn52;
+int dm_sdk_nvn52(void) { dm_sdk_major(); return sdk_nvn52; }
+
 // SDK major version, from the version string the SDK's libraries keep in the sdk module's read-only data ("NintendoSDK_nnSdk-10_4_0"; SDK 12 spells it NintendoSdk_;
 // Switch 2 SDKs name a variant first: "NintendoSdk_nnSdk-Generic_20_5_19", Donkey Kong Bananza).
 // Behaviour that follows the SDK version is decided by it (the NVN API version, the shared-font layout), not by the game profile. 0 = no sdk module or no version string
@@ -131,10 +135,15 @@ int dm_sdk_major(void) {
             const char *v = p + 7;
             while (v < e && ((*v >= 'A' && *v <= 'Z') || (*v >= 'a' && *v <= 'z'))) v++;   // a variant name ("Generic") and its '_'
             if (v > p + 7 && v < e && *v == '_') v++;
-            if (v < e && *v >= '0' && *v <= '9') { major = atoi(v); LOG("sdk: NintendoSDK nnSdk-%.20s (major %d)", p + 7, major); break; }
+            if (v < e && *v >= '0' && *v <= '9') {
+                major = atoi(v);
+                sdk_nvn52 = e - v >= 8 && !memcmp(v, "0_12_17", 7) && (v[7] == '-' || !v[7]);
+                LOG("sdk: NintendoSDK nnSdk-%.20s (major %d)", p + 7, major);
+                return major;
+            }
         }
     }
-    if (!major) LOG("[RED] sdk: no SDK version string in the sdk module; SDK-dependent behaviour takes the newer SDKs' side");
+    LOG("[RED] sdk: no SDK version string in the sdk module; SDK-dependent behaviour takes the newer SDKs' side");
     return major;
 }
 
