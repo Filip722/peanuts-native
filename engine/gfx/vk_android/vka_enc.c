@@ -225,7 +225,7 @@ static void VKAPI_CALL e_vkCmdBeginRendering(VkCommandBuffer cb, const VkRenderi
     if (ri->pStencilAttachment) pn |= ri->pStencilAttachment->pNext != NULL;
     if (pn) FALLBACK(vkCmdBeginRendering, cb, ri);
     size_t na = ri->colorAttachmentCount * sizeof(VkRenderingAttachmentInfo), one = sizeof(VkRenderingAttachmentInfo);
-    BEGIN(r_rend, E_vkCmdBeginRendering, A8(na) + 2 * A8(one));
+    BEGIN(r_rend, E_vkCmdBeginRendering, A8(na) + (!!ri->pDepthAttachment + !!ri->pStencilAttachment) * A8(one));
     r->ri = *ri;
     r->ri.pColorAttachments = (void *)cpy(&at, ri->pColorAttachments, na);
     r->ri.pDepthAttachment = ri->pDepthAttachment ? (void *)cpy(&at, ri->pDepthAttachment, one) : NULL;
@@ -257,7 +257,7 @@ static void VKAPI_CALL e_vkCmdBindDescriptorSets(VkCommandBuffer cb, VkPipelineB
 static void VKAPI_CALL e_vkCmdBindVertexBuffers2(VkCommandBuffer cb, uint32_t first, uint32_t n, const VkBuffer *b, const VkDeviceSize *o, const VkDeviceSize *sz, const VkDeviceSize *st) {
     DIRECT(vkCmdBindVertexBuffers2, cb, first, n, b, o, sz, st);
     size_t a = n * sizeof(VkDeviceSize);
-    BEGIN(r_vb, E_vkCmdBindVertexBuffers2, A8(n * sizeof *b) + 3 * A8(a)); r->first = first; r->n = n;
+    BEGIN(r_vb, E_vkCmdBindVertexBuffers2, A8(n * sizeof *b) + (1 + !!sz + !!st) * A8(a)); r->first = first; r->n = n;
     r->b = (void *)cpy(&at, b, n * sizeof *b); r->o = (void *)cpy(&at, o, a); r->sz = sz ? (void *)cpy(&at, sz, a) : NULL; r->st = st ? (void *)cpy(&at, st, a) : NULL; END();
 }
 static void VKAPI_CALL e_vkCmdBindIndexBuffer(VkCommandBuffer cb, VkBuffer b, VkDeviceSize o, VkIndexType t) {
