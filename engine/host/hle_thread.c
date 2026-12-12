@@ -73,6 +73,7 @@ typedef struct thr {
     int host_owned;            // a guest thread the host created itself (dm_guest_thread_spawn): it waits in host code and is not one of the game's threads
     uint64_t wseq;             // Sequence number of wait registration: at equal priority first come, first woken (same order as the Horizon kernel's KThread wait tree)
     struct thr *next;          // Wait chain
+    struct thr **wait_link;    // The link pointing to this waiter: &g_wait or the preceding waiter's &next
     struct thr *all;           // All-threads chain (for the state dump)
     int last_svc; uint64_t last_lr;
     uint8_t svcs[8]; unsigned nsvcs;   // PEANUTS: the last eight SVCs of any kind, for the crash dump's thread line (svc_thread_crashed)
@@ -454,8 +455,9 @@ void dm_host_lock(pthread_mutex_t *m) {
 
 // ---------- Wait primitives (called holding G) ----------
 static void wait_unlink(thr_t *t) {
-    for (thr_t **p = &g_wait; *p; p = &(*p)->next) if (*p == t) { *p = t->next; break; }
-    t->next = NULL;
+    *t->wait_link = t->next;
+    if (t->next) t->next->wait_link = t->wait_link;
+    t->next = NULL; t->wait_link = NULL;
 }
 // Pick a waiter in kernel order: numerically lower priority first, at equal priority the earlier registered first (holding G). kind 1 matches by lock address, 2 by condition key, 3 by address
 static uint64_t g_wseq;
@@ -527,7 +529,10 @@ static void main_handoff_wait(thr_t *self, thr_t *peer) {
 // Suspend until woken or timed out (ns<0 infinite, 0 immediate timeout); returns wres or R_TIMEOUT
 static int64_t block_wait(thr_t *t, int kind, int64_t ns);
 static int64_t block(thr_t *t, int kind, int64_t ns) {
-    t->wkind = kind; t->woke = 0; t->next = g_wait; g_wait = t; t->wseq = ++g_wseq;
+    t->wkind = kind; t->woke = 0; t->wseq = ++g_wseq;
+    t->next = g_wait; t->wait_link = &g_wait;
+    if (t->next) t->next->wait_link = &t->next;
+    g_wait = t;
     if (ns == 0) { wait_unlink(t); t->wkind = 0; return R_TIMEOUT; }
     // The time blocked, for the [longframe] line (dm_guest_wait_take): a frame whose presenting thread stood in a guest wait names the kind and the thread that ended it
     uint64_t t0 = now_ns(); t->woke_by = 0;
@@ -1856,11 +1861,11 @@ static int svc_thread_impl(int num, uint64_t *regs) {
     case 0x35: {  // SignalToAddress(x0 address, w1 type, w2 value, w3 count): 0 wake, 1 increment if equal and wake, 2 if equal modify the value by waiter count and wake
         uint64_t addr = regs[0]; int type = (int)regs[1]; int32_t val = (int32_t)regs[2]; int cnt = (int)regs[3];
         pthread_mutex_lock(&G);
-        int nw = 0; for (thr_t *w = g_wait; w; w = w->next) if (w->wkind == 3 && w->waddr == addr) nw++;
         int64_t r = 0;
         if (type != 0) {
             int32_t nv = val + 1;
             if (type == 2) {
+                int nw = 0; for (thr_t *w = g_wait; w; w = w->next) if (w->wkind == 3 && w->waddr == addr) nw++;
                 // Waking all (count <= 0) with waiters subtracts 2, not 1 (mesosphere KAddressArbiter::SignalAndModifyByWaitingCountIfEqual; Ryujinx and yuzu agree).
                 // It used to subtract 1: Unity's (Engage) job fences decide from this value whether jobs are done, waiters were let through early, and the particle geometry job disagreed with the main thread's counts and wrote out of bounds (indices into texture objects, writes to a null pointer).
                 if (cnt <= 0) nv = nw > 0 ? val - 2 : val + 1;

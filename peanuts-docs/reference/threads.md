@@ -154,6 +154,8 @@ Guest threads, their synchronization and how the host schedules them. Each entry
 
 ## Synchronization and address arbitration
 
+Under the scheduler lock, each waiter keeps the link that points to it in the wait chain (`hle_thread.c`, `block` and `wait_unlink`). A wake or timeout removes the waiter in constant time. Waking several threads on one event no longer scans the chain again for each removal. Priority and arrival order still decide which lock, condition or address waiter wakes first. Only `SignalToAddress` type 2 counts waiters to update the word.
+
 ### `SignalToAddress` type 2 with count ≤ 0
 
 - **Symptom:** none seen; found while investigating [Fire Emblem Engage](../../games/0100A6301214E000/README.md)'s demo crash, which it did not change (that was the address-space shortage, [Size-aligned regions exhaust the alias address space](memory.md#size-aligned-regions-exhaust-the-alias-address-space)).

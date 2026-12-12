@@ -9,7 +9,8 @@
 //   3. a same-core handoff (a waker held until the higher-priority thread it woke blocks) holds without and across a stop of all threads (dm_guest_stop_all: the woken
 //      thread counted as "not runnable" while stopped, the waker left its SVC at the resume and ran beside it);
 //   4. the state dump (svc_thread_dump) says of a thread parked in WaitSynchronization which handles it waits on and whether each is signalled, and lists last SVCs;
-//   5. a timed wait's timeout comes on time when the wall clock is set back during the wait (deadlines were taken on the wall clock).
+//   5. a timed wait's timeout comes on time when the wall clock is set back during the wait (deadlines were taken on the wall clock);
+//   6. address waiters wake by priority, then in arrival order, including a waiter in the middle of the chain.
 // Part 2, the storm (seconds from the command line, default 3):
 //   A. job pools on one mutex + one condition variable: untimed consumers with Signal(1); consumers under Broadcast beside waiters that only time out; timed consumers;
 //      and pairs of one consumer and one producer that pushes the next job the moment the last was taken (built with -DDM_TEST_CV_OLD_ORDER, the host's old order of
@@ -181,7 +182,10 @@ static void duty(const char *name, _Atomic uint64_t *want, _Atomic uint64_t *hav
 static _Atomic int g_watch_quit; static _Atomic uint64_t g_inv_checks;
 // Holding G (or with every thread stopped, which holds it): what must hold of every parked thread
 static void invariants(void) {
+    thr_t **link = &g_wait;
     for (thr_t *t = g_wait; t; t = t->next) {
+        if (t->wait_link != link) fail("thread %#x has the wrong link in the wait chain", t->handle);
+        link = &t->next;
         if (t->wkind == 2 && !ld32(t->wkey))
             fail("thread %#x is parked on condition key %#llx whose word is 0: the sdk will not signal it", t->handle, (unsigned long long)t->wkey);
         if (t->wkind == 1) { uint32_t w = ld32(t->waddr);
@@ -400,6 +404,9 @@ GUEST static void c5_waiter(uint64_t a) {
     atomic_store(&g_c5.r[1], SVC(0x18, 0, hs, 1, 2000000)); atomic_store(&g_c5.phase, 2);
     atomic_store(&g_c5.r[2], SVC(0x34, &g_c5.word, 2, 0, 2000000)); atomic_store(&g_c5.phase, 3);
 }
+GUEST static void c6_waiter(uint64_t addr) {
+    if (SVC(0x34, addr, 2, 0, -1)) fail("WaitForAddress failed");
+}
 static int g_dump_ok;
 static void part1(void) {
     // 1
@@ -462,6 +469,19 @@ static void part1(void) {
     if (!timely) { printf("     (the waiter is still in wait %d of 3, an hour from its timeout: stopping here)\nFAILED: %d\n", atomic_load(&g_c5.phase) + 1, g_fail); fflush(stdout); _exit(1); }
     join(h);
     check(g_dump_ok, "the state dump names a WaitSynchronization waiter's handle with its signalled state, how long it has waited, and the threads' last SVCs");
+    // 6: the two later arrivals have higher priority. The first of those two is in the middle of the chain.
+    word_t word = 0;
+    uint32_t hs[3];
+    for (int i = 0; i < 3; i++) {
+        hs[i] = spawn(c6_waiter, &word, i ? 40 : 44, 1, 0);
+        for (;;) { pthread_mutex_lock(&G); thr_t *t = h_peek(hs[i], O_THREAD); int parked = t && t->wkind == 3; pthread_mutex_unlock(&G); if (parked) break; main_idle(100); }
+    }
+    check(!SVC(0x35, &word, 1, 0, 1) && word == 1, "SignalToAddress increments the word and wakes the oldest high-priority waiter");
+    join(hs[1]);
+    check(!SVC(0x35, &word, 0, 0, 1) && word == 1, "the other high-priority waiter wakes without changing the word");
+    join(hs[2]);
+    check(!SVC(0x35, &word, 2, 1, 1) && word == 0, "SignalToAddress counts one remaining waiter");
+    join(hs[0]);
 }
 
 // PEANUTS begin: drive the main-thread wait while the upstream core lock is active.
