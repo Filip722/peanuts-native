@@ -69,11 +69,10 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 
 ### Read RenderDragon NVN material pairs
 
-**Symptom and cause.** Minecraft Legends keeps its NVN shaders in RenderDragon materials and packed main-module records. The splitter missed shaders required for gameplay.
-
-**Fix.** Read paired bgfx graphics entries and validate their shared I/O hash, based on seedds/nxnative@125321d87c. Also accept the exact end of packed control sections when the code magic and single-neighbour checks pass.
-
-**Found on.** The complete 1,951-shader split ran 616.0 seconds on an AYN Thor with Turnip 27.0.0-R2 without missing-shader errors.
+- **Symptom:** Minecraft Legends prepares only 11 shaders from main and misses the materials required for gameplay.
+- **Cause:** RenderDragon stores paired NVN programs inside size-prefixed bgfx material entries.
+- **Fix:** Read the vertex and fragment entries together. Check the section lengths, stages and shared I/O hash before taking a pair. This follows seedds/nxnative@125321d87c.
+- **Found on:** Minecraft Legends 1.18.19068.0. The material reader adds 1,940 shaders to the 11 from main.
 
 ### BNSH in NintendoWare archives and in main
 

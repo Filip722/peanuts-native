@@ -2778,9 +2778,7 @@ def raw_shaders(d, label, known=()):
         if any(a <= c < b for a, b in taken) or not 0x760 <= nctl <= len(d) - c or not 0x80 <= n <= len(d) - c: continue   # inside a program already taken, or lengths no control section has
         ctl = d[c:c + nctl]
         found = []
-        neighbours = {(c + nctl + 15) & ~15, c - n}   # PEANUTS: Minecraft Legends' built-in graphics programs have a packed code area
-        if d[c + nctl:c + nctl + 4] == GFX_MAGIC: neighbours.add(c + nctl)   # PEANUTS: the declared control size is also the code offset
-        for k in neighbours:   # PEANUTS: retain the unambiguous single-neighbour check below
+        for k in ((c + nctl + 15) & ~15, c - n):
             if not 0 <= k or k + n > len(d) or CTL_MAGIC in d[k:k + n]: continue
             code = d[k:k + n]; st = glslc_stage(ctl, code)
             if st and not check(label, st, ctl, code): found.append((st, code, k))
