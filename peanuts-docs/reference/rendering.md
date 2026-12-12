@@ -207,6 +207,13 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Fix:** the copies are forgotten at each submission's start (`tbc_reset` from `vka_draw_sub_begin`, `vka_draw.c`), as the driver segment memo is. The copy itself stays.
 - **Found on:** [Hogwarts Legacy](../../dm/games/0100F7E00C70E000/README.md): the cliff talk screen-recorded on the AYN Thor (Turnip Gen8 V38), frames whose near-black pixel count jumps over both neighbours: 27 before, 0 after.
 
+### Unrelated textures re-uploaded after a storage buffer write (Android)
+
+- **Symptom:** (Android) the game stutters after an area change. The count of `textures re-uploaded after a GPU write into their storage` rises rapidly and `pace cost` shows several milliseconds a frame in `texture prepare`.
+- **Cause:** `DM_VK_SB_UNBOUNDED` lets shaders access the rest of a placed memory run beyond the declared buffer size. Recording that whole run as written makes `vka_tex_prepare` upload unrelated textures that follow the buffer. It also makes the [pending write check](#buffer-textures-over-a-storage-buffer-the-gpu-writes-android) match unrelated buffer textures.
+- **Fix:** `stage_writes` in `vka_draw.c` tracks the declared range up to the end of the bound descriptor. An unsized buffer still covers the full descriptor. The descriptor itself stays wide for shaders that access more than the declared size.
+- **Found on:** [Trails in the Sky 1st Chapter](../../dm/games/01002C9022770000/README.md) ([0.2.0 comparison logs](https://github.com/igawa6/peanuts-native/issues/2614#issuecomment-7618815866), Adreno 750, Turnip).
+
 ### Buffer textures over a storage buffer the GPU writes (Android)
 
 <!-- PEANUTS: an entry of this fork. -->
