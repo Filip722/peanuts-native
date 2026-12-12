@@ -1959,6 +1959,12 @@ On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns
 - **Fix:** a timestamp pair per part (two queries per part, `NCHUNK + 1` parts a slot); the frame's GPU time is the sum of the parts' busy times (overlaps merged), and the span (first top to last bottom) is kept beside it. The `[longframe]` line prints both: `GPU 2.1 ms (busy; span 410.0 ms, 407.9 waiting for the recording)` is a replay-thread stall, not GPU work. The overlay's GPU time and the ADPF reports read the busy time too.
 - **Found on:** [Donkey Kong Bananza](../../games/040074A01BF12000/README.md) on the Honor PNM-N49 (Adreno 840): warm-cache runs with 2-12 "GPU" spikes of 200-980 ms and 0 new pipelines; in a 425 s session every frame that made pipelines showed a GPU time equal to the pipelines' creation time (e.g. 1,457 ms frame, 1,451 ms "GPU", 1,397 ms making 15 pipelines). Open: what the remaining spikes are once they are measured this way.
 
+### Repeated graphics pipeline lookups on Android
+
+- **Symptom:** consecutive draws with the same pipeline still rebuilt its key. A mesh draw after static vertex input could miss a matching prewarmed pipeline.
+- **Cause:** the replay assembled a key before comparing it with the previous draw. The hash omits unused vertex descriptions, but the pipeline map compares the full key, so leftover descriptions could prevent a match.
+- **Fix:** compare the layout, shaders and active state directly with the previous key. On a hit, read the current pipeline from the entry so background optimization still takes effect. Clear unused vertex descriptions when switching from a long key to a short one.
+
 ### Pipelines made on the frame path on the Vulkan replay
 
 - **Symptom:** (Android) stutters of 50 ms to several seconds in a level, each `[longframe]` line naming new pipelines (`new pipelines 15 …, 1396.6 ms in all`), worst on a first visit to an area, after a driver change or with an empty pipeline cache; per pipeline 30-60 ms at full clocks and 150-500 ms with the CPU thermally capped at 1 GHz. With graphics pipeline libraries on (`DM_VK_GPL`, default) cold runs were no better, and the `draws with a hybrid pipeline` count was always 0.

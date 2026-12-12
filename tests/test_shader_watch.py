@@ -88,6 +88,55 @@ class Wiring(unittest.TestCase):
         self.assertIn('${ROOT}/engine/peanuts/peanuts_shaderwatch.c', read(CMAKE))
 
 
+@unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+class PipelineLookup(unittest.TestCase):
+    def test_previous_draw_and_prewarm_keys(self):
+        src = read(PSO)
+        key = src[src.index('typedef struct { vka_shader *sh[VKA_NSTAGE]; VkPipelineLayout layout;'):src.index('static kmap g_gfx')]
+        lookup = src[src.index('static gval *last_g;'):src.index('\n}', src.index('VkPipeline vka_gfx_pipeline(')) + 2]
+        code = r'''
+#include <assert.h>
+#include "vka_bind.h"
+#include "vka_pwlist.h"
+typedef int vka_shader, VkPipeline, gval;
+typedef uintptr_t VkPipelineLayout;
+typedef struct { VkPipelineLayout layout; } vka_layout;
+''' + key + r'''
+static int builds, copies, pipeline;
+static gval *obtain(const gkey_full *key, size_t len, int *made) {
+    for (size_t i = len; i < sizeof *key; i++) assert(!((const unsigned char *)key)[i]);
+    *made = 1; pipeline = ++builds; return &pipeline;
+}
+#define gfx_obtain(key, hash, len, sh, lay, k, pw, made) obtain(key, len, made)
+#define gval_use(g) (*(g))
+#define memcpy(d, s, n) (copies++, memcpy(d, s, n))
+''' + lookup + r'''
+int main(void) {
+    vka_shader a, b, *sh[VKA_NSTAGE] = {&a};
+    vka_layout lay = {1};
+    vka_gkey k = {0};
+    assert(vka_gfx_pipeline(sh, &lay, &k) == 1);
+    copies = 0; pipeline = 42;   // background replacement, no change of key
+    k.va[0].fmt = 1;
+    assert(vka_gfx_pipeline(sh, &lay, &k) == 42 && !copies);
+    k.vin_static = 1;
+    assert(vka_gfx_pipeline(sh, &lay, &k) == 2);
+    k.vb[1].stride = 16;
+    assert(vka_gfx_pipeline(sh, &lay, &k) == 3);
+    lay.layout = 2;
+    assert(vka_gfx_pipeline(sh, &lay, &k) == 4);
+    sh[0] = &b;
+    assert(vka_gfx_pipeline(sh, &lay, &k) == 5);
+    k.vin_static = 0;
+    assert(vka_gfx_pipeline(sh, &lay, &k) == 6);
+}
+'''
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / 'lookup'
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-I', str(PSO.parent), '-x', 'c', '-', '-o', str(exe)], input=code, encoding='utf-8', check=True)
+            subprocess.run([str(exe)], check=True)
+
+
 class OffMeansOff(unittest.TestCase):
     """Learning off: nothing of Smoother next start is read, written, ordered or waited for; the list and the prewarm are upstream's"""
 
