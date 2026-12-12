@@ -94,6 +94,15 @@ If the game crashed, also send `nxnative-logcat.txt` (it has the phone's own cra
 
 To see what went wrong without reading the whole log, run `python3 scripts/log_digest.py <log, folder of logs or zip>` (add `--logcat <file>` and `--exit <last-exit.txt>` when you have them): about 50-80 lines, first the error with its id from `packer/errors.tsv` and one technical line (`crash-host-guest: SIGSEGV, read of 0x40f5710000 (accerr), pc libnxhost.so+0x394f7c, …`), then the device and driver, the stage the run reached, one verdict in the words of the app's "The game stopped unexpectedly" notice, the crash, the `[RED]` lines grouped, the symptom entries they match and the frame rate. `--filter` prints the log itself without its routine lines (`packer/log_noise.tsv`), each line with its number. Both shorten app folders and leave out key-like lines; the rules are in `packer/log_rules.tsv`.
 
+For stutter with a steady FPS counter, compare the **queued** rate in the digest with the last **panel** line under graphics.
+The log's `presented` rate (JSON `fps_presented`) counts frames handed to the swapchain, including generated frames.
+The on-screen count and the panel's refresh histogram cover game frames only. Even 300 intervals of two refreshes
+at 60 Hz cannot tell you whether the generated frame between each pair reached the screen.
+On drivers with display timing, compare the requested presentation times from `DM_VK_PRESENT_TRACE=1`
+with the game surface's SurfaceFlinger timestamps
+([example measurements](https://github.com/igawa6/peanuts-native/issues/604#issuecomment-7396427539)).
+If the game itself slows down, check **texture re-uploads** alongside `texture prepare` in **pace cost**.
+
 ## What the log says at each stage
 
 Each line below starts with `[nxlaunch]` (the launcher) or `[dm]` (the host). The first stage whose line is missing is where the run stopped; the last lines before that say why.
