@@ -123,7 +123,7 @@ int dm_sdk_nvn52(void) { dm_sdk_major(); return sdk_nvn52; }
 
 // SDK major version, from the version string the SDK's libraries keep in the sdk module's read-only data ("NintendoSDK_nnSdk-10_4_0"; SDK 12 spells it NintendoSdk_;
 // Switch 2 SDKs name a variant first: "NintendoSdk_nnSdk-Generic_20_5_19", Donkey Kong Bananza).
-// Behaviour that follows the SDK version is decided by it (the NVN API version, the shared-font layout), not by the game profile. 0 = no sdk module or no version string
+// Behaviour that follows the SDK version is decided by it (the NVN API version, the shared-font layout), not by the game profile. 0 = pre-1.0 or no SDK version
 int dm_sdk_major(void) {
     static int major = -1;
     if (major >= 0) return major;
