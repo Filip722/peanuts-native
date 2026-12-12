@@ -23,6 +23,16 @@ class GuestVulkan(unittest.TestCase):
 #include "vka_guest_spirv.h"
 #include "vka_guest_wsi.h"
 static void check_hagi_surface(void) {
+    const char *layer = "VK_LAYER_NN_vi_swapchain";
+    VkInstanceCreateInfo ci = {.enabledLayerCount = 1, .ppEnabledLayerNames = &layer};
+    guest_hagi_instance(&ci);
+    assert(!ci.enabledLayerCount && !ci.ppEnabledLayerNames);
+    layer = "VK_LAYER_KHRONOS_validation";
+    ci.enabledLayerCount = 1;
+    ci.ppEnabledLayerNames = &layer;
+    guest_hagi_instance(&ci);
+    assert(ci.enabledLayerCount == 1 && ci.ppEnabledLayerNames == &layer);
+
     VkSurfaceCapabilitiesKHR caps = {.minImageCount = 4, .maxImageCount = 8,
         .supportedCompositeAlpha = VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR | VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR};
     guest_hagi_surface(&caps);

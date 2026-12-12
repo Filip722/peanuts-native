@@ -158,6 +158,7 @@ static VkResult create(const VkInstanceCreateInfo *in, const VkAllocationCallbac
     for (uint32_t i = 0; i < in->enabledExtensionCount; ++i) names[i] = android_extension_name(in->ppEnabledExtensionNames[i]);
     VkInstanceCreateInfo ci = *in;
     ci.ppEnabledExtensionNames = names;
+    if (guest_hagi()) guest_hagi_instance(&ci);
     FP_IN; VkResult r = create_instance(&ci, NULL, instance); FP_OUT;
     if (names != local) free(names);
     VLOG("guest vkCreateInstance: %d", r);

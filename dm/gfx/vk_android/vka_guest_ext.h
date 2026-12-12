@@ -28,6 +28,14 @@ static inline void guest_extension_names(VkExtensionProperties *props, uint32_t 
     }
 }
 
+// The host's surface and swapchain wrappers already provide the VI layer.
+static inline void guest_hagi_instance(VkInstanceCreateInfo *ci) {
+    if (ci->enabledLayerCount == 1 && !strcmp(ci->ppEnabledLayerNames[0], "VK_LAYER_NN_vi_swapchain")) {
+        ci->enabledLayerCount = 0;
+        ci->ppEnabledLayerNames = NULL;
+    }
+}
+
 static inline void guest_hagi_surface(VkSurfaceCapabilitiesKHR *caps) {
     if (caps->minImageCount > 2) caps->minImageCount = 2;
     if (caps->supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)

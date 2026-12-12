@@ -1551,6 +1551,7 @@ A game that renders with Vulkan (a profile's `guest_vulkan` or `guest_spirv` row
 - **Cause:** Hagi needs a two-image opaque surface. Android reported at least three images and only inherited alpha. Hagi also selects a transform buffer per vertex without marking the descriptor as nonuniform, so the driver can use one vertex's transform for the whole group.
 - **Fix:** The optional `hagi` field on a build's `guest_vulkan` row lets the guest use two images over the existing Android swapchain and offers opaque alpha when the window supports inherited alpha. The host enables nonuniform uniform-buffer indexing and marks computed descriptor accesses in the vertex shaders it hands to the driver. This path requires `VK_EXT_descriptor_indexing` with `shaderUniformBufferArrayNonUniformIndexing`.
 - **Found on:** [Super Mario Galaxy 1.3.1](../../dm/games/010099C022B96000/README.md) on an AYN Thor with Turnip 27.0.0 R2. Either surface change alone still stopped at startup. Together they gave the game two images over Android's five. The shader change restored the characters at the Star Festival.
+- **Another build:** Super Mario Sunshine in Super Mario 3D All-Stars 1.1.4 asks for the single instance layer `VK_LAYER_NN_vi_swapchain`. Android returned `VK_ERROR_LAYER_NOT_PRESENT`. Hagi uses the host's VI surface and swapchain wrappers in its place. Other layer requests pass through.
 
 ### A fourth swapchain image on Android (guest Vulkan)
 
