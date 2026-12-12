@@ -69,8 +69,12 @@ fi
 #    from the attached keys); a new profile without shader_files.tsv, or with frame-rate rows and no frame times in its note, is a warning
 for f in $(git diff --name-only --diff-filter=AM "$base" HEAD -- 'games/*/vk_prewarm.bin'); do new=1; echo "NEW   $f: a prewarm seed in the pull request (attach the runs' .keys files instead)"; done
 for d in $(git diff --name-only --diff-filter=A "$base" HEAD -- 'games/*/game.tsv' | sed 's,/game.tsv$,,'); do
-    # a map whose every source is a run-time capture (/glslc_capture/...) has no game file to target, so no shader_files.tsv is asked for
-    runtime_only=$(awk -F'\t' '!/^#/ && $1 != "package" { n++; if ($5 !~ /^\/glslc_capture\//) other++ } END { print (n > 0 && other == 0) ? 1 : 0 }' "$d/shader_map.tsv" 2>/dev/null)
+    # All run-time captures, or an empty NVN map for a guest Vulkan game: Prepare has no shader files to target.
+    runtime_only=$(awk -F'\t' '
+        FILENAME == ARGV[1] { if (($1 == "guest_vulkan" || $1 == "guest_spirv") && $2 != "") guest = 1; next }
+        NF && !/^#/ && $1 != "package" { n++; if ($5 !~ /^\/glslc_capture\//) other++ }
+        END { print ((n || guest) && !other) ? 1 : 0 }
+    ' "$d/game.tsv" "$d/shader_map.tsv" 2>/dev/null)
     [ -f "$d/shader_map.tsv" ] && [ ! -f "$d/shader_files.tsv" ] && [ "$runtime_only" != 1 ] && echo "warn  $d: no shader_files.tsv, so the phone's Prepare scans every game file (CONTRIBUTING, Fast Prepare)"
     if grep -qE '^(fps_limit|fps_target|fps_modes|fps_limit_present|fps_steps|fpslocker)' "$d/game.tsv" 2>/dev/null && ! grep -qE '[0-9] ?(ms|fps)' "$d/README.md" 2>/dev/null; then
         echo "warn  $d: frame-rate rows in game.tsv but no frame times (ms) or rates (fps) in its note (CONTRIBUTING, Frame rate)"

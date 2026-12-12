@@ -35,12 +35,22 @@ class PublishStep(unittest.TestCase):
         with open(os.path.join(self.repo, name), mode, encoding='utf-8', newline='\n') as f:
             f.write(text)
 
-    def change(self, name, text, message='change', mode='a'):
+    def change(self, name, text, message='change', mode='a', match='publishing rules'):
         self.write(name, text, mode)
         self.git('add', '-A')
         self.git('commit', '-q', '-m', message)
         r = subprocess.run(['sh', 'scripts/pr_checks.sh', 'base'], cwd=self.repo, env=GIT_ENV, capture_output=True, text=True)
-        return [line for line in r.stdout.splitlines() if 'publishing rules' in line]
+        return [line for line in r.stdout.splitlines() if match in line]
+
+    def test_guest_vulkan_needs_no_shader_file_list(self):
+        for title, row in [('vulkan', 'guest_vulkan'), ('spirv', 'guest_spirv'), ('nvn', 'name')]:
+            d = f'games/{title}'
+            os.makedirs(os.path.join(self.repo, d))
+            self.write(f'{d}/game.tsv', f'{row}\t1234\n')
+            self.write(f'{d}/shader_map.tsv', 'package\tindex\tstage\tdm_ctl_sha16\tsource\n')
+        lines = self.change('games/nvn/shader_map.tsv', 'v0\t1\tfrag\t1234\tromfs/shaders.bin\n', match='no shader_files.tsv')
+        self.assertEqual(len(lines), 1, lines)
+        self.assertIn('games/nvn:', lines[0])
 
     def test_line_the_file_already_had(self):
         lines = self.change('sample.py', 'NAME = 1\n')
