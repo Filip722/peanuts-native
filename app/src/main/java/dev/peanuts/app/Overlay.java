@@ -211,7 +211,7 @@ final class Overlay {
         if (mem) askMemory();
         if (dot || cpu) readCpu();
         if (dot) { readThermal(); level = level(); note(); }
-        if (bat) readBattery();
+        if (bat || !dev.peanuts.overlay.Hud.classic(ctx)) readBattery();   // PEANUTS: Pill and Table warn about a hot battery even with its row off
         boolean fresh = (fps || gpu) && Native.fps(rate);
 
         // One short item a line, so that the block fits in the black bar right of the game's 16:9 picture on a wide phone and stays off the game's own HUD
