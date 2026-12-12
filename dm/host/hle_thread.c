@@ -772,7 +772,7 @@ static void thread_exit(thr_t *t) {
     pthread_mutex_lock(&G);
     t->exited = 1;
     main_handoff_notify(t);   // PEANUTS
-    wake_sync_waiters(t);   // Synchronization waiters on this thread re-check
+    wake_sync_waiters(t);
     pthread_setspecific(g_keythr, NULL);
     if (t->closed) thr_free(t);
     pthread_mutex_unlock(&G);
@@ -1110,13 +1110,14 @@ static int sig_obj(uint32_t h, int *bad) {    // 1 = signaled (holding G)
     default: *bad = 1; return 0;
     }
 }
-// A synchronization object became signaled (an event, or a thread that exited): wake the WaitSynchronization waiters whose handle set holds it, so they re-check (holding G).
-// It used to wake every such waiter on every signal; each then re-checked its handles and went back to sleep, a wake-up per waiting thread per signal
+// Complete the wait under G. A thread handle can close or an event can clear
+// before the woken pthread runs, so it must not look up the handle again.
 static void wake_sync_waiters(const void *obj) {
     for (thr_t *w = g_wait; w; ) { thr_t *n = w->next;
-        if (w->wkind == 4) { int hit = !w->whs;
-            for (int i = 0; i < w->whn && !hit; i++) { unsigned k = w->whs[i] - 0x1000; hit = k > 0 && k < MAX_H && g_h[k].obj == obj; }
-            if (hit) wake(w, -1); }
+        if (w->wkind == 4) for (int i = 0; i < w->whn; i++) {
+            unsigned k = w->whs[i] - 0x1000;
+            if (k > 0 && k < MAX_H && g_h[k].obj == obj) { wake(w, i); break; }
+        }
         w = n; }
 }
 
@@ -1910,6 +1911,7 @@ static int svc_thread_impl(int num, uint64_t *regs) {
             if (ns > 0 && left <= 0) { r = R_TIMEOUT; break; }
             t->whs = hs; t->whn = n; int64_t br = block(t, 4, left); t->whs = NULL; t->whn = 0;
             if (br == R_TIMEOUT) { r = R_TIMEOUT; break; }
+            if (br >= 0) { idx = (int)br; r = 0; break; }   // the signalled index; -1 rechecks cancellation
         }
         pthread_mutex_unlock(&G);
         poll_wait_end((int64_t)regs[3], r);

@@ -55,6 +55,14 @@ Guest threads, their synchronization and how the host schedules them. Each entry
 - **Fix:** the gate runs on a stack of the thread's own (`entry.S` `dm_gate`, `thread.c` `guest_gate_stack`): each thread's KGATE slot points to a static stub that loads its gate-stack top, and the register frame and the host's SVC code go there. A guest thread's gate stack is the idle rest of its own pthread stack, so it outlives the thread's exit from inside `ExitThread`; the guest main thread, whose guest code runs on its pthread's stack, gets a mapped one. Below the guest's sp only the rewriter's gate block writes, its 16-byte push of x29 / x30. The frame records the block's sp at `regs[99]`, where the thread dump, `GetThreadContext3`'s sp and `guest_caller` read the guest's stack and return address. No rewriter or game change.
 - **Found on:** [Streets of Rage 4](../../dm/games/0100EC9010258000/README.md) (MonoGame through Sickhead's BRUTE, SDK 9.3.1): after the change, six boots in six reached the frame loop (before, two in three crashed).
 
+### A thread join fails after the thread exits
+
+- **Symptom:** skipping a movie sometimes aborts in `WaitForExitThread` with `0xe401` (invalid handle). An event signalled and then reset can also leave a waiter asleep.
+- **Cause:** `WaitSynchronization` woke the waiting pthread, which walked its handles again. Another thread could close the thread handle or reset the event before that walk.
+- **Fix:** complete the wait with the matching index while the signal still holds the scheduler lock. The waiter returns that index even if the handle has since closed. Cancellation still wakes it to check the cancellation flag.
+- **Check:** the `peanuts-sync` test signals and resets the second object in a wait while holding the same lock. The waiter must return index 1. On Android, start a new file and skip the opening movie with Plus.
+- **Found on:** Pikmin 2 1.1.0, main `9a257fab83444214ed6a9197000662a6`.
+
 ### Same-core wake handoffs
 
 - **Symptom:** crashes around movie changes in the game's own player threads, about one run in two: `SignalEvent` → `MultiWaitImpl::NotifyAndWakeupThread` on a null MultiWait at address 0x20; `WaitAny` walking freed holders; a worker reading a freed object at `main+0x225338`. The other way round, a handoff that waits too widely: a black screen at boot that never loads a texture (`packaged textures: first uploads 0`), or a load that never ends behind an animated loading screen, with the thread dump's `same-core handoffs N, total T ms` larger than the run itself.
