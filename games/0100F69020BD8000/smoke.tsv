@@ -1,0 +1,8 @@
+# Empty save. Wait for the title, select Polish text and voices, and start slot 1.
+# Move the paw to the cat in the first bedroom and confirm.
+android_save	new
+android_keys	f3420:A~.22,f3530:Down~.15,f3570:A~.17,f3640:R~.14,f3680:Left~.12*6/23,f3850:Down~.15,f3880:Left~.12,f3920:X~.15,f3970:Right~.12,f4010:A~.15,f4100:B~.15,f4170:Up~.14,f4220:A~.15,f4300:A~.15,f6370:A~1.5,f6490:X~1.5,f6930:L-1/0.75~.28,f6970:LDown~.125,f7000:A~.18
+android_secs	142
+android_reach	7000@140
+android_window	110	21
+android_shots	65,104,121,136
