@@ -1,0 +1,8 @@
+# Default 30 fps. From the title, start a new game and hold A to skip the intro.
+# Walk Ryder up the canyon towards the first objective.
+android_save	new
+android_keys	f1220:A~.22,f1320:A~.22,f1550:A~2.5,f1720:A~2.5,f1920:A~2.5,f2120:A~2.5,f2330:A~2.5,f2480:A~1.3,f2670:A~3.5,f3100:LUp~10
+android_secs	144
+android_reach	3400@140
+android_window	105	28
+android_shots	65,94,110,129
