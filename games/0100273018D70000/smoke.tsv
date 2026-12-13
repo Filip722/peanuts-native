@@ -1,0 +1,8 @@
+# Default 30 fps. Select New Game and slot one. Advance the dialogue.
+# Walk Chase towards the bridge and jump at the first roadblock.
+android_save	new
+android_keys	f1120:A~.2,f1440:A~.2,f1620:A~.2,f1930:A~.15*5/35,f2450:A~.15*8/40,f3150:A~.14*14/35,f4020:LUp~10,f4400:A~.15*5/28,f4600:LUp+B~1
+android_secs	178
+android_reach	4600@175
+android_window	134	26
+android_shots	65,108,144,164
