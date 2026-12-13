@@ -1,0 +1,8 @@
+# Default 30 fps. Start a new game and hold B to skip the opening.
+# Walk from the pineapple towards Patrick's house.
+android_save	new
+android_keys	f1100:A~.2,f1440:A~.2,f2050:B~2,f2380:LUp~3
+android_secs	108
+android_reach	2380@102
+android_window	78	16
+android_shots	44,60,78,94

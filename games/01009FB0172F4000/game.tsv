@@ -1,0 +1,28 @@
+# Android profile for SpongeBob SquarePants: The Cosmic Shake 1.0.7.
+# Unreal Engine 4, Nintendo SDK 14.3.0, NVN.
+
+title_id	01009FB0172F4000
+program_id	01009FB0172F4000
+name	SpongeBob SquarePants: The Cosmic Shake
+build	v458752	1.0.7	main=f712547c68c66a0a32b25e597c63886a	subsdk0=c781dd63daf0ddcdb9975da50a198f93	sdk=2aef2cffb104ee7c9e212fd2f4c731e9
+package	v458752
+baseline	3
+shader_versions	v458752
+modules	main subsdk0 sdk
+romfs_marker	CosmicShake/Content/Paks/CosmicShake-Switch.pak
+
+# Thor: main+0x128042c requested 62 GiB at alias +0.06 GiB in a 64 GiB span.
+mem_reserve	0x1028000000
+mem_alias	0x1000000000
+# The NPDM declares 80 MiB of system resource memory and a 39-bit address space.
+sys_resource	0x5000000
+address_space	39
+
+shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
+shader_note	SpongeBob SquarePants: The Cosmic Shake 1.0.7 Unreal NVN shaders
+
+# See README.md: skipped draws left black silhouettes during the cold intro.
+recommend	any	pso_async=off
+# The game sets rhi.SyncInterval to 2. At 60 both Unreal threads use 1.
+fps_target	30
+fps_modes	30,60
