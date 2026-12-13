@@ -3,7 +3,7 @@
 ## Status
 
 Switch 1 update 1.0.6 and both bundled add-ons prepare and play on Android
-with the targeted add-on shader discovery fix in [#2488](https://github.com/igawa6/peanuts-native/pull/2488).
+using the earlier #2488 test build. The merged discovery in [#3063](https://github.com/igawa6/peanuts-native/pull/3063) produced the same 18,560 keys on the desktop with the DLC paths indexed by number.
 Employees of the Month and Movers in Paradise were both mounted in the
 long run and displayed their unlock notices from a new save on the
 refreshed test build.
@@ -38,7 +38,6 @@ until this is explained and retested.
 
 ## Open
 
-The game profile depends on the Android Prepare change in #2488. The native
-proof uses one controller and Assist Mode. Stock Qualcomm, multiplayer,
+The native proof uses one controller and Assist Mode. Stock Qualcomm, multiplayer,
 and later island stages were not tested. The long session used the earlier
 runtime base, and the refreshed smoke used the original default-gate epoch.
