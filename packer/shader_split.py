@@ -1506,79 +1506,6 @@ def runtime_nros(romfs, mainnso):
         if h in want: got.setdefault(h, body)
     return [(f'nro{i}.nro', got[h]) for i, h in enumerate(sorted(got))]   # named as nro_collect.py names them (nro<i>, hash order): the map's source column is the desktop split's
 
-CASC = 'CASC'   # job tag of a range of one CASC archive's files (casc_jobs)
-def casc_jobs(files, parts=64):
-    """Blizzard's CASC as Diablo II: Resurrected ships it (casc.py: archives <chunk>-<archive>.data listed by text manifests, 8.4 GB in 1.0.34): the current build's files, by archive, in
-    ranges of about equal stored length. → ([(archive path, rel, (CASC, ((file ID, archive, offset, stored, decoded, encoding), …))), …], the archives taken: they hold nothing a loose scan reads)"""
-    import casc
-    jobs, taken = [], set()
-    for d in sorted({os.path.dirname(p) for p, _ in files if os.path.basename(p) == 'build_key.txt'}):
-        if not casc.is_casc(d): continue
-        rel_of = {p: r for p, r in files if os.path.dirname(p) == d}
-        try: es = casc.files(d)
-        except casc.Error as e: print(f'[RED] {d}: {e}; its archives are scanned as loose files', flush=True); continue
-        by = collections.defaultdict(list)
-        for e in es: by[os.path.join(d, e[1])].append(e)
-        if lost := [a for a in by if a not in rel_of]: red(f'{d}: the manifest names archive {os.path.basename(lost[0])}, which the RomFS lacks')
-        step = sum(e[3] for e in es) / parts
-        for a in sorted(by):
-            cur, size = [], 0
-            for e in sorted(by[a], key=lambda e: e[2]):
-                cur.append(e); size += e[3]
-                if size >= step: jobs.append((a, rel_of[a], (CASC, tuple(cur)))); cur, size = [], 0
-            if cur: jobs.append((a, rel_of[a], (CASC, tuple(cur))))
-        taken |= {p for p in rel_of if p.endswith('.data')}
-    return jobs, taken
-
-def casc_shaders(path, rel, ents, out):
-    """A range of one CASC archive's files (casc_jobs), each decoded and scanned like a loose file (Diablo II: Resurrected's shaders are SHAD containers, shad_shaders). Labels: /<folder>/<file ID>"""
-    import casc
-    with open(path, 'rb') as f:
-        for e in ents:
-            label = f'/{rel}/{e[0]}'
-            try: d = casc.read(f, e)
-            except (casc.Error, zlib.error) as x: print(f'[RED] {label}: {x}; not scanned', flush=True); continue
-            scan_blob(d, label, out)
-
-SHAD = b'SHADSHAD'
-SHAD_CHUNK = struct.Struct('<4s4sIIIII')   # tag, second tag, count, -1 or 0, header length, data start, length (the whole chunk's, header included)
-def shad_shaders(d, label):
-    """Diablo II: Resurrected's shader containers (data/hd/shaders/*.bin in its CASC, one stage each: 'vs_', 'ps_', 'cs_', 'hs_', 'ds_'). A tree of chunks (SHAD_CHUNK): SHAD holds TXT[ (the
-    permutation option names), SYM[ (their symbols) and SHMD (tag SHMD, second word 0x2f); SHMD holds PRM[, a table of count u32 offsets from its data start, each to one BTCD chunk; a BTCD's
-    data (from its header length, 0x24) is the record raw_shaders also finds in main: {u32 5, control length, code length + 0xc, code length, u32 4}, the code area, the control section.
-    1.0.34: 162 files, 10,847 BTCD, 6,923 distinct shaders; every record's lengths add up to its chunk and control +0x704 is its code length. A chunk that does not fit its parent stops the file"""
-    out = []
-    def walk(at, end, depth):
-        while at < end:
-            if at + SHAD_CHUNK.size > end: red(f'{label}: chunk header at {at:#x} runs past {end:#x}')
-            tag, _, cnt, _, hl, ds, size = SHAD_CHUNK.unpack_from(d, at)
-            if not SHAD_CHUNK.size <= hl <= ds <= size or at + size > end: red(f'{label}: chunk {tag!r} at {at:#x} (header {hl:#x}, data {ds:#x}, length {size:#x}) does not fit {end:#x}')
-            if tag == b'BTCD':
-                sh = shad_record(d, at + hl, at + size)
-                if sh is None: red(f'{label}: BTCD at {at:#x} does not hold a record of its length')
-                (ctl, code), where = sh, f'{label}#SHAD@{at:#x}'
-                st = glslc_stage(ctl, code)
-                why = check(where, st, ctl, code) if st else 'no stage in the code area header'
-                if why: red(f'{where}: {why}')
-                out.append((where, st, ctl, code))
-            elif tag == b'PRM[':
-                if hl + 4 * cnt > ds: red(f'{label}: PRM[ at {at:#x}: {cnt} offsets do not fit before its data at {ds:#x}')
-                for o in struct.unpack_from(f'<{cnt}I', d, at + hl): walk(at + ds + o, at + size, depth + 1)
-            elif tag in (b'SHAD', b'SHMD'): walk(at + ds, at + size, depth + 1)
-            at += size
-            if tag == b'BTCD' and depth: return   # a PRM[ offset names one chunk
-    walk(0, len(d), 0)
-    return out
-
-def shad_record(d, at, end):
-    """Diablo II: Resurrected's shader record at d[at:end]: {u32 5, control length, code length + 0xc, code length, u32 4}, the code area, the control section → (control, code), or None
-    when its words or lengths are not that (a BTCD's data, and the 10 records in main)"""
-    if at < 0 or at + 0x14 > end or end > len(d): return None
-    w = struct.unpack_from('<5I', d, at)
-    if w[0] != 5 or w[4] != 4 or w[2] != w[3] + 0xc or at + 0x14 + w[3] + w[1] != end: return None
-    return d[at + 0x14 + w[3]:end], d[at + 0x14:at + 0x14 + w[3]]
-
-
 CRA = b'CRA.'
 def cra_jobs(files, parts=64, nros=()):
     """Every file of Camelot's archive in ranges of about equal length (Mario Tennis Fever: the whole game in rom:/42, 8,671 files, 7.6 GB; cra.py). Its index is in the NRO the game decodes at run time,
@@ -2869,7 +2796,7 @@ def raw_shaders(d, label, known=()):
             # A record can store a padded control section. The inner header's
             # length is the bytes the shader reader uses, not the record span.
             stored_ctl = struct.unpack_from('<I', d, record + 4)[0]
-            shad = shad_record(d, record, c + stored_ctl) if stored_ctl >= nctl else None
+            shad = shader_readers.ssr_casc.shad_record(d, record, c + stored_ctl) if stored_ctl >= nctl else None
             if shad and len(shad[1]) == n: code_of[c] = c - n
         ctl, why = d[c:c + nctl], 'no code area: no data record points at one, and the code builds the address of none right after or right before it'
         near = lambda k: min(abs(a - b) for a in built[k] for b in built[c])   # how close the code builds this code area's address to the control section's
@@ -4079,7 +4006,7 @@ def scan_blob(d, label, out, depth=0, left=None):
     if d[:4] == b'NDVE': out.extend(ndve_shaders(d, label)); return
     if shaders := sead_prim_shaders(d, label): out.extend(shaders); return
     if d[:len(TFXO)] == TFXO: out.extend(tfxo_shaders(d, label)); return
-    if d[:8] == SHAD: out.extend(shad_shaders(d, label)); return
+    if d[:8] == shader_readers.ssr_casc.SHAD: out.extend(shader_readers.ssr_casc.shad_shaders(_SS, d, label)); return
     if d[:4] == b'MSHD': out.extend(mshd_shaders(d, label)); return
     if d[:4] == PGDAT and len(d) >= 0x1c and (mem := pgdat_members(d, label)) is not None:   # PlatinumGames
         for nm, m in mem: scan_blob(m, f'{label}/{nm}', out, depth + 1, left)
@@ -5712,7 +5639,7 @@ def scan_jobs(files, want=None, mains=(), nros=(), ue_archived=False):   # PEANU
     vc_jobs, vc2ks = shader_readers.ssr_vc2k.jobs(_SS, files, want)   # Visual Concepts 2K's archives (NBA 2K26: the 0A index over the .iff ZIPs and streams)
     by_head = [f for f in (files if want is None else [f for f in files if f[1] in want]) if f[0] not in vc2ks]   # the archives 0A names are vc_jobs' only
     # PEANUTS: Plan parallel jobs for selected Diablo III packages.
-    ca_jobs, cascs = casc_jobs(files)   # CASC archives use a separate manifest, even in a targeted scan
+    ca_jobs, cascs = shader_readers.ssr_casc.jobs(_SS, files)   # CASC archives use a separate manifest, even in a targeted scan
     d3_jobs, d3s = d3cpk_jobs(by_head)
     cr_jobs, cras = cra_jobs(by_head, nros=nros)
     zp_jobs, zips = zip_jobs(by_head)
