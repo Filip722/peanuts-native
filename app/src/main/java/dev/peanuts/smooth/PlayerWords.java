@@ -39,7 +39,7 @@ public final class PlayerWords {
     private static final Pattern HZ = Pattern.compile("^on, the display runs at (\\d+) Hz");
 
     public static String frameGenMode(int target, int multiplier) {
-        return target > 0 ? "Target " + target + " fps" : multiplier + "x";
+        return target > 0 ? "Target " + target + " fps" : multiplier + "\u00D7";
     }
 
     /**
