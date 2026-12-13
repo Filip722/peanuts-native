@@ -72,7 +72,7 @@ class Casc(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t, contextlib.redirect_stdout(io.StringIO()) as log:
             d = Path(t) / 'data'; d.mkdir(); storage(d, files, **kw)
             listed = [(str(p), 'data/' + p.name) for p in sorted(d.iterdir())]
-            jobs, taken = ss.casc_jobs(listed)
+            jobs, taken = ss.shader_readers.ssr_casc.jobs(ss, listed)
             keys = {}
             for job in jobs:
                 rel, found, pairs, extra = ss.scan_file(job)
