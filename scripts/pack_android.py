@@ -1477,7 +1477,22 @@ def main():
     ap.add_argument('--mod-nro', action='append', default=[], metavar='PATH',
                      help="an NRO a mod's code loads at run time (a Cobalt or Skyline plugin): rewritten and listed in nro.tsv like the game's own; repeatable")
     # PEANUTS end
+    ap.add_argument('--experimental-arm32', action='store_true',
+                    help='prepare an isolated ARM32 code cache only (requires --out, no launch manifest)')
     a = ap.parse_args()
+    if a.experimental_arm32:
+        try:
+            import pack_arm32
+        except ModuleNotFoundError as e:
+            if e.name != 'pack_arm32':
+                raise
+            sys.exit('[RED] experimental ARM32 packer is not included in this build')
+        try:
+            status, path = pack_arm32.pack(a, REPO)
+        except (pack_arm32.Error, pack_dump.Error, pack_dump.nup.Error, OSError, struct.error) as e:
+            sys.exit(f'[RED] {e}')
+        print(f'ARM32 code cache {status}: {path} (experimental, no launch manifest)')
+        return
     if WINDOWS:
         for s in (sys.stdout, sys.stderr): s.reconfigure(encoding='utf-8', errors='backslashreplace')   # as the tools' output (child_env): one encoding for the reader   # pyright: ignore[reportAttributeAccessIssue]  # PEANUTS: standard streams use TextIOWrapper.reconfigure.
         if not a.in_process: _job = windows_job()   # noqa: F841  (held until the process ends)
@@ -1522,6 +1537,8 @@ def main():
         out = (a.out or folder.parent / f'{app:016X}-work' / 'android-pack').resolve()
         try: out.relative_to(REPO); raise Error(f'{out} is inside the repository: packs never go there')
         except ValueError: pass
+        if (out / 'arm32.pack').exists():
+            raise Error('separate the ARM32 code cache from the ARM64 pack')
         out.mkdir(parents=True, exist_ok=True)
         # PEANUTS begin: code mods (DESIGN-MODS.md) - a modded variant build's module overrides, applied before the usual missing/ZBIC checks so they see
         # the mod's own files, not the stock dump's. Stock call sites (no --modules/--mod-exefs/--mod-patches) are unaffected: mod_exefs/mod_patches_by_name

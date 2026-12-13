@@ -1,0 +1,37 @@
+#!/bin/sh
+# Opt-in host test. Executes only the original fixture pinned into this test.
+set -eu
+vendor=$(cd "${1:?supply pinned nxnative root}" && pwd)
+src=$(cd "$(dirname "$0")/.." && pwd)
+imp="$src/../../peanuts/import"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+export PYTHONDONTWRITEBYTECODE=1
+PN_A32_PACK_LIB=$(python3 "$src/build_packer.py" "$vendor" "$tmp")
+export PN_A32_PACK_LIB
+python3 "$src/prepare_encoder.py" "$vendor" "$tmp"
+python3 "$src/tests/runtime_fixture.py"
+build() {
+    cc=$1
+    shift
+    "$cc" -std=c11 -Wall -Wextra -Werror -pedantic -I. -I"$src" "$src/runtime.c" "$src/loader.c" \
+        "$src/nso.c" "$imp/nx_lz4.c" "$imp/nx_crypto.c" "$src/tests/runtime.c" "$@"
+}
+if [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ]; then
+    build "${CC:-cc}" -D_DARWIN_C_SOURCE -O2 arm32_entry.S -o runtime
+    ./runtime
+    build "${CC:-cc}" -D_DARWIN_C_SOURCE -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+        -fno-omit-frame-pointer arm32_entry.S -o sanitized
+    ./sanitized
+fi
+case $(uname -s) in
+    Darwin) host=darwin-x86_64 ;;
+    Linux) host=linux-x86_64 ;;
+    *) exit 1 ;;
+esac
+bin="${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/$host/bin"
+python3 "$src/../../../android/host/macho_asm_to_elf.py" arm32_entry.S entry_elf.S
+build "$bin/aarch64-linux-android33-clang" -D_GNU_SOURCE -O2 "$src/entry_android.S" \
+    -fPIE -pie -Wl,-z,max-page-size=16384 -o runtime-android
+echo "PASS Android arm64-v8a runtime test cross-build"

@@ -1,0 +1,222 @@
+# Experimental ARM32 loader
+
+This standalone linker processes trusted ARM ELF32 shared objects and NSO0 v0
+modules as data. Run the opt-in test from the repository root with an Android NDK
+available through `ANDROID_NDK_HOME` and a host C compiler with ASan and UBSan.
+
+```sh
+sh dm/host/arm32/tests/run.sh
+```
+
+The script builds three ARMv7 ELF fixtures and tests two synthetic NSOs with
+raw and compressed segments. It runs the host tests twice (optimized and sanitized) and cross-compiles a test
+executable for Android ARM64. It removes the temporary directory on exit.
+It never installs or launches anything on a device.
+
+## NSO input
+
+Use `a32_load_nso` with a complete set of NSO buffers and the process NPDM.
+The loader checks the META instruction and address flags. The caller must
+verify which title and build the modules belong to. Each module needs text
+at zero, page-aligned read-only and data segments in order, MOD0 in text,
+a terminated dynamic table in initialized data and matching dynstr and
+dynsym descriptions in rodata. The importer supplies the LZ4 decoder and
+SHA-256 checks for segments marked with a hash. No program code executes.
+
+The returned image includes zero-filled padding up to 16 KiB alignment.
+The NSO BSS size determines the writable extent. The MOD0 BSS interval must
+fit inside it. A zero-sized untyped label can name the byte just beyond BSS,
+but a relocation cannot write there. The ELF entry point is still `a32_load`.
+
+## Contract
+
+- Supply the complete module list in resolution order, with disjoint guest
+  addresses. No file search or dependency loading takes place. The test limits
+  are 64 modules, 16 load segments per module and 256 MiB of combined images.
+- The linker copies file-backed load segments, zero-fills BSS, validates the
+  dynamic tables and resolves symbols through SysV hashes. Metadata used during
+  relocation must remain read-only. Only writable guest data can be patched.
+- The first visible provider wins. Local and protected definitions bind within
+  their defining module. Explicit guest imports handle remaining references.
+  An unresolved weak symbol gets zero before any addend. A required unresolved
+  symbol discards the entire set. The only test import is a mock guest address.
+- The supported REL forms are ARM RELATIVE, ABS32, GLOB_DAT and JUMP_SLOT.
+  Guest words are little-endian. The fixtures use zero addends for GOT and PLT
+  binding. Image bytes returned by the API are borrowed until `a32_free`.
+- The translation index validator checks the version, lengths, alignment and
+  range of offsets. It cannot authenticate translated code or identify a build.
+
+## Optional ARM64 translation
+
+Pass the source root of [nxnative at 3886f9fb](https://github.com/seedds/nxnative/tree/3886f9fb13ee4eefca904d7d52aa7b17dc6380bf)
+as the only argument. The normal tests above require no external translator.
+Use Python 3 and Clang for this additional test.
+
+```sh
+sh dm/host/arm32/tests/run.sh "$NXNATIVE_ROOT"
+```
+
+The runner uses `prepare_encoder.py` to check Git blob IDs for
+`dm/tools/arm32_xlate.c`, `dm/host/arm32.h`, `dm/host/arm32_entry.S` and the MIT
+license. An extracted source subset with `LICENSE-nxnative` works too. It
+copies the ABI header and entry assembly into the temporary directory and
+extracts the instruction encoder into `a32_encoder.inc`. It replaces a signed
+left shift of a negative branch displacement with multiplication by four.
+The upstream command-line parser, image decoder and file writer are omitted.
+See [the license](LICENSE-nxnative) for attribution.
+
+For an embedding test, run `python3 prepare_encoder.py "$NXNATIVE_ROOT" "$build"`
+from this directory, then add `translate.c` and the private include path
+`-I"$build"` to the loader test target. The loader keeps ownership of guest
+images. Call `a32_translate` on a fully linked set with a combined output limit
+in bytes. Free its independent result with `a32_translation_free`. Only one
+aligned executable segment per module is supported. The translator requires
+64 KiB module alignment in the ABI's module window. It caps code at 128 MiB
+per module and rejects out-of-range branch displacements. Temporary branch
+fixups and allocation capacity are additional to the output limit.
+
+The v1 index records one ARM64 byte offset per four-byte guest word. Earlier
+ELF virtual addresses are filled with ARM NOPs so the offsets remain relative
+to the module base. NSO text begins at zero. The output includes fallback
+trampolines for words the encoder cannot translate directly. Counts include
+embedded constants and padding. They cannot predict how often a running game
+would enter fallback. This target does not implement a fallback interpreter.
+
+The test runner statically links the synthetic ARM64 results with a 16 KiB
+metadata page before each module. On Apple silicon it checks the linked bytes
+against a fresh translation before executing eight cases with mock services.
+Android checks cover linking and the dispatch branch in the executable and
+shared library. They do not run on a device.
+
+## Experimental Android code cache
+
+The host tool and the Android packer share the same in-process loader and
+encoder. Choose an absolute work directory outside this repository and the
+dump. Use the pinned source above. On macOS run the following commands from
+the repository root. On Linux use the .so suffix for the host library.
+
+```sh
+python3 dm/host/arm32/build_packer.py "$NXNATIVE_ROOT" "$WORK/host"
+export PN_A32_PACK_LIB="$WORK/host/libpna32pack.dylib"
+python3 dm/tools/tests/test_pack_arm32.py
+python3 scripts/pack_android.py "$DUMP" --experimental-arm32 --in-process --code-only --out "$WORK/code"
+python3 scripts/pack_android.py "$DUMP" --experimental-arm32 --in-process --keep-code --out "$WORK/code"
+```
+
+Use a dedicated output directory and trusted local inputs only. The packer
+selects the newest update by default. Pass `--version 0` for the base or the
+decimal update number for a specific build. It checks the process flags and
+program ID, then links main, any subsdk0 through subsdk9 in numeric order,
+and sdk. Only unmodified program 0 is supported. A cache miss rebuilds the
+whole set in a temporary directory. Verification must succeed before an atomic
+rename replaces the old file. With `--keep-code` a miss or damaged cache
+stops the operation and leaves the file alone.
+
+To include the native library, Python module and license in an experimental
+Android build, first prepare the usual native on-device stage and then run
+
+```sh
+python3 dm/host/arm32/build_packer.py "$NXNATIVE_ROOT" "$NX_PACK_STAGE/lib" --ndk "$ANDROID_NDK_HOME"
+```
+
+Add `-PnxArm32Pack=true` to the normal Gradle invocation with the native pack
+engine. The phone loads the packaged arm64-v8a library by name. The switch
+defaults to off. No launcher action selects this path yet.
+
+### arm32.pack v1
+
+All integers are little-endian. The format constants are in
+`scripts/pack_arm32.py`. Bump the format for layout changes and the runtime
+ABI when the host contract changes.
+
+- The 68-byte header identifies the format, runtime ABI, module count,
+  update, title, NPDM length and native source revision. The next 32 bytes
+  are SHA-256 of the header, the NPDM digest and each module's descriptor
+  (last three fields zero) followed by its raw NSO digest, in load order.
+- The complete NPDM precedes the modules. Each module has a 60-byte descriptor
+  containing name, build ID prefix, NSO length, guest base, image size, text
+  size, translated size, lowered count and fallback count. The raw NSO and
+  v1 index follow, then zero padding to a 16 KiB file offset and ARM64 code.
+- The final 32 bytes are SHA-256 of all preceding bytes. Reuse checks the
+  source bytes, bounds, index, padding, checksum and exact file length. The
+  checksum detects damage. It provides no authentication. Keep the cache
+  private because it contains game code. Never commit or distribute it.
+
+The cache contains no RomFS, shaders or launch manifest. The launcher
+rejects it, including when mixed with an ARM64 pack. Guest thread scheduling, real
+services and game profiles remain separate work.
+
+## Experimental generic host
+
+The Android generic host exposes the four functions in `runtime.h` only
+when built with a pinned source root. The normal host and per-title builds
+omit the runtime. Use a separate build directory for the experiment.
+
+```sh
+cmake -S android/host -B "$WORK/arm32-host" -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=33 \
+    -DNX_GENERIC_HOST=ON -DNX_ARM32_SOURCE="$NXNATIVE_ROOT"
+cmake --build "$WORK/arm32-host" --target nxhost
+sh dm/host/arm32/tests/runtime.sh "$NXNATIVE_ROOT"
+```
+
+The test builds a private synthetic pack and embeds its identity in the test
+executable. On Apple silicon it runs optimized and sanitizer builds, then
+cross-compiles the Android test. No device is involved. The fixture covers a
+call into a second 64 KiB dispatch slot, SVC and HLE callbacks, TLS, stack,
+relocations, writes, invalid targets, malformed packages and cleanup.
+
+### Trust and ownership
+
+Only use trusted local inputs. Translated instructions execute with the host
+process's privileges. For `nxhost_arm32_open`, supply the expected title,
+update, packer revision and SHA-256 of the **entire** package including its
+trailer. Record the digest at trusted creation or after independent validation.
+Reading a digest from a potentially modified file at launch defeats this check.
+There is no launcher integration or trusted digest store yet.
+
+The host snapshots a regular file up to 384 MiB, checks its identity, verifies
+the v1 layout and key, and relinks the original NSOs. Each instance reserves
+a separate 4 GiB window. The module views returned by `nxhost_arm32_module`
+expire on close. Use one owner per instance and close it outside callbacks.
+
+- `NX_A32_INSPECT` maps images, indexes and translations read-only. Calls
+  are disabled. This mode also works when a host page spans rodata and data.
+- `NX_A32_EXECUTE` enables writes for guest data, a guarded 1 MiB stack and
+  one TLS block. It refuses layouts that would make read-only segments
+  writable. Only the translated instructions receive execute permission,
+  after the private copy has been sealed against writes.
+- `nxhost_arm32_call` takes an aligned guest text address and four argument
+  words. It returns r0 after the guest returns to the sentinel. SVC and HLE
+  are synchronous callbacks. Unsupported services, fallback instructions,
+  counter reads and bad indirect targets stop the call and require a fresh
+  instance. The runtime has no general guest fault recovery or time limit.
+  Run only the synthetic test programs until the service bridge is ready.
+
+## AYN Thor device check
+
+Probe 05 links a small JNI test against the optional generic Android
+`libnxhost.so` above. Its assets are synthetic NSOs prepared by the packer.
+The test embeds their expected hashes. It does not read games or PN app data.
+The package is `dev.pnprobe.a32` version 1.3. Installing updates the earlier
+probe if signed with the same local test key. Use a disposable Android test
+keystore with the standard debug password. Never use a release signing key.
+
+Set `ANDROID_HOME`, `ANDROID_NDK_HOME` and `PROBE_KEYSTORE` to absolute paths.
+Use an unstripped host build so the script can check the dispatch branch.
+The build uses Android platform 36, Build Tools 36.0.0 and the JDK.
+
+```sh
+thor=dm/host/arm32/tests/thor
+sh "$thor/build.sh" "$NXNATIVE_ROOT" "$WORK/arm32-host/libnxhost.so" "$WORK/probe"
+ADB="$ANDROID_HOME/platform-tools/adb" sh "$thor/run.sh" "$WORK/probe/Probe05.apk"
+```
+
+The second command installs the probe and cold-starts it three times. It
+checks the current process's log and matches the native page size against
+the device. Set `ANDROID_SERIAL` when several devices are connected. The
+deliberate unsupported instruction must stop its call. The final instance
+must have clean data and reject an SVC without a handler. The eight normal
+calls use mock services. This test does not exercise the game launcher,
+Horizon services, graphics or gameplay.

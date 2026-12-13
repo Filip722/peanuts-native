@@ -1,0 +1,72 @@
+"""Pack two original, executable NSOs using the real Android code path."""
+import hashlib
+from pathlib import Path
+import struct
+import sys
+
+root = Path(__file__).resolve().parents[4]
+sys.path[:0] = [str(root / 'dm/tools/tests'), str(root / 'scripts')]
+from test_pack_arm32 import module
+import pack_arm32
+import pack_android
+
+
+def executable(provider):
+    # Expand the pack test's MOD0 example. Entry points cross a 64 KiB
+    # dispatch boundary. Each writable segment starts on a 16 KiB boundary.
+    f = module(provider)
+    text = f[258:298] + bytearray(0x10040 - 40)
+    ro, data = f[298:394], f[394:]
+    r, d = 0x14000, 0x18000
+    struct.pack_into('<III', text, 12, d, d + 88, d + 120)
+    struct.pack_into('<I', ro, 36, d if provider else 0)
+    struct.pack_into('<IIII', ro, 56, d, 0x102, d + 124, 23)
+    struct.pack_into('<18I', data, 8, 4, r, 5, r+48, 6, r+16, 10, 6, 11, 16, 17, r+56, 18, 16, 19, 8, 0, 0)
+    # push {r4,lr}, svc #0x42, blx r2 (HLE), pop {r4,pc}
+    if provider:
+        struct.pack_into('<4I', text, 0x10000, 0xe92d4010, 0xef000042, 0xe12fff32, 0xe8bd8010)
+    else:
+        # push {r4,lr}, blx r1 (sdk), add r0,r0,#1, str r0,[r3,#4], pop {r4,pc}
+        struct.pack_into('<5I', text, 0x40, 0xe92d4010, 0xe12fff31, 0xe2800001, 0xe5830004, 0xe8bd8010)
+        struct.pack_into('<I', text, 0x60, 0xe7f000f0)  # UDF
+        # mrc p15,0,r1,c13,c0,3 (TPIDRURO), str r0,[r1], ldr r0,[r1], bx lr
+        struct.pack_into('<4I', text, 0x70, 0xee1d1f70, 0xe5810000, 0xe5910000, 0xe12fff1e)
+    header = f[:256]
+    struct.pack_into('<I', header, 12, 0)
+    struct.pack_into('<12I', header, 16, 256, 0, len(text), 0, 256+len(text), r, 96, 0,
+                     352+len(text), d, 96, 32)
+    struct.pack_into('<I', header, 96, len(text))
+    return header + text + ro + data
+
+
+dump = Path.cwd() / 'dump'
+exe = dump / 'base/exefs'
+exe.mkdir(parents=True)
+(dump / 'base/romfs').mkdir()
+meta = bytearray(161)  # force unaligned serialized indexes
+meta[:4] = b'META'
+meta[12] = 4
+struct.pack_into('<II', meta, 112, 128, 32)
+meta[128:132] = b'ACI0'
+struct.pack_into('<Q', meta, 144, 0x0100000000010000)
+(exe / 'main.npdm').write_bytes(meta)
+for i, name in enumerate(('main', 'sdk')):
+    (exe / name).write_bytes(executable(i))
+
+
+def pack(folder, pin):
+    sys.argv = ['pack_android.py', str(dump), '--experimental-arm32', '--code-only', '--in-process', '--out', folder]
+    pack_android.main()
+    _, revision = pack_arm32.native()
+    digest = hashlib.sha256((Path(folder) / 'arm32.pack').read_bytes()).digest()
+    return ('static const NxArm32Pin ' + pin + ' = {0x0100000000010000ull, 0, {' +
+            ','.join(map(str, revision)) + '}, {' + ','.join(map(str, digest)) + '}};\n')
+
+
+pins = pack('code', 'trusted')
+# The small fixture places rodata and data on distinct 4 KiB pages within
+# one 16 KiB page. It may always be inspected. Never run its data as code.
+for i, name in enumerate(('main', 'sdk')):
+    (exe / name).write_bytes(module(i))
+pins += pack('compact', 'compact')
+Path('fixture.h').write_text(pins)

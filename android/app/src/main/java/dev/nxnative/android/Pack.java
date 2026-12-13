@@ -346,6 +346,9 @@ final class Pack {
 
     static Pack read(File dir) throws IOException {
         File f = new File(dir, "pack.tsv");
+        if (new File(dir, "arm32.pack").isFile())
+            throw new IOException(f.exists() ? "mixed ARM32 and ARM64 packs" :
+                    "experimental ARM32 code cache only, launch support is unavailable");
         if (!f.isFile()) throw new IOException(dir + " has no pack.tsv");
         Map<String, List<String>> rows = new LinkedHashMap<>();
         for (String line : Files.readAllLines(f.toPath(), StandardCharsets.UTF_8)) {

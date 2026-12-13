@@ -71,6 +71,19 @@ class Launcher(unittest.TestCase):
         self.assertEqual(out[0], 'title 0100000000010000')
         return out[1:]
 
+    def test_arm32_cache_cannot_launch(self):
+        d = self.tmp / 'pack'
+        d.mkdir(exist_ok=True)
+        cache = d / 'arm32.pack'
+        cache.write_bytes(b'PNA32PK\0')
+        self.addCleanup(cache.unlink)
+        self.assertEqual(self.read(OLD), ['refused mixed ARM32 and ARM64 packs'])
+        (d / 'pack.tsv').unlink()
+        r = subprocess.run(['java', '-cp', str(self.tmp / 'classes'),
+                            'dev.nxnative.android.PackContractJvmTest', str(d)],
+                           capture_output=True, text=True, check=True)
+        self.assertIn('refused experimental ARM32 code cache only', r.stdout)
+
     def test_other_format_refused(self):   # the format check itself is unchanged
         self.assertTrue(self.read(OLD.replace('format\t1', 'format\t2'))[0].startswith('refused pack format 2'))
 
