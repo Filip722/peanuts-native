@@ -286,6 +286,8 @@ OPTION_LEDGER = [   # (title ID, row, entry)
      'why': _PSO_ASYNC + ': the opening scene lit green; the player may still turn them on for fewer first-run stalls'}),
     ('01007C600EB42000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame',
      'why': _PSO_ASYNC + ': a scene lit green; the player may still turn them on'}),
+    ('01009FB0172F4000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame',
+     'why': 'On a cold start, skipped draws left black silhouettes on the title screen and in the opening movie. Building pipelines on demand restored the colours but added first-run stalls'}),
     ('0100CC80140F8000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame',
      'why': _PSO_ASYNC + ': the opening map drawn white; the player may still turn them on'}),
     ('01003DC0144B6000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame',
