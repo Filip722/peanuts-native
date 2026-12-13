@@ -305,6 +305,13 @@ To enroll a cut for any game's own module:
 - **Fix:** such a module (`TWO` in `patch_nso.py`: the text alone ends past the reach) gets two patch areas. The front one, 16 MB before the base, takes the sites below `SPLIT` (128 MB less the front area and 1 MB of margin for a stub's exits past its site); the back one, right after bss, the key page and the frame step page (`BACK_OFF`, 64 KB aligned), takes the others. A site's stubs and their branches back stay in its own area (`use_area`); when the front sites need more room, the rewriter runs again with exactly that size, and `B()` checks every branch. The file is the image, the front area padded to 16 KB, then the back area; `fixups.tsv` adds `BACK_OFF` and `BACK_LEN`, and `IMAGE_SIZE` covers the back area. The Mac loader copies it to `BACK_OFF` and seals it read-only and executable, the iOS embedding gives it a fourth section (`gen_embed.py`: `__TEXT,__dm<name>x2`) that the loader remaps there, and `svcQueryMemory` reports it as CodeData+RX like a patch area after the image (data and bss end at it). A module that does not need it is rewritten byte for byte as before.
 - **Found on:** [EA SPORTS FC 27](../../games/0100C49025D3E000/README.md) `main` (1.8d.310c): 185.6 MB of text, 177,058 sites; 3.9 MB of stubs in front and 3.2 MB at `BACK_OFF` `0xdec0000`.
 
+### Extend ARM64 branches across large module patch areas
+
+- **Symptom:** Android Prepare stops when a branch to a patch area is out of range.
+- **Cause:** A large module can leave sites beyond the reach of a direct AArch64 branch to either patch area.
+- **Fix:** Use the checked branch hops and patch-area distribution from seedds/nxnative@81f8e8ce9882. Keep direct branches where they reach and use alignment padding for a second branch where required.
+- **Found on:** Minecraft Bedrock 1.26.62, main `84306c1f3543e39becef959079766644`. Its main module rewrote with 39,867 hops, then ran for 612 seconds in Creative on an AYN Thor with Turnip 27.0.0-R2.
+
 ## Cuts and observation gates
 
 ### Observation gates on any relocatable instruction
@@ -452,10 +459,3 @@ To enroll a cut for any game's own module:
 ## Checking a rewriter change
 
 Rewrite every extracted module of every title with the old and the new `patch_nso.py` and compare all outputs; only `build_src.sha256` (the rewriter's own hash) may differ for titles the change is not meant for.
-
-### Extend ARM64 branches across large module patch areas
-
-- **Symptom:** Android Prepare stops when a branch to a patch area is out of range.
-- **Cause:** A large module can leave sites beyond the reach of a direct AArch64 branch to either patch area.
-- **Fix:** Use the checked branch hops and patch-area distribution from seedds/nxnative@81f8e8ce9882. Keep direct branches where they reach and use alignment padding for a second branch where required.
-- **Found on:** Minecraft Bedrock 1.26.62. Its main module rewrote with 39,867 hops, then ran for 612 seconds in Creative on an AYN Thor with Turnip 27.0.0-R2.

@@ -51,6 +51,12 @@ class BranchReach(unittest.TestCase):
         self.assertLess(self.env['SPLIT'], self.env['BACK_MIN'])
         self.assertGreater(self.env['FRONT'], 0)
 
+    def test_padding_after_fallthrough_is_not_a_hop(self):
+        image = self.env['IMG']
+        struct.pack_into('<I', image, 0x38, 0x91000400)  # add x0, x0, #1
+        self.env['ORIG_TEXT'] = bytes(image)
+        self.assertEqual(self.env['hop_holes'](), [])
+
     def test_direct_and_hopped_branches(self):
         branch = self.env['BX']
         for delta in ((1 << 27) - 4, -(1 << 27)):
