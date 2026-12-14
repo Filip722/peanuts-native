@@ -174,7 +174,8 @@ process's privileges. For `nxhost_arm32_open`, supply the expected title,
 update, packer revision and SHA-256 of the **entire** package including its
 trailer. Record the digest at trusted creation or after independent validation.
 Reading a digest from a potentially modified file at launch defeats this check.
-There is no launcher integration or trusted digest store yet.
+The synthetic launcher test compiles its expected pin into the host. The
+game launcher still has no trusted ARM32 digest store.
 
 The host snapshots a regular file up to 384 MiB, checks its identity, verifies
 the v1 layout and key, and relinks the original NSOs. Each instance reserves
@@ -327,21 +328,22 @@ compiled only into the standalone tests.
 
 ## AYN Thor device check
 
-Probe 12 links a small JNI test against the optional generic Android
-`libnxhost.so` above. Its assets are synthetic NSOs prepared by the packer.
+Probe 13 builds PN's generic `libnxhost.so` and JNI launcher `libnxlaunch.so`
+together with a test-only Android application. Its assets are synthetic NSOs prepared by the packer.
 The test embeds their expected hashes. It does not read games or PN app data.
-The package is `dev.pnprobe.a32` version 1.10. Installing updates the earlier
+The package is `dev.pnprobe.a32` version 1.11. Installing updates the earlier
 probe if signed with the same local test key. Use a disposable Android test
 keystore with the standard debug password. Never use a release signing key.
 
 Set `ANDROID_HOME`, `ANDROID_NDK_HOME` and `PROBE_KEYSTORE` to absolute paths.
-Use an unstripped host build so the script can check the dispatch branch.
-The build uses Android platform 36, Build Tools 36.0.0 and the JDK.
+Use a separate output directory. The build needs CMake, Ninja, Android
+platform 36, Build Tools 36.0.0 and JDK 17. The script also runs JVM tests
+for the launcher transcript and exit record.
 
 ```sh
 thor=dm/host/arm32/tests/thor
-sh "$thor/build.sh" "$NXNATIVE_ROOT" "$WORK/arm32-host/libnxhost.so" "$WORK/probe"
-ADB="$ANDROID_HOME/platform-tools/adb" sh "$thor/run.sh" "$WORK/probe/Probe12.apk"
+sh "$thor/build.sh" "$NXNATIVE_ROOT" "$WORK/probe"
+ADB="$ANDROID_HOME/platform-tools/adb" sh "$thor/run.sh" "$WORK/probe/Probe13.apk"
 ```
 
 The second command installs the probe and cold-starts it three times. It
@@ -371,5 +373,26 @@ worker slots with matching guest addresses and handles. One instance traps
 while the other must accept a fresh callback, cancel its workers, verify
 their TLS and stack values and recover every mapped stack through unmap.
 The standalone Mac test runs five rounds and checks that both 4 GiB windows
-are released after each round. The tests do not exercise the game launcher,
-graphics or gameplay.
+are released after each round.
+
+### Synthetic Android process entry
+
+Only a generic host built with both `NX_ARM32_SOURCE` and
+`NX_ARM32_LAUNCH_FIXTURE` recognizes `--arm32-fixture`. The latter names a
+generated header containing the expected package identity. The build script
+creates it from the same synthetic inputs as the embedded assets. An
+explicit fixture request that fails validation returns an error immediately.
+Ordinary arguments still go to the existing host main function.
+
+An unexported service starts in a separate process because the JNI launcher
+exits the process when its host thread returns. It uses the same JNI start
+signature as the app, a fresh private directory and an empty exit record.
+The fixture enters the first module with zero in r0 and the main thread
+handle in r1. It queries its identity, creates a worker, waits for a result
+from the second module, closes the handle and exits. No mock SVC or HLE
+callback is installed for this launch. The parent requires the ordered host
+log and a successful exit record. The device script also checks that the
+child has stopped and the original probe process remains alive.
+
+This covers the native launcher and synthetic ARM32 process entry. It
+does not test game selection, profile loading, graphics or gameplay.

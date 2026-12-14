@@ -6,8 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 src=$(cd "$here/../.." && pwd)
 root=$(cd "$src/../../.." && pwd)
 vendor=$(cd "${1:?pinned nxnative source root}" && pwd)
-host=${2:?absolute path to opt-in arm64 libnxhost.so}
-out=${3:?absolute build directory outside the repository}
+out=${2:?absolute build directory outside the repository}
 key=${PROBE_KEYSTORE:?absolute path to local test keystore}
 sdk=${ANDROID_HOME:?Android SDK root}
 ndk=${ANDROID_NDK_HOME:?Android NDK root}
@@ -19,7 +18,7 @@ case $(uname -s) in
     *) exit 1 ;;
 esac
 bin="$ndk/toolchains/llvm/prebuilt/$platform/bin"
-test -s "$host" && test -s "$key" || exit 1
+test -s "$key" || exit 1
 mkdir -p "$out"
 cd "$out"
 case "$PWD/" in "$root/"*) echo "Use a build directory outside the repository"; exit 1;; esac
@@ -40,7 +39,19 @@ if [ "$platform-$(uname -m)" = darwin-x86_64-arm64 ]; then
     ./preflight
 fi
 lib=lib/arm64-v8a
-mkdir -p "$lib" classes assets
+mkdir -p "$lib" classes assets "$out/fixture"
+# Keep the pin and both native libraries tied to this exact generated asset.
+cp fixture.h "$out/fixture/fixture.h"
+cmake -S "$root/android/app/src/main/cpp" -B "$out/native" -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=33 -DNX_GENERIC_HOST=ON \
+    -DNX_ARM32_SOURCE="$vendor" -DNX_ARM32_LAUNCH_FIXTURE="$out/fixture/fixture.h"
+cmake --build "$out/native" --target nxlaunch -j 6
+host="$out/native/host/libnxhost.so"
+"$bin/llvm-strip" --strip-debug -o "$lib/libnxlaunch.so" "$out/native/libnxlaunch.so"
+"$bin/llvm-readelf" -d "$lib/libnxlaunch.so" | grep -F '[libnxhost.so]'
+"$bin/llvm-nm" -D "$lib/libnxlaunch.so" | grep ' T Java_dev_nxnative_android_Native_start$'
+"$bin/llvm-nm" -D "$lib/libnxlaunch.so" | grep ' U nxhost_main$'
 cp code/arm32.pack assets/code.pack
 cp compact/arm32.pack assets/compact.pack
 cp "$src/LICENSE-nxnative" assets/
@@ -54,14 +65,17 @@ for op in open close call module; do
 done
 "$bin/llvm-objdump" --disassemble-symbols=arm32_dispatch_indirect --no-show-raw-insn "$lib/libnxhost.so" |
     grep -E 'b[.]eq[[:space:]]+.*<arm32_hle_trampoline>'
-javac --release 17 -cp "$jar" -d classes "$here/MainActivity.java"
-"$bt/d8" --min-api 33 --lib "$jar" --output . classes/dev/pnprobe/a32/MainActivity.class
+javac --release 17 -d jvm "$here/LaunchResult.java" "$here/LaunchResultTest.java"
+java -cp jvm dev.pnprobe.a32.LaunchResultTest
+echo 'PASS JVM launch record checks'
+javac --release 17 -cp "$jar" -d classes "$here/MainActivity.java" "$here/LaunchService.java" "$here/LaunchResult.java"
+"$bt/d8" --min-api 33 --lib "$jar" --output . classes/dev/pnprobe/a32/*.class classes/dev/nxnative/android/*.class
 "$bt/aapt2" link -I "$jar" --manifest "$here/AndroidManifest.xml" -A assets -o unsigned.apk
-zip -q unsigned.apk classes.dex "$lib/libprobe.so" "$lib/libnxhost.so"
+zip -q unsigned.apk classes.dex "$lib/libprobe.so" "$lib/libnxhost.so" "$lib/libnxlaunch.so"
 "$bt/zipalign" -f -P 16 4 unsigned.apk aligned.apk
-"$bt/apksigner" sign --ks "$key" --ks-pass pass:android --out Probe12.apk aligned.apk
-"$bt/apksigner" verify --verbose Probe12.apk
-"$bt/zipalign" -c -P 16 4 Probe12.apk
-"$bt/aapt" dump badging Probe12.apk | grep -E '^package:|launchable-activity|^native-code:|sdkVersion|targetSdkVersion'
-"$bt/aapt" dump permissions Probe12.apk
-mv Probe12.apk "$out/Probe12.apk"
+"$bt/apksigner" sign --ks "$key" --ks-pass pass:android --out Probe13.apk aligned.apk
+"$bt/apksigner" verify --verbose Probe13.apk
+"$bt/zipalign" -c -P 16 4 Probe13.apk
+"$bt/aapt" dump badging Probe13.apk | grep -E '^package:|launchable-activity|^native-code:|sdkVersion|targetSdkVersion'
+"$bt/aapt" dump permissions Probe13.apk
+mv Probe13.apk "$out/Probe13.apk"

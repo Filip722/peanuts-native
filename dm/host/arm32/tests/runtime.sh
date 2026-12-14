@@ -21,8 +21,8 @@ python3 "$src/tests/runtime_fixture.py" "$bin" --invalid-threads
 build() {
     cc=$1
     shift
-    "$cc" -DNX_A32_SYNC_TEST -std=c11 -Wall -Wextra -Werror -pedantic -I. -I"$src" "$src/runtime.c" "$src/memory.c" "$src/loader.c" \
-        "$src/nso.c" "$imp/nx_lz4.c" "$imp/nx_crypto.c" "$src/tests/runtime.c" "$@"
+    "$cc" -DNX_A32_SYNC_TEST -DNX_ARM32_LAUNCH_FIXTURE -std=c11 -Wall -Wextra -Werror -pedantic -I. -I"$src" "$src/runtime.c" "$src/memory.c" "$src/loader.c" \
+        "$src/nso.c" "$imp/nx_lz4.c" "$imp/nx_crypto.c" "$src/tests/runtime.c" "$src/tests/launch.c" "$@"
 }
 if [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ]; then
     build "${CC:-cc}" -D_DARWIN_C_SOURCE -O2 arm32_entry.S -o runtime

@@ -36,7 +36,10 @@ def executable(provider):
     # push {r4,lr}, svc #0x42, blx r2 (HLE), pop {r4,pc}
     if provider:
         struct.pack_into('<4I', text, 0x10000, 0xe92d4010, 0xef000042, 0xe12fff32, 0xe8bd8010)
+        struct.pack_into('<2I', text, 0x10020, 0xe2800001, 0xe12fff1e)  # add r0,r0,#1; bx lr
     else:
+        struct.pack_into('<I', text, 0, 0xea0001fe)  # b main+0x800
+        text[0x800:0x800+len(launch)] = launch
         # push {r4,lr}, blx r1 (sdk), add r0,r0,#1, str r0,[r3,#4], pop {r4,pc}
         struct.pack_into('<5I', text, 0x40, 0xe92d4010, 0xe12fff31, 0xe2800001, 0xe5830004, 0xe8bd8010)
         struct.pack_into('<I', text, 0x60, 0xe7f000f0)  # UDF
@@ -70,6 +73,7 @@ lifecycle = assemble(tools, 'lifecycle')
 sync = assemble(tools, 'sync')
 memory = assemble(tools, 'memory')
 integration = assemble(tools, 'integration')
+launch = assemble(tools, 'launch')
 dump = Path.cwd() / 'dump'
 exe = dump / 'base/exefs'
 exe.mkdir(parents=True)

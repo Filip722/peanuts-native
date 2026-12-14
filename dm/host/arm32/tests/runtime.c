@@ -1,5 +1,5 @@
 // Only the fixture pinned when the test executable was compiled may be run.
-#include "runtime.h"
+#include "launch.h"
 #include "fixture.h"
 #include "../../../peanuts/import/nx_crypto.h"
 #include <assert.h>
@@ -301,6 +301,26 @@ int main(void) {
     test_close_during_wait("code/arm32.pack");
 #endif
     const char *path = "code/arm32.pack";
+#ifdef NX_ARM32_LAUNCH_FIXTURE
+    char *argv[] = {"nxhost", "--arm32-fixture", "code/arm32.pack", NULL};
+    assert(a32_launch_fixture(2, argv) == 2);
+    assert(a32_launch_fixture(4, argv) == 2);
+    argv[1] = "--unknown";
+    assert(a32_launch_fixture(3, argv) == 2);
+    argv[1] = "--arm32-fixture";
+    argv[2] = "compact/arm32.pack";
+    assert(a32_launch_fixture(3, argv) == 1);
+    argv[2] = "code/arm32.pack";
+    assert(!a32_launch_fixture(3, argv));
+    open_fixture(path, NX_A32_INSPECT);
+    assert(a32_run_main(host));
+    nxhost_arm32_close(host);
+    open_fixture(path, NX_A32_EXECUTE);
+    assert(!a32_run_main(host));
+    assert(!strcmp(a32_run_main(host), "ARM32 main thread exited"));
+    nxhost_arm32_close(host);
+    puts("PASS pinned process entry, bad arguments, wrong pin, worker, exit and reentry guard");
+#endif
     uint32_t result = 0;
     open_fixture(path, NX_A32_EXECUTE);
     const char *mem_err = check_memory(host);

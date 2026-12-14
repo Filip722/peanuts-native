@@ -1,5 +1,5 @@
 // PN's optional AArch32 pack consumer. The standard ARM64 loader never calls it.
-#include "runtime.h"
+#include "launch.h"
 #include "memory.h"
 #include "../map_limit.h"
 #include "loader_internal.h"
@@ -804,4 +804,13 @@ const char *nxhost_arm32_call(NxArm32 *h, uint32_t pc, const uint32_t args[4],
     }
     if (!t->trap) *result = t->exited ? 0 : t->cpu.r[0];
     return t->trap;
+}
+
+const char *a32_run_main(NxArm32 *h) {
+    if (!h || h->mode != NX_A32_EXECUTE || !h->count) return "ARM32 execution disabled";
+    const uint32_t args[] = {0, h->main_thread.handle, 0, 0};
+    uint32_t result;
+    const char *err = nxhost_arm32_call(h, h->banks[0].info.base, args, NULL, NULL, &result);
+    if (err) return err;
+    return h->main_thread.exited ? NULL : "ARM32 entry returned without ExitThread";
 }
