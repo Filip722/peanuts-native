@@ -11,6 +11,7 @@ from .decode import decode_any
 from .regmap import W15, W16
 
 EMITTERS = {}   # dynarmic handler name -> fn(T)
+LATER = -1      # lookup() result: the target is translated elsewhere in the module; the branch is left in Block.far to patch
 
 
 def emitter(*names):
@@ -24,6 +25,9 @@ class Block(NamedTuple):
     code: bytes
     guest_end: int
     entries: dict      # guest address -> host offset in code
+    relocs: list = []  # host offsets of the movz/movk pairs that hold a guest address (see gaddr)
+    far: list = []     # (host offset of a placeholder b, guest target) for targets lookup() gave as LATER
+    undefs: list = []  # (guest address, word) of each instruction translated as an Exit.UNDEF
 
 
 class T:
@@ -43,9 +47,15 @@ class T:
 
     def const(self, reg, value): self.emit(A.mov_imm32(reg, value))
 
+    def gaddr(self, reg, value):
+        """w<reg> = a guest address: always movz + movk, recorded in Block.relocs, so the loader can add the module's base"""
+        value &= 0xFFFFFFFF
+        self.out.relocs.append(4 * len(self.out.words))
+        self.emit(A.movz(reg, value & 0xFFFF), A.movk(reg, value >> 16, 16))
+
     def exit(self, reason, next_pc=None, arg=0):
         """Store next_pc (an int, or None when w15 already holds it), reason and arg into Ctx, branch to the exit stub"""
-        if next_pc is not None: self.const(W15, next_pc)
+        if next_pc is not None: self.gaddr(W15, next_pc)
         self.emit(A.str_imm(W15, 28, C.NEXT_PC))
         self.const(W16, reason)
         self.emit(A.str_imm(W16, 28, C.EXIT_REASON))
@@ -62,16 +72,21 @@ class T:
             self.emit(A.nop())
             return
         host = out.lookup(target)
-        if host is not None: self.emit(A.b(self.here, host))
+        if host == LATER:
+            out.far.append((4 * len(out.words), target))
+            self.emit(A.nop())
+        elif host is not None: self.emit(A.b(self.here, host))
         else: self.exit(Exit.LOOKUP, target)
 
-    def undef(self): self.exit(Exit.UNDEF, self.pc, self.word)
+    def undef(self):
+        self.out.undefs.append((self.pc, self.word))
+        self.exit(Exit.UNDEF, self.pc, self.word)
 
 
 class _Out:
     def __init__(self, guest_pc, n, host_pc, exit_stub, lookup):
         self.guest_pc, self.guest_end, self.host_pc, self.exit_stub, self.lookup = guest_pc, guest_pc + 4 * n, host_pc, exit_stub, lookup
-        self.words, self.fixups = [], []
+        self.words, self.fixups, self.relocs, self.far, self.undefs = [], [], [], [], []
 
 
 def translate_block(words: Sequence[int], guest_pc: int, host_pc: int, exit_stub: int,
@@ -97,4 +112,4 @@ def translate_block(words: Sequence[int], guest_pc: int, host_pc: int, exit_stub
     T(out, out.guest_end, 0, None).branch_to(out.guest_end)   # fall through past the run
     for at, target in out.fixups:
         out.words[at] = A.b(host_pc + 4 * at, host_pc + entries[target])
-    return Block(b''.join(w.to_bytes(4, 'little') for w in out.words), out.guest_end, entries)
+    return Block(b''.join(w.to_bytes(4, 'little') for w in out.words), out.guest_end, entries, out.relocs, out.far, out.undefs)

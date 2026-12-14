@@ -34,7 +34,7 @@ def operand2(t, need_carry, allow_ror):
     if form == 'reg':
         src, kind, n5 = f['m'], KIND[f['r']], f['v']
         if src == 15:
-            t.const(W16, t.pc + 8); src = W16
+            t.gaddr(W16, t.pc + 8); src = W16
         carry = ('reg', W17) if need_carry else None
         if kind == 'lsl':
             if n5 == 0: return (src, 'lsl', 0), None
@@ -104,7 +104,7 @@ def dp(t, op):
     try:
         if n == 15:
             if t.insn.name.endswith('_rsr'): raise Undef
-            t.const(W22, t.pc + 8); n = W22
+            t.gaddr(W22, t.pc + 8); n = W22
         (r, sh, amt), carry = operand2(t, bool(s and logical), logical)
     except Undef:
         return t.undef()

@@ -258,3 +258,7 @@ def mcr(t):
     if key in BARRIER: return t.emit(BARRIER[key])
     if TLS.get(key) == C.TPIDRURW and f['t'] != 15: return t.emit(A.str_imm(f['t'], 28, C.TPIDRURW))
     t.undef()
+
+
+@emitter('arm_UDF')
+def udf(t): t.exit(Exit.UNDEF, t.pc, t.word)   # a deliberate trap (abort paths): translated, not a miss

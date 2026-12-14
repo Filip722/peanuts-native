@@ -1,0 +1,89 @@
+"""Translate a whole 32-bit module: discover its code (discover.py), translate each run of contiguous code words as one
+block, lay the blocks out after the exit veneer, patch the branches between runs, and build the dense guest -> host
+table. Everything is relative to guest module base 0 and host code offset 0: the loader adds the real bases (rebase()
+here is the reference for the movz/movk relocations). File formats: README.md, "Output files". Standard library only."""
+import struct
+from typing import NamedTuple
+
+from . import a64 as A
+from .discover import discover_report, Report
+from .nso32 import read_module32
+from .translate import translate_block, LATER
+
+A32_FORMAT = 1
+# The code blob starts with the veneer every exit branches to: ldr x16, #8; br x16; .quad <host exit stub>. The loader
+# writes the stub address into the quad; x16 is scratch at every exit (the exit has stored what it needs in Ctx).
+VENEER = 16
+VENEER_CODE = struct.pack('<IIQ', 0x58000000 | 2 << 5 | 16, A.br(16), 0)
+CODE_MAGIC, TABLE_MAGIC = b'A32C', b'A32T'
+
+
+class Translation(NamedTuple):
+    code: bytes          # host code, the veneer at 0
+    table: bytes         # u32 per text word from code_lo: host code offset of its translation, 0 = none
+    code_lo: int         # module offset of the first text word the table covers
+    coverage: float      # translated words / text words
+    misses: list         # guest offsets of reached words translated as an Exit.UNDEF (no emitter for their form)
+    relocs: list         # code offsets of movz/movk pairs holding a guest address (module base 0)
+    report: Report       # discovery's findings, for the log
+    undefs: list         # (guest offset, word) for each miss
+
+
+def rebase(code: bytearray, relocs, base):
+    """add base to the guest address in every movz/movk pair (what plan 2's loader does with the module's load address)"""
+    for at in relocs:
+        lo, hi = struct.unpack_from('<II', code, at)
+        v = ((lo >> 5 & 0xFFFF) | (hi >> 5 & 0xFFFF) << 16) + base & 0xFFFFFFFF
+        struct.pack_into('<II', code, at, lo & ~(0xFFFF << 5) | (v & 0xFFFF) << 5, hi & ~(0xFFFF << 5) | (v >> 16) << 5)
+
+
+def runs(addrs):
+    """sorted word addresses -> [(start, count)] of contiguous runs"""
+    out = []
+    for a in addrs:
+        if out and out[-1][0] + 4 * out[-1][1] == a: out[-1][1] += 1
+        else: out.append([a, 1])
+    return [tuple(r) for r in out]
+
+
+def translate_module(img, segments, mod=None, progress=None) -> Translation:
+    progress = progress or (lambda phase, done=0, total=1: None)
+    mod = mod or read_module32(img)
+    lo, size = segments[0]
+    progress('discover')
+    rep = discover_report(mod, img, (lo, size))
+    reached = rep.reached
+    table = [0] * (size // 4)
+    code = bytearray(VENEER_CODE)
+    relocs, far, undefs = [], [], []
+
+    def lookup(g): return LATER if g in reached else None
+
+    rs = runs(sorted(reached))
+    for k, (start, n) in enumerate(rs):
+        if k % 256 == 0: progress('translate', k, len(rs))
+        words = struct.unpack_from(f'<{n}I', img, start)
+        base = len(code)
+        blk = translate_block(words, start, base, 0, lookup)
+        for g, off in blk.entries.items(): table[(g - lo) // 4] = base + off
+        relocs += [base + r for r in blk.relocs]
+        far += [(base + at, t) for at, t in blk.far]
+        undefs += blk.undefs
+        code += blk.code
+    progress('link')
+    for at, t in far:
+        struct.pack_into('<I', code, at, A.b(at, table[(t - lo) // 4]))
+    return Translation(bytes(code), struct.pack(f'<{len(table)}I', *table), lo, len(reached) / max(1, size // 4),
+                       [g for g, _ in undefs], relocs, rep, undefs)
+
+
+def write(tr: Translation, code_path, table_path):
+    """the two output files (README.md, "Output files")"""
+    with open(code_path, 'wb') as f:
+        f.write(CODE_MAGIC + struct.pack('<IIIII', A32_FORMAT, tr.code_lo, len(tr.code), len(tr.relocs), len(tr.table) // 4)
+                + bytes(8))
+        f.write(tr.code)
+        f.write(struct.pack(f'<{len(tr.relocs)}I', *tr.relocs))
+    with open(table_path, 'wb') as f:
+        f.write(TABLE_MAGIC + struct.pack('<III', A32_FORMAT, tr.code_lo, len(tr.table) // 4))
+        f.write(tr.table)

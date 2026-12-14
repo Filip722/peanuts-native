@@ -16,7 +16,7 @@ def b(t): t.branch_to(t.pc + 8 + _sext(t.f['v'] << 2, 26))
 
 @emitter('arm_BL')
 def bl(t):
-    t.const(14, t.pc + 4)
+    t.gaddr(14, t.pc + 4)
     t.branch_to(t.pc + 8 + _sext(t.f['v'] << 2, 26))
 
 
@@ -33,11 +33,11 @@ def blx_reg(t):
     m = t.f['m']
     if m == 15: return t.undef()   # UNPREDICTABLE
     t.emit(A.mov_reg(W15, m))   # before lr changes: blx lr branches to the old lr
-    t.const(14, t.pc + 4)
+    t.gaddr(14, t.pc + 4)
     pc_write(t)
 
 
 @emitter('arm_BLX_imm')
 def blx_imm(t):
-    t.const(14, t.pc + 4)
+    t.gaddr(14, t.pc + 4)
     t.exit(Exit.THUMB, (t.pc + 8 + _sext(t.f['v'] << 2 | t.f['h'] << 1, 26)) | 1)

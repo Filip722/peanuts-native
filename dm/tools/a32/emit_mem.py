@@ -27,7 +27,7 @@ def address(t, offset_imm=None, wide_reg=False):
     base = n
     if n == 15:
         if not p or w: return None
-        t.const(W17, (t.pc + 8) & ~3); base = W17
+        t.gaddr(W17, (t.pc + 8) & ~3); base = W17
     if offset_imm is not None:
         if offset_imm < 4096: t.emit((A.add_imm if u else A.sub_imm)(W16, base, offset_imm))
         else: t.const(W16, offset_imm); t.emit((A.add_reg if u else A.sub_reg)(W16, base, W16))
@@ -52,7 +52,7 @@ def single(t, op, form):
     f = t.f
     if form == 'lit':
         addr = ((t.pc + 8) & ~3) + (f['v'] if f['u'] else -f['v'])
-        t.const(W16, addr)
+        t.gaddr(W16, addr)
         acc, wb = W16, False
     else:
         r = address(t, f['v'] if form == 'imm' else None, op in ('LDR', 'LDRB', 'STR', 'STRB'))
@@ -69,7 +69,7 @@ def single(t, op, form):
         src = tt
         if tt == 15:
             if op != 'STR': return t.undef()
-            t.const(W15, t.pc + 8); src = W15
+            t.gaddr(W15, t.pc + 8); src = W15
         t.emit(A.ldst_imm(STORES[op], src, acc, 0))
         if wb: t.emit(A.mov_reg(n, W16))
 
@@ -79,7 +79,7 @@ def dual(t, load, form):
     tt = f['t']
     if tt % 2 or tt == 14: return t.undef()
     if form == 'lit':
-        t.const(W16, ((t.pc + 8) & ~3) + (f['v'] if f['u'] else -f['v'])); acc, wb = W16, False
+        t.gaddr(W16, ((t.pc + 8) & ~3) + (f['v'] if f['u'] else -f['v'])); acc, wb = W16, False
     else:
         r = address(t, f['v'] if form == 'imm' else None)
         if r is None: return t.undef()
@@ -110,7 +110,7 @@ def multiple(t, load, mode):
     f = t.f
     n, w, regs = f['n'], f['w'], [i for i in range(16) if f['x'] >> i & 1]
     if n == 15 or not regs or (load and w and n in regs): return t.undef()
-    if not load and 15 in regs: t.const(W15, t.pc + 8)
+    if not load and 15 in regs: t.gaddr(W15, t.pc + 8)
     size = 4 * len(regs)
     start = {'IA': 0, 'IB': 4, 'DA': 4 - size, 'DB': -size}[mode]
     t.emit(A.add_imm(W16, n, start) if start >= 0 else A.sub_imm(W16, n, -start))

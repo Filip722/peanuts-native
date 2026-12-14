@@ -18,3 +18,28 @@ Against Capstone on 100,000 random words, every word Capstone takes that this de
 nonzero bits in its should-be-zero destination field, a privileged LDM/STM with `^`, or another encoding with nonzero
 should-be-zero (or zero should-be-one) bits. dynarmic rejects those by design and compilers do not emit them; the bar is
 zero undecoded words in the code a game actually reaches.
+
+## Output files (format 1, `module.A32_FORMAT`)
+
+`python3 -m a32 <module> <out dir>` writes, per module, three files. All integers are little-endian u32. Guest
+addresses are module offsets (module base 0); host addresses are offsets into the code blob. The loader adds both bases.
+
+`<name>.a32code`: a 32-byte header (`A32C`, format, `code_lo`, code size, reloc count, table count, 8 zero bytes), the
+code blob, then the relocation list.
+- The blob starts with the 16-byte exit veneer `ldr x16, #8; br x16; .quad 0`. Every exit branches to it. The loader
+  writes the host exit stub's address into the quad.
+- Each relocation is the blob offset of a `movz`+`movk` pair that holds a guest address. The loader adds the module's
+  load address to the 32-bit value the pair encodes (`module.rebase` is the reference).
+
+`<name>.a32table`: a 16-byte header (`A32T`, format, `code_lo`, count), then one entry per text word from `code_lo`. An
+entry is the blob offset of that word's translation, or 0 when it has none. At load time the loader rewrites each
+non-zero entry to the signed offset from the table's own address to the code, which is the form translated code and the
+exit stub read (x27 = table, x26 = `code_lo` + module base).
+
+`<name>.a32.log`: tab-separated lines with these keys:
+- `coverage`: translated text words over all text words.
+- `undef` / `undef_form`: reached words with no emitter, by form. Each becomes an `Exit.UNDEF` at run time.
+- `thumb`: odd targets found. They are not translated.
+- `unbounded_table_jumps`: table jumps whose bound was not found. Their cases reach the host's lookup.
+- `undecoded_stops`: walks that met a word no pattern takes.
+- `seconds`: wall time.
