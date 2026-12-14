@@ -289,3 +289,37 @@ def tbl(Q, d, n, regs, m, tbx=False):
 
 def movi8(Q, d, imm8): return 0x0F00E400 | Q << 30 | (imm8 >> 5) << 16 | (imm8 & 31) << 5 | reg(d)
 def cmhs(Q, size, d, n, m): return 0x2E203C00 | Q << 30 | size << 22 | reg(m) << 16 | reg(n) << 5 | reg(d)
+
+
+V3SAME = {'fadd': 0x0E20D400, 'fsub': 0x0EA0D400, 'fmul': 0x2E20DC00, 'fmax': 0x0E20F400, 'fmin': 0x0EA0F400,
+          'faddp': 0x2E20D400, 'frecps': 0x0E20FC00, 'frsqrts': 0x0EA0FC00, 'fcmeq': 0x0E20E400, 'fcmge': 0x2E20E400,
+          'fcmgt': 0x2EA0E400, 'add': 0x0E208400, 'sub': 0x2E208400, 'addp': 0x0E20BC00, 'mul': 0x0E209C00,
+          'mla': 0x0E209400, 'mls': 0x2E209400, 'cmeq': 0x2E208C00, 'cmgt': 0x0E203400, 'cmge': 0x0E203C00,
+          'cmhi': 0x2E203400, 'cmhs': 0x2E203C00}
+V2MISC = {'frecpe': 0x0EA1D800, 'frsqrte': 0x2EA1D800, 'urecpe': 0x0EA1C800, 'ursqrte': 0x2EA1C800, 'neg': 0x2E20B800,
+          'fneg': 0x2EA0F800, 'cmeq0': 0x0E209800, 'cmge0': 0x2E208800, 'cmgt0': 0x0E208800, 'cmle0': 0x2E209800,
+          'cmlt0': 0x0E20A800, 'fcmeq0': 0x0EA0D800, 'fcmge0': 0x2EA0C800, 'fcmgt0': 0x0EA0C800, 'fcmle0': 0x2EA0D800,
+          'fcmlt0': 0x0EA0E800, 'scvtf': 0x0E21D800, 'ucvtf': 0x2E21D800, 'fcvtzs': 0x0EA1B800, 'fcvtzu': 0x2EA1B800,
+          'aese': 0x4E284800, 'aesd': 0x4E285800, 'aesmc': 0x4E286800, 'aesimc': 0x4E287800, 'sha256su0': 0x5E282800}
+SHA3 = {'sha256h': 0x5E004000, 'sha256h2': 0x5E005000, 'sha256su1': 0x5E006000}
+FCVT_RM = {'n': (0, 0), 'p': (1, 0), 'm': (2, 0), 'a': (0, 4)}   # rounding letter -> (rmode, opcode for signed)
+
+
+def v3same(op, Q, size, d, n, m):
+    """three-same vector op; for the float ops size is sz (0 single, 1 double)"""
+    return V3SAME[op] | Q << 30 | size << 22 | reg(m) << 16 | reg(n) << 5 | reg(d)
+
+
+def v2misc(op, Q, size, d, n):
+    """two-register misc vector op (and the AES/SHA256SU0 forms, which take Q = size = 0)"""
+    return V2MISC[op] | Q << 30 | size << 22 | reg(n) << 5 | reg(d)
+
+
+def sha3(op, d, n, m): return SHA3[op] | reg(m) << 16 | reg(n) << 5 | reg(d)
+def dup_gen(Q, size, d, n): return 0x0E000C00 | Q << 30 | (1 << size) << 16 | reg(n) << 5 | reg(d)
+
+
+def fcvt_rm(rm, signed, ft, d, n):
+    """fcvt{n,p,m,a}{s,u} w<d>, s|d<n>"""
+    rmode, opcode = FCVT_RM[rm]
+    return 0x1E200000 | ft << 22 | rmode << 19 | (opcode | (0 if signed else 1)) << 16 | reg(n) << 5 | reg(d)

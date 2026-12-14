@@ -277,3 +277,193 @@ def vld_all_lanes(t):
             bits *= 2
         for r in range(regs): t.emit(A.ldst_imm('strx', W17, 28, doff(d + i * inc + r)))
     _writeback(t, n, m, nelem * ebytes)
+
+
+# --- arithmetic
+
+def _standard_fpcr(t):
+    """A32 NEON float ops use the 'standard FPSCR value' (FZ = DN = 1, round to nearest, AHP from FPSCR), not FPSCR's
+    mode: save FPCR in x15 and set that; _guest_fpcr puts it back"""
+    t.emit(A.mrs_fpcr(W15), A.ubfx(W17, W15, 26, 1), A.lsl_imm(W17, W17, 26), A.movz(W16, 0x0300, 16),
+           A.orr_reg(W17, W17, W16), A.msr_fpcr(W17))
+
+
+def _guest_fpcr(t): t.emit(A.msr_fpcr(W15))
+
+
+FLOAT3 = {'asimd_VADD_float': 'fadd', 'asimd_VSUB_float': 'fsub', 'asimd_VMUL_float': 'fmul', 'asimd_VMIN_float': 'fmin',
+          'asimd_VMAX_float': 'fmax', 'asimd_VPADD_float': 'faddp', 'asimd_VRSQRTS': 'frsqrts', 'asimd_VRECPS': 'frecps',
+          'asimd_VCEQ_reg_float': 'fcmeq', 'asimd_VCGE_reg_float': 'fcmge', 'asimd_VCGT_reg_float': 'fcmgt'}
+
+
+@emitter(*FLOAT3, 'asimd_VMLA_float', 'asimd_VMLS_float')
+def float3(t):
+    rr = regs3(t)
+    if rr is None: return
+    d, n, m = rr
+    Q, name = t.f['Q'], t.insn.name
+    if t.f['z'] or (name == 'asimd_VPADD_float' and Q): return t.undef()   # z: half precision (not ARMv8.0)
+    vload(t, Q, V1, n); vload(t, Q, V2, m)
+    _standard_fpcr(t)
+    if name in FLOAT3: t.emit(A.v3same(FLOAT3[name], Q, 0, V0, V1, V2))
+    else:   # not fused: d + (n * m) rounded, or d + -(n * m)
+        vload(t, Q, V0, d)
+        t.emit(A.v3same('fmul', Q, 0, V3, V1, V2))
+        if name == 'asimd_VMLS_float': t.emit(A.v2misc('fneg', Q, 0, V3, V3))
+        t.emit(A.v3same('fadd', Q, 0, V0, V0, V3))
+    _guest_fpcr(t)
+    vstore(t, Q, V0, d)
+
+
+@emitter('asimd_VMUL_scalar', 'asimd_VMLA_scalar')
+def by_scalar(t):
+    f = t.f
+    Q, z, F, o = f['Q'], f['z'], f['F'], f.get('o', 0)
+    d, n = dreg(f, 'd', 'D'), dreg(f, 'n', 'N')
+    if z not in (1, 2) or (F and z != 2) or (Q and (d & 1 or n & 1)): return t.undef()
+    m, index = (f['m'] & 7, f['M'] << 1 | f['m'] >> 3) if z == 1 else (f['m'], f['M'])
+    vload(t, Q, V1, n)
+    vload(t, 0, V2, m)
+    t.emit(A.dup_elem(Q, z, V2, V2, index))
+    mla = t.insn.name == 'asimd_VMLA_scalar'
+    if mla: vload(t, Q, V0, d)
+    if F:
+        _standard_fpcr(t)
+        t.emit(A.v3same('fmul', Q, 0, V3, V1, V2))
+        if mla:
+            if o: t.emit(A.v2misc('fneg', Q, 0, V3, V3))
+            t.emit(A.v3same('fadd', Q, 0, V0, V0, V3))
+        _guest_fpcr(t)
+    elif mla: t.emit(A.v3same('mls' if o else 'mla', Q, z, V0, V1, V2))
+    else: t.emit(A.v3same('mul', Q, z, V0, V1, V2))
+    vstore(t, Q, V0 if mla or not F else V3, d)
+
+
+@emitter('asimd_VRSQRTE', 'asimd_VRECPE')
+def estimate(t):
+    rr = regs3(t, ('d', 'm'))
+    if rr is None: return
+    d, m = rr
+    Q, F = t.f['Q'], t.f['F']
+    if t.f['z'] != 2: return t.undef()
+    op = ('f' if F else 'u') + ('rsqrte' if t.insn.name == 'asimd_VRSQRTE' else 'recpe')
+    vload(t, Q, V1, m)
+    if F: _standard_fpcr(t)
+    t.emit(A.v2misc(op, Q, 0, V0, V1))
+    if F: _guest_fpcr(t)
+    vstore(t, Q, V0, d)
+
+
+INT3 = {'asimd_VADD_int': 'add', 'asimd_VSUB_int': 'sub', 'asimd_VCEQ_reg': 'cmeq', 'asimd_VPADD': 'addp'}
+
+
+@emitter(*INT3, 'asimd_VCGT_reg', 'asimd_VCGE_reg')
+def int3(t):
+    rr = regs3(t)
+    if rr is None: return
+    d, n, m = rr
+    Q, z, name = t.f['Q'], t.f['z'], t.insn.name
+    if (z == 3 and name not in ('asimd_VADD_int', 'asimd_VSUB_int')) or (name == 'asimd_VPADD' and Q): return t.undef()
+    op = INT3.get(name) or {('asimd_VCGT_reg', 0): 'cmgt', ('asimd_VCGT_reg', 1): 'cmhi', ('asimd_VCGE_reg', 0): 'cmge',
+                            ('asimd_VCGE_reg', 1): 'cmhs'}[(name, t.f['U'])]
+    vload(t, Q, V1, n); vload(t, Q, V2, m)
+    t.emit(A.v3same(op, 1 if z == 3 else Q, z, V0, V1, V2))   # A64 has no .1d form: .2d, of which only the low half is stored
+    vstore(t, Q, V0, d)
+
+
+ZERO_CMP = {'asimd_VCEQ_zero': 'cmeq0', 'asimd_VCGE_zero': 'cmge0', 'asimd_VCGT_zero': 'cmgt0', 'asimd_VCLE_zero': 'cmle0',
+            'asimd_VCLT_zero': 'cmlt0', 'asimd_VNEG': 'neg'}
+
+
+@emitter(*ZERO_CMP)
+def zero_cmp(t):
+    rr = regs3(t, ('d', 'm'))
+    if rr is None: return
+    d, m = rr
+    Q, z, F = t.f['Q'], t.f['z'], t.f['F']
+    if z == 3 or (F and z != 2): return t.undef()
+    op = ZERO_CMP[t.insn.name]
+    if F: op = 'f' + op
+    vload(t, Q, V1, m)
+    fp = F and op != 'fneg'
+    if fp: _standard_fpcr(t)
+    t.emit(A.v2misc(op, Q, z if not F else 0, V0, V1))
+    if fp: _guest_fpcr(t)
+    vstore(t, Q, V0, d)
+
+
+@emitter('asimd_VCVT_integer')
+def vcvt_integer(t):
+    rr = regs3(t, ('d', 'm'))
+    if rr is None: return
+    d, m = rr
+    Q, o, U = t.f['Q'], t.f['o'], t.f['U']
+    if t.f['z'] != 2: return t.undef()
+    op = ('fcvtzu' if U else 'fcvtzs') if o else ('ucvtf' if U else 'scvtf')
+    vload(t, Q, V1, m)
+    _standard_fpcr(t)
+    t.emit(A.v2misc(op, Q, 0, V0, V1))
+    _guest_fpcr(t)
+    vstore(t, Q, V0, d)
+
+
+@emitter('v8_AESE', 'v8_AESD', 'v8_AESMC', 'v8_AESIMC', 'v8_SHA256SU0')
+def crypto2(t):
+    f, name = t.f, t.insn.name
+    d, m = dreg(f, 'd', 'D'), dreg(f, 'm', 'M')
+    if d & 1 or m & 1 or f['z'] != (2 if name == 'v8_SHA256SU0' else 0): return t.undef()
+    op = name[3:].lower()
+    if name in ('v8_AESE', 'v8_AESD', 'v8_SHA256SU0'): vload(t, 1, V0, d)   # these read the destination too
+    vload(t, 1, V1, m)
+    t.emit(A.v2misc(op, 0, 0, V0, V1))
+    vstore(t, 1, V0, d)
+
+
+@emitter('v8_SHA256H', 'v8_SHA256H2', 'v8_SHA256SU1')
+def crypto3(t):
+    rr = regs3(t)
+    if rr is None: return
+    d, n, m = rr
+    if not t.f['Q']: return t.undef()
+    vload(t, 1, V0, d); vload(t, 1, V1, n); vload(t, 1, V2, m)
+    t.emit(A.sha3(t.insn.name[3:].lower(), V0, V1, V2))
+    vstore(t, 1, V0, d)
+
+
+@emitter('vfp_VMOV_to_i16', 'vfp_VMOV_to_i8', 'vfp_VMOV_from_i16', 'vfp_VMOV_from_i8')
+def lane_core(t):
+    f, name = t.f, t.insn.name
+    tt = f['t']
+    if tt == 15: return t.undef()
+    ebytes = 2 if name.endswith('16') else 1
+    at = doff(dreg(f, 'n', 'N')) + ebytes * f['i']
+    if '_to_' in name:
+        kind = ('ldrh' if f['U'] else 'ldrsh') if ebytes == 2 else ('ldrb' if f['U'] else 'ldrsb')
+        t.emit(A.ldst_imm(kind, tt, 28, at))
+    else: t.emit(A.ldst_imm('strh' if ebytes == 2 else 'strb', tt, 28, at))
+
+
+@emitter('vfp_VDUP')
+def vdup_core(t):
+    f = t.f
+    Q, d, tt, be = f['Q'], dreg(f, 'd', 'D'), f['t'], f['B'] << 1 | f['E']
+    if (Q and d & 1) or tt == 15 or be == 3: return t.undef()
+    t.emit(A.dup_gen(Q, (2, 1, 0)[be], V0, tt))
+    vstore(t, Q, V0, d)
+
+
+RM_LETTER = 'anpm'   # VRINT{A,N,P,M} / VCVT{A,N,P,M}: the rm field
+
+
+@emitter('vfp_VRINT_rm', 'vfp_VCVT_rm')
+def directed(t):
+    from .emit_vfp import rn, fload, fstore
+    f, z = t.f, t.f['z']
+    rm, m = f['m'] >> 4, rn(z, f['m'] & 15, f['M'])
+    letter = RM_LETTER[rm]
+    fload(t, z, V1, m)
+    if t.insn.name == 'vfp_VRINT_rm':
+        t.emit(A.fp1('frint' + letter, z, V0, V1))
+        fstore(t, z, V0, rn(z, f['d'], f['D']))
+    else:
+        t.emit(A.fcvt_rm(letter, bool(f['U']), z, W16, V1), A.str_imm(W16, 28, C.VFP + 4 * rn(0, f['d'], f['D'])))

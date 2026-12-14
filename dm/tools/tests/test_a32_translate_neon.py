@@ -5,7 +5,7 @@ import unittest
 
 import a32_diff as D
 from a32_diff import asm
-from test_a32_translate_vfp import vfp_state
+from test_a32_translate_vfp import vfp_state, v3, reg
 
 RUNS = 20
 
@@ -13,6 +13,13 @@ RUNS = 20
 def q3(name, Q, d, n=0, m=0, **kw):
     """a NEON word from D register numbers (even ones for Q forms)"""
     return asm(name, Q=Q, d=d & 15, D=d >> 4, n=n & 15, N=n >> 4, m=m & 15, M=m >> 4, **kw)
+
+
+def v3_rm(name, z, d, m, rm, dz=None, **kw):
+    """VRINT_rm / VCVT_rm: the rounding-mode bits and Vm share the pattern letter m (one 6-bit field, rm high)"""
+    dd, DD = reg(d, z if dz is None else dz)
+    mm, MM = reg(m, z)
+    return asm(name, z=z, d=dd, D=DD, m=rm << 4 | mm, M=MM, **kw)
 
 
 def r(rng, Q, room=1):
@@ -150,3 +157,110 @@ class Neon(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipIf(D.U is None, 'Unicorn is not installed (PC test bench only)')
+class NeonArith(unittest.TestCase):
+    setUpClass = classmethod(lambda cls: setattr(cls, 'r', D.Runner()))
+    check = Neon.check
+
+    def test_float_three_same(self):   # z = 0 (single); A32's standard FPSCR whatever the guest's FPSCR mode
+        for name in ('VADD_float', 'VSUB_float', 'VMUL_float', 'VMLA_float', 'VMLS_float', 'VMIN_float', 'VMAX_float',
+                     'VRSQRTS', 'VRECPS', 'VCEQ_reg_float', 'VCGT_reg_float', 'VCGE_reg_float'):
+            for Q in (0, 1):
+                with self.subTest(name, Q=Q):
+                    self.check(lambda rng: [q3(f'asimd_{name}', Q, r(rng, Q), r(rng, Q), r(rng, Q), z=0)])
+        with self.subTest('VPADD_float'):
+            self.check(lambda rng: [q3('asimd_VPADD_float', 0, r(rng, 0), r(rng, 0), r(rng, 0), z=0)])
+
+    def test_neon_vs_vfp_flush(self):
+        """denormal + denormal: NEON flushes to zero (the standard FPSCR) while VFP with FZ=0 keeps the denormal"""
+        rng = random.Random(1)
+        st = vfp_state(rng)
+        d = list(st.d); d[1] = 0x00000001_00000001
+        st = st._replace(d=tuple(d), fpscr=0)
+        neon, vfp = q3('asimd_VADD_float', 0, 3, 1, 1, z=0), v3('vfp_VADD', 0, 8, 2, 2)
+        want, got = D.same(self.r, [neon], st)
+        self.assertEqual(got, want)
+        self.assertEqual(got.d[3], 0)
+        want, got = D.same(self.r, [vfp], st)
+        self.assertEqual(got, want)
+        self.assertEqual(got.d[4] & 0xFFFFFFFF, 2)
+
+    def test_by_scalar(self):
+        for name in ('VMUL_scalar', 'VMLA_scalar'):
+            for F, zs in ((1, (2,)), (0, (1, 2))):
+                for z in zs:
+                    for Q in (0, 1):
+                        for o in ((0, 1) if name == 'VMLA_scalar' else (0,)):
+                            with self.subTest(name, F=F, z=z, Q=Q, o=o):
+                                def make(rng, name=name, F=F, z=z, Q=Q, o=o):
+                                    m = rng.randrange(8 if z == 1 else 16) | rng.randrange(2) << (3 if z == 1 else 4)   # register + index bits
+                                    return [q3(f'asimd_{name}', Q, r(rng, Q), r(rng, Q), m, z=z, F=F, o=o)]
+                                self.check(make)
+
+    def test_estimates(self):
+        for name in ('VRSQRTE', 'VRECPE'):
+            for F in (0, 1):
+                for Q in (0, 1):
+                    with self.subTest(name, F=F, Q=Q):
+                        self.check(lambda rng: [q3(f'asimd_{name}', Q, r(rng, Q), m=r(rng, Q), z=2, F=F)])
+
+    def test_integer(self):
+        for name in ('VADD_int', 'VSUB_int', 'VCEQ_reg'):
+            for z in range(4):
+                for Q in (0, 1):
+                    if name == 'VCEQ_reg' and z == 3: continue
+                    with self.subTest(name, z=z, Q=Q):
+                        self.check(lambda rng: [q3(f'asimd_{name}', Q, r(rng, Q), r(rng, Q), r(rng, Q), z=z)], runs=10)
+        for name in ('VCGT_reg', 'VCGE_reg'):
+            for U in (0, 1):
+                for z in range(3):
+                    with self.subTest(name, U=U, z=z):
+                        self.check(lambda rng: [q3(f'asimd_{name}', 1, r(rng, 1), r(rng, 1), r(rng, 1), z=z, U=U)], runs=10)
+        for z in range(3):
+            with self.subTest('VPADD', z=z):
+                self.check(lambda rng: [q3('asimd_VPADD', 0, r(rng, 0), r(rng, 0), r(rng, 0), z=z)], runs=10)
+
+    def test_compare_zero_and_neg(self):
+        for name in ('VCEQ_zero', 'VCGE_zero', 'VCGT_zero', 'VCLE_zero', 'VCLT_zero', 'VNEG'):
+            for F, zs in ((0, (0, 1, 2)), (1, (2,))):
+                for z in zs:
+                    for Q in (0, 1):
+                        with self.subTest(name, F=F, z=z, Q=Q):
+                            self.check(lambda rng: [q3(f'asimd_{name}', Q, r(rng, Q), m=r(rng, Q), z=z, F=F)], runs=8)
+
+    def test_vcvt_integer(self):
+        for o in (0, 1):
+            for U in (0, 1):
+                for Q in (0, 1):
+                    with self.subTest(o=o, U=U, Q=Q):
+                        self.check(lambda rng: [q3('asimd_VCVT_integer', Q, r(rng, Q), m=r(rng, Q), z=2, o=o, U=U)])
+
+    def test_crypto(self):
+        for name, z in (('v8_AESE', 0), ('v8_AESD', 0), ('v8_AESMC', 0), ('v8_AESIMC', 0), ('v8_SHA256SU0', 2)):
+            with self.subTest(name):
+                self.check(lambda rng: [q3(name, 0, r(rng, 1), m=r(rng, 1), z=z)], runs=8)
+        for name in ('v8_SHA256H', 'v8_SHA256H2', 'v8_SHA256SU1'):
+            with self.subTest(name):
+                self.check(lambda rng: [q3(name, 1, r(rng, 1), r(rng, 1), r(rng, 1))], runs=8)
+
+    def test_core_lane_moves(self):
+        for name, bits in (('vfp_VMOV_to_i16', 2), ('vfp_VMOV_to_i8', 3), ('vfp_VMOV_from_i16', 2), ('vfp_VMOV_from_i8', 3)):
+            for U in ((0, 1) if 'to_' in name else (0,)):
+                with self.subTest(name, U=U):
+                    self.check(lambda rng: [asm(name, U=U, i=rng.randrange(1 << bits), n=(x := rng.randrange(32)) & 15, N=x >> 4,
+                                                t=rng.randrange(15))], runs=10)
+        for B, E in ((0, 0), (0, 1), (1, 0)):
+            for Q in (0, 1):
+                with self.subTest('VDUP', B=B, E=E, Q=Q):
+                    self.check(lambda rng: [asm('vfp_VDUP', B=B, E=E, Q=Q, d=(x := r(rng, Q)) & 15, D=x >> 4, t=rng.randrange(15))], runs=8)
+
+    def test_vfp_directed_rounding(self):
+        for rm in range(4):
+            for z in (0, 1):
+                with self.subTest('VRINT_rm', rm=rm, z=z):
+                    self.check(lambda rng: [v3_rm('vfp_VRINT_rm', z, rng.randrange(32), rng.randrange(32), rm)], runs=10)
+                for U in (0, 1):
+                    with self.subTest('VCVT_rm', rm=rm, z=z, U=U):
+                        self.check(lambda rng: [v3_rm('vfp_VCVT_rm', z, rng.randrange(32), rng.randrange(32), rm, U=U, dz=0)], runs=10)
