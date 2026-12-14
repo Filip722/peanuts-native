@@ -876,7 +876,7 @@ android-warmnote: $(B)/t_android_warmnote
 $(B)/t_android_fpenv: t_android_fpenv.c $(VKA)/vka_fpenv.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_fpenv.c
 # the EGL attribute lists of the Android GL layer (vka_glattr.h; vka_gl.c)
-$(B)/t_android_glattr: t_android_glattr.c $(VKA)/vka_glattr.h | $(B)
+$(B)/t_android_glattr: t_android_glattr.c $(VKA)/vka_glattr.h $(VKA)/vka_gl150.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_glattr.c
 # GPU waits across NVN queues on the Android replay (engine/gfx/vk_android/vka_qsched.h): parks, producers, the SDK's predicates, syncs, timeline signals, safety valves
 $(B)/t_android_qsched: t_android_qsched.c $(VKA)/vka_qsched.h | $(B)

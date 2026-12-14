@@ -1,5 +1,6 @@
 // the EGL attribute lists the Android GL layer hands the system's EGL (vka_glattr.h; vka_gl.c eglBindAPI, eglChooseConfig, eglCreateContext)
 #include "../../gfx/vk_android/vka_glattr.h"
+#include "../../gfx/vk_android/vka_gl150.h"
 #include <stdio.h>
 
 static int checks, fails;
@@ -37,6 +38,17 @@ int main(void) {
     CHECK(!vkg_wide_is_wrapped("glTexSubImage2D") && !vkg_wide_is_refused("glTexSubImage2D") && !vkg_wide_is_wrapped("glTexImage3D") && !vkg_wide_is_refused("glTexImage3D"), "names with ten arguments or fewer are neither");
     CHECK(vkg_wide_is_refused("glTexSubImage3DNV") && vkg_wide_is_refused("glCompressedTexSubImage3DNV"), "GL_NV_texture_array's eleven-argument functions are refused");
 
+
+    const char *shader[] = {"#version 150\n", "#define OutputVx(x) vx_##x\n#define InputPx(x) vx_##x\n",
+                            "OutputVx(tint) = InputPx(color);trailing"};
+    int lengths[] = {-1, -1, (int)strlen("OutputVx(tint) = InputPx(color);")};
+    char *es = vkg_gl150(3, shader, lengths);
+    CHECK(es && !strncmp(es, "#version 320 es", 15) && !strstr(es, "##"), "expand desktop macros for ES");
+    CHECK(es && strstr(es, "vx_tint = vx_color;") && !strstr(es, "trailing"), "join length-delimited parts");
+    free(es);
+    CHECK(!vkg_gl150(1, shader, NULL), "other desktop GLSL passes through");
+    shader[0] = "#version 300 es\n";
+    CHECK(!vkg_gl150(3, shader, lengths), "ES sources pass through unchanged");
 
     printf("GL layer attributes: %d/%d checks %s\n", checks - fails, checks, fails ? "FAIL" : "ok");
     return fails != 0;

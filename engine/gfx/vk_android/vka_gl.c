@@ -14,6 +14,7 @@
 //   GL -> NVN (nvn_gl_sync_from_gl): an EGL fence at the game's glFenceSync; QueueWaitSync waits for it before NVN commands that read the image are recorded
 //   NVN -> GL (nvn_gl_sync_to_gl): a GLsync of this layer's own; glWaitSync / glClientWaitSync on it wait for the NVN fence on the CPU (gpb_wait)
 #include "vka.h"
+#include "vka_gl150.h"
 #include "vka_glattr.h"
 #include "../nvn/nvn_gpu.h"
 #include "../../host/hle.h"
@@ -530,7 +531,17 @@ FWDV(glReadPixels, (GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, 
 FWDV(glReleaseShaderCompiler, (void), ())
 FWDV(glRenderbufferStorage, (GLenum t, GLenum f, GLsizei w, GLsizei h), (t, f, w, h))
 FWDV(glScissor, (GLint x, GLint y, GLsizei w, GLsizei h), (x, y, w, h))
-FWDV(glShaderSource, (GLuint s, GLsizei n, const GLchar *const *src, const GLint *len), (s, n, src, len))
+HOOK(glShaderSource, void, GLuint s, GLsizei n, const GLchar *const *src, const GLint *len) {
+    REAL(glShaderSource); if (!r_) return;
+    FP_IN;
+    char *es = vkg_gl150(n, src, len);
+    if (es) {
+        const GLchar *part = es;
+        r_(s, 1, &part, NULL);
+        free(es);
+    } else r_(s, n, src, len);
+    FP_OUT;
+}
 FWDV(glStencilFunc, (GLenum f, GLint r, GLuint m), (f, r, m))
 FWDV(glStencilMask, (GLuint m), (m))
 FWDV(glStencilOp, (GLenum a, GLenum b, GLenum c), (a, b, c))
