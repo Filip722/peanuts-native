@@ -75,6 +75,8 @@ class Jvm(unittest.TestCase):
 
     def test_verdict(self): self.java('verdict')
 
+    def test_a32_pack_needs_no_shader_library(self): self.java('a32', self.t / 'A32Pack')
+
     @unittest.skipUnless(pyzstd, 'no zstd module (Python 3.14)')
     def test_hashto_equals_read_for_every_file(self):
         d = self.t / 'Game'; test_nup.dump(d)

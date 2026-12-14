@@ -1,4 +1,4 @@
-/* Loads a 32-bit game's modules as Prepare wrote them (<dir>/<name>.a32image, .a32code, .a32table): one region below
+/* Loads a 32-bit game's modules as Prepare wrote them (<dir>/<name>.a32image (in a pack: <name>.patched.bin), .a32code, .a32table): one region below
    4 GB holds every image and its bss, identity-mapped; the ELF32 relocations are applied; each translation is mapped. */
 #pragma once
 #include "a32_rt.h"

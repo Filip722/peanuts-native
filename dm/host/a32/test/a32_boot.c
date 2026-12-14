@@ -12,6 +12,7 @@
 #include <sys/random.h>
 #include "../a32_load.h"
 #include "../a32_os.h"
+#include "../a32_start.h"
 
 static a32_rt rt; static a32_os os; static a32_ctx ctx;
 static char **slot_name; static char **slot_name64; static int slots, slot_cap;
@@ -77,28 +78,6 @@ static void where(const char *what, uint32_t a) {
     else printf("  %s %#x\n", what, a);
 }
 
-static int step(const char *what, const char *sym, int argc, const uint32_t *argv) {
-    uint32_t fn = a32_sym(&rt, sym);
-    if (!fn) { printf("a32: %s: no symbol %s\n", what, sym); return 2; }
-    printf("a32: >>> %s\n", what); fflush(stdout);
-    uint32_t sp = ctx.r[13];
-    int stop; a32_call(&rt, &ctx, fn, argc, argv, &stop);
-    ctx.r[13] = sp;
-    if (stop == A32_STOP_RETURN) return 0;
-    if (stop == A32_STOP_BRIDGE) {
-        int i = (int)((ctx.next_pc - rt.bridge_lo) / 4);
-        printf("a32: first host call %s [%s] during %s\n", slot_name[i], slot_name64[i], what);
-        where("from (lr)", ctx.r[14]);
-        printf("  r0-r3 %#x %#x %#x %#x\n", ctx.r[0], ctx.r[1], ctx.r[2], ctx.r[3]);
-        return 1;
-    }
-    printf("a32: stopped %s during %s\n", a32_stop_name(stop), what);
-    where("at", ctx.next_pc); where("lr", ctx.r[14]);
-    if (stop == A32_STOP_UNDEF || stop == A32_STOP_SVC_UNHANDLED) printf("  exit arg %#x\n", ctx.exit_arg);
-    for (int i = 0; i < 16; i += 4) printf("  r%d-r%d %#x %#x %#x %#x\n", i, i + 3, ctx.r[i], ctx.r[i + 1], ctx.r[i + 2], ctx.r[i + 3]);
-    return 2;
-}
-
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     trace = getenv("A32_TRACE_SVC") != NULL;
@@ -120,32 +99,21 @@ int main(int argc, char **argv) {
     if (unresolved < 0) return 2;
     if (a32_os_init(&os, &rt, 0x60000000u, 0x10000000u, 0x10000000u)) { printf("a32: no room for the regions\n"); return 2; }
 
-    // main thread: 1 MB stack at the start of the stack region (recorded as a stack), a ThreadLocalRegion
-    a32_mem_commit(os.stack_lo, 0x100000, PROT_READ | PROT_WRITE);
-    os.mapped[os.mapped_n].dst = os.stack_lo; os.mapped[os.mapped_n].src = 0; os.mapped[os.mapped_n].size = 0x100000; os.mapped_n++;
-    ctx.r[13] = os.stack_lo + 0x100000; ctx.tpidruro = a32_os_tlr_new(&os);
-    uint32_t scratch = a32_mem_reserve(0x10000, 0x10000); a32_mem_commit(scratch, 0x10000, PROT_READ | PROT_WRITE);
-    strcpy((char *)(uintptr_t)(scratch + 0x100), "game");
-    *(uint32_t *)(uintptr_t)scratch = scratch + 0x100; *(uint32_t *)(uintptr_t)(scratch + 4) = 0;
-
-    uint32_t hmain[2] = {0x1001, 0}, one[1] = {1}, av[1] = {scratch};
-    int s;
-    if ((s = step("_init_libc0", "_init_libc0", 0, NULL))) return s - 1;
-    if ((s = step("nnosInitialize", "nnosInitialize", 2, hmain))) return s - 1;
-    if ((s = step("_init_libc1", "_init_libc1", 0, NULL))) return s - 1;
-    if ((s = step("nninitInitializeSdkModule", "nninitInitializeSdkModule", 0, NULL))) return s - 1;
-    if ((s = step("SetHostArgc", "_ZN2nn2os11SetHostArgcEi", 1, one))) return s - 1;
-    if ((s = step("SetHostArgv", "_ZN2nn2os11SetHostArgvEPPc", 1, av))) return s - 1;
-    if ((s = step("nninitStartup", "nninitStartup", 0, NULL))) return s - 1;
-    if ((s = step("_init_libc2", "_init_libc2", 0, NULL))) return s - 1;
-    for (int i = 0; i < rt.n_mods; i++) {   // rtld's callback B: each module's DT_INIT
-        a32_module *m = &rt.mods[i];
-        if (!m->init) continue;
-        printf("a32: >>> DT_INIT of %s\n", m->name);
-        int stop; a32_call(&rt, &ctx, m->init, 0, NULL, &stop);
-        if (stop != A32_STOP_RETURN) { printf("a32: DT_INIT of %s stopped %s\n", m->name, a32_stop_name(stop)); where("at", ctx.next_pc); return 1; }
+    const char *args[] = {"game"};
+    if (a32_main_thread(&os, &ctx, 0x100000, 1, args)) { printf("a32: no main thread\n"); return 2; }
+    const char *step = "";
+    int stop = a32_start(&os, &ctx, 0x1001, &step);
+    if (stop == A32_STOP_RETURN) { printf("a32: nnMain returned\n"); return 0; }
+    if (stop == A32_STOP_BRIDGE) {
+        int i = (int)((ctx.next_pc - rt.bridge_lo) / 4);
+        printf("a32: first host call %s [%s] during %s\n", slot_name[i], slot_name64[i], step);
+        where("from (lr)", ctx.r[14]);
+        printf("  r0-r3 %#x %#x %#x %#x\n", ctx.r[0], ctx.r[1], ctx.r[2], ctx.r[3]);
+        return 0;
     }
-    if ((s = step("nnMain", "nnMain", 0, NULL))) return s - 1;
-    printf("a32: nnMain returned\n");
-    return 0;
+    printf("a32: stopped %s during %s\n", a32_stop_name(stop), step);
+    where("at", ctx.next_pc); where("lr", ctx.r[14]);
+    if (stop == A32_STOP_UNDEF || stop == A32_STOP_SVC_UNHANDLED) printf("  exit arg %#x\n", ctx.exit_arg);
+    for (int i = 0; i < 16; i += 4) printf("  r%d-r%d %#x %#x %#x %#x\n", i, i + 3, ctx.r[i], ctx.r[i + 1], ctx.r[i + 2], ctx.r[i + 3]);
+    return 1;
 }

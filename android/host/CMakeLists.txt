@@ -73,6 +73,9 @@ endif()
 # Audio (AAudio, in hle_audio.c), AAC and H.264 (AMediaCodec), input, motion, rumble and the JNI bindings: dm/host/android
 file(GLOB HOST_ANDROID_C CONFIGURE_DEPENDS ${HOST}/android/*.c)
 list(APPEND HOST_C ${HOST_ANDROID_C})
+file(GLOB HOST_A32_C CONFIGURE_DEPENDS ${HOST}/a32/*.c)   # 32-bit games (dm/host/a32): the runtime of the a32 translator's output
+list(APPEND HOST_C ${HOST_A32_C})
+list(APPEND ASM_OUT ${HOST}/a32/a32_entry.S)   # ELF assembly already: not through macho_asm_to_elf.py
 list(APPEND HOST_C ${ROOT}/dm/peanuts/peanuts.c)   # PEANUTS: the companion's reader (PEANUTS.md)
 list(APPEND HOST_C ${ROOT}/dm/peanuts/peanuts_nup.c)   # PEANUTS: the companion runtime's RomFS provider over a .nup (peanuts_nup.h)
 list(APPEND HOST_C ${ROOT}/dm/peanuts/peanuts_services.c)   # PEANUTS: the host's side of the companion runtime's battery, frame totals and add-on content (rt/shim/shim_services.cpp)

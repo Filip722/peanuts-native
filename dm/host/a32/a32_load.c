@@ -17,7 +17,7 @@ static uint8_t *slurp(const char *dir, const char *name, const char *ext, size_t
     char path[1024];
     snprintf(path, sizeof path, "%s/%s%s", dir, name, ext);
     FILE *f = fopen(path, "rb");
-    if (!f) { a32_host_log("a32: cannot open %s", path); return NULL; }
+    if (!f) { if (strcmp(ext, ".a32image")) a32_host_log("a32: cannot open %s", path); return NULL; }
     fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
     uint8_t *b = n > 0 ? malloc((size_t)n) : NULL;
     if (b && fread(b, 1, (size_t)n, f) != (size_t)n) { free(b); b = NULL; }
@@ -124,7 +124,8 @@ int a32_load(a32_rt *rt, const char *dir, const char *const *names, int n, a32_b
     if (!p) return -1;
     uint64_t total = 0;
     for (int i = 0; i < n; i++) {
-        if (!(p[i].img = slurp(dir, names[i], ".a32image", &p[i].il)) || !(p[i].code = slurp(dir, names[i], ".a32code", &p[i].cl))
+        if (!(p[i].img = slurp(dir, names[i], ".a32image", &p[i].il)) && !(p[i].img = slurp(dir, names[i], ".patched.bin", &p[i].il))) goto out;   /* a pack's name for it */
+        if (!(p[i].code = slurp(dir, names[i], ".a32code", &p[i].cl))
             || !(p[i].table = slurp(dir, names[i], ".a32table", &p[i].tl))) goto out;
         uint32_t *h = (uint32_t *)p[i].img;
         if (p[i].il < IMAGE_HEADER || memcmp(p[i].img, "A32I", 4) || h[1] != FORMAT || IMAGE_HEADER + (size_t)h[2] != p[i].il) {

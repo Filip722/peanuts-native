@@ -13,8 +13,12 @@ static void *req(const char *n){ void *p=guest_sym(n); if(!p) die("missing symbo
 
 // Game arguments: argv[0] is fixed to "game", and whatever follows "--" is appended as is (else the profile's game_args), then DM_GAME_ARGS_ADD's words (on a real device nn::init takes them from the process argument area and hands them to the SDK through SetHostArgc/Argv)
 static char *g_argv[64] = {"game"}; static int g_argc = 1;
+static int g_a32;   // a 32-bit game: host_preload loaded it through dm/host/a32 and guest_main runs it there
 
 static void guest_main(void) {
+#if PLAT_ANDROID
+    if (g_a32) { void a32_app_guest_main(int, char **); a32_app_guest_main(g_argc, g_argv); return; }
+#endif
     guest_thread_init();
     guest_gate_stack(0);   // the guest code runs on this thread's own stack: its SVCs get a stack of their own
     { void dm_oodle_serve_maybe(int); dm_oodle_serve_maybe(0); }   // DM_OODLE_SERVE tool mode: the game's own Oodle decoder over stdin / stdout (hle_oodle.c, exits when the input ends)
@@ -135,6 +139,10 @@ static void host_preload(int argc, char **argv) {
     if (!n) { for (int k = 0; k < (int)DM_GAME_NMOD; k++) names[n++] = g_profile.modules[k]; }
 #else
     if (!n) { static const char *def[] = DM_GAME_MODULES; for (int k = 0; k < DM_GAME_NMOD; k++) names[n++] = def[k]; }   // default module list from the game profile's modules (Mario: main sdk)
+#endif
+#if PLAT_ANDROID
+    { int a32_pack_is(const char *); void a32_app_preload(const char *, const char **, int);   // a 32-bit game (pack.tsv arch a32): dm/host/a32
+      if (a32_pack_is(argv[1])) { g_a32 = 1; a32_app_preload(argv[1], names, n); return; } }
 #endif
     load_modules(argv[1], names, n);
     dm_cheats_init();   // the Atmosphère cheat files for this build (hle_cheats.c): picked by first 16 hex digits of main's build ID, which the loader knows now

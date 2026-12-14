@@ -6,6 +6,7 @@ import java.io.RandomAccessFile;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryPoolMXBean;
 import java.lang.management.MemoryType;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -54,9 +55,22 @@ public final class PackCheckJvmTest {
             case "collapse": collapse(new File(a[1]), new File(a[2])); break;
             case "program": program(new File(a[1]), Integer.parseInt(a[2])); break;
             case "frames": frames(new File(a[1])); break;
+            case "a32": a32(new File(a[1])); break;
             default: throw new IllegalArgumentException(a[0]);
         }
         System.out.println("ok " + n);
+    }
+
+    // ---- A 32-bit game's pack (pack.tsv arch a32): no shader library yet ----
+
+    static void a32(File dir) throws IOException {
+        dir.mkdirs();
+        String rows = "format\t1\ntitle_id\t0100F4C009322000\ntarget\tandroid\nmodules\tmain\n";
+        Files.write(new File(dir, "pack.tsv").toPath(), rows.getBytes(StandardCharsets.UTF_8));
+        check(Pack.libraryProblem(dir, "0100F4C009322000") != null, "a 64-bit pack without a shader library is refused");
+        Files.write(new File(dir, "pack.tsv").toPath(), (rows + "arch\ta32\n").getBytes(StandardCharsets.UTF_8));
+        check(Pack.libraryProblem(dir, "0100F4C009322000") == null, "a 32-bit pack needs no shader library");
+        check(Pack.a32(dir), "Pack.a32 reads the arch row");
     }
 
     // ---- The verdict across launches ----
