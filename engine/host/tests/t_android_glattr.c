@@ -38,6 +38,12 @@ int main(void) {
     CHECK(vkg_wide_is_refused("glTexSubImage3DNV") && vkg_wide_is_refused("glCompressedTexSubImage3DNV"), "GL_NV_texture_array's eleven-argument functions are refused");
     // PEANUTS end
 
+    CHECK(vkg_empty_depth32(VKG_DEPTH_COMPONENT32, NULL, 0), "empty desktop depth32 storage takes an ES format");
+    CHECK(!vkg_empty_depth32(VKG_DEPTH_COMPONENT32, &checks, 0), "keep a depth upload from memory");
+    CHECK(!vkg_empty_depth32(VKG_DEPTH_COMPONENT32, NULL, 1), "keep offset zero into the unpack buffer");
+    CHECK(!vkg_empty_depth32(VKG_DEPTH_COMPONENT32, NULL, -1), "preserve the call if the binding is unknown");
+    CHECK(!vkg_empty_depth32(0, NULL, 0), "leave other formats alone");
+
     printf("GL layer attributes: %d/%d checks %s\n", checks - fails, checks, fails ? "FAIL" : "ok");
     return fails != 0;
 }

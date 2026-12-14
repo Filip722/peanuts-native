@@ -539,12 +539,11 @@ FWDV(glStencilOp, (GLenum a, GLenum b, GLenum c), (a, b, c))
 HOOK(glTexImage2D, void, GLenum t, GLint l, GLint ifmt, GLsizei w, GLsizei h, GLint b, GLenum f, GLenum ty, const void *p) {
     REAL(glTexImage2D); if (!r_) return;
     FP_IN;
-    const GLint depth_component32 = 0x81a7;
-    if (ifmt == depth_component32 && f == GL_DEPTH_COMPONENT && ty == GL_UNSIGNED_INT && !p) {
+    if (ifmt == VKG_DEPTH_COMPONENT32 && f == GL_DEPTH_COMPONENT && ty == GL_UNSIGNED_INT && !p) {
         __typeof__(&glGetIntegerv) get = sym("glGetIntegerv");
         GLint unpack = -1;
         if (get) get(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
-        if (!unpack) { ifmt = GL_DEPTH_COMPONENT32F; ty = GL_FLOAT; }
+        if (vkg_empty_depth32(ifmt, p, unpack)) { ifmt = GL_DEPTH_COMPONENT32F; ty = GL_FLOAT; }
     }
     r_(t, l, ifmt, w, h, b, f, ty, p);
     FP_OUT;

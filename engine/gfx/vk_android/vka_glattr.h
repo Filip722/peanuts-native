@@ -16,6 +16,12 @@
 #define VKG_CONTEXT_PROFILE_MASK 0x30FD
 #define VKG_FORWARD_COMPATIBLE_BIT 0x0002
 
+// GL_DEPTH_COMPONENT32 is a desktop token. An unpack buffer makes NULL an offset.
+#define VKG_DEPTH_COMPONENT32 0x81a7
+static inline int vkg_empty_depth32(int format, const void *pixels, int unpack) {
+    return format == VKG_DEPTH_COMPONENT32 && !pixels && unpack == 0;
+}
+
 static inline uint32_t vkg_api(uint32_t api) { return api == VKG_OPENGL_API ? VKG_OPENGL_ES_API : api; }
 
 // The game's config attributes (NULL: none) into out (cap ints, at least 1), with the renderable type's and conformance's desktop GL bit replaced by the ES 3 bit; the pairs that do
