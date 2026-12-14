@@ -72,6 +72,28 @@ def asm(name, c='al', **fields):
     return word
 
 
+FPSCR_MASK = 0xF7C00000   # NZCV, QC, AHP, DN, FZ, RMode: the cumulative exception flags are not modelled
+FP32 = [0x00000000, 0x80000000, 0x3F800000, 0xBF800000, 0x7F800000, 0xFF800000, 0x7FC00000, 0xFFC00001, 0x7F800001,
+        0x7FA00000, 0x00000001, 0x80000001, 0x007FFFFF, 0x00800000, 0x7F7FFFFF, 0x40490FDB, 0x4B000000, 0xCF000000,
+        0x4F800000, 0x3EFFFFFF, 0x3F000000, 0x40000000]
+FP64 = [0, 1 << 63, 0x3FF0000000000000, 0xBFF0000000000000, 0x7FF0000000000000, 0xFFF0000000000000, 0x7FF8000000000000,
+        0xFFF8000000000001, 0x7FF0000000000001, 0x7FF4000000000000, 1, (1 << 63) | 1, 0x000FFFFFFFFFFFFF,
+        0x0010000000000000, 0x7FEFFFFFFFFFFFFF, 0x400921FB54442D18, 0x41E0000000000000, 0xC1E0000000200000,
+        0x41F0000000000000, 0x3FE0000000000000, 0x4330000000000000, 0x3FDFFFFFFFFFFFFF]
+FPSCR_MODES = [0, 1 << 24, 1 << 25, 3 << 24, 1 << 22, 2 << 22, 3 << 22, 0x03C00000]
+
+
+def random_fp(rng):
+    """d0-d31: each either two single-precision values or one double, from FP32/FP64 or random bits"""
+    out = []
+    for _ in range(32):
+        k = rng.randrange(3)
+        if k == 0: out.append(rng.choice(FP32) | rng.choice(FP32) << 32)
+        elif k == 1: out.append(rng.choice(FP64))
+        else: out.append(rng.getrandbits(64))
+    return tuple(out)
+
+
 # --- states
 
 class State(NamedTuple):
@@ -81,6 +103,8 @@ class State(NamedTuple):
     exit: tuple = ()   # A64 run only: (reason, arg, next_pc)
     q: int = 0         # the sticky saturation flag
     ge: int = 0        # GE[3:0]
+    d: tuple = ()      # d0-d31 as u64 (empty: the run does not touch VFP state)
+    fpscr: int = 0     # compared under FPSCR_MASK
 
 
 SPECIAL = (0, 1, 2, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 31, 32, 33, 63, 64, 255, 256, 0x80000001)
@@ -97,6 +121,7 @@ class Runner:
         global A32_REGS
         A32_REGS = [UA.UC_ARM_REG_R0 + i for i in range(13)] + [UA.UC_ARM_REG_SP, UA.UC_ARM_REG_LR]   # not contiguous in Unicorn
         self.a32 = U.Uc(U.UC_ARCH_ARM, U.UC_MODE_ARM)
+        self.a32.ctl_set_cpu_model(UA.UC_CPU_ARM_MAX)   # ARMv8 AArch32 (VSEL, VMAXNM, ...), as the Switch's cores
         self.a32.mem_map(A32_CODE, 0x10000)
         self.a32.mem_map(DATA, DATA_SIZE)
         self.a64 = U.Uc(U.UC_ARCH_ARM64, U.UC_MODE_ARM)
@@ -111,10 +136,18 @@ class Runner:
         u.mem_write(DATA, st.mem)
         u.reg_write(UA.UC_ARM_REG_CPSR, st.nzcv | st.q << 27 | st.ge << 16 | 0x10)   # first: entering user mode switches the banked sp and lr
         for r, v in zip(A32_REGS, st.regs): u.reg_write(r, v)
+        if st.d:
+            u.reg_write(UA.UC_ARM_REG_FPEXC, 0x40000000)
+            u.reg_write(UA.UC_ARM_REG_FPSCR, st.fpscr)
+            for i, v in enumerate(st.d): u.reg_write(UA.UC_ARM_REG_D0 + i, v)
         u.emu_start(A32_CODE, A32_CODE + 4 * len(words))
         regs = tuple(u.reg_read(r) for r in A32_REGS)
         cpsr = u.reg_read(UA.UC_ARM_REG_CPSR)
-        return State(regs, cpsr & 0xF0000000, bytes(u.mem_read(DATA, DATA_SIZE)), (), cpsr >> 27 & 1, cpsr >> 16 & 0xF)
+        d, fpscr = (), 0
+        if st.d:
+            d = tuple(u.reg_read(UA.UC_ARM_REG_D0 + i) for i in range(32))
+            fpscr = u.reg_read(UA.UC_ARM_REG_FPSCR) & FPSCR_MASK
+        return State(regs, cpsr & 0xF0000000, bytes(u.mem_read(DATA, DATA_SIZE)), (), cpsr >> 27 & 1, cpsr >> 16 & 0xF, d, fpscr)
 
     def run_a64(self, block, st, upper_ok=False, guest=()):
         u = self.a64
@@ -124,6 +157,9 @@ class Runner:
         u.mem_write(DATA, st.mem)
         u.mem_write(CTX, bytes(0x1000))
         u.mem_write(CTX + C.Q, struct.pack('<II', st.q, st.ge))
+        u.mem_write(CTX + C.FPSCR, struct.pack('<I', st.fpscr))
+        if st.d: u.mem_write(CTX + C.VFP, struct.pack('<32Q', *st.d))
+        u.reg_write(U64.UC_ARM64_REG_FPCR, st.fpscr & 0x07C00000)   # what the host's entry does from Ctx.fpscr
         for i, v in enumerate(st.regs): u.reg_write(U64.UC_ARM64_REG_X0 + i, v)
         for r in (15, 16, 17, 22, 23, 24): u.reg_write(U64.UC_ARM64_REG_X0 + r, 0xDEADBEEF_DEADBEEF)
         u.reg_write(U64.UC_ARM64_REG_X28, CTX)
@@ -137,8 +173,12 @@ class Runner:
                 if v >> 32: raise AssertionError(f'x{i} upper half not zero: {v:#x}')
         reason, arg, nxt = struct.unpack('<III', bytes(u.mem_read(CTX + C.EXIT_REASON, 12)))
         q, ge = struct.unpack('<II', bytes(u.mem_read(CTX + C.Q, 8)))
+        d, fpscr = (), 0
+        if st.d:
+            d = struct.unpack('<32Q', bytes(u.mem_read(CTX + C.VFP, 256)))
+            fpscr = struct.unpack('<I', bytes(u.mem_read(CTX + C.FPSCR, 4)))[0] & FPSCR_MASK
         return State(tuple(v & 0xFFFFFFFF for v in x), u.reg_read(U64.UC_ARM64_REG_NZCV) & 0xF0000000,
-                     bytes(u.mem_read(DATA, DATA_SIZE)), (reason, arg, nxt), q, ge)
+                     bytes(u.mem_read(DATA, DATA_SIZE)), (reason, arg, nxt), q, ge, d, fpscr)
 
 
 def translate(words):
@@ -149,5 +189,5 @@ def translate(words):
 def same(runner, words, st):
     """(A32 result, A64 result) with the exit dropped, for assertEqual"""
     want = runner.run_a32(words, st)
-    got = runner.run_a64(translate(words), st)
+    got = runner.run_a64(translate(words), st, guest=words)   # the guest words too: literal loads read them
     return want, got._replace(exit=())

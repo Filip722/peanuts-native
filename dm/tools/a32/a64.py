@@ -225,3 +225,42 @@ def blr(n): return 0xD63F0000 | reg(n) << 5
 def ret(n=30): return 0xD65F0000 | reg(n) << 5
 def brk(imm): return 0xD4200000 | _u(imm, 16, 'brk imm') << 5
 def nop(): return 0xD503201F
+
+
+# --- SIMD&FP: scalar floating point (ftype 0 single, 1 double) and SIMD&FP register loads/stores
+
+FLDST = {('ldr', 's'): (0xBD400000, 4), ('str', 's'): (0xBD000000, 4), ('ldr', 'd'): (0xFD400000, 8),
+         ('str', 'd'): (0xFD000000, 8), ('ldr', 'q'): (0x3DC00000, 16), ('str', 'q'): (0x3D800000, 16)}
+
+
+def fldst(kind, size, t, n, offset=0):
+    """ldr/str s|d|q<t>, [x<n>, #offset] (unsigned, scaled offset)"""
+    base, scale = FLDST[(kind, size)]
+    if offset % scale or not 0 <= offset // scale < 4096: raise ValueError(f'{kind} {size} offset {offset}')
+    return base | (offset // scale) << 10 | reg(n) << 5 | reg(t)
+
+
+FP2 = {'fmul': 0, 'fdiv': 1, 'fadd': 2, 'fsub': 3, 'fmax': 4, 'fmin': 5, 'fmaxnm': 6, 'fminnm': 7, 'fnmul': 8}
+FP1 = {'fmov': 0, 'fabs': 1, 'fneg': 2, 'fsqrt': 3, 'fcvt_s': 4, 'fcvt_d': 5, 'frintn': 8, 'frintp': 9, 'frintm': 10,
+       'frintz': 11, 'frinta': 12, 'frintx': 14, 'frinti': 15}
+FP3 = {'fmadd': (0, 0), 'fmsub': (0, 1), 'fnmadd': (1, 0), 'fnmsub': (1, 1)}
+
+
+def fp2(op, ft, d, n, m): return 0x1E200800 | ft << 22 | reg(m) << 16 | FP2[op] << 12 | reg(n) << 5 | reg(d)
+def fp1(op, ft, d, n): return 0x1E204000 | ft << 22 | FP1[op] << 15 | reg(n) << 5 | reg(d)   # fcvt_s/_d: to single/double
+
+
+def fp3(op, ft, d, n, m, a):
+    o1, o0 = FP3[op]
+    return 0x1F000000 | ft << 22 | o1 << 21 | reg(m) << 16 | o0 << 15 | reg(a) << 10 | reg(n) << 5 | reg(d)
+
+
+def fcmp(ft, n, m):   # m None: compare with +0.0
+    return 0x1E202000 | ft << 22 | (0 if m is None else reg(m)) << 16 | reg(n) << 5 | (8 if m is None else 0)
+
+
+def fcsel(ft, d, n, m, c): return 0x1E200C00 | ft << 22 | reg(m) << 16 | cond(c) << 12 | reg(n) << 5 | reg(d)
+def cvtf(signed, ft, d, n): return 0x1E220000 | ft << 22 | (0 if signed else 1) << 16 | reg(n) << 5 | reg(d)   # [su]cvtf from w<n>
+def fcvtz(signed, ft, d, n): return 0x1E380000 | ft << 22 | (0 if signed else 1) << 16 | reg(n) << 5 | reg(d)  # fcvtz[su] to w<d>
+def mrs_fpcr(t): return 0xD53B4400 | reg(t)
+def msr_fpcr(t): return 0xD51B4400 | reg(t)

@@ -91,7 +91,7 @@ class _Out:
 
 def translate_block(words: Sequence[int], guest_pc: int, host_pc: int, exit_stub: int,
                     lookup: Callable[[int], Optional[int]]) -> Block:
-    from . import emit_dp, emit_branch, emit_mem, emit_misc   # noqa: F401  (register their emitters)
+    from . import emit_dp, emit_branch, emit_mem, emit_misc, emit_vfp   # noqa: F401  (register their emitters)
     out = _Out(guest_pc, len(words), host_pc, exit_stub, lookup)
     entries = {}
     for k, word in enumerate(words):
