@@ -1671,7 +1671,7 @@ def main():
         place_cheats(g, out)
         # PEANUTS(upstream-candidate): pass DLC RomFS directories for program 0 as well as program n > 0 (e.g. Snowdrop DLC .sdfdata shader slices)
         guest_vk = verified_guest_bank(g, out, ids.get('main'))  # PEANUTS: verify before omitting the NVN translation.
-        shaders = None if guest_vk or a.no_shaders else pack_shaders(a, g, work, out, vdir, (conorig, exe) if a.program else (romfs, exe), indexed_aoc(dlc, app))
+        shaders = None if guest_vk or a.no_shaders or a32 else pack_shaders(a, g, work, out, vdir, (conorig, exe) if a.program else (romfs, exe), indexed_aoc(dlc, app))
         scenes = scene_overlays(g, romfs, out)
         ready = variant_overlays(g, romfs, out, ids)   # PEANUTS: complete variants and their game data (pack.tsv variant rows)
         ui = ui_overlay(g, romfs, out)

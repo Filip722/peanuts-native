@@ -1188,6 +1188,12 @@ public final class PackService extends Service {
             j.stepProgress(s, 1, 1, "");
             return null;
         }
+        // A 32-bit game (its rewrite step ran the a32 translator: main.a32code in the pack): no shader library yet, as scripts/pack_android.py packs it
+        if ((s.equals("split") || s.equals("shaders")) && Pack.a32(j.pack())) {
+            stepLog(j, s + ": not yet, the game is a 32-bit one (its graphics come later)");
+            j.stepProgress(s, 1, 1, "");
+            return null;
+        }
         File od = j.dir(), dump = j.dump(), pack = j.pack();
         String v = String.valueOf(j.version());
         // The update's RomFS and main: folders of the dump, or (a .nup) <file>.nup:update/<version>/romfs and …/exefs/main (base/… for version 0), which the

@@ -1,6 +1,9 @@
 """pack_android.py's 32-bit branch: a 32-bit game's modules go through the a32 translator, not patch_nso.py."""
+import inspect
 import os
+import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -53,6 +56,42 @@ class A32Pack(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d); src = d / 'x.nro'; src.write_bytes(b'NRO0'); out = d / 'pack'; out.mkdir()
             with self.assertRaises(pack_android.Error): pack_android.rewrite_a32({'x.nro': src}, out, in_process=True)
+
+
+    def test_the_pack_step_makes_no_shader_library_for_a_32_bit_game(self):
+        src = inspect.getsource(pack_android.main)
+        self.assertIn('if guest_vk or a.no_shaders or a32 else pack_shaders(', src)
+
+    def test_the_phone_packer_has_the_translator(self):
+        gradle = (REPO / 'android/app/build.gradle').read_text()
+        self.assertIn("include 'dm/tools/a32/*.py'", gradle)   # tools.zip: the phone's Prepare runs dm/tools/a32
+        check = (REPO / 'android/app/src/main/java/dev/nxnative/android/PackCheck.java').read_text()
+        self.assertIn('n.startsWith(RewriteKey.A32)', check)   # PackCheck.tools: the files the a32 key hashes
+
+
+JAVA = REPO / 'android/app/src/main/java/dev/nxnative/android'
+JTEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/RewriteKeyJvmTest.java'
+
+
+@unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
+class A32KeyJvm(unittest.TestCase):
+    """The launcher's RewriteKey.a32Key is pack_android.py's a32_key: a 32-bit pack Prepare made counts as current (PackCheck.code)"""
+    def test_the_same_key(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); tree = d / 'tree'; (tree / 'dm/tools/a32').mkdir(parents=True)
+            for f in (REPO / 'dm/tools/a32').glob('*.py'): shutil.copyfile(f, tree / 'dm/tools/a32' / f.name)
+            shutil.copyfile(REPO / 'dm/tools/nso.py', tree / 'dm/tools/nso.py')
+            mod = d / 'main'; mod.write_bytes(synthetic_module())
+            subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', str(d / 'classes'), str(JAVA / 'RewriteKey.java'), str(JAVA / 'KeyCache.java'), str(JTEST)],
+                           check=True, capture_output=True, text=True)
+            r = subprocess.run(['java', '-Da32=1', '-cp', str(d / 'classes'), 'dev.nxnative.android.RewriteKeyJvmTest', str(tree), str(mod), 'x/', 'main'],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stdout.strip(), pack_android.a32_key(mod))
+            (tree / 'dm/tools/a32/regmap.py').write_bytes(b'# another translator\n')   # another translator file: another key
+            r = subprocess.run(['java', '-Da32=1', '-cp', str(d / 'classes'), 'dev.nxnative.android.RewriteKeyJvmTest', str(tree), str(mod), 'x/', 'main'],
+                               capture_output=True, text=True)
+            self.assertNotEqual(r.stdout.strip(), pack_android.a32_key(mod))
 
 
 if __name__ == '__main__':

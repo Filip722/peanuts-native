@@ -270,8 +270,12 @@ final class Pack {
         return null;
     }
 
-    /** A 32-bit game's pack: pack.tsv's arch row says a32 (scripts/pack_android.py rewrite_a32; its modules run through dm/host/a32) */
+    /**
+     * A 32-bit game's pack: pack.tsv's arch row says a32, or (before the pack step writes pack.tsv) its main is the a32 translator's (main.a32code; scripts/pack_android.py
+     * rewrite_a32; its modules run through dm/host/a32)
+     */
     static boolean a32(File dir) {
+        if (new File(dir, "main.a32code").isFile()) return true;
         try {
             for (String l : Files.readAllLines(new File(dir, "pack.tsv").toPath(), StandardCharsets.UTF_8)) if (l.equals("arch\ta32")) return true;
         } catch (IOException e) { /* no pack.tsv: not a 32-bit pack */ }

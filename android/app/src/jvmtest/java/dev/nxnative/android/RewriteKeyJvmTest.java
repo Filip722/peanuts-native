@@ -25,6 +25,10 @@ public final class RewriteKeyJvmTest {
         Map<String, byte[]> tools = files(root);
         String kit = System.getProperty("kit.dir");
         if (kit != null) tools = RewriteKey.placed(tools, a[2], files(Paths.get(kit)));
+        if (System.getProperty("a32") != null) {   // -Da32=1: the 32-bit module's key (RewriteKey.a32Key) instead, one line
+            System.out.println(RewriteKey.a32Key(tools, h -> h.update(Files.readAllBytes(mod))));
+            return;
+        }
         String[] rewriter = java.util.Arrays.copyOfRange(a, 4, a.length);
         String pg = System.getProperty("pack.game");
         byte[] packGame = pg == null ? null : Files.readAllBytes(Paths.get(pg));

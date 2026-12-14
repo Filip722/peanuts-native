@@ -66,9 +66,17 @@ class GuestVulkanHasNoShaderSteps(unittest.TestCase):
         self.assertIn('(s.equals("split") || s.equals("shaders")) && Pack.guestVulkan(j.titleId())', step, 'both steps skipped before the split runs')
         self.assertIn('return null;', step[step.index('Pack.guestVulkan'):])
         job = (SRC.parent / 'Job.java').read_text(encoding='utf-8')
-        self.assertIn('present[SHADERS] = Pack.guestVulkan(titleId()) || Outputs.libraryComplete(', job, 'no library to look for, or the pack step loops')
+        self.assertIn('present[SHADERS] = Pack.guestVulkan(titleId()) || ', job, 'no library to look for, or the pack step loops')
         pack = (REPO / 'scripts/pack_android.py').read_text(encoding='utf-8')
-        self.assertIn('shaders = None if guest_vk or a.no_shaders else pack_shaders(', pack, 'the pack step takes no library for it either')
+        self.assertIn('shaders = None if guest_vk or a.no_shaders or a32 else pack_shaders(', pack, 'the pack step takes no library for it either')
+
+    def test_a_32_bit_game_too(self):   # dm/host/a32: no shader library yet; the same skips, keyed by the pack's a32 translation (Pack.a32)
+        s = PACK_SERVICE.read_text(encoding='utf-8')
+        step = s[s.index('private String step(Job j, int i)'):s.index('case "split":')]
+        self.assertIn('(s.equals("split") || s.equals("shaders")) && Pack.a32(j.pack())', step)
+        self.assertIn('return null;', step[step.index('Pack.a32(j.pack())'):])
+        job = (SRC.parent / 'Job.java').read_text(encoding='utf-8')
+        self.assertIn('present[SHADERS] = Pack.guestVulkan(titleId()) || Pack.a32(pack()) || Outputs.libraryComplete(', job, 'no library to look for, or the pack step loops')
 
 
 class ShaderResultsInAppStorage(unittest.TestCase):

@@ -103,6 +103,30 @@ final class RewriteKey {
     /** Feeds the module's bytes (BuildCheck.Mod.hash) */
     interface Module { void hash(MessageDigest h) throws IOException; }
 
+    /** The 32-bit translator's folder in tools.zip (pack_android.py A32_TOOL) */
+    static final String A32 = "dm/tools/a32/";
+
+    /**
+     * A 32-bit module's key (pack_android.py a32_key): SHA-256 over the translator's sources (dm/tools/a32/*.py by name, then dm/tools/nso.py; each its file name, a NUL,
+     * its bytes) and the module's bytes, "a32-" and the hex digest
+     */
+    static String a32Key(Map<String, byte[]> tools, Module module) throws IOException {
+        MessageDigest h = sha256();
+        List<String> names = new java.util.ArrayList<>();
+        for (String n : tools.keySet()) if (n.startsWith(A32) && n.endsWith(".py") && n.indexOf('/', A32.length()) < 0) names.add(n);
+        java.util.Collections.sort(names);
+        names.add("dm/tools/nso.py");
+        for (String n : names) {
+            byte[] b = tools.get(n);
+            if (b == null) throw new IOException("no " + n + " in the tools");
+            h.update(n.substring(n.lastIndexOf('/') + 1).getBytes(StandardCharsets.UTF_8)); h.update((byte) 0); h.update(b);
+        }
+        module.hash(h);
+        StringBuilder s = new StringBuilder("a32-");
+        for (byte x : h.digest()) s.append(String.format(java.util.Locale.ROOT, "%02x", x));
+        return s.toString();
+    }
+
     /**
      * Every key that counts as the current rewriter's, its own first. tools: the APK's tools by path (dm/tools/&lt;file&gt;, dm/tools/rewriter_equiv/&lt;file&gt;.&lt;commit&gt;,
      * &lt;gameDir&gt;patches.py, patches.tsv and game.tsv); packGameTsv: the pack's copy of game.tsv, or null; the module is read once for all of them.
