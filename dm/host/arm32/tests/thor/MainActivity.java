@@ -60,7 +60,7 @@ public final class MainActivity extends Activity {
         box.setPadding(pad, pad, pad, pad);
         screen.addView(box);
         setContentView(screen);
-        line(box, "A32 PROBE   /   10     •     " + Build.MODEL + "   /   ANDROID " + Build.VERSION.RELEASE,
+        line(box, "A32 PROBE   /   11     •     " + Build.MODEL + "   /   ANDROID " + Build.VERSION.RELEASE,
              13, 0xffa1b9cf);
         TextView title = line(box, "Testing the PN host…", 26, 0xfff7fafc);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -70,11 +70,11 @@ public final class MainActivity extends Activity {
         try {
             result = runProbe();
         } catch (Throwable e) {
-            result = "FAIL Probe10 " + e;
+            result = "FAIL Probe11 " + e;
         }
         Log.i("A32Proof", result);
-        boolean passed = result.startsWith("PASS Probe10 ");
-        title.setText(passed ? "Synchronization tests passed" : "Host test failed");
+        boolean passed = result.startsWith("PASS Probe11 ");
+        title.setText(passed ? "Memory tests passed" : "Host test failed");
         title.setTextColor(passed ? 0xff73e2bf : 0xffffa688);
         details.setText(result.replace(" | ", "\n"));
     }

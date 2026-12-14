@@ -191,7 +191,7 @@ Use one owner per instance and close it outside callbacks.
   after the private copy has been sealed against writes.
 - `nxhost_arm32_call` takes an aligned guest text address and four argument
   words. It returns r0 after the guest returns to the sentinel. GetSystemTick
-  and the thread services below run directly. Only the main thread can use
+  and the memory and thread services below run directly. Only the main thread can use
   synchronous callbacks for other SVCs and HLE slots. Unsupported services,
   fallback instructions and bad indirect targets stop the call and require
   a fresh instance. The runtime has no general guest fault recovery or time limit.
@@ -217,6 +217,36 @@ an unknown immediate with the same low byte. The NDK assembles the ARMv7
 test in `tests/counter.S`. It exercises nonadjacent register pairs, condition
 flags and a skipped read. A separate unsupported MRRC must trap without
 reading the clock.
+
+### Guest memory services
+
+For execution, the instance tracks the state of every 4 KiB guest page
+inside its reserved 4 GiB window. The service lock serializes memory changes
+and checked pointer accesses. Only the main thread may change mappings,
+heap size or permissions, and only when no worker is running. Translated
+guest loads and stores bypass this lock. A sleeping worker still counts
+as running.
+
+| SVC | Arguments | Behavior |
+| --- | --- | --- |
+| 0x01 SetHeapSize | r1 size | Grows or shrinks in 2 MiB units. Returns a guest address in r1. |
+| 0x02 SetMemoryPermission | r0 address, r1 size, r2 permissions | Applies no access, read-only or read/write to heap pages. |
+| 0x04 MapMemory | r0 destination, r1 source, r2 size | Moves writable heap pages into the stack region and denies access to the source. |
+| 0x05 UnmapMemory | Same three arguments | Requires an exact, unused mapping. Copies contents back and revokes destination access. |
+| 0x06 QueryMemory | r0 output, r2 query address | Writes 40 bytes of MemoryInfo to a checked guest span and returns zero PageInfo in r1. |
+
+The experimental heap budget uses PN's default application pool minus
+module image sizes. Released pages read as zero on regrowth. Up to 64
+moves may coexist. A live move prevents shrinking through the source or
+changing its permissions. The runtime checks ranges before computing host
+pointers. A host protection failure that might leave a partial change
+invalidates the instance.
+
+Mappings and protection changes require complete native pages. A 16 KiB
+host refuses a request that covers only part of a native page. The
+synthetic runtime currently supports heap-to-stack moves and heap
+permissions only. Memory attributes, general fault recovery, and full
+process resource accounting remain outside this test.
 
 ### Guest thread queries
 
@@ -254,10 +284,12 @@ the instance's guest address space.
 | 0x09 StartThread | r0 worker handle | Launches once with the guest argument in r0. Returns Result in the caller's r0. |
 | 0x0a ExitThread | none | Ends the calling thread. Main exit returns zero to the host and prevents reentry. |
 
-The host reserves 1 MiB below each supplied stack top, which must be 16 KiB
-aligned in the guest stack region. It requires a 16 KiB guard between stacks.
-Each worker gets a separate 16 KiB TLS block. These constraints are specific
-to this experiment until guest memory mapping is available.
+A stack top at the end of a live MapMemory destination adopts that mapping.
+The mapped stack must be at least 16 KiB. It stays reserved through worker
+exit until its handle closes and the last waiter releases it. Unmapping
+then returns the worker's stack writes to the heap. For synthetic entries
+without a mapping, the host provides a 1 MiB stack below a 16 KiB aligned
+top. Both paths require 16 KiB guard space and a separate 16 KiB TLS block.
 
 ### Persistent workers and synchronization
 
@@ -274,12 +306,12 @@ failures at call boundaries and during blocking waits.
 | 0x19 CancelSynchronization | Thread handle in r0 | Interrupts the current or next wait once. Sleep is independent. |
 
 Wait accepts zero to 64 thread handles. The runtime checks the full guest
-array against a single module segment or the caller's stack or TLS before
-reading it. It retains the resolved targets while blocked. A zero timeout
+array against a module segment, the caller's stack or TLS, or accessible
+heap and mapped pages before reading it. It retains the resolved targets while blocked. A zero timeout
 polls and a negative timeout waits indefinitely. A zero count waits only
 for cancellation or timeout. A slot can be reused after handle closure,
-worker termination and release by the last waiter. Reuse clears stack and
-TLS storage and assigns a new handle and ID.
+worker termination and release by the last waiter. Reuse clears private stacks and TLS and assigns a new handle and ID.
+Mapped stacks retain their data for copy-back.
 
 The standalone host uses monotonic time for waits and sleeps. It does not
 model guest pause, deterministic timing or yield priority. Events and
@@ -295,10 +327,10 @@ compiled only into the standalone tests.
 
 ## AYN Thor device check
 
-Probe 10 links a small JNI test against the optional generic Android
+Probe 11 links a small JNI test against the optional generic Android
 `libnxhost.so` above. Its assets are synthetic NSOs prepared by the packer.
 The test embeds their expected hashes. It does not read games or PN app data.
-The package is `dev.pnprobe.a32` version 1.8. Installing updates the earlier
+The package is `dev.pnprobe.a32` version 1.9. Installing updates the earlier
 probe if signed with the same local test key. Use a disposable Android test
 keystore with the standard debug password. Never use a release signing key.
 
@@ -309,7 +341,7 @@ The build uses Android platform 36, Build Tools 36.0.0 and the JDK.
 ```sh
 thor=dm/host/arm32/tests/thor
 sh "$thor/build.sh" "$NXNATIVE_ROOT" "$WORK/arm32-host/libnxhost.so" "$WORK/probe"
-ADB="$ANDROID_HOME/platform-tools/adb" sh "$thor/run.sh" "$WORK/probe/Probe10.apk"
+ADB="$ANDROID_HOME/platform-tools/adb" sh "$thor/run.sh" "$WORK/probe/Probe11.apk"
 ```
 
 The second command installs the probe and cold-starts it three times. It
@@ -328,6 +360,9 @@ distinct stack, TLS, priority, core and identity checks. A third worker
 must finish even when the parent traps. A separate instance checks
 cross-call waits, cancellation, wait-any ordering, invalid arrays, timeouts,
 sleep, yields and closed handle reuse. Closing with a sleeper and an
-indefinite waiter must finish in under two seconds. The probe reopens a
-fresh instance after teardown. This test does not exercise the game launcher,
+indefinite waiter must finish in under two seconds. A fresh instance exercises heap
+resizing, permission boundaries, pointer validation, stack moves and a
+worker's write surviving unmap. The Mac test also inspects native page
+protections and checks that exhausting the move table preserves both
+source and destination permissions. This test does not exercise the game launcher,
 graphics or gameplay.

@@ -19,7 +19,7 @@ typedef struct {
 
 typedef enum { NX_A32_INSPECT, NX_A32_EXECUTE } NxArm32Mode;
 typedef enum { NX_A32_SVC, NX_A32_HLE } NxArm32Event;
-// Clock reads, thread queries, worker lifecycle and thread waits are built in.
+// Clock, thread and supported memory services run inside the optional host.
 // Only the main thread may invoke this callback for other SVCs and HLE
 // slots. A nonzero return resumes execution.
 // Only r0-r3 may be written.

@@ -1,5 +1,7 @@
 // PN's optional AArch32 pack consumer. The standard ARM64 loader never calls it.
 #include "runtime.h"
+#include "memory.h"
+#include "../map_limit.h"
 #include "loader_internal.h"
 #include "../../peanuts/import/nx_crypto.h"
 #define DM_ARM32_IMPL
@@ -47,7 +49,8 @@ typedef struct {
     unsigned waiters;
     int closed, complete, cancel;
     uint64_t id;
-    uint32_t handle, stack_top, tls;
+    uint32_t handle, stack_top, stack_bytes, tls;
+    A32Move *mapped_stack;
     uint8_t priority, core;
 } GuestThread;
 
@@ -63,6 +66,7 @@ struct NxArm32 {
     uint8_t *window;
     arm32_mod_desc_t *directory[65536];
     NxArm32Mode mode;
+    A32Memory memory;
     GuestThread main_thread;
     Worker workers[WORKERS];
     pthread_mutex_t lock;
@@ -178,6 +182,9 @@ static const char *map_bank(NxArm32 *h, const Package *pkg, const Module *m, siz
     memcpy(dst, m->data, m->size);
     a->image = dst;
     memcpy(b->readable, m->seg, sizeof b->readable);
+    for (unsigned j = 0; j < 3; ++j)
+        a32_mem_module(&h->memory, a->base + m->seg[j].va, m->seg[j].mem, j);
+    h->memory.pool -= m->size;
     // Never make a read-only segment writable to accommodate a larger host page.
     size_t ro = m->size;
     if (h->mode == NX_A32_EXECUTE) {
@@ -259,6 +266,9 @@ static const char *load(NxArm32 *h, const NxArm32Pin *pin, const uint8_t *data, 
     void *window = mmap(NULL, WINDOW, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (window == MAP_FAILED) err = "cannot reserve ARM32 window";
     else h->window = window;
+    h->memory.window = h->window;
+    h->memory.host_page = (uint32_t)page;
+    h->memory.pool = DM_SWITCH_APP_POOL;
     for (size_t i = 0; !err && i < h->count; ++i)
         err = map_bank(h, &pkg, &set->modules[i], i, page);
     a32_free(set);
@@ -274,6 +284,8 @@ static const char *load(NxArm32 *h, const NxArm32Pin *pin, const uint8_t *data, 
         t->core = pkg.meta[0xf];
         t->stack_top = ARM32_STACK_START + BLOCK + STACK;
         t->tls = ARM32_TLS_START;
+        t->stack_bytes = STACK;
+        a32_mem_thread(&h->memory, t->stack_top, STACK, t->tls, 1);
         if (mprotect(h->window + t->stack_top - STACK, STACK, PROT_READ | PROT_WRITE) ||
             mprotect(h->window + t->tls, BLOCK, PROT_READ | PROT_WRITE))
             err = "cannot allocate initial ARM32 stack or TLS";
@@ -396,14 +408,30 @@ static int reclaim(NxArm32 *h) {
             if (pthread_join(w->native, NULL)) return 0;
             w->state = JOINED;
         }
-        uint8_t *base = h->window + (t->stack_top - STACK);
-        memset(base, 0, STACK);
+        if (t->mapped_stack) {
+            t->mapped_stack->in_use = 0;
+        } else {
+            uint8_t *base = h->window + (t->stack_top - STACK);
+            memset(base, 0, STACK);
+            if (mprotect(base, STACK, PROT_NONE)) return 0;
+        }
         memset(h->window + t->tls, 0, BLOCK);
-        if (mprotect(base, STACK, PROT_NONE) || mprotect(h->window + t->tls, BLOCK, PROT_NONE))
-            return 0;
+        if (mprotect(h->window + t->tls, BLOCK, PROT_NONE)) return 0;
+        a32_mem_thread(&h->memory, t->stack_top, t->mapped_stack ? 0 : STACK, t->tls, 0);
         *w = (Worker){0};
     }
     return 1;
+}
+
+// Protect the full extent and one guard block on either side of a live stack.
+static int touches_stack(const NxArm32 *h, uint32_t addr, uint32_t bytes) {
+    for (unsigned i = 0; i <= WORKERS; ++i) {
+        if (i && h->workers[i - 1].state == EMPTY) continue;
+        const GuestThread *t = i ? &h->workers[i - 1].thread : &h->main_thread;
+        if (overlaps(addr, bytes, t->stack_top - t->stack_bytes - BLOCK,
+                     t->stack_bytes + 2*BLOCK)) return 1;
+    }
+    return 0;
 }
 
 static uint32_t create_worker(NxArm32 *h, const uint32_t *r, uint32_t *out) {
@@ -421,22 +449,22 @@ static uint32_t create_worker(NxArm32 *h, const uint32_t *r, uint32_t *out) {
     while (n < WORKERS && h->workers[n].state != EMPTY) ++n;
     if (n == WORKERS || h->serial >= 0x3ffffffeu - h->main_thread.handle) return NO_RESOURCES;
 
-    // Until MapMemory exists, accept only private 1 MiB ranges in the
-    // reserved stack region. Leave at least one inaccessible block between them.
     uint32_t top = r[3];
-    if (top % BLOCK || top < h->main_thread.stack_top + STACK + BLOCK ||
-        top > ARM32_STACK_START + ARM32_STACK_SIZE) return BAD_ADDRESS;
-    for (unsigned i = 0; i < WORKERS; ++i) {
-        if (h->workers[i].state == EMPTY) continue;
-        uint32_t other = h->workers[i].thread.stack_top;
-        if ((top > other ? top - other : other - top) < STACK + BLOCK) return BAD_ADDRESS;
-    }
+    A32Move *mapped = a32_mem_stack(&h->memory, top);
+    uint32_t bytes = mapped ? mapped->size : STACK;
+    if (top > ARM32_STACK_START + ARM32_STACK_SIZE ||
+        top < ARM32_STACK_START + bytes + BLOCK || bytes < BLOCK ||
+        (!mapped && top % BLOCK) || (mapped && mapped->in_use) ||
+        touches_stack(h, top - bytes, bytes) ||
+        !a32_mem_free(&h->memory, top - bytes - BLOCK, BLOCK) ||
+        !a32_mem_free(&h->memory, top, BLOCK) ||
+        (!mapped && !a32_mem_free(&h->memory, top - bytes, bytes))) return BAD_ADDRESS;
     uint32_t tls = ARM32_TLS_START + (n + 1) * BLOCK;
     _Static_assert((WORKERS + 1) * BLOCK <= ARM32_TLS_SIZE, "worker TLS pool");
-    uint8_t *base = h->window + (top - STACK);
-    if (mprotect(base, STACK, PROT_READ | PROT_WRITE)) return NO_RESOURCES;
+    uint8_t *base = h->window + (top - bytes);
+    if (!mapped && mprotect(base, STACK, PROT_READ | PROT_WRITE)) return NO_RESOURCES;
     if (mprotect(h->window + tls, BLOCK, PROT_READ | PROT_WRITE)) {
-        if (mprotect(base, STACK, PROT_NONE)) fail_locked(h, "cannot restore ARM32 stack guard");
+        if (!mapped && mprotect(base, STACK, PROT_NONE)) fail_locked(h, "cannot restore ARM32 stack guard");
         return NO_RESOURCES;
     }
     GuestThread *t = &h->workers[n].thread;
@@ -446,6 +474,10 @@ static uint32_t create_worker(NxArm32 *h, const uint32_t *r, uint32_t *out) {
     t->priority = (uint8_t)r[0];
     t->core = (uint8_t)core;
     t->stack_top = top;
+    t->mapped_stack = mapped;
+    t->stack_bytes = bytes;
+    if (mapped) mapped->in_use = 1;
+    a32_mem_thread(&h->memory, top, mapped ? 0 : STACK, tls, 1);
     t->tls = tls;
     ++h->serial;
     t->id = h->main_thread.id + h->serial;
@@ -530,20 +562,43 @@ static int contains(uint32_t base, uint32_t size, uint32_t addr, uint32_t bytes)
     return addr >= base && fits(size, addr - base, bytes);
 }
 
-static int readable_handles(NxArm32 *h, uint32_t addr, uint32_t bytes) {
-    if (!bytes) return 1;
-    if (addr & 3) return 0;
-    if (contains(active->stack_top - STACK, STACK, addr, bytes) ||
+static int guest_span(NxArm32 *h, uint32_t addr, uint32_t bytes, int write) {
+    if (!bytes || (addr & 3) || bytes - 1 > UINT32_MAX - addr) return 0;
+    if (contains(active->stack_top - active->stack_bytes, active->stack_bytes, addr, bytes) ||
         contains(active->tls, BLOCK, addr, bytes)) return 1;
     for (size_t i = 0; i < h->count; ++i) {
         const Bank *b = &h->banks[i];
         for (size_t j = 0; j < 3; ++j) {
             const Segment *s = &b->readable[j];
-            if ((s->flags & R) && contains(b->info.base + s->va, s->mem, addr, bytes))
+            if ((s->flags & (write ? W : R)) && contains(b->info.base + s->va, s->mem, addr, bytes))
                 return 1;
         }
     }
-    return 0;
+    return a32_mem_access(&h->memory, addr, bytes, write);
+}
+
+static uint32_t memory_service(NxArm32 *h, uint32_t id, uint32_t *r) {
+    if (id == 6) {
+        r[1] = 0; // PageInfo
+        if (!guest_span(h, r[0], 40, 1)) return BAD_POINTER;
+        a32_mem_query(&h->memory, r[2], h->window + r[0]);
+        return 0;
+    }
+    // Translated loads/stores execute outside the service lock. Do not
+    // revoke any page while a second guest might be accessing it.
+    if (active != &h->main_thread) return BAD_STATE;
+    for (unsigned i = 0; i < WORKERS; ++i) {
+        Worker *w = &h->workers[i];
+        if (w->state == STARTED && !w->thread.complete) return BAD_STATE;
+    }
+    if ((id == 4 || id == 5) && !reclaim(h)) {
+        fail_locked(h, "cannot release ARM32 worker memory");
+        return NO_RESOURCES;
+    }
+    if (id == 4 && touches_stack(h, r[0], r[2])) return 0xd401;
+    uint32_t status = a32_mem_change(&h->memory, id, r);
+    if (h->memory.failed) fail_locked(h, "ARM32 memory protection failure");
+    return status;
 }
 
 static uint64_t monotonic_ns(void) {
@@ -576,7 +631,7 @@ static int wait_changed(NxArm32 *h, uint64_t start, int64_t ns) {
 static uint32_t wait_threads(NxArm32 *h, uint32_t addr, uint32_t count, int64_t ns, uint32_t *index) {
     GuestThread *targets[64];
     if (count > 64) return OUT_OF_RANGE;
-    if (!readable_handles(h, addr, 4 * count)) return BAD_POINTER;
+    if (count && !guest_span(h, addr, 4 * count, 0)) return BAD_POINTER;
     for (unsigned i = 0; i < count; ++i) {
         uint32_t handle = rd(h->window + addr + 4*i);
         targets[i] = lookup(handle);
@@ -631,6 +686,9 @@ static int thread_service(uint32_t id, uint32_t *r) {
     int yield = 0;
     pthread_mutex_lock(&h->lock);
     switch (id) {
+    case 0x01: case 0x02: case 0x04: case 0x05: case 0x06:
+        r[0] = memory_service(h, id, r);
+        break;
     case 0x08: {
         uint32_t handle = 0;
         r[0] = create_worker(h, r, &handle);
@@ -674,7 +732,9 @@ static int thread_service(uint32_t id, uint32_t *r) {
         break;
     }
     int interrupted = (id == 0x18 || id == 0x0b) && (h->stopping || h->failure);
+    int memory_failed = h->memory.failed;
     pthread_mutex_unlock(&h->lock);
+    if (memory_failed) stop("ARM32 memory protection failure");
     // Do not jump out of a locked critical section or leave retained targets.
     if (interrupted) {
         active->exited = 1;

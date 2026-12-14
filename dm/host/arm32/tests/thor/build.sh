@@ -35,7 +35,7 @@ if [ "$platform-$(uname -m)" = darwin-x86_64-arm64 ]; then
     python3 "$src/prepare_encoder.py" "$vendor" "$tmp"
     imp="$src/../../peanuts/import"
     cc -O2 -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -I. -I"$src" "$here/probe.c" \
-        "$src/runtime.c" "$src/nso.c" "$src/loader.c" "$imp/nx_lz4.c" "$imp/nx_crypto.c" arm32_entry.S -o preflight
+        "$src/runtime.c" "$src/memory.c" "$src/nso.c" "$src/loader.c" "$imp/nx_lz4.c" "$imp/nx_crypto.c" arm32_entry.S -o preflight
     echo 'Mac preflight with substitute clock'
     ./preflight
 fi
@@ -59,9 +59,9 @@ javac --release 17 -cp "$jar" -d classes "$here/MainActivity.java"
 "$bt/aapt2" link -I "$jar" --manifest "$here/AndroidManifest.xml" -A assets -o unsigned.apk
 zip -q unsigned.apk classes.dex "$lib/libprobe.so" "$lib/libnxhost.so"
 "$bt/zipalign" -f -P 16 4 unsigned.apk aligned.apk
-"$bt/apksigner" sign --ks "$key" --ks-pass pass:android --out Probe10.apk aligned.apk
-"$bt/apksigner" verify --verbose Probe10.apk
-"$bt/zipalign" -c -P 16 4 Probe10.apk
-"$bt/aapt" dump badging Probe10.apk | grep -E '^package:|launchable-activity|^native-code:|sdkVersion|targetSdkVersion'
-"$bt/aapt" dump permissions Probe10.apk
-mv Probe10.apk "$out/Probe10.apk"
+"$bt/apksigner" sign --ks "$key" --ks-pass pass:android --out Probe11.apk aligned.apk
+"$bt/apksigner" verify --verbose Probe11.apk
+"$bt/zipalign" -c -P 16 4 Probe11.apk
+"$bt/aapt" dump badging Probe11.apk | grep -E '^package:|launchable-activity|^native-code:|sdkVersion|targetSdkVersion'
+"$bt/aapt" dump permissions Probe11.apk
+mv Probe11.apk "$out/Probe11.apk"

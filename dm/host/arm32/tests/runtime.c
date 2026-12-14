@@ -9,10 +9,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#endif
 
 enum { MAIN = 0x400000, SDK = 0x420000, ENTRY = MAIN + 64, HLE = 0x0800000c, DATA = 0x18000 };
 #include "thread_checks.h"
 #include "sync_checks.h"
+#include "memory_checks.h"
 
 static uint32_t args[4] = {0, SDK + 65536, HLE, MAIN + DATA};
 static NxArm32 *host;
@@ -242,13 +247,68 @@ static void test_close_during_wait(const char *path) {
 }
 #endif
 
+#ifdef __APPLE__
+// Check the OS mapping separately from the guest's QueryMemory response.
+static void expect_protection(uint32_t guest, vm_prot_t protection) {
+    const NxArm32Module *m = nxhost_arm32_module(host, 0);
+    mach_vm_address_t address = (uintptr_t)m->image - m->base + guest;
+    mach_vm_address_t base = address;
+    mach_vm_size_t size = 0;
+    vm_region_basic_info_data_64_t info;
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t object = MACH_PORT_NULL;
+    assert(mach_vm_region(mach_task_self(), &base, &size, VM_REGION_BASIC_INFO_64,
+                          (vm_region_info_t)&info, &count, &object) == KERN_SUCCESS);
+    if (object != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), object);
+    assert(base <= address && address - base < size && info.protection == protection);
+}
+
+static void test_host_pages(const char *path) {
+    open_fixture(path, NX_A32_EXECUTE);
+    const vm_prot_t rw = VM_PROT_READ | VM_PROT_WRITE;
+    expect_protection(HEAP, VM_PROT_NONE);
+    assert(!worker_call(host, HEAP_SIZE, 0, UNIT, 0, 0, HEAP));
+    assert(!worker_call(host, PERMISSION, HEAP, BLOCK_BYTES, 1, 0, 0));
+    expect_protection(HEAP, VM_PROT_READ);
+    expect_protection(HEAP + BLOCK_BYTES, rw);
+    assert(!worker_call(host, PERMISSION, HEAP, BLOCK_BYTES, 3, 0, 0));
+    for (uint32_t i = 0; i < 65; ++i) {
+        uint32_t offset = i * BLOCK_BYTES;
+        assert(!worker_call(host, MOVE, DEST + offset, HEAP + offset, BLOCK_BYTES,
+                            0, i == 64 ? 0xce01 : 0));
+        expect_protection(HEAP + offset, i == 64 ? rw : VM_PROT_NONE);
+        expect_protection(DEST + offset, i == 64 ? VM_PROT_NONE : rw);
+    }
+    for (uint32_t i = 0; i < 64; ++i) {
+        uint32_t offset = i * BLOCK_BYTES;
+        assert(!worker_call(host, UNMOVE, DEST + offset, HEAP + offset, BLOCK_BYTES, 0, 0));
+        expect_protection(HEAP + offset, rw);
+        expect_protection(DEST + offset, VM_PROT_NONE);
+    }
+    assert(!worker_call(host, HEAP_SIZE, 0, 0, 0, 0, HEAP));
+    expect_protection(HEAP, VM_PROT_NONE);
+    nxhost_arm32_close(host);
+    puts("PASS host page protections, 64 moves, non-destructive exhaustion and unmap");
+}
+#endif
+
 int main(void) {
     alarm(30);
+#ifdef __APPLE__
+    test_host_pages("code/arm32.pack");
+#endif
 #ifdef NX_A32_SYNC_TEST
     test_close_during_wait("code/arm32.pack");
 #endif
     const char *path = "code/arm32.pack";
     uint32_t result = 0;
+    open_fixture(path, NX_A32_EXECUTE);
+    const char *mem_err = check_memory(host);
+    if (mem_err) fprintf(stderr, "%s\n", mem_err);
+    assert(!mem_err);
+    nxhost_arm32_close(host);
+    printf("PASS heap, permissions, spans, mapped worker stack and copy-back on %ld-byte pages\n",
+           sysconf(_SC_PAGESIZE));
     test_lifecycle(path);
     test_slot_reuse(path);
     open_fixture(path, NX_A32_EXECUTE);
@@ -339,8 +399,8 @@ int main(void) {
     unsupported = nxhost_arm32_call(host, MAIN + 0x200, clock_args, NULL, NULL, &result);
     assert(unsupported && !strcmp(unsupported, "unsupported ARM32 instruction") && tick_reads == prior);
     nxhost_arm32_close(host);
-    const uint32_t unsupported_calls[] = {0x380, 0x3a0};
-    for (unsigned i = 0; i < 2; ++i) {
+    const uint32_t unsupported_calls[] = {0x380, 0x3a0, 0x670};
+    for (unsigned i = 0; i < sizeof unsupported_calls / sizeof *unsupported_calls; ++i) {
         open_fixture(path, NX_A32_EXECUTE);
         assert(!check_cookies(host, 0, 1));
         unsupported = nxhost_arm32_call(host, MAIN + unsupported_calls[i], args, NULL, NULL, &result);
