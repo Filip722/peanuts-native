@@ -8,8 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd); a32=$(dirname "$here"); out=${1:?out dir}
 ndk=${ANDROID_NDK_HOME:-$(ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/ndk/* | sort -V | tail -1)}
 cc="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang"
 mkdir -p "$out"
-rt="$a32/a32_rt.c $a32/a32_entry.S"
-for t in a32_rt_test; do
-  "$cc" -O2 -Wall -Wextra -Werror -std=gnu11 -I"$a32" -o "$out/$t" "$here/$t.c" $rt
-done
+build() { t=$1; shift; "$cc" -O2 -Wall -Wextra -Werror -std=gnu11 -I"$a32" -o "$out/$t" "$here/$t.c" "$@"; }
+build a32_rt_test "$a32/a32_rt.c" "$a32/a32_entry.S"
+build a32_mem_test "$a32/a32_mem.c"
 echo "built: $out"
