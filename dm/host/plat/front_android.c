@@ -3,7 +3,7 @@
 // PEANUTS: The front end prepares cold Vulkan pipelines before entering the guest.
 #include "../dm.h"
 #include "../front.h"
-#ifdef NX_ARM32_LAUNCH_FIXTURE
+#if defined(NX_ARM32_LAUNCH_FIXTURE) || defined(NX_ARM32_PREPARED)
 #include "../arm32/launch.h"
 #include <string.h>
 #endif
@@ -40,6 +40,10 @@ __attribute__((visibility("default"))) int nxhost_main(int argc, char **argv) {
 #ifdef NX_ARM32_LAUNCH_FIXTURE
     if (argc > 1 && argv[1] && !strcmp(argv[1], "--arm32-fixture"))
         return a32_launch_fixture(argc, argv);
+#endif
+#ifdef NX_ARM32_PREPARED
+    if (argc > 1 && argv[1] && !strcmp(argv[1], "--arm32-prepared"))
+        return a32_launch_prepared(argc);
 #endif
     return main(argc, argv);
 }

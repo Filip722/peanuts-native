@@ -121,7 +121,37 @@ python3 dm/host/arm32/build_packer.py "$NXNATIVE_ROOT" "$NX_PACK_STAGE/lib" --nd
 
 Add `-PnxArm32Pack=true` to the normal Gradle invocation with the native pack
 engine. The phone loads the packaged arm64-v8a library by name. The switch
-defaults to off. No launcher action selects this path yet.
+defaults to off. The code-only launcher below also requires a pinned source
+root and an isolated development application ID.
+
+### Opt-in Android preparation
+
+Run from the repository root after preparing the stage above. The example
+uses an existing ARM64 profile to satisfy the normal Gradle configuration.
+The ARM32 test has no game profile dependency.
+
+```sh
+(cd android/app && ./gradlew nxPackAssets nxPackJni compileDebugJavaWithJavac \
+    -PnxApp=peanuts -PnxAppId=arm32test -PnxGames=0100276009872000 \
+    -PnxGenericHost=true -PnxArm32Pack=true -PnxArm32Source="$NXNATIVE_ROOT" \
+    -PnxPackStage="$NX_PACK_STAGE")
+```
+
+The isolated build's single-folder Add game and on-device Prepare flows
+check the newest version's process flags and program ID. A matching 32-bit
+folder opens a separate code-only screen with Prepare and Test startup
+actions. The experiment supports unpacked folders only. It does not create
+a library card, shaders, a save or an ARM64 manifest. Unsupported or failed
+preparation never authorizes a launch. A successful preparation must precede
+Test startup on that screen. Both activities are internal and disabled in
+standard builds. This path is for trusted local test inputs only.
+
+The pack process runs `scripts/prepare_arm32.py` in PN's embedded Python.
+It writes a temporary identity record outside the code directory. The
+launcher process opens the selected build from private storage and binds
+its pin through JNI once. The `--arm32-prepared` route accepts no path,
+pin or extra arguments. It is mutually exclusive with the older compiled
+fixture route. Ordinary host arguments continue to use the ARM64 path.
 
 ### arm32.pack v1
 
@@ -142,7 +172,7 @@ ABI when the host contract changes.
   checksum detects damage. It provides no authentication. Keep the cache
   private because it contains game code. Never commit or distribute it.
 
-The cache contains no RomFS, shaders or launch manifest. The launcher
+The cache contains no RomFS, shaders or launch manifest. The ARM64 reader
 rejects it, including when mixed with an ARM64 pack. Guest thread scheduling,
 additional services and game profiles remain separate work.
 
@@ -182,16 +212,19 @@ The 76-byte pin contains the little-endian title (8 bytes) and update
 (4 bytes), the encoder revision (32 bytes) and full digest (32 bytes).
 Ordinary cache reuse never produces a pin. Do not save one beside the cache.
 
-The synthetic launcher test puts the pin in a signed APK asset and compiles
-the same identity into its native host. `Arm32Package.verify` checks the
+`Arm32Store` keeps the active pin and slot number under the app's no-backup
+directory, keyed by title and numeric update. A writer locks that build,
+prepares the inactive slot and verifies it before atomically replacing
+the current record. An interrupted rewrite leaves the previous selection
+intact. Each build may retain two code files. The next preparation reuses
+the inactive slot. `Arm32Package.verify` checks the
 directory, header, identity and whole-file digest before JNI startup.
 `a32_open_package` opens the directory and its fixed `arm32.pack` entry
 without following links at either step. It rejects a `pack.tsv` entry,
 including a dangling symlink. Native execution checks the pin against the
 snapshot it actually uses, so replacing a file after Java preflight does
 not authorize different code. The ordinary ARM64 reader continues to
-reject mixed folders. The game preparation UI still needs a private store
-for pins associated with the selected build.
+reject mixed folders.
 
 The host snapshots a regular file up to 384 MiB, checks its identity, verifies
 the v1 layout and key, and relinks the original NSOs. Each instance reserves
@@ -344,14 +377,15 @@ compiled only into the standalone tests.
 
 ## AYN Thor device check
 
-Probe 14 builds PN's generic `libnxhost.so` and JNI launcher `libnxlaunch.so`
+Probe 15 builds PN's generic `libnxhost.so` and JNI launcher `libnxlaunch.so`
 together with a test-only Android application. Its assets are synthetic NSOs prepared by the packer.
 The test embeds their expected hashes. It does not read games or PN app data.
-The package is `dev.pnprobe.a32` version 1.12. Installing updates the earlier
+The package is `dev.pnprobe.a32` version 1.13. Installing updates the earlier
 probe if signed with the same local test key. Use a disposable Android test
 keystore with the standard debug password. Never use a release signing key.
 
 Set `ANDROID_HOME`, `ANDROID_NDK_HOME` and `PROBE_KEYSTORE` to absolute paths.
+Run the Gradle commands above first to stage the embedded packer.
 Use a separate output directory. The build needs CMake, Ninja, Android
 platform 36, Build Tools 36.0.0 and JDK 17. The script also runs JVM tests
 for package recognition, the launcher transcript and the exit record.
@@ -361,7 +395,7 @@ before launching the trusted synthetic cache.
 ```sh
 thor=dm/host/arm32/tests/thor
 sh "$thor/build.sh" "$NXNATIVE_ROOT" "$WORK/probe"
-ADB="$ANDROID_HOME/platform-tools/adb" sh "$thor/run.sh" "$WORK/probe/Probe14.apk"
+ADB="$ANDROID_HOME/platform-tools/adb" sh "$thor/run.sh" "$WORK/probe/Probe15.apk"
 ```
 
 The second command installs the probe and cold-starts it three times. It
@@ -395,16 +429,14 @@ are released after each round.
 
 ### Synthetic Android process entry
 
-Only a generic host built with both `NX_ARM32_SOURCE` and
-`NX_ARM32_LAUNCH_FIXTURE` recognizes `--arm32-fixture`. The latter names a
-generated header containing the expected package identity. The build script
-creates it from the same synthetic inputs as the embedded assets. An
-explicit fixture request that fails validation returns an error immediately.
-Ordinary arguments still go to the existing host main function.
+Probe 15 runs the real PackEngine and PackNative with synthetic inputs in
+a separate pack process. Small test classes supply app configuration and
+cleanup. The packaged reference pin checks that fresh device output matches
+the desktop translation. It never authorizes a launch. A second service
+reopens the private store and starts the prepared package through the same
+workflow as the experimental screen. The JNI launcher exits that service's
+process when its host thread returns.
 
-An unexported service starts in a separate process because the JNI launcher
-exits the process when its host thread returns. It uses the same JNI start
-signature as the app, a fresh private directory and an empty exit record.
 The fixture enters the first module with zero in r0 and the main thread
 handle in r1. It queries its identity, creates a worker, waits for a result
 from the second module, closes the handle and exits. No mock SVC or HLE

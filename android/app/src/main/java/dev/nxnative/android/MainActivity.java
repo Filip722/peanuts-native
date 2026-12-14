@@ -1269,6 +1269,16 @@ public final class MainActivity extends Activity {
                 Pick k = new Pick(g);
                 out.add(k);
                 if (Nup.wrongCase(g)) { k.error = g.getName() + ": rename it so that its name ends in \".nup\" or \".nsp\" (lower case)."; continue; }
+                // A code-only experiment has no ARM64 profile or playable library card.
+                if (BuildConfig.NX_ARM32_PREPARED && single && picked.size() == 1 && g.isDirectory()) {
+                    try {
+                        Intent offer = Arm32PrepareActivity.offer(this, g, Pack.titleIdOf(g));
+                        if (offer != null) {
+                            runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) startActivity(offer); });
+                            return;
+                        }
+                    } catch (IOException ignored) { /* The normal picker reports invalid game files below. */ }
+                }
                 try { k.id = Pack.playableIdOf(g); } catch (IOException e) {   // playableIdOf: program 0, else a program n > 0 this APK runs (a Switch 2 Edition)
                     k.error = e.getMessage();
                     if (e instanceof Nsp.Refused) k.plain = ((Nsp.Refused) e).plain;

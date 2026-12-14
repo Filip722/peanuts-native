@@ -70,8 +70,12 @@ def nxLsfg = providers.gradleProperty('nxLsfg').getOrElse('true') != 'false'
 // every APK (test and play). -PnxPackStage=<android/ondevice/build.sh work dir>/stage (or NX_PACK_STAGE) names the native side's stage; -PnxPackEngine=fake builds a
 // simulated engine instead (FakeEngine: the flow without the tools, for UI work; no stage needed, the pack it makes is a placeholder that is never started)
 def nxPackEngine = providers.gradleProperty('nxPackEngine').getOrElse('native')
-// Experimental ARM32 code preparation only. No launcher profile or runtime switch.
+// The prepared route is opt-in and restricted to a separate development build.
 def nxArm32Pack = providers.gradleProperty('nxArm32Pack').getOrElse('false') == 'true'
+def nxArm32Source = providers.gradleProperty('nxArm32Source').getOrElse('')
+def nxArm32Prepared = !nxArm32Source.isEmpty()
+if (nxArm32Prepared && (!nxArm32Pack || !nxGenericHost || nxRelease || nxAppId != 'arm32test'))
+    throw new GradleException('nxArm32Source requires nxArm32Pack, nxGenericHost and the isolated arm32test development app')
 if (nxArm32Pack && nxPackEngine != 'native') throw new GradleException('nxArm32Pack requires the native pack engine')
 // Online play on Nextendo Network: the Nextendo application this build signs players in with, its public client ID from nextendo.network/developers. A
 // public client has no secret, but the verified "Peanuts Native" ID stays out of the source, so no other build signs players in under its name (misuse
@@ -495,6 +499,8 @@ android {
         buildConfigField 'String', 'NX_DMSH_VK_ABI', "\"${defineOf('dm/gfx/nvn/dmsh_chain_vk.h', 'DMSH_VK_ABI')}\""
         // and the older ABIs its host also plays (dm/gfx/vk_android/vka_abi_compat.h DMSH_VK_ABI_COMPAT, space-separated), only while that table is for this ABI (VKA_ABI_COMPAT_FOR)
         buildConfigField 'String', 'NX_DMSH_VK_ABI_COMPAT', "\"${defineOf('dm/gfx/vk_android/vka_abi_compat.h', 'VKA_ABI_COMPAT_FOR') == defineOf('dm/gfx/nvn/dmsh_chain_vk.h', 'DMSH_VK_ABI') ? defineOf('dm/gfx/vk_android/vka_abi_compat.h', 'DMSH_VK_ABI_COMPAT') : ''}\""
+        manifestPlaceholders.arm32Prepared = nxArm32Prepared.toString()
+        buildConfigField 'boolean', 'NX_ARM32_PREPARED', "$nxArm32Prepared"
         buildConfigField 'String', 'NX_PACK_ENGINE', "\"$nxPackEngine\""
         // The DM_ switches some part of this build reads (peanuts-docs/reference/env_switches.tsv, which dm/tools/env_switches.py keeps current), space-separated: a user line naming
         // another DM_ variable gets a [RED] line in the game's log (Readiness.unknownSwitches; GitHub #40 had DM_VK_PS0_ASYNC, a zero for the O)
@@ -511,6 +517,7 @@ android {
                 // PEANUTS: -PnxGenericHost=true builds one libnxhost.so/libnxlaunch.so that loads any of nxGames' profiles at
                 // run time, instead of a compiled-in pair per title - gated here, not on by default, so the per-title path (today's APK) stays available.
                 if (nxGenericHost) {
+                    arguments "-DNX_ARM32_PREPARED=${nxArm32Prepared ? 'ON' : 'OFF'}", "-DNX_ARM32_SOURCE=$nxArm32Source"
                     arguments '-DNX_GENERIC_HOST=ON', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DNX_LSFG=${nxLsfg ? 'ON' : 'OFF'}"
                     targets(*(['nxhost', 'nxlaunch', 'nxadreno', 'hook_impl', 'main_hook'] + nxModLibs + (nxApp == 'peanuts' ? ['nximport'] : [])))
                 } else {
@@ -730,6 +737,7 @@ if (nxPackEngine == 'native') {
         from(repo) {
             include 'scripts/*.py', 'dm/tools/*.py', 'dm/games/*.py', 'dm/gfx/nvn/*.h'
             if (!nxArm32Pack) exclude 'scripts/pack_arm32.py'
+            if (!nxArm32Prepared) exclude 'scripts/prepare_arm32.py'
             include 'dm/peanuts/profile/mod_memory.tsv'   // PEANUTS: a modded variant's memory numbers, read by gen_runtime_profile.py
             include 'dm/peanuts/profile/gen_runtime_profile.py'   // PEANUTS: a build with a code mod that adds a module writes its own profile.bin with it (pack_android.py --modules); without the file every such build stopped at "Rewriting the game's code"
             include 'dm/peanuts/nsp_romfs.py'   // PEANUTS: direct NSP/XCI RomFS reader for romfs.py (NSP Direct Stage 2)

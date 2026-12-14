@@ -104,6 +104,11 @@ def pack(folder, pin):
 
 
 pins = pack('code', 'trusted')
+# Keep the original inputs for the on-device Prepare test before making
+# the compact negative fixture below.
+Path('inputs').mkdir()
+for name in ('main.npdm', 'main', 'sdk'):
+    (Path('inputs') / name).write_bytes((exe / name).read_bytes())
 # The small fixture places rodata and data on distinct 4 KiB pages within
 # one 16 KiB page. It may always be inspected. Never run its data as code.
 for i, name in enumerate(('main', 'sdk')):

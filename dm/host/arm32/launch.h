@@ -7,6 +7,9 @@ const char *a32_open_package(const char *dir, const NxArm32Pin *pin, NxArm32 **o
 
 // Process entry for a freshly opened, trusted executable. No callback fallback.
 const char *a32_run_main(NxArm32 *h);
+#ifdef NX_ARM32_PREPARED
+int a32_launch_prepared(int argc);
+#endif
 #ifdef NX_ARM32_LAUNCH_FIXTURE
 int a32_launch_fixture(int argc, char **argv);
 #endif

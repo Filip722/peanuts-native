@@ -1,0 +1,56 @@
+// The private Java store selects the build. Neither argv nor the game folder
+// can supply an expected digest. Like nxlaunch, this binding is single-use.
+#include "launch.h"
+#include <jni.h>
+#include <limits.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static enum { EMPTY, READY, USED } state;
+static char directory[PATH_MAX];
+static NxArm32Pin selected;
+
+JNIEXPORT jboolean JNICALL Java_dev_nxnative_android_Arm32Workflow_bind(
+        JNIEnv *env, jclass type, jstring dir, jbyteArray pin) {
+    (void)type;
+    if (!dir || !pin || (*env)->GetArrayLength(env, pin) != 76) return JNI_FALSE;
+    jbyte bytes[76];
+    (*env)->GetByteArrayRegion(env, pin, 0, sizeof bytes, bytes);
+    if ((*env)->ExceptionCheck(env)) return JNI_FALSE;
+    const char *path = (*env)->GetStringUTFChars(env, dir, NULL);
+    if (!path) return JNI_FALSE;
+    pthread_mutex_lock(&lock);
+    int ok = state == EMPTY && path[0] == '/' && strlen(path) < sizeof directory;
+    if (ok) {
+        strcpy(directory, path);
+        // Android arm64-v8a is little endian. Do not copy struct padding.
+        memcpy(&selected.title, bytes, 8);
+        memcpy(&selected.version, bytes + 8, 4);
+        memcpy(selected.revision, bytes + 12, 32);
+        memcpy(selected.digest, bytes + 44, 32);
+        state = READY;
+    }
+    pthread_mutex_unlock(&lock);
+    (*env)->ReleaseStringUTFChars(env, dir, path);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+int a32_launch_prepared(int argc) {
+    pthread_mutex_lock(&lock);
+    int ready = state == READY && argc == 2;
+    state = USED;
+    pthread_mutex_unlock(&lock);
+    if (!ready) return 2;
+    NxArm32 *host = NULL;
+    const char *err = a32_open_package(directory, &selected, &host);
+    if (!err) err = a32_run_main(host);
+    nxhost_arm32_close(host);
+    if (err) {
+        fprintf(stderr, "[a32] FAIL %s\n", err);
+        return 1;
+    }
+    fprintf(stderr, "[a32] prepared package verified | guest exited\n");
+    return 0;
+}

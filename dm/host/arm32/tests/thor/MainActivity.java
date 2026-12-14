@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.os.SystemClock;
 import dev.nxnative.android.LaunchService;
+import dev.nxnative.android.PrepareService;
 import java.nio.charset.StandardCharsets;
 import android.graphics.Typeface;
 import android.os.Build;
@@ -48,11 +49,18 @@ public final class MainActivity extends Activity {
 
     private String launch() throws Exception {
         File dir = Files.createTempDirectory(getCacheDir().toPath(), "launch-").toFile();
-        File pack = new File(dir, "arm32.pack");
+        File ready = new File(dir, "ready"), failed = new File(dir, "failed");
         File log = new File(dir, "host.log");
         File record = new File(dir, "exit");
         try {
-            copy("code.pack", pack);
+            Intent prepare = new Intent(this, PrepareService.class).putExtra("run", dir.getName());
+            if (startService(prepare) == null) return "packer unavailable";
+            long deadline = SystemClock.elapsedRealtime() + 30000;
+            while (!ready.exists()) {
+                if (failed.exists()) return "on-device preparation failed";
+                if (SystemClock.elapsedRealtime() >= deadline) return "on-device preparation timed out";
+                SystemClock.sleep(50);
+            }
             Files.createFile(record.toPath());  // nxlaunch appends to the existing record
             Intent intent = new Intent(this, LaunchService.class).putExtra("run", dir.getName());
             if (startService(intent) == null) return "launcher unavailable";
@@ -66,7 +74,8 @@ public final class MainActivity extends Activity {
             }
             return "no launcher exit record";
         } finally {
-            pack.delete();
+            ready.delete();
+            failed.delete();
             log.delete();
             record.delete();
             dir.delete();
@@ -96,7 +105,7 @@ public final class MainActivity extends Activity {
         box.setPadding(pad, pad, pad, pad);
         screen.addView(box);
         setContentView(screen);
-        line(box, "A32 PROBE   /   14     •     " + Build.MODEL + "   /   ANDROID " + Build.VERSION.RELEASE,
+        line(box, "A32 PROBE   /   15     •     " + Build.MODEL + "   /   ANDROID " + Build.VERSION.RELEASE,
              13, 0xffa1b9cf);
         TextView title = line(box, "Testing the PN host…", 26, 0xfff7fafc);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -106,19 +115,19 @@ public final class MainActivity extends Activity {
             String result;
             try {
                 result = runProbe();
-                if (result.startsWith("PASS Probe14 ")) {
+                if (result.startsWith("PASS Probe15 ")) {
                     String error = launch();
-                    result = error == null ? result + " | package pin + mixed refusal + nxlaunch + guest exit + rc=0"
-                                           : "FAIL Probe14 " + error;
+                    result = error == null ? result + " | PackEngine + private pin + mixed refusal + nxlaunch + guest exit + rc=0"
+                                           : "FAIL Probe15 " + error;
                 }
             } catch (Throwable e) {
-                result = "FAIL Probe14 " + e;
+                result = "FAIL Probe15 " + e;
             }
             final String output = result;
             Log.i("A32Proof", output);
             runOnUiThread(() -> {
-                boolean passed = output.startsWith("PASS Probe14 ");
-                title.setText(passed ? "Package checks passed" : "Host test failed");
+                boolean passed = output.startsWith("PASS Probe15 ");
+                title.setText(passed ? "Prepare and launch passed" : "Host test failed");
                 title.setTextColor(passed ? 0xff73e2bf : 0xffffa688);
                 details.setText(output.replace(" | ", "\n"));
             });
