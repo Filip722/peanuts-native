@@ -143,8 +143,8 @@ ABI when the host contract changes.
   private because it contains game code. Never commit or distribute it.
 
 The cache contains no RomFS, shaders or launch manifest. The launcher
-rejects it, including when mixed with an ARM64 pack. Guest thread scheduling, real
-services and game profiles remain separate work.
+rejects it, including when mixed with an ARM64 pack. Guest thread scheduling,
+additional services and game profiles remain separate work.
 
 ## Experimental generic host
 
@@ -179,7 +179,8 @@ There is no launcher integration or trusted digest store yet.
 The host snapshots a regular file up to 384 MiB, checks its identity, verifies
 the v1 layout and key, and relinks the original NSOs. Each instance reserves
 a separate 4 GiB window. The module views returned by `nxhost_arm32_module`
-expire on close. Use one owner per instance and close it outside callbacks.
+expire on close. Read their contents only between calls, after workers join.
+Use one owner per instance and close it outside callbacks.
 
 - `NX_A32_INSPECT` maps images, indexes and translations read-only. Calls
   are disabled. This mode also works when a host page spans rodata and data.
@@ -188,18 +189,92 @@ expire on close. Use one owner per instance and close it outside callbacks.
   writable. Only the translated instructions receive execute permission,
   after the private copy has been sealed against writes.
 - `nxhost_arm32_call` takes an aligned guest text address and four argument
-  words. It returns r0 after the guest returns to the sentinel. SVC and HLE
-  are synchronous callbacks. Unsupported services, fallback instructions,
-  counter reads and bad indirect targets stop the call and require a fresh
-  instance. The runtime has no general guest fault recovery or time limit.
+  words. It returns r0 after the guest returns to the sentinel. GetSystemTick
+  and the thread services below run directly. Only the main thread can use
+  synchronous callbacks for other SVCs and HLE slots. Unsupported services,
+  fallback instructions and bad indirect targets stop the call and require
+  a fresh instance. The runtime has no general guest fault recovery or time limit.
   Run only the synthetic test programs until the service bridge is ready.
+
+### GetSystemTick and direct counter reads
+
+The ARM32 SVC trampoline handles the exact immediate 0x1e before consulting
+the optional test callback. It waits for PN's guest clock and reads the
+counter once. The guest receives the low word in r0 and the high word in r1.
+There is no separate result code. Other registers are preserved. The existing
+ARM64 dispatch path and its compatibility rules are unchanged.
+
+The A32 instructions `MRRC p15,0,Rt,Rt2,c14` (CNTPCT) and
+`MRRC p15,1,Rt,Rt2,c14` (CNTVCT) use the same clock as GetSystemTick.
+Each executed read takes one sample and writes its low and high words
+to Rt and Rt2 respectively. Both counters share the same time origin.
+
+Run the experimental host in its own process. PN's clock and SDK detection
+are process-wide. The standalone runtime test supplies fixed tick values
+to check rollover, the maximum value, register preservation and refusal of
+an unknown immediate with the same low byte. The NDK assembles the ARMv7
+test in `tests/counter.S`. It exercises nonadjacent register pairs, condition
+flags and a skipped read. A separate unsupported MRRC must trap without
+reading the clock.
+
+### Guest thread queries
+
+Each guest thread owns a register context, a guarded stack and a TLS block.
+Every call starts with fresh registers. Stack and TLS memory persist
+until close. The initial handle (0x1001) and ID (0x51) follow PN's first
+allocation in a private handle namespace. The current-thread alias
+0xffff8000 resolves to the calling guest thread. The guest handle table is
+private to each instance. Execution requires a priority from 0 to 63 and default core from
+0 to 3 in NPDM META bytes 0x0e and 0x0f.
+
+| SVC | Query | Handle | Output |
+| --- | --- | --- | --- |
+| 0x0c | GetThreadPriority | r1 | Result in r0, priority in r1 |
+| 0x0e | GetThreadCoreMask | r2 | Result in r0, ideal core in r1, affinity in r2 and r3 |
+| 0x10 | GetCurrentProcessorNumber | none | Guest core in r0 |
+| 0x25 | GetThreadId | r1 | Result in r0, ID in r1 and r2 |
+
+For paired registers the low word comes first. Invalid handles return 0xe401
+and zero the corresponding outputs. The caller can continue. The guest core
+is a logical assignment with one affinity bit. The test host does not pin a
+physical CPU or register with the ARM64 scheduler.
+
+### Worker lifecycle in synthetic calls
+
+The initial thread can create up to eight workers per instance. This is a
+test limit. Handles remain queryable after exit and are never recycled.
+The main thread alone manages the worker table and joins. Each worker
+has a distinct host pthread, guest CPU state and trap target. All share
+the instance's guest address space.
+
+| SVC | Input | Behavior |
+| --- | --- | --- |
+| 0x08 CreateThread | r0 priority, r1 entry, r2 argument, r3 stack top, r4 processor | Returns Result in r0 and a dormant handle in r1. Processor -2 selects the NPDM default. |
+| 0x09 StartThread | r0 worker handle | Launches once with the guest argument in r0. Returns Result in the caller's r0. |
+| 0x0a ExitThread | none | Ends the calling thread. Main exit returns zero to the host and prevents reentry. |
+
+The host reserves 1 MiB below each supplied stack top, which must be 16 KiB
+aligned in the guest stack region. It requires a 16 KiB guard between stacks.
+Each worker gets a separate 16 KiB TLS block. These constraints are specific
+to this experiment until guest memory mapping is available.
+
+Workers may run in parallel within a single host call. The host joins every
+started worker before returning, even if the main guest traps. A worker
+return through LR or an unhandled worker service traps the instance.
+A worker that never exits can block the call. There is no worker-created
+worker, cross-call background execution, handle close or guest wait API yet.
+
+The standalone tests use a timed rendezvous in the test clock to require
+two live workers at once. They cover invalid stack ranges, duplicate starts,
+slot exhaustion, parent and worker traps, clean shutdown, and isolation
+between instances. SVC 0x108 and 0x125 must still trap without a callback.
 
 ## AYN Thor device check
 
-Probe 05 links a small JNI test against the optional generic Android
+Probe 09 links a small JNI test against the optional generic Android
 `libnxhost.so` above. Its assets are synthetic NSOs prepared by the packer.
 The test embeds their expected hashes. It does not read games or PN app data.
-The package is `dev.pnprobe.a32` version 1.3. Installing updates the earlier
+The package is `dev.pnprobe.a32` version 1.7. Installing updates the earlier
 probe if signed with the same local test key. Use a disposable Android test
 keystore with the standard debug password. Never use a release signing key.
 
@@ -210,13 +285,22 @@ The build uses Android platform 36, Build Tools 36.0.0 and the JDK.
 ```sh
 thor=dm/host/arm32/tests/thor
 sh "$thor/build.sh" "$NXNATIVE_ROOT" "$WORK/arm32-host/libnxhost.so" "$WORK/probe"
-ADB="$ANDROID_HOME/platform-tools/adb" sh "$thor/run.sh" "$WORK/probe/Probe05.apk"
+ADB="$ANDROID_HOME/platform-tools/adb" sh "$thor/run.sh" "$WORK/probe/Probe09.apk"
 ```
 
 The second command installs the probe and cold-starts it three times. It
 checks the current process's log and matches the native page size against
 the device. Set `ANDROID_SERIAL` when several devices are connected. The
 deliberate unsupported instruction must stop its call. The final instance
-must have clean data and reject an SVC without a handler. The eight normal
-calls use mock services. This test does not exercise the game launcher,
-Horizon services, graphics or gameplay.
+must have clean data and reject an SVC without a handler. The original eight
+cross-module calls use mock services. Eight additional calls execute
+CNTPCT, GetSystemTick and CNTVCT in order with no service callback. The
+guest stores all three 64-bit results in BSS. The values must never decrease
+within or between calls and must advance over the test interval. Independent
+19.2 MHz monotonic samples bracket each group of three reads. The Mac
+preflight uses a substitute clock. Only the Android probe uses the PN
+clock. The probe checks 16 thread queries and starts two workers with
+distinct stack, TLS, priority, core and identity checks. A third worker
+must finish even when the parent traps. The probe then opens a fresh
+instance after teardown. This test does not exercise the game
+launcher, graphics or gameplay.

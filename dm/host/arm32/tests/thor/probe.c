@@ -3,17 +3,33 @@
 #include "runtime.h"
 #include "fixture.h"
 #include <stdio.h>
+#include <time.h>
 #include <string.h>
 #include <unistd.h>
 #ifdef __ANDROID__
 #include <jni.h>
 #include <android/log.h>
-#define STAGE(s) __android_log_print(ANDROID_LOG_INFO, "A32Proof", "Probe05 %s", s)
+#define STAGE(s) __android_log_print(ANDROID_LOG_INFO, "A32Proof", "Probe09 %s", s)
 #else
 #define STAGE(s) ((void)0)
 #endif
 
+// Cold standalone probe, no pause or deterministic frame clock enabled.
+// Bracket the three guest reads with independent monotonic samples at 19.2 MHz.
+static uint64_t reference_tick(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts)) return 0;
+    return (uint64_t)ts.tv_sec * 19200000u + (uint64_t)ts.tv_nsec * 19200000u / 1000000000u;
+}
+
+#ifndef __ANDROID__
+// Only the preflight uses a substitute. Android links PN's guest clock.
+uint64_t a32_system_tick(void) { return reference_tick(); }
+#endif
+
 enum { MAIN = 0x400000, SDK = 0x420000, DATA = 0x18000, HLE = 0x0800000c };
+#include "../worker_checks.h"
+
 typedef struct {
     unsigned calls;
     uint32_t input;
@@ -37,6 +53,10 @@ static uint32_t word(const uint8_t *p) {
     uint32_t v;
     memcpy(&v, p, sizeof v);
     return v;
+}
+
+static uint64_t counter(const uint8_t *p) {
+    return ((uint64_t)word(p + 4) << 32) | word(p);
 }
 
 static int probe(const char *code, const char *small, char *out, size_t size) {
@@ -91,25 +111,53 @@ static int probe(const char *code, const char *small, char *out, size_t size) {
     args[0] = 0x12345678;
     REQUIRE(nxhost_arm32_call(host, MAIN + 0x70, args, NULL, NULL, &value));
     CHECK(value == args[0]);
-    STEP("unsupported instruction");
-    const char *trap = nxhost_arm32_call(host, MAIN + 96, args, NULL, NULL, &value);
-    CHECK(trap && !strcmp(trap, "unsupported ARM32 instruction"));
+    STEP("CNTPCT + GetSystemTick + CNTVCT");
+    uint32_t tick_args[4] = {0x11223344, 0x55667788, MAIN + DATA + 96, 0xc0decafe};
+    uint64_t first = 0, last = 0;
+    for (unsigned i = 0; i < 8; ++i) {
+        if (i == 4) {
+            struct timespec delay = {0, 2000000};
+            CHECK(!nanosleep(&delay, NULL));
+        }
+        uint64_t before = reference_tick();
+        REQUIRE(nxhost_arm32_call(host, MAIN + 0x100, tick_args, NULL, NULL, &value));
+        uint64_t after = reference_tick();
+        const uint8_t *saved = main->image + DATA + 96;
+        uint64_t physical = counter(saved);
+        uint64_t svc = counter(saved + 8);
+        uint64_t virt = counter(saved + 16);
+        CHECK(before && last <= physical && before <= physical);
+        CHECK(physical <= svc && svc <= virt && virt <= after);
+        CHECK(value == word(saved + 8) && word(saved + 24) == tick_args[3]);
+        if (!i) first = physical;
+        last = virt;
+    }
+    CHECK(last > first);
+    STEP("initial thread queries and isolation");
+    REQUIRE(check_threads(host, code, &trusted));
+    STEP("worker creation, start and exit");
+    REQUIRE(check_workers(host));
+    STEP("parent trap and worker join");
+    REQUIRE(check_parent_trap(host));
     CHECK(nxhost_arm32_call(host, MAIN + 64, args, service, &trace, &value));
     CLOSE();
     STEP("fresh instance");
     REQUIRE(nxhost_arm32_open(code, &trusted, NX_A32_EXECUTE, &host));
     main = nxhost_arm32_module(host, 0);
     CHECK(main && !word(main->image + DATA + 4));
-    trap = nxhost_arm32_call(host, MAIN + 64, args, NULL, NULL, &value);
+    REQUIRE(check_cookies(host, 0, 1));
+    const char *trap = nxhost_arm32_call(host, MAIN + 64, args, NULL, NULL, &value);
     CHECK(trap && !strcmp(trap, "unhandled ARM32 SVC"));
     CLOSE();
-    snprintf(out, size, "PASS Probe05 %u/8 | PN libnxhost.so | page %ld | 4 GiB window | "
-             "2 NSOs + relocations | stack + TLS | mock SVC + HLE | bad pin refused | "
+    snprintf(out, size, "PASS Probe09 %u/8 | PN libnxhost.so | page %ld | 4 GiB window | "
+             "CNTPCT + GetSystemTick + CNTVCT 8/8 | thread queries 16/16 | isolated TLS + stacks | "
+             "workers 2/2 + parent trap join | "
+             "2 NSOs + relocations | mock SVC + HLE | bad pin refused | "
              "fallback trapped | clean reload", passed, page);
     return 0;
 fail:
     CLOSE();
-    snprintf(out, size, "FAIL Probe05 %u/8 | page %ld | %s | %s", passed, page, stage, err);
+    snprintf(out, size, "FAIL Probe09 %u/8 | page %ld | %s | %s", passed, page, stage, err);
     return 1;
 }
 

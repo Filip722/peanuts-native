@@ -19,13 +19,18 @@ typedef struct {
 
 typedef enum { NX_A32_INSPECT, NX_A32_EXECUTE } NxArm32Mode;
 typedef enum { NX_A32_SVC, NX_A32_HLE } NxArm32Event;
-// A nonzero return resumes execution. Only r0-r3 may be written.
+// Clock reads, thread queries and worker lifecycle calls are built in.
+// Only the main thread may invoke this callback for other SVCs and HLE
+// slots. A nonzero return resumes execution.
+// Only r0-r3 may be written.
 typedef int (*NxArm32Service)(void *user, NxArm32Event event, uint32_t id, uint32_t pc,
                               uint32_t args[4]);
 
 #define NX_A32_API __attribute__((visibility("default")))
 // Pin must come from a trusted source independent of the cache being loaded.
 // One owner per instance. No concurrent, nested or callback-initiated calls.
+// Only inspect borrowed images between calls. Started workers join before
+// return. Main ExitThread returns zero and ends further entry on that host.
 NX_A32_API const char *nxhost_arm32_open(const char *path, const NxArm32Pin *pin, NxArm32Mode mode,
                                          NxArm32 **out);
 NX_A32_API const NxArm32Module *nxhost_arm32_module(const NxArm32 *host, size_t index);

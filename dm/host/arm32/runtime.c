@@ -5,7 +5,9 @@
 #define DM_ARM32_IMPL
 #include "arm32.h"
 #include <fcntl.h>
+#include <pthread.h>
 #include <setjmp.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -14,7 +16,7 @@
 
 enum {
     BLOCK = 16384, PACK_MAX = 384 << 20, MODULES = 12, STACK = 1 << 20,
-    HEADER = 68, PREFIX = HEADER + 32, RECORD = 60
+    WORKERS = 8, HEADER = 68, PREFIX = HEADER + 32, RECORD = 60
 };
 #define WINDOW (1ull << 32)
 _Static_assert(sizeof(void *) == 8 && offsetof(arm32_mod_desc_t, tr_off) == 16, "dispatch ABI");
@@ -27,17 +29,37 @@ typedef struct {
     size_t length;
 } Bank;
 
+// Each host thread owns its CPU, callback binding and escape target. Only
+// the caller manages pthread handles. No process-wide ARM64 scheduler state.
+typedef struct {
+    NxArm32 *host;
+    arm32_ctx_t cpu;
+    jmp_buf escape;
+    const char *trap;
+    NxArm32Service service;
+    void *user;
+    uint32_t entry, argument;
+    int exited;
+    uint64_t id;
+    uint32_t handle, stack_top, tls;
+    uint8_t priority, core;
+} GuestThread;
+
+typedef struct {
+    GuestThread thread;
+    pthread_t native;
+    enum { CREATED, STARTED, JOINED } state;
+} Worker;
+
 struct NxArm32 {
     Bank banks[MODULES];
     size_t count;
     uint8_t *window;
     arm32_mod_desc_t *directory[65536];
     NxArm32Mode mode;
-    NxArm32Service service;
-    void *user;
-    jmp_buf escape;
-    const char *trap;
-    arm32_ctx_t cpu;
+    GuestThread main_thread;
+    Worker workers[WORKERS];
+    _Atomic unsigned published; // slots never move or get reused before close
 };
 
 typedef struct {
@@ -190,6 +212,10 @@ static const char *load(NxArm32 *h, const NxArm32Pin *pin, const uint8_t *data, 
     Package pkg = {0};
     const char *err = parse(h, &pkg, pin, data, size);
     if (err) return err;
+    // NPDM META main-thread priority and default CPU. Validate before
+    // computing a core mask. Inspection needs no executable thread.
+    if (h->mode == NX_A32_EXECUTE && (pkg.meta[0xe] > 63 || pkg.meta[0xf] > 3))
+        return "invalid ARM32 main thread parameters";
     size_t page = (size_t)sysconf(_SC_PAGESIZE);
     if (page != 4096 && page != BLOCK) return "unsupported ARM32 page size";
     A32Set *set = NULL;
@@ -201,10 +227,20 @@ static const char *load(NxArm32 *h, const NxArm32Pin *pin, const uint8_t *data, 
     for (size_t i = 0; !err && i < h->count; ++i)
         err = map_bank(h, &pkg, &set->modules[i], i, page);
     a32_free(set);
-    if (!err && h->mode == NX_A32_EXECUTE &&
-        (mprotect(h->window + ARM32_STACK_START + BLOCK, STACK, PROT_READ | PROT_WRITE) ||
-         mprotect(h->window + ARM32_TLS_START, BLOCK, PROT_READ | PROT_WRITE)))
-        err = "cannot allocate initial ARM32 stack or TLS";
+    if (!err && h->mode == NX_A32_EXECUTE) {
+        // Match hle_thread.c's first guest handle and ID in each private namespace.
+        GuestThread *t = &h->main_thread;
+        t->host = h;
+        t->handle = 0x1001;
+        t->id = 0x51;
+        t->priority = pkg.meta[0xe];
+        t->core = pkg.meta[0xf];
+        t->stack_top = ARM32_STACK_START + BLOCK + STACK;
+        t->tls = ARM32_TLS_START;
+        if (mprotect(h->window + t->stack_top - STACK, STACK, PROT_READ | PROT_WRITE) ||
+            mprotect(h->window + t->tls, BLOCK, PROT_READ | PROT_WRITE))
+            err = "cannot allocate initial ARM32 stack or TLS";
+    }
     return err;
 }
 
@@ -224,6 +260,7 @@ const char *nxhost_arm32_open(const char *path, const NxArm32Pin *pin, NxArm32Mo
     size_t n = (size_t)st.st_size, pos = 0;
     uint8_t *p = malloc(n);
     NxArm32 *h = calloc(1, sizeof *h);
+    if (h) atomic_init(&h->published, 0);
     if (p && h) {
         while (pos < n) {
             ssize_t got = read(fd, p + pos, n - pos);
@@ -240,8 +277,8 @@ const char *nxhost_arm32_open(const char *path, const NxArm32Pin *pin, NxArm32Mo
     return err;
 }
 
-// The counter trampoline has no context argument. Bind only during arm32_enter.
-static _Thread_local NxArm32 *active;
+// Never longjmp across a pthread boundary.
+static _Thread_local GuestThread *active;
 
 static _Noreturn void stop(const char *reason) {
     active->trap = reason;
@@ -261,7 +298,167 @@ void arm32_hle_dispatch(uint32_t slot, arm32_ctx_t *c) {
     dispatch(NX_A32_HLE, slot, c);
 }
 
+extern uint64_t a32_system_tick(void);
+
+enum {
+    BAD_ADDRESS = 0xcc01, NO_RESOURCES = 0xce01, BAD_PRIORITY = 0xe001,
+    BAD_CORE = 0xe201, BAD_HANDLE = 0xe401, BAD_STATE = 0xfa01
+};
+
+static int valid_entry(const NxArm32 *h, uint32_t pc) {
+    const arm32_mod_desc_t *desc = h->directory[pc >> 16];
+    return desc && !(pc & 3) && pc - desc->guest_base < desc->text_size;
+}
+
+static void enter_thread(GuestThread *t, uint32_t pc, const uint32_t args[4]) {
+    NxArm32 *h = t->host;
+    arm32_ctx_t *cpu = &t->cpu;
+    *cpu = (arm32_ctx_t){.guest_base = h->window, .mod_dir = h->directory,
+                         .tls32 = t->tls,
+                         .svc_tramp = (void *)arm32_svc_trampoline,
+                         .hle_tramp = (void *)arm32_hle_trampoline,
+                         .cntpct_tramp = (void *)arm32_cntpct_trampoline,
+                         .fallback_tramp = (void *)arm32_fallback_trampoline};
+    memcpy(cpu->r, args, 4 * sizeof(uint32_t));
+    cpu->r[13] = t->stack_top;
+    cpu->r[14] = ARM32_RETURN_SENTINEL;
+    active = t;
+    if (setjmp(t->escape) == 0) arm32_enter(cpu, pc);
+    active = NULL;
+}
+
+static GuestThread *lookup(uint32_t handle) {
+    NxArm32 *h = active->host;
+    if (handle == 0xffff8000u) return active;
+    if (handle == h->main_thread.handle) return &h->main_thread;
+    unsigned index = handle - h->main_thread.handle - 1;
+    // Acquire the immutable identity and scheduling fields published by CreateThread.
+    return index < atomic_load(&h->published) ? &h->workers[index].thread : NULL;
+}
+
+static uint32_t create_worker(NxArm32 *h, const uint32_t *r, uint32_t *out) {
+    // A32 puts priority in r0, entry/argument/SP in r1-r3 and processor in r4.
+    if (active != &h->main_thread) return BAD_STATE;
+    uint32_t core = r[4] == (uint32_t)-2 ? h->main_thread.core : r[4];
+    if (core > 3) return BAD_CORE;
+    if (r[0] > 63) return BAD_PRIORITY;
+    if (!valid_entry(h, r[1])) return BAD_ADDRESS;
+    unsigned n = atomic_load(&h->published);
+    if (n == WORKERS) return NO_RESOURCES;
+
+    // Until MapMemory exists, accept only private 1 MiB ranges in the
+    // reserved stack region. Leave at least one inaccessible block between them.
+    uint32_t top = r[3];
+    if (top % BLOCK || top < h->main_thread.stack_top + STACK + BLOCK ||
+        top > ARM32_STACK_START + ARM32_STACK_SIZE) return BAD_ADDRESS;
+    for (unsigned i = 0; i < n; ++i) {
+        uint32_t other = h->workers[i].thread.stack_top;
+        if ((top > other ? top - other : other - top) < STACK + BLOCK) return BAD_ADDRESS;
+    }
+    uint32_t tls = ARM32_TLS_START + (n + 1) * BLOCK;
+    _Static_assert((WORKERS + 1) * BLOCK <= ARM32_TLS_SIZE, "worker TLS pool");
+    uint8_t *base = h->window + (top - STACK);
+    if (mprotect(base, STACK, PROT_READ | PROT_WRITE)) return NO_RESOURCES;
+    if (mprotect(h->window + tls, BLOCK, PROT_READ | PROT_WRITE)) {
+        if (mprotect(base, STACK, PROT_NONE)) stop("cannot restore ARM32 stack guard");
+        return NO_RESOURCES;
+    }
+    GuestThread *t = &h->workers[n].thread;
+    t->host = h;
+    t->entry = r[1];
+    t->argument = r[2];
+    t->priority = (uint8_t)r[0];
+    t->core = (uint8_t)core;
+    t->stack_top = top;
+    t->tls = tls;
+    t->id = h->main_thread.id + n + 1;
+    t->handle = h->main_thread.handle + n + 1;
+    *out = t->handle;
+    atomic_store(&h->published, n + 1);
+    return 0;
+}
+
+static void *run_worker(void *arg) {
+    GuestThread *t = arg;
+    uint32_t args[4] = {t->argument, 0, 0, 0};
+    enter_thread(t, t->entry, args);
+    if (!t->exited && !t->trap) t->trap = "ARM32 worker returned without ExitThread";
+    return NULL;
+}
+
+static uint32_t start_worker(NxArm32 *h, uint32_t handle) {
+    if (active != &h->main_thread) return BAD_STATE;
+    GuestThread *t = lookup(handle);
+    if (!t) return BAD_HANDLE;
+    if (t == &h->main_thread) return BAD_STATE;
+    Worker *w = &h->workers[t->handle - h->main_thread.handle - 1];
+    if (w->state != CREATED) return BAD_STATE;
+    if (pthread_create(&w->native, NULL, run_worker, t)) return NO_RESOURCES;
+    w->state = STARTED;
+    return 0;
+}
+
+static void join_workers(NxArm32 *h) {
+    for (unsigned i = 0; i < h->published; ++i) {
+        Worker *w = &h->workers[i];
+        if (w->state != STARTED) continue;
+        if (pthread_join(w->native, NULL)) {
+            h->main_thread.trap = "cannot join ARM32 worker";
+            continue;
+        }
+        w->state = JOINED;
+        if (!h->main_thread.trap) h->main_thread.trap = w->thread.trap;
+    }
+}
+
+// Horizon A32 outputs occupy individual 32-bit registers. A bad handle
+// returns a kernel Result, which is recoverable without throwing a trap.
+static int thread_query(uint32_t id, uint32_t *r) {
+    if (id == 0x10) { // GetCurrentProcessorNumber returns the core directly.
+        r[0] = active->core;
+        return 1;
+    }
+    if (id != 0x0c && id != 0x0e && id != 0x25) return 0;
+    uint32_t handle = r[id == 0x0e ? 2 : 1];
+    const GuestThread *t = lookup(handle);
+    r[0] = t ? 0 : BAD_HANDLE;
+    if (id == 0x0c) { // GetThreadPriority
+        r[1] = t ? t->priority : 0;
+    } else if (id == 0x0e) { // GetThreadCoreMask, initially pinned to the ideal core
+        r[1] = t ? t->core : 0;
+        r[2] = t ? 1u << t->core : 0;
+        r[3] = 0;
+    } else { // GetThreadId
+        r[1] = t ? (uint32_t)t->id : 0;
+        r[2] = t ? (uint32_t)(t->id >> 32) : 0;
+    }
+    return 1;
+}
+
 void arm32_svc_dispatch(uint32_t id, arm32_ctx_t *c) {
+    // GetSystemTick returns the counter itself in r0 (low) and r1 (high).
+    // Avoid the ARM64 dispatcher's legacy Result and hook-pack conventions.
+    if (id == 0x1e) {
+        uint64_t ticks = a32_system_tick();
+        c->r[0] = (uint32_t)ticks;
+        c->r[1] = (uint32_t)(ticks >> 32);
+        return;
+    }
+    if (id == 0x08) {
+        uint32_t handle = 0;
+        c->r[0] = create_worker(active->host, c->r, &handle);
+        c->r[1] = handle;
+        return;
+    }
+    if (id == 0x09) {
+        c->r[0] = start_worker(active->host, c->r[0]);
+        return;
+    }
+    if (id == 0x0a) {
+        active->exited = 1;
+        longjmp(active->escape, 1);
+    }
+    if (thread_query(id, c->r)) return;
     dispatch(NX_A32_SVC, id, c);
 }
 
@@ -278,34 +475,27 @@ uint32_t arm32_fallback_insn(uint32_t pc, uint32_t op, arm32_ctx_t *c) {
 }
 
 uint64_t arm32_read_cntpct(void) {
-    stop("ARM32 counter unavailable");
+    // CNTPCT and CNTVCT share the guest timebase with GetSystemTick.
+    // The entry trampoline restores flags and splits this single sample.
+    return a32_system_tick();
 }
 
 const char *nxhost_arm32_call(NxArm32 *h, uint32_t pc, const uint32_t args[4],
                                NxArm32Service service, void *user, uint32_t *result) {
     if (!h || !args || !result || h->mode != NX_A32_EXECUTE) return "ARM32 execution disabled";
     if (active) return "nested ARM32 entry";
-    if (h->trap) return "discard trapped ARM32 instance";
-    arm32_mod_desc_t *desc = h->directory[pc >> 16];
-    if (!desc || pc % 4 || pc - desc->guest_base >= desc->text_size) return "bad ARM32 entry";
-    h->cpu = (arm32_ctx_t){.guest_base = h->window, .mod_dir = h->directory,
-                           .tls32 = ARM32_TLS_START,
-                           .svc_tramp = (void *)arm32_svc_trampoline,
-                           .hle_tramp = (void *)arm32_hle_trampoline,
-                           .cntpct_tramp = (void *)arm32_cntpct_trampoline,
-                           .fallback_tramp = (void *)arm32_fallback_trampoline};
-    memcpy(h->cpu.r, args, 4 * sizeof(uint32_t));
-    h->cpu.r[13] = ARM32_STACK_START + BLOCK + STACK;
-    h->cpu.r[14] = ARM32_RETURN_SENTINEL;
-    h->service = service;
-    h->user = user;
-    active = h;
-    if (setjmp(h->escape) == 0) {
-        arm32_enter(&h->cpu, pc);
-        *result = h->cpu.r[0];
-    }
-    active = NULL;
-    h->service = NULL;
-    h->user = NULL;
-    return h->trap;
+    GuestThread *t = &h->main_thread;
+    if (t->trap) return "discard trapped ARM32 instance";
+    if (t->exited) return "ARM32 main thread exited";
+    if (!valid_entry(h, pc)) return "bad ARM32 entry";
+    t->service = service;
+    t->user = user;
+    enter_thread(t, pc, args);
+    t->service = NULL;
+    t->user = NULL;
+    // Also join on a parent trap or ExitThread. The caller may read the
+    // module views or close the address space immediately after this call.
+    join_workers(h);
+    if (!t->trap) *result = t->exited ? 0 : t->cpu.r[0];
+    return t->trap;
 }

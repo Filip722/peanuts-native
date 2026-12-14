@@ -11,7 +11,13 @@ export PYTHONDONTWRITEBYTECODE=1
 PN_A32_PACK_LIB=$(python3 "$src/build_packer.py" "$vendor" "$tmp")
 export PN_A32_PACK_LIB
 python3 "$src/prepare_encoder.py" "$vendor" "$tmp"
-python3 "$src/tests/runtime_fixture.py"
+case $(uname -s) in
+    Darwin) host=darwin-x86_64 ;;
+    Linux) host=linux-x86_64 ;;
+    *) exit 1 ;;
+esac
+bin="${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/$host/bin"
+python3 "$src/tests/runtime_fixture.py" "$bin" --invalid-threads
 build() {
     cc=$1
     shift
@@ -25,12 +31,6 @@ if [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ]; then
         -fno-omit-frame-pointer arm32_entry.S -o sanitized
     ./sanitized
 fi
-case $(uname -s) in
-    Darwin) host=darwin-x86_64 ;;
-    Linux) host=linux-x86_64 ;;
-    *) exit 1 ;;
-esac
-bin="${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/$host/bin"
 python3 "$src/../../../android/host/macho_asm_to_elf.py" arm32_entry.S entry_elf.S
 build "$bin/aarch64-linux-android33-clang" -D_GNU_SOURCE -O2 "$src/entry_android.S" \
     -fPIE -pie -Wl,-z,max-page-size=16384 -o runtime-android

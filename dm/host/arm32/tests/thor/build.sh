@@ -30,13 +30,13 @@ cd "$tmp"
 export PYTHONDONTWRITEBYTECODE=1
 PN_A32_PACK_LIB=$(python3 "$src/build_packer.py" "$vendor" "$tmp")
 export PN_A32_PACK_LIB
-python3 "$src/tests/runtime_fixture.py"
+python3 "$src/tests/runtime_fixture.py" "$bin"
 if [ "$platform-$(uname -m)" = darwin-x86_64-arm64 ]; then
     python3 "$src/prepare_encoder.py" "$vendor" "$tmp"
     imp="$src/../../peanuts/import"
     cc -O2 -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -I. -I"$src" "$here/probe.c" \
         "$src/runtime.c" "$src/nso.c" "$src/loader.c" "$imp/nx_lz4.c" "$imp/nx_crypto.c" arm32_entry.S -o preflight
-    echo 'Mac preflight'
+    echo 'Mac preflight with substitute clock'
     ./preflight
 fi
 lib=lib/arm64-v8a
@@ -59,9 +59,9 @@ javac --release 17 -cp "$jar" -d classes "$here/MainActivity.java"
 "$bt/aapt2" link -I "$jar" --manifest "$here/AndroidManifest.xml" -A assets -o unsigned.apk
 zip -q unsigned.apk classes.dex "$lib/libprobe.so" "$lib/libnxhost.so"
 "$bt/zipalign" -f -P 16 4 unsigned.apk aligned.apk
-"$bt/apksigner" sign --ks "$key" --ks-pass pass:android --out Probe05.apk aligned.apk
-"$bt/apksigner" verify --verbose Probe05.apk
-"$bt/zipalign" -c -P 16 4 Probe05.apk
-"$bt/aapt" dump badging Probe05.apk | grep -E '^package:|launchable-activity|^native-code:|sdkVersion|targetSdkVersion'
-"$bt/aapt" dump permissions Probe05.apk
-mv Probe05.apk "$out/Probe05.apk"
+"$bt/apksigner" sign --ks "$key" --ks-pass pass:android --out Probe09.apk aligned.apk
+"$bt/apksigner" verify --verbose Probe09.apk
+"$bt/zipalign" -c -P 16 4 Probe09.apk
+"$bt/aapt" dump badging Probe09.apk | grep -E '^package:|launchable-activity|^native-code:|sdkVersion|targetSdkVersion'
+"$bt/aapt" dump permissions Probe09.apk
+mv Probe09.apk "$out/Probe09.apk"

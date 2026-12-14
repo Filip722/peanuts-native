@@ -4,14 +4,45 @@
 #include "../../../peanuts/import/nx_crypto.h"
 #include <assert.h>
 #include <stdio.h>
+#include <pthread.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
 enum { MAIN = 0x400000, SDK = 0x420000, ENTRY = MAIN + 64, HLE = 0x0800000c, DATA = 0x18000 };
+#include "thread_checks.h"
+#include "worker_checks.h"
+
 static uint32_t args[4] = {0, SDK + 65536, HLE, MAIN + DATA};
 static NxArm32 *host;
 static unsigned calls;
+static uint64_t tick, tick_step;
+static unsigned tick_reads;
+
+// The two synthetic guests must both be live inside the host at once.
+// A serial implementation fails on timeout instead of hanging this test.
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
+static int rendezvous, arrivals;
+
+uint64_t a32_system_tick(void) {
+    if (rendezvous) {
+        struct timespec until;
+        assert(!clock_gettime(CLOCK_REALTIME, &until));
+        until.tv_sec += 5;
+        assert(!pthread_mutex_lock(&lock));
+        ++arrivals;
+        assert(!pthread_cond_broadcast(&changed));
+        while (arrivals < 2) assert(!pthread_cond_timedwait(&changed, &lock, &until));
+        assert(!pthread_mutex_unlock(&lock));
+        return 1;
+    }
+    ++tick_reads;
+    uint64_t sample = tick;
+    tick += tick_step;
+    return sample;
+}
 
 static uint32_t word(const uint8_t *p) {
     uint32_t value;
@@ -43,6 +74,14 @@ static void open_fixture(const char *path, NxArm32Mode mode) {
 static void reject(const char *path, const NxArm32Pin *pin) {
     NxArm32 *bad = host;
     assert(nxhost_arm32_open(path, pin, NX_A32_INSPECT, &bad) && !bad);
+}
+
+static void reject_thread(const char *path, const NxArm32Pin *pin) {
+    NxArm32 *h = NULL;
+    assert(!nxhost_arm32_open(path, pin, NX_A32_INSPECT, &h));
+    nxhost_arm32_close(h);
+    const char *err = nxhost_arm32_open(path, pin, NX_A32_EXECUTE, &h);
+    assert(err && !strcmp(err, "invalid ARM32 main thread parameters") && !h);
 }
 
 static void damaged(const char *path) {
@@ -81,9 +120,73 @@ static void damaged(const char *path) {
     puts("PASS structural rejections and independently pinned code");
 }
 
+static void test_lifecycle(const char *path) {
+    open_fixture(path, NX_A32_EXECUTE);
+    const uint32_t invalid[][4] = {
+        {64, WORKER, TOP, 0xe001}, {0xffff0001u, WORKER, TOP, 0xe201},
+        {0x40020, WORKER, TOP, 0xe201}, {40, WORKER + 1, TOP, 0xcc01},
+        {40, MAIN + DATA, TOP, 0xcc01}, {40, WORKER, TOP - 1, 0xcc01},
+        {40, WORKER, 0x10104000, 0xcc01}, {40, WORKER, 0xffffc000, 0xcc01},
+    };
+    const uint8_t *out = nxhost_arm32_module(host, 0)->image + DATA + 128;
+    for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; ++i) {
+        const uint32_t *v = invalid[i];
+        assert(!worker_call(host, CREATE, v[0], v[1], OUTPUT, v[2], v[3]));
+        assert(!word(out));
+    }
+    assert(!worker_call(host, START, 0xffff8000u, 0, 0, 0, 0xfa01));
+    assert(!worker_call(host, CREATE, 0, WORKER, OUTPUT, TOP, 0) && word(out) == 0x1002);
+    assert(!worker_call(host, CREATE, 0, WORKER, OUTPUT, TOP + 0x100000, 0xcc01));
+    assert(!word(out));
+    for (unsigned i = 1; i <= 8; ++i) {
+        assert(!worker_call(host, CREATE, 0x3003f, WORKER, OUTPUT, TOP + i*STEP_BYTES,
+                            i == 8 ? 0xce01 : 0));
+        assert(word(out) == (i == 8 ? 0 : 0x1002 + i));
+    }
+    nxhost_arm32_close(host); // eight never-started workers
+
+    open_fixture(path, NX_A32_EXECUTE);
+    assert(!check_threads(host, path, &trusted));
+    assert(!check_workers(host));
+    assert(!check_parent_trap(host));
+    nxhost_arm32_close(host);
+
+    const uint32_t bad_entries[] = {RETURN_ONLY, MAIN + 96, MAIN + 0xa0};
+    const char *reasons[] = {"ARM32 worker returned without ExitThread",
+                             "unsupported ARM32 instruction", "unhandled ARM32 SVC"};
+    for (unsigned i = 0; i < 3; ++i) {
+        open_fixture(path, NX_A32_EXECUTE);
+        assert(!worker_call(host, CREATE, 40, bad_entries[i], OUTPUT, TOP, 0));
+        assert(!worker_call(host, CREATE, 40, WORKER, OUTPUT + 64, TOP + STEP_BYTES, 0));
+        const char *err = worker_call(host, START_PAIR, 0x1002, 0x1003, 0, 0, 0);
+        assert(err && !strcmp(err, reasons[i]));
+        assert(word(nxhost_arm32_module(host, 0)->image + DATA + 192 + 40) == OUTPUT + 64);
+        err = worker_call(host, START, 0x1002, 0, 0, 0, 0);
+        assert(err && !strcmp(err, "discard trapped ARM32 instance"));
+        nxhost_arm32_close(host);
+    }
+
+    open_fixture(path, NX_A32_EXECUTE);
+    rendezvous = 1;
+    for (unsigned i = 0; i < 2; ++i)
+        assert(!worker_call(host, CREATE, 36, MAIN + 0x478, OUTPUT, TOP + i*STEP_BYTES, 0));
+    assert(!worker_call(host, START_PAIR, 0x1002, 0x1003, 0, 0, 0));
+    assert(arrivals == 2);
+    rendezvous = 0;
+    assert(!worker_call(host, EXIT_THREAD, 0, 0, 0, 0, 0));
+    const char *err = worker_call(host, START, 0, 0, 0, 0, 0);
+    assert(err && !strcmp(err, "ARM32 main thread exited"));
+    nxhost_arm32_close(host);
+    puts("PASS simultaneous workers, bounds, exhaustion, parent and worker traps, main exit");
+}
+
 int main(void) {
     const char *path = "code/arm32.pack";
     uint32_t result = 0;
+    test_lifecycle(path);
+    reject_thread("bad_priority/arm32.pack", &bad_priority);
+    reject_thread("bad_core/arm32.pack", &bad_core);
+    puts("PASS invalid priority and core rejected for execution, inspect remains available");
     assert(!nxhost_arm32_open("compact/arm32.pack", &compact, NX_A32_INSPECT, &host));
     nxhost_arm32_close(host);
     const char *layout = nxhost_arm32_open("compact/arm32.pack", &compact, NX_A32_EXECUTE, &host);
@@ -115,8 +218,60 @@ int main(void) {
     args[0] = 0x12345678u;
     assert(!nxhost_arm32_call(host, MAIN + 0x70, args, NULL, NULL, &result));
     assert(result == args[0]);
+    const char *thread_err = check_threads(host, path, &trusted);
+    if (thread_err) fprintf(stderr, "%s\n", thread_err);
+    assert(!thread_err);
+    puts("PASS 16 thread queries, register outputs, handle errors and separate TLS and stacks");
+    thread_err = check_workers(host);
+    if (thread_err) fprintf(stderr, "%s\n", thread_err);
+    assert(!thread_err);
+    puts("PASS worker pair, creation, deferred start, guest IDs, stacks, TLS, exit and joins");
+    const uint64_t samples[] = {0, 0xffffffffull, 0x100000000ull, 0xfedcba9876543210ull, UINT64_MAX};
+    uint32_t clock_args[4] = {1, 2, MAIN + DATA + 96, 0x89abcdefu};
+    for (unsigned i = 0; i < sizeof samples / sizeof *samples; ++i) {
+        tick = samples[i];
+        assert(!nxhost_arm32_call(host, MAIN + 0x80, clock_args, i ? NULL : service, &calls, &result));
+        assert(result == (uint32_t)tick && word(m->image + DATA + 96) == result);
+        assert(word(m->image + DATA + 100) == (uint32_t)(tick >> 32));
+        assert(word(m->image + DATA + 104) == clock_args[3] && tick_reads == i + 1);
+    }
+    // Each triplet must consume exactly three samples, even at rollover.
+    const uint64_t starts[] = {0, 0xfffffffeull, 0xffffffffull, 0xdead0000beef1234ull, UINT64_MAX};
+    clock_args[0] = 0x11223344;
+    clock_args[1] = 0x55667788;
+    for (unsigned i = 0; i < sizeof starts / sizeof *starts; ++i) {
+        tick = starts[i];
+        tick_step = (i == 0 || tick == UINT64_MAX) ? 0 : 1;
+        unsigned prior = tick_reads;
+        assert(!nxhost_arm32_call(host, MAIN + 0x100, clock_args, NULL, NULL, &result));
+        assert(tick_reads == prior + 3 && result == (uint32_t)(starts[i] + tick_step));
+        const uint8_t *saved = m->image + DATA + 96;
+        for (unsigned j = 0; j < 3; ++j) {
+            uint64_t expected = starts[i] + j * tick_step;
+            assert(word(saved + 8 * j) == (uint32_t)expected);
+            assert(word(saved + 8 * j + 4) == (uint32_t)(expected >> 32));
+        }
+        assert(word(saved + 24) == clock_args[3]);
+    }
+    puts("PASS CNTPCT / SVC / CNTVCT, frozen clock, rollover, live registers and predicates");
+    unsigned prior = tick_reads;
+    const char *unsupported = nxhost_arm32_call(host, MAIN + 0xa0, clock_args, NULL, NULL, &result);
+    assert(unsupported && !strcmp(unsupported, "unhandled ARM32 SVC") && tick_reads == prior);
+    puts("PASS GetSystemTick register pairs, rollover, preserved r2/r3 and exact SVC ID");
     puts("PASS 8/8 ARM32 pack dispatch, second directory slot, stack, TLS, writable data, SVC and HLE");
     nxhost_arm32_close(host);
+    open_fixture(path, NX_A32_EXECUTE);
+    unsupported = nxhost_arm32_call(host, MAIN + 0x200, clock_args, NULL, NULL, &result);
+    assert(unsupported && !strcmp(unsupported, "unsupported ARM32 instruction") && tick_reads == prior);
+    nxhost_arm32_close(host);
+    const uint32_t unsupported_calls[] = {0x380, 0x3a0};
+    for (unsigned i = 0; i < 2; ++i) {
+        open_fixture(path, NX_A32_EXECUTE);
+        assert(!check_cookies(host, 0, 1));
+        unsupported = nxhost_arm32_call(host, MAIN + unsupported_calls[i], args, NULL, NULL, &result);
+        assert(unsupported && !strcmp(unsupported, "unhandled ARM32 SVC"));
+        nxhost_arm32_close(host);
+    }
     for (unsigned i = 0; i < 5; ++i) {
         open_fixture(path, NX_A32_EXECUTE);
         assert(!word(nxhost_arm32_module(host, 0)->image + DATA + 4));
