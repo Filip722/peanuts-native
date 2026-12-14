@@ -6,7 +6,9 @@ Building, testing and changing the app, its games and its kits. How a change get
 |---|---|
 | [carrying-a-pull-request.md](carrying-a-pull-request.md) | A branch made before the repository move: carrying it to the new layout with `scripts/repo_move.py` |
 | [light-clone.md](light-clone.md) | A clone without the three large generated tables of each game: the commands, what does not work in it, the full tree again |
-| [NEW-GAME.md](NEW-GAME.md) | A Switch 1 game with no profile yet: from the survey to a profile that builds and plays |
+| [NEW-GAME.md](NEW-GAME.md) | A Switch 1 game with no profile yet: guided Studio/CLI/MCP workflow and manual steps from survey to play |
+| [core/README.md](core/README.md) | Modular 8-chapter Core Architecture Handbook: build engine (`archives`, `shader-split`, `spv-passes`, `rewriter`), `rt-config`, thermals, GPU HAL, frame generation, companion ABI, and conformance |
+| [pnk-kits.md](pnk-kits.md) | Portable `.pnk` build kit container, typed `runtime.toml` / `patch-ops/1` schemas, 3-tier trust, `pnk-crates`, and Android `PnkNative` |
 | [adding-a-game.md](adding-a-game.md) | What a supported game means, and its jobs: getting it running, its profile, its companion, shaders that come from no file |
 | [new-game-pr.md](new-game-pr.md) | What a new-game pull request brings: the profile, frame rates, the prewarm keys, Fast Prepare, the checks, device evidence |
 | [profile-rules.md](profile-rules.md) | The rules `pr_ready.py` holds a game profile to, the smoke route, the standard set on a phone, the kit notes of a change |
