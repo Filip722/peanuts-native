@@ -4,6 +4,9 @@
 #include <string.h>
 
 enum {
+    WAIT = MAIN + 0x500, CANCEL = MAIN + 0x510, CLOSE_HANDLE = MAIN + 0x520,
+    SLEEP = MAIN + 0x530, WAIT_PAIR = MAIN + 0x540, PARK = MAIN + 0x560,
+    WAIT_PEER = MAIN + 0x590, LONG_SLEEP = MAIN + 0x5c0, PARK_FOREVER = MAIN + 0x5d0,
     CREATE = MAIN + 0x400, START = MAIN + 0x420, START_TRAP = MAIN + 0x430,
     START_PAIR = MAIN + 0x440, EXIT_THREAD = MAIN + 0x460,
     RETURN_ONLY = MAIN + 0x470, WORKER = MAIN + 0x480,
@@ -19,6 +22,10 @@ static const char *worker_call(NxArm32 *h, uint32_t pc, uint32_t a, uint32_t b, 
     return value == expected ? NULL : "unexpected worker SVC result";
 }
 
+static const char *wait_one(NxArm32 *h, uint32_t addr) {
+    return worker_call(h, WAIT, 2000000000, addr, 1, 0, 0);
+}
+
 static const char *check_workers(NxArm32 *h) {
     const NxArm32Module *m = nxhost_arm32_module(h, 0);
     if (!m || m->image_bytes < DATA + 256) return "missing worker results";
@@ -29,8 +36,10 @@ static const char *check_workers(NxArm32 *h) {
     uint32_t first[12] = {0x1002}, second[12] = {0x1003};
     if (memcmp(out, first, sizeof first) || memcmp(out + 64, second, sizeof second))
         return "worker ran before StartThread or wrong handle";
-    // The owner starts both before returning. Compare only after both joins.
+    // The owner starts both before returning. Read only after both completion waits.
     err = worker_call(h, START_PAIR, first[0], second[0], 0, 0, 0);
+    if (!err) err = wait_one(h, OUTPUT);
+    if (!err) err = wait_one(h, OUTPUT + 64);
     if (err) return err;
     for (unsigned i = 0; i < 2; ++i) {
         uint32_t arg = OUTPUT + 64*i;

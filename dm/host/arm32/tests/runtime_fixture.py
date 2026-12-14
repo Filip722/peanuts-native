@@ -51,6 +51,7 @@ def executable(provider):
         struct.pack_into('<2I', text, 0x200, 0xec510f2e, 0xe12fff1e)
         text[0x300:0x300+len(threads)] = threads
         text[0x400:0x400+len(lifecycle)] = lifecycle
+        text[0x500:0x500+len(sync)] = sync
     header = f[:256]
     struct.pack_into('<I', header, 12, 0)
     struct.pack_into('<12I', header, 16, 256, 0, len(text), 0, 256+len(text), r, 96, 0,
@@ -64,6 +65,7 @@ tools = Path(sys.argv[1])
 counters = assemble(tools, 'counter')
 threads = assemble(tools, 'thread')
 lifecycle = assemble(tools, 'lifecycle')
+sync = assemble(tools, 'sync')
 dump = Path.cwd() / 'dump'
 exe = dump / 'base/exefs'
 exe.mkdir(parents=True)

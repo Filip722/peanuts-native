@@ -12,7 +12,7 @@
 
 enum { MAIN = 0x400000, SDK = 0x420000, ENTRY = MAIN + 64, HLE = 0x0800000c, DATA = 0x18000 };
 #include "thread_checks.h"
-#include "worker_checks.h"
+#include "sync_checks.h"
 
 static uint32_t args[4] = {0, SDK + 65536, HLE, MAIN + DATA};
 static NxArm32 *host;
@@ -159,6 +159,7 @@ static void test_lifecycle(const char *path) {
         assert(!worker_call(host, CREATE, 40, bad_entries[i], OUTPUT, TOP, 0));
         assert(!worker_call(host, CREATE, 40, WORKER, OUTPUT + 64, TOP + STEP_BYTES, 0));
         const char *err = worker_call(host, START_PAIR, 0x1002, 0x1003, 0, 0, 0);
+        if (!err) err = wait_one(host, OUTPUT);
         assert(err && !strcmp(err, reasons[i]));
         assert(word(nxhost_arm32_module(host, 0)->image + DATA + 192 + 40) == OUTPUT + 64);
         err = worker_call(host, START, 0x1002, 0, 0, 0, 0);
@@ -169,8 +170,10 @@ static void test_lifecycle(const char *path) {
     open_fixture(path, NX_A32_EXECUTE);
     rendezvous = 1;
     for (unsigned i = 0; i < 2; ++i)
-        assert(!worker_call(host, CREATE, 36, MAIN + 0x478, OUTPUT, TOP + i*STEP_BYTES, 0));
+        assert(!worker_call(host, CREATE, 36, MAIN + 0x478, OUTPUT + 64*i, TOP + i*STEP_BYTES, 0));
     assert(!worker_call(host, START_PAIR, 0x1002, 0x1003, 0, 0, 0));
+    assert(!wait_one(host, OUTPUT));
+    assert(!wait_one(host, OUTPUT + 64));
     assert(arrivals == 2);
     rendezvous = 0;
     assert(!worker_call(host, EXIT_THREAD, 0, 0, 0, 0, 0));
@@ -180,10 +183,82 @@ static void test_lifecycle(const char *path) {
     puts("PASS simultaneous workers, bounds, exhaustion, parent and worker traps, main exit");
 }
 
+// Reuse one physical slot beyond the table size. Every worker writes
+// nonzero TLS and stack cookies. The next one must see clean pages.
+static void test_slot_reuse(const char *path) {
+    open_fixture(path, NX_A32_EXECUTE);
+    const uint8_t *out = nxhost_arm32_module(host, 0)->image + DATA + 128;
+    for (unsigned i = 0; i < 24; ++i) {
+        uint32_t handle = 0x1002 + i;
+        assert(!worker_call(host, CREATE, 32, WORKER, OUTPUT, TOP, 0));
+        assert(word(out) == handle);
+        if (i) assert(!worker_call(host, START, handle - 1, 0, 0, 0, 0xe401));
+        assert(!worker_call(host, START, handle, 0, 0, 0, 0));
+        assert(!wait_one(host, OUTPUT));
+        assert(word(out + 24) == 0x52 + i && word(out + 40) == OUTPUT);
+        assert(!word(out + 12) && !word(out + 16));
+        assert(!worker_call(host, CLOSE_HANDLE, handle, 0, 0, 0, 0));
+    }
+    assert(!worker_call(host, CANCEL, 0xffff8000u, 0, 0, 0, 0));
+    assert(!worker_call(host, WAIT, 0, 0, 0, 0, 0xec01));
+    assert(!worker_call(host, WAIT, 0, 0, 0, 0, 0xea01));
+    nxhost_arm32_close(host);
+    puts("PASS 24 worker lifetimes in one slot, fresh stack and TLS, one-shot cancellation");
+}
+
+#ifdef NX_A32_SYNC_TEST
+static int registered;
+
+void a32_test_wait_registered(uint32_t caller, uint32_t count) {
+    if (caller != 0x1003 || count != 1) return;
+    assert(!pthread_mutex_lock(&lock));
+    registered = 1;
+    assert(!pthread_cond_broadcast(&changed));
+    assert(!pthread_mutex_unlock(&lock));
+}
+
+static void test_close_during_wait(const char *path) {
+    open_fixture(path, NX_A32_EXECUTE);
+    assert(!worker_call(host, CREATE, 31, WORKER, OUTPUT, TOP, 0));
+    assert(!worker_call(host, CREATE, 31, WAIT_PEER, OUTPUT + 64, TOP + STEP_BYTES, 0));
+    registered = 0;
+    assert(!worker_call(host, START, 0x1003, 0, 0, 0, 0));
+    struct timespec until;
+    assert(!clock_gettime(CLOCK_REALTIME, &until));
+    until.tv_sec += 2;
+    assert(!pthread_mutex_lock(&lock));
+    while (!registered) assert(!pthread_cond_timedwait(&changed, &lock, &until));
+    assert(!pthread_mutex_unlock(&lock));
+    // A is dormant but B holds a wait reference. A's stack cannot be recycled yet.
+    assert(!worker_call(host, CLOSE_HANDLE, 0x1002, 0, 0, 0, 0));
+    assert(!worker_call(host, CREATE, 31, WORKER, OUTPUT + 128, TOP, 0xcc01));
+    assert(!worker_call(host, CANCEL, 0x1003, 0, 0, 0, 0));
+    assert(!wait_one(host, OUTPUT + 64));
+    assert(word(nxhost_arm32_module(host, 0)->image + DATA + 196) == 0xec01);
+    assert(!worker_call(host, CREATE, 31, WORKER, OUTPUT + 128, TOP, 0));
+    assert(!worker_call(host, START, 0x1002, 0, 0, 0, 0xe401));
+    nxhost_arm32_close(host);
+    puts("PASS close during registered wait, deferred reclamation and cancelled waiter");
+}
+#endif
+
 int main(void) {
+    alarm(30);
+#ifdef NX_A32_SYNC_TEST
+    test_close_during_wait("code/arm32.pack");
+#endif
     const char *path = "code/arm32.pack";
     uint32_t result = 0;
     test_lifecycle(path);
+    test_slot_reuse(path);
+    open_fixture(path, NX_A32_EXECUTE);
+    const char *sync_err = check_sync(host);
+    if (sync_err) fprintf(stderr, "%s\n", sync_err);
+    assert(!sync_err);
+    uint64_t begin = test_ns();
+    nxhost_arm32_close(host);
+    assert(test_ns() - begin < 2000000000);
+    puts("PASS persistent workers, wait-any, timeout, cancellation, stale handles, sleep and shutdown");
     reject_thread("bad_priority/arm32.pack", &bad_priority);
     reject_thread("bad_core/arm32.pack", &bad_core);
     puts("PASS invalid priority and core rejected for execution, inspect remains available");
@@ -225,7 +300,7 @@ int main(void) {
     thread_err = check_workers(host);
     if (thread_err) fprintf(stderr, "%s\n", thread_err);
     assert(!thread_err);
-    puts("PASS worker pair, creation, deferred start, guest IDs, stacks, TLS, exit and joins");
+    puts("PASS worker pair, creation, deferred start, guest IDs, stacks, TLS, exit and completion waits");
     const uint64_t samples[] = {0, 0xffffffffull, 0x100000000ull, 0xfedcba9876543210ull, UINT64_MAX};
     uint32_t clock_args[4] = {1, 2, MAIN + DATA + 96, 0x89abcdefu};
     for (unsigned i = 0; i < sizeof samples / sizeof *samples; ++i) {

@@ -179,7 +179,8 @@ There is no launcher integration or trusted digest store yet.
 The host snapshots a regular file up to 384 MiB, checks its identity, verifies
 the v1 layout and key, and relinks the original NSOs. Each instance reserves
 a separate 4 GiB window. The module views returned by `nxhost_arm32_module`
-expire on close. Read their contents only between calls, after workers join.
+expire on close. Read their contents only between calls and after waiting
+for every guest worker that can write to the region.
 Use one owner per instance and close it outside callbacks.
 
 - `NX_A32_INSPECT` maps images, indexes and translations read-only. Calls
@@ -220,8 +221,8 @@ reading the clock.
 ### Guest thread queries
 
 Each guest thread owns a register context, a guarded stack and a TLS block.
-Every call starts with fresh registers. Stack and TLS memory persist
-until close. The initial handle (0x1001) and ID (0x51) follow PN's first
+Main calls start with fresh registers. Live workers retain their register
+state, stack and TLS across calls. The initial handle (0x1001) and ID (0x51) follow PN's first
 allocation in a private handle namespace. The current-thread alias
 0xffff8000 resolves to the calling guest thread. The guest handle table is
 private to each instance. Execution requires a priority from 0 to 63 and default core from
@@ -241,9 +242,9 @@ physical CPU or register with the ARM64 scheduler.
 
 ### Worker lifecycle in synthetic calls
 
-The initial thread can create up to eight workers per instance. This is a
-test limit. Handles remain queryable after exit and are never recycled.
-The main thread alone manages the worker table and joins. Each worker
+Each instance has eight worker slots. The initial thread creates and starts
+workers. Handles remain queryable after exit until explicitly closed.
+The owner reclaims closed slots on subsequent creation. Each worker
 has a distinct host pthread, guest CPU state and trap target. All share
 the instance's guest address space.
 
@@ -258,23 +259,46 @@ aligned in the guest stack region. It requires a 16 KiB guard between stacks.
 Each worker gets a separate 16 KiB TLS block. These constraints are specific
 to this experiment until guest memory mapping is available.
 
-Workers may run in parallel within a single host call. The host joins every
-started worker before returning, even if the main guest traps. A worker
-return through LR or an unhandled worker service traps the instance.
-A worker that never exits can block the call. There is no worker-created
-worker, cross-call background execution, handle close or guest wait API yet.
+### Persistent workers and synchronization
 
-The standalone tests use a timed rendezvous in the test clock to require
-two live workers at once. They cover invalid stack ranges, duplicate starts,
-slot exhaustion, parent and worker traps, clean shutdown, and isolation
-between instances. SVC 0x108 and 0x125 must still trap without a callback.
+A successful main call can return while workers run. Use an explicit guest
+wait before consuming results. A worker that returns through LR or calls
+an unsupported service traps the instance. The main thread observes worker
+failures at call boundaries and during blocking waits.
+
+| SVC | Input | Behavior |
+| --- | --- | --- |
+| 0x0b SleepThread | Signed nanoseconds in r0 and r1 | Sleeps for a positive interval. Nonpositive values yield the host thread. |
+| 0x16 CloseHandle | Thread handle in r0 | Invalidates the public handle. A running thread continues. |
+| 0x18 WaitSynchronization | Timeout in r0 and r3, array address in r1, count in r2 | Returns Result in r0 and the first completed index in r1 on success. |
+| 0x19 CancelSynchronization | Thread handle in r0 | Interrupts the current or next wait once. Sleep is independent. |
+
+Wait accepts zero to 64 thread handles. The runtime checks the full guest
+array against a single module segment or the caller's stack or TLS before
+reading it. It retains the resolved targets while blocked. A zero timeout
+polls and a negative timeout waits indefinitely. A zero count waits only
+for cancellation or timeout. A slot can be reused after handle closure,
+worker termination and release by the last waiter. Reuse clears stack and
+TLS storage and assigns a new handle and ID.
+
+The standalone host uses monotonic time for waits and sleeps. It does not
+model guest pause, deterministic timing or yield priority. Events and
+other kernel objects are outside this thread-only implementation. Shutdown,
+main exit and terminal traps wake sleeping or waiting workers and join them
+before unmapping memory. Shutdown is cooperative. A guest loop which never
+exits, sleeps or waits can still block teardown.
+
+The standalone test requires two workers to rendezvous. It checks close
+during a registered wait, reuses one slot for 24 workers, verifies stale
+handle rejection and exercises terminal traps. Its registration hook is
+compiled only into the standalone tests.
 
 ## AYN Thor device check
 
-Probe 09 links a small JNI test against the optional generic Android
+Probe 10 links a small JNI test against the optional generic Android
 `libnxhost.so` above. Its assets are synthetic NSOs prepared by the packer.
 The test embeds their expected hashes. It does not read games or PN app data.
-The package is `dev.pnprobe.a32` version 1.7. Installing updates the earlier
+The package is `dev.pnprobe.a32` version 1.8. Installing updates the earlier
 probe if signed with the same local test key. Use a disposable Android test
 keystore with the standard debug password. Never use a release signing key.
 
@@ -285,7 +309,7 @@ The build uses Android platform 36, Build Tools 36.0.0 and the JDK.
 ```sh
 thor=dm/host/arm32/tests/thor
 sh "$thor/build.sh" "$NXNATIVE_ROOT" "$WORK/arm32-host/libnxhost.so" "$WORK/probe"
-ADB="$ANDROID_HOME/platform-tools/adb" sh "$thor/run.sh" "$WORK/probe/Probe09.apk"
+ADB="$ANDROID_HOME/platform-tools/adb" sh "$thor/run.sh" "$WORK/probe/Probe10.apk"
 ```
 
 The second command installs the probe and cold-starts it three times. It
@@ -301,6 +325,9 @@ within or between calls and must advance over the test interval. Independent
 preflight uses a substitute clock. Only the Android probe uses the PN
 clock. The probe checks 16 thread queries and starts two workers with
 distinct stack, TLS, priority, core and identity checks. A third worker
-must finish even when the parent traps. The probe then opens a fresh
-instance after teardown. This test does not exercise the game
-launcher, graphics or gameplay.
+must finish even when the parent traps. A separate instance checks
+cross-call waits, cancellation, wait-any ordering, invalid arrays, timeouts,
+sleep, yields and closed handle reuse. Closing with a sleeper and an
+indefinite waiter must finish in under two seconds. The probe reopens a
+fresh instance after teardown. This test does not exercise the game launcher,
+graphics or gameplay.

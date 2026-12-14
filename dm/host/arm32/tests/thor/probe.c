@@ -9,7 +9,7 @@
 #ifdef __ANDROID__
 #include <jni.h>
 #include <android/log.h>
-#define STAGE(s) __android_log_print(ANDROID_LOG_INFO, "A32Proof", "Probe09 %s", s)
+#define STAGE(s) __android_log_print(ANDROID_LOG_INFO, "A32Proof", "Probe10 %s", s)
 #else
 #define STAGE(s) ((void)0)
 #endif
@@ -28,7 +28,7 @@ uint64_t a32_system_tick(void) { return reference_tick(); }
 #endif
 
 enum { MAIN = 0x400000, SDK = 0x420000, DATA = 0x18000, HLE = 0x0800000c };
-#include "../worker_checks.h"
+#include "../sync_checks.h"
 
 typedef struct {
     unsigned calls;
@@ -141,6 +141,13 @@ static int probe(const char *code, const char *small, char *out, size_t size) {
     REQUIRE(check_parent_trap(host));
     CHECK(nxhost_arm32_call(host, MAIN + 64, args, service, &trace, &value));
     CLOSE();
+    STEP("persistent workers and synchronization");
+    REQUIRE(nxhost_arm32_open(code, &trusted, NX_A32_EXECUTE, &host));
+    REQUIRE(check_sync(host));
+    STEP("interrupt blocked workers and join");
+    uint64_t begin = test_ns();
+    CLOSE();
+    CHECK(test_ns() - begin < 2000000000);
     STEP("fresh instance");
     REQUIRE(nxhost_arm32_open(code, &trusted, NX_A32_EXECUTE, &host));
     main = nxhost_arm32_module(host, 0);
@@ -149,15 +156,15 @@ static int probe(const char *code, const char *small, char *out, size_t size) {
     const char *trap = nxhost_arm32_call(host, MAIN + 64, args, NULL, NULL, &value);
     CHECK(trap && !strcmp(trap, "unhandled ARM32 SVC"));
     CLOSE();
-    snprintf(out, size, "PASS Probe09 %u/8 | PN libnxhost.so | page %ld | 4 GiB window | "
+    snprintf(out, size, "PASS Probe10 %u/8 | PN libnxhost.so | page %ld | 4 GiB window | "
              "CNTPCT + GetSystemTick + CNTVCT 8/8 | thread queries 16/16 | isolated TLS + stacks | "
-             "workers 2/2 + parent trap join | "
+             "workers 2/2 + parent trap join | persistent wait + cancel + sleep + reuse + shutdown | "
              "2 NSOs + relocations | mock SVC + HLE | bad pin refused | "
              "fallback trapped | clean reload", passed, page);
     return 0;
 fail:
     CLOSE();
-    snprintf(out, size, "FAIL Probe09 %u/8 | page %ld | %s | %s", passed, page, stage, err);
+    snprintf(out, size, "FAIL Probe10 %u/8 | page %ld | %s | %s", passed, page, stage, err);
     return 1;
 }
 

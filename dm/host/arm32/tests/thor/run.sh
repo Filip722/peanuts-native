@@ -2,7 +2,7 @@
 # Select one connected AYN Thor with ANDROID_SERIAL when multiple devices are present.
 set -eu
 adb=${ADB:-adb}
-apk=${1:?path to Probe09.apk}
+apk=${1:?path to Probe10.apk}
 app=dev.pnprobe.a32
 test -s "$apk"
 model=$("$adb" shell getprop ro.product.model | tr -d '\r')
@@ -10,7 +10,7 @@ case "$model" in *[Tt][Hh][Oo][Rr]*) ;; *) echo "Expected a Thor, stopping."; ex
 page=$("$adb" shell getconf PAGE_SIZE | tr -d '\r')
 echo "Testing $model, page $page"
 "$adb" install --no-incremental -r "$apk"
-"$adb" shell dumpsys package "$app" | grep 'versionCode=8 '
+"$adb" shell dumpsys package "$app" | grep 'versionCode=9 '
 for attempt in 1 2 3; do
     echo "Cold start $attempt"
     "$adb" shell am start -W -S -n "$app/.MainActivity"
@@ -19,19 +19,19 @@ for attempt in 1 2 3; do
     i=0
     while :; do
         result=$("$adb" logcat --pid="$pid" -d -t 100 -v raw -s A32Proof:I |
-            grep -E '^(PASS|FAIL) Probe09 ' | tail -1)
+            grep -E '^(PASS|FAIL) Probe10 ' | tail -1)
         case "$result" in
-            "PASS Probe09 8/8 | PN libnxhost.so | page $page | 4 GiB window | CNTPCT + GetSystemTick + CNTVCT 8/8 | thread queries 16/16 | isolated TLS + stacks | workers 2/2 + parent trap join | "*) echo "$result"; break;;
+            "PASS Probe10 8/8 | PN libnxhost.so | page $page | 4 GiB window | CNTPCT + GetSystemTick + CNTVCT 8/8 | thread queries 16/16 | isolated TLS + stacks | workers 2/2 + parent trap join | persistent wait + cancel + sleep + reuse + shutdown | "*) echo "$result"; break;;
             FAIL*) echo "$result"; exit 1;;
         esac
         i=$((i+1))
         if [ "$i" -gt 8 ]; then
             "$adb" logcat --pid="$pid" -d -t 100 -v raw -s A32Proof:I
-            echo "Missing verified Probe09 result"; exit 1
+            echo "Missing verified Probe10 result"; exit 1
         fi
         sleep 1
     done
     sleep 1
     [ "$("$adb" shell pidof -s "$app" | tr -d '\r')" = "$pid" ] || exit 1
 done
-echo 'PASS Probe09 completed 3 cold starts'
+echo 'PASS Probe10 completed 3 cold starts'
