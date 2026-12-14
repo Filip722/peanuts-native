@@ -71,11 +71,13 @@ def random_state(rng, mem=True):
 
 class Runner:
     def __init__(self):
+        global A32_REGS
+        A32_REGS = [UA.UC_ARM_REG_R0 + i for i in range(13)] + [UA.UC_ARM_REG_SP, UA.UC_ARM_REG_LR]   # not contiguous in Unicorn
         self.a32 = U.Uc(U.UC_ARCH_ARM, U.UC_MODE_ARM)
         self.a32.mem_map(A32_CODE, 0x10000)
         self.a32.mem_map(DATA, DATA_SIZE)
         self.a64 = U.Uc(U.UC_ARCH_ARM64, U.UC_MODE_ARM)
-        for at, size in ((DATA, DATA_SIZE), (CTX, 0x1000), (HOST, 0x80000), (STUB, 0x1000), (TABLE, 0x10000)):
+        for at, size in ((A32_CODE, 0x10000), (DATA, DATA_SIZE), (CTX, 0x1000), (HOST, 0x80000), (STUB, 0x1000), (TABLE, 0x10000)):
             self.a64.mem_map(at, size)
         self.a64.mem_write(STUB, struct.pack('<I', 0xD4200000 | 0xA32 << 5))
 
@@ -84,14 +86,15 @@ class Runner:
         u.mem_write(A32_CODE, b''.join(struct.pack('<I', w) for w in words))
         u.ctl_remove_cache(A32_CODE, A32_CODE + 0x10000)   # Unicorn keeps translated blocks across mem_write
         u.mem_write(DATA, st.mem)
-        for i, v in enumerate(st.regs): u.reg_write(UA.UC_ARM_REG_R0 + i, v)
-        u.reg_write(UA.UC_ARM_REG_CPSR, st.nzcv | 0x10)
+        u.reg_write(UA.UC_ARM_REG_CPSR, st.nzcv | 0x10)   # first: entering user mode switches the banked sp and lr
+        for r, v in zip(A32_REGS, st.regs): u.reg_write(r, v)
         u.emu_start(A32_CODE, A32_CODE + 4 * len(words))
-        regs = tuple(u.reg_read(UA.UC_ARM_REG_R0 + i) for i in range(15))
+        regs = tuple(u.reg_read(r) for r in A32_REGS)
         return State(regs, u.reg_read(UA.UC_ARM_REG_CPSR) & 0xF0000000, bytes(u.mem_read(DATA, DATA_SIZE)))
 
-    def run_a64(self, block, st, upper_ok=False):
+    def run_a64(self, block, st, upper_ok=False, guest=()):
         u = self.a64
+        u.mem_write(A32_CODE, b''.join(struct.pack('<I', w) for w in guest) or bytes(4))
         u.mem_write(HOST, block.code)
         u.ctl_remove_cache(HOST, HOST + 0x80000)
         u.mem_write(DATA, st.mem)

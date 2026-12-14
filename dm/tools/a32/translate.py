@@ -51,6 +51,7 @@ class T:
         self.emit(A.str_imm(W16, 28, C.EXIT_REASON))
         self.const(W16, arg)
         self.emit(A.str_imm(W16, 28, C.EXIT_ARG))
+        self.emit(A.clrex())   # a store-exclusive after a trip through the host must fail, as after an exception on the console
         self.emit(A.b(self.here, self.out.exit_stub))
 
     def branch_to(self, target):
@@ -75,7 +76,7 @@ class _Out:
 
 def translate_block(words: Sequence[int], guest_pc: int, host_pc: int, exit_stub: int,
                     lookup: Callable[[int], Optional[int]]) -> Block:
-    from . import emit_dp, emit_branch   # noqa: F401  (register their emitters)
+    from . import emit_dp, emit_branch, emit_mem   # noqa: F401  (register their emitters)
     out = _Out(guest_pc, len(words), host_pc, exit_stub, lookup)
     entries = {}
     for k, word in enumerate(words):
