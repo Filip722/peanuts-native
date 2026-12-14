@@ -24,7 +24,8 @@ def build_prog(with_fptr_reloc=True):
     rel = [(L[k], fx.R_ARM_RELATIVE, 0) for k in ('lit_fptr', 'lit_buf')]
     rel += [(L['sw_table'] + 4 * i, fx.R_ARM_RELATIVE, 0) for i in range(3)]
     if with_fptr_reloc: rel.append((extra['fptr'], fx.R_ARM_RELATIVE, 0))
-    raw, at = fx.module(words, symbols=[('main', L['main'], True)], relocs=rel, data_words=[0, 0, L['hidden']])
+    raw, at = fx.module(words, symbols=[('main', L['main'], True), ('call_via', L['call_via'], True), ('call_svc', L['call_svc'], True)],
+                        relocs=rel, data_words=[0, 0, L['hidden']])
     assert at == data_at
     m = nso.load(raw, 'fixture')
     img = bytes(m.image)

@@ -118,6 +118,14 @@ def program():
     p.label('hidden')   # reached only through the data pointer at fptr: r0 * 3
     p.w(asm('arm_ADD_reg', d=0, n=0, m=0, v=1))
     p.w(asm('arm_BX', m=14))
+    p.label('call_via')   # r0 = (r1)(r0) + 1: a call through a register (the runtime test points r1 at a bridge address)
+    p.w(asm('arm_STMDB', n=13, w=1, x=regs(4, 14)))
+    p.w(asm('arm_BLX_reg', m=1))
+    p.w(asm('arm_ADD_imm', d=0, n=0, v=1))
+    p.w(asm('arm_LDM', n=13, w=1, x=regs(4, 15)))
+    p.label('call_svc')   # svc #0x27 (OutputDebugString) then return r0
+    p.w(asm('arm_SVC', v=0x27))
+    p.w(asm('arm_BX', m=14))
     p.label('junk').w(0xE7F000F0).w(0x12345678)   # after the last return: never reached
     return p
 

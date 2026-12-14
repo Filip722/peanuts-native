@@ -32,9 +32,9 @@ code blob, then the relocation list.
   load address to the 32-bit value the pair encodes (`module.rebase` is the reference).
 
 `<name>.a32table`: a 16-byte header (`A32T`, format, `code_lo`, count), then one entry per text word from `code_lo`. An
-entry is the blob offset of that word's translation, or 0 when it has none. At load time the loader rewrites each
-non-zero entry to the signed offset from the table's own address to the code, which is the form translated code and the
-exit stub read (x27 = table, x26 = `code_lo` + module base).
+entry is the blob offset of that word's translation, or 0 when it has none. Translated code does not read the table
+today: every indirect branch exits to the host's loop (`dm/host/a32/a32_rt.c`), which looks the target up there. x26
+and x27 stay reserved for an inline lookup.
 
 `<name>.a32.log`: tab-separated lines with these keys:
 - `coverage`: translated text words over all text words.

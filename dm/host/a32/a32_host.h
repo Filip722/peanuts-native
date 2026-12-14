@@ -1,0 +1,10 @@
+/* What the a32 runtime asks of the host it runs in: the app's host (a32_host_app.c) or a device test. */
+#pragma once
+#include "a32_ctx.h"
+
+/* a guest svc #num: serve it from c's registers and return 1, or return 0 to stop the run (A32_STOP_SVC_UNHANDLED) */
+int a32_host_svc(a32_ctx *c, uint32_t num);
+/* an instruction the translator left to the host (word at c->next_pc): serve it, set c->next_pc to where the guest
+   resumes and return 1, or return 0 to stop the run (A32_STOP_UNDEF) */
+int a32_host_undef(a32_ctx *c, uint32_t word);
+void a32_host_log(const char *fmt, ...);
