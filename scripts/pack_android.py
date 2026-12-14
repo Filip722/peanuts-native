@@ -884,6 +884,64 @@ def pn_reuse():   # PEANUTS: dm/peanuts/reuse/rewrite_reuse.py (issue #120)
     return rewrite_reuse
 
 
+def is_32bit(npdm):
+    """a 32-bit (AArch32) program: main.npdm's flags (META +0xC) without bit 0"""
+    b = Path(npdm).read_bytes()
+    return b[:4] == b'META' and not b[0xC] & 1
+
+
+A32_TOOL = REPO / 'dm/tools/a32'
+
+
+def a32_key(src):
+    """a 32-bit module's key: the translator's sources and the module file (a pack keeps a module whose key matches)"""
+    h = hashlib.sha256()
+    for f in sorted(A32_TOOL.glob('*.py')) + [REPO / 'dm/tools/nso.py']: h.update(f.name.encode() + b'\0' + f.read_bytes())
+    h.update(Path(src).read_bytes())
+    return 'a32-' + h.hexdigest()
+
+
+class _A32Done(Exception): pass   # rewrite_a32 ran: the 64-bit rewrite's follow-up steps are skipped
+
+
+def rewrite_a32(srcs, out, in_process=False):
+    """A 32-bit game's modules through the a32 translator (dm/tools/a32) instead of patch_nso.py: per module <m>.a32code, <m>.a32table, <m>.a32.log and
+    the guest image as <m>.patched.bin (the a32 image format, A32I: the name the launcher's checks look for), into staging and swapped in with its key
+    last, as rewrite() does. A module whose key matches is kept. NROs are not translated yet"""
+    if nro := [m for m, src in srcs.items() if str(m).endswith('.nro') or str(src).endswith('.nro')]:
+        raise Error(f'{", ".join(nro)}: NROs of a 32-bit game are not translated yet')
+    todo = {}
+    for m, src in srcs.items():
+        file = rewriter_src(src, out, m); key = a32_key(file); kf = out / f'{m}.android.key'
+        if (out / f'{m}.patched.bin').is_file() and kf.is_file() and kf.read_text().strip() == key: print(f'  {m}: unchanged, kept'); continue
+        todo[m] = (file, key)
+    for m in todo: (out / f'{m}.android.key').unlink(missing_ok=True)
+    if not todo:
+        if in_process: print('progress 1000 1000 code', flush=True)
+        return
+    size = {m: max(1, Path(f).stat().st_size) for m, (f, _) in todo.items()}
+    base, total = 0, sum(size.values())
+    if in_process: print('progress 0 1000 code', flush=True)
+    for n, (m, (file, key)) in enumerate(todo.items(), 1):
+        st = staging(out, m); shutil.rmtree(st, ignore_errors=True); st.mkdir(parents=True)
+        stage(f'part {n} of {len(todo)}')
+        print(f'  {m}: translating {file} (32-bit)', flush=True)
+        t0 = time.monotonic(); width = 1000 * size[m] // total; log = out / f'rewrite_{m}.log'
+        if in_process: rc = run_in_process(A32_TOOL / '__main__.py', [str(file), str(st)], {}, log, (base, width))
+        else:
+            with open(log, 'w') as f: rc = subprocess.call([sys.executable, '-m', 'a32', str(file), str(st)], cwd=str(REPO / 'dm/tools'), stdout=f, stderr=subprocess.STDOUT)
+        if rc:
+            tail = log.read_text(errors='replace').splitlines()[-20:]
+            raise Error(f'the a32 translator exit code {rc} on {m}:\n' + '\n'.join(tail))
+        name = Path(file).name
+        for ext in ('a32code', 'a32table', 'a32.log'): os.replace(st / f'{name}.{ext}', st / f'{m}.{ext}') if name != m else None
+        os.replace(st / f'{name}.a32image', st / f'{m}.patched.bin')
+        swap_in(out, m, key)
+        base += width
+        print(f'  {m}: done ({time.monotonic() - t0:.1f} s)', flush=True)
+    if in_process: print('progress 1000 1000 code', flush=True)
+
+
 def rewrite(py, srcs, out, jobs, g, in_process=False, xmod=None):
     """patch_nso.py --target android on each module into out (each its own <module>.* files); a module whose key file matches is kept. Each module is
     rewritten into a staging folder and swapped in when it is complete (swap_in), so a run stopped part way never leaves new code with old tables.
@@ -1519,6 +1577,7 @@ def main():
         if (pid := pack_dump.program_id(exe / 'main.npdm')) != app: raise Error(f'{vdir}: program ID {pid:016X}, the base is {app:016X}')
         mods = dump_modules(g, exe)
         srcs = {m: exe / m for m in mods}
+        a32 = is_32bit(exe / 'main.npdm')   # a 32-bit game (dm/tools/a32): its modules are translated, the pack says arch a32
         out = (a.out or folder.parent / f'{app:016X}-work' / 'android-pack').resolve()
         try: out.relative_to(REPO); raise Error(f'{out} is inside the repository: packs never go there')
         except ValueError: pass
@@ -1593,10 +1652,15 @@ def main():
             modnros, modnro_rows = mod_nros(a.mod_nro)   # PEANUTS: NROs from mods
             nros = game_nros | modnros
             try:
+                if a32:   # a 32-bit game: the a32 translator (dm/tools/a32), its own key; the 64-bit lines below are not run
+                    if nros: raise Error(f'{", ".join(nros)}: NROs of a 32-bit game are not translated yet')
+                    rewrite_a32(srcs, out, a.in_process)
+                    raise _A32Done
                 rewrite(sys.executable, srcs | nros, out, max(1, a.j), g, a.in_process, xmod_files)   # PEANUTS: xmod_files
                 for _m, _src in (srcs | nros).items():   # PEANUTS: what each module was made from, for the next build's rewrite_reuse.keep (issue #120)
                     if _m not in (xmod_files or {}): pn_reuse().record(_m, _src, out, g, REWRITER)
                 rewrite_variants(sys.executable, srcs, out, g, a.in_process, set(mod_exefs) | set(patched), xmod_files)   # game.tsv variant rows (a native 4:3 mod) into <pack>/<variant>/; PEANUTS: none of a mod's modules
+            except _A32Done: pass
             finally: shutil.rmtree(out / '.nup-src', ignore_errors=True)   # the module copies a NUP game's rewrite read (rewriter_src)
             place_nros(nro_manifest(work, game_nros), out, modnro_rows)   # PEANUTS: modnro_rows. A refused-only collection too (nro_manifest)
         if a.code_only: print(f'done: the modules in {out} (--code-only: pack.tsv and the shaders unchanged)'); return
@@ -1616,7 +1680,7 @@ def main():
         rows = [('format', str(FORMAT)), ('title_id', f'{app:016X}'), ('name', g.get('name', '')), ('version', str(ver)), ('target', 'android'),
                 # PEANUTS: a module a mod supplies is listed as mod_build, not build: the launcher compares every build row with the game's own file of that name
                 # (BuildCheck.build), which an added module does not have and a replaced one differs from, and would refuse to start the pack
-                ('modules', ' '.join(mods)), *[('mod_build' if m in mod_exefs else 'build', f'{m}={ids[m]}') for m in mods], ('romfs', rel(romfs)),
+                ('modules', ' '.join(mods)), *([('arch', 'a32')] if a32 else []), *[('mod_build' if m in mod_exefs else 'build', f'{m}={ids[m]}') for m in mods], ('romfs', rel(romfs)),
                 *[('aoc', f'{i}\t{rel(p)}') for i, p in indexed_aoc(dlc, app)],
                 # program n > 0: which program it is, the application (its save and add-ons), and each program index's RomFS (DM_ROMFS_PROGRAM_<i>: 0 is the game's, "conorig")
                 *([('program', str(a.program)), ('application', f'{app0:016X}'), ('romfs_program', f'0\t{rel(conorig)}'), ('romfs_program', f'{a.program}\t{rel(romfs)}')] if a.program else []),
