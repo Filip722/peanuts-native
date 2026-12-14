@@ -15,7 +15,7 @@ A32_FORMAT = 1
 # writes the stub address into the quad; x16 is scratch at every exit (the exit has stored what it needs in Ctx).
 VENEER = 16
 VENEER_CODE = struct.pack('<IIQ', 0x58000000 | 2 << 5 | 16, A.br(16), 0)
-CODE_MAGIC, TABLE_MAGIC = b'A32C', b'A32T'
+CODE_MAGIC, TABLE_MAGIC, IMAGE_MAGIC = b'A32C', b'A32T', b'A32I'
 
 
 class Translation(NamedTuple):
@@ -87,3 +87,11 @@ def write(tr: Translation, code_path, table_path):
     with open(table_path, 'wb') as f:
         f.write(TABLE_MAGIC + struct.pack('<III', A32_FORMAT, tr.code_lo, len(tr.table) // 4))
         f.write(tr.table)
+
+
+def write_image(m, path):
+    """the guest image file the host maps (README.md, "Output files"): header, then text + ro + data as loaded"""
+    with open(path, 'wb') as f:
+        f.write(IMAGE_MAGIC + struct.pack('<III', A32_FORMAT, len(m.image), m.bss)
+                + struct.pack('<6I', *(x for seg in m.segments for x in seg)) + bytes(m.build_id))
+        f.write(bytes(m.image))

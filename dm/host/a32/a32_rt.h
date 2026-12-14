@@ -13,12 +13,15 @@ typedef struct a32_module {
     size_t code_size;
     const uint32_t *table;      /* per text word from code_lo: code offset of its translation, 0 = none */
     uint32_t table_n;
+    uint32_t init, init_array, init_array_n;   /* DT_INIT, DT_INIT_ARRAY (guest addresses, 0 if none) and its count */
+    uint32_t symtab, strtab, nsym;             /* the dynamic symbol table (guest addresses) */
 } a32_module;
 
 typedef struct a32_rt {
     a32_module *mods; int n_mods;
     uint32_t bridge_lo, bridge_hi;   /* guest addresses that stand for host functions: a call there stops BRIDGE */
     uint32_t stop_pc;                /* the return address a32_call gives guest code: reaching it stops RETURN */
+    void *syms;                      /* a32_load's symbol index */
 } a32_rt;
 
 enum a32_stop { A32_STOP_RETURN, A32_STOP_BRIDGE, A32_STOP_SVC_UNHANDLED, A32_STOP_MISS, A32_STOP_UNDEF, A32_STOP_THUMB, A32_STOP_BKPT };

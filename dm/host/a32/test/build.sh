@@ -11,4 +11,5 @@ mkdir -p "$out"
 build() { t=$1; shift; "$cc" -O2 -Wall -Wextra -Werror -std=gnu11 -I"$a32" -o "$out/$t" "$here/$t.c" "$@"; }
 build a32_rt_test "$a32/a32_rt.c" "$a32/a32_entry.S"
 build a32_mem_test "$a32/a32_mem.c"
+build a32_load_test "$a32/a32_load.c" "$a32/a32_mem.c" "$a32/a32_rt.c" "$a32/a32_entry.S"
 echo "built: $out"

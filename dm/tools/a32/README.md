@@ -21,7 +21,7 @@ zero undecoded words in the code a game actually reaches.
 
 ## Output files (format 1, `module.A32_FORMAT`)
 
-`python3 -m a32 <module> <out dir>` writes, per module, three files. All integers are little-endian u32. Guest
+`python3 -m a32 <module> <out dir>` writes, per module, four files. All integers are little-endian u32. Guest
 addresses are module offsets (module base 0); host addresses are offsets into the code blob. The loader adds both bases.
 
 `<name>.a32code`: a 32-byte header (`A32C`, format, `code_lo`, code size, reloc count, table count, 8 zero bytes), the
@@ -35,6 +35,10 @@ code blob, then the relocation list.
 entry is the blob offset of that word's translation, or 0 when it has none. Translated code does not read the table
 today: every indirect branch exits to the host's loop (`dm/host/a32/a32_rt.c`), which looks the target up there. x26
 and x27 stay reserved for an inline lookup.
+
+`<name>.a32image`: the guest image the host maps at the module's load address. A 72-byte header (`A32I`, format,
+image size, bss size, then offset and size of text, read-only data and data, then the 32-byte build ID), then text,
+read-only data and data at their module offsets. bss follows the image in memory and is zero.
 
 `<name>.a32.log`: tab-separated lines with these keys:
 - `coverage`: translated text words over all text words.

@@ -1,0 +1,54 @@
+// Device test of the a32 module loader (dm/host/a32/test/build.sh): the synthetic set of dm/tools/tests/a32_loadset.py.
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include "../a32_load.h"
+
+static int fails;
+#define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+int a32_host_svc(a32_ctx *c, uint32_t num) { (void)c; (void)num; return 0; }
+int a32_host_undef(a32_ctx *c, uint32_t word) { (void)c; (void)word; return 0; }
+void a32_host_log(const char *fmt, ...) { va_list a; va_start(a, fmt); vprintf(fmt, a); va_end(a); printf("\n"); }
+
+static uint32_t bridge_lo;
+static int bound_host_fn, asked_defined_a_get;
+static uint32_t bind(void *user, const char *name, int defined) {
+    (void)user;
+    if (!strcmp(name, "host_fn")) { bound_host_fn++; return bridge_lo + 0x10; }
+    if (!strcmp(name, "a_get") && defined) asked_defined_a_get++;
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    const char *dir = argc > 1 ? argv[1] : "loadset";
+    static a32_rt rt;
+    bridge_lo = 0xFFF00000u; rt.bridge_lo = bridge_lo; rt.bridge_hi = bridge_lo + 0x10000; rt.stop_pc = 0xFFFF0000u;
+    const char *names[] = {"a", "b"};
+    int unresolved = a32_load(&rt, dir, names, 2, bind, NULL);
+    CHECK(unresolved == 0, "a32_load: %d", unresolved);
+    if (unresolved < 0) { printf("FAIL\n"); return 1; }
+    CHECK(rt.n_mods == 2, "modules %d", rt.n_mods);
+    for (int i = 0; i < rt.n_mods; i++) CHECK(rt.mods[i].base && rt.mods[i].base % 0x10000 == 0, "base of %s %#x", rt.mods[i].name, rt.mods[i].base);
+    CHECK(rt.mods[0].base + rt.mods[0].size <= rt.mods[1].base || rt.mods[1].base + rt.mods[1].size <= rt.mods[0].base, "overlap");
+    CHECK(bound_host_fn >= 1 && asked_defined_a_get >= 1, "bind calls: host_fn %d, a_get (defined) %d", bound_host_fn, asked_defined_a_get);
+
+    uint32_t b_main = a32_sym(&rt, "b_main"), a_get = a32_sym(&rt, "a_get");
+    CHECK(b_main && a32_module_of(&rt, b_main) == &rt.mods[1], "b_main %#x", b_main);
+    CHECK(a_get && a32_module_of(&rt, a_get) == &rt.mods[0], "a_get %#x", a_get);
+    CHECK(a32_sym(&rt, "nope") == 0, "unknown symbol");
+
+    static a32_ctx c;
+    uint32_t stack = a32_mem_reserve(0x10000, 0x10000);
+    a32_mem_commit(stack, 0x10000, 3);
+    c.r[13] = stack + 0x10000;
+    int stop;
+    a32_call(&rt, &c, b_main, 0, NULL, &stop);
+    CHECK(stop == A32_STOP_BRIDGE && c.next_pc == bridge_lo + 0x10, "b_main: stop %s at %#x, want BRIDGE at host_fn", a32_stop_name(stop), c.next_pc);
+    c.r[0] = 1000;
+    stop = a32_run(&rt, &c, c.r[14]);
+    CHECK(stop == A32_STOP_RETURN && c.r[0] == 2312, "b_main: stop %s r0 %u, want RETURN 2312", a32_stop_name(stop), c.r[0]);
+
+    printf(fails ? "FAIL (%d)\n" : "PASS\n", fails);
+    return fails != 0;
+}

@@ -128,3 +128,23 @@ class ModuleRun(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ImageFile(unittest.TestCase):
+    def test_write_image_header_and_bytes(self):
+        import struct, tempfile, os
+        from a32.module import write_image, IMAGE_MAGIC, A32_FORMAT
+        import nso
+        import a32_fixture as fx
+        raw, _ = fx.module([0xE12FFF1E], symbols=[('f', fx.CODE, True)], data_words=[1, 2, 3])
+        m = nso.load(raw, 'fixture')
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, 'x.a32image')
+            write_image(m, p)
+            b = open(p, 'rb').read()
+        self.assertEqual(b[:4], IMAGE_MAGIC)
+        fmt, size, bss = struct.unpack_from('<III', b, 4)
+        self.assertEqual((fmt, size, bss), (A32_FORMAT, len(m.image), m.bss))
+        self.assertEqual(struct.unpack_from('<6I', b, 16), tuple(x for s in m.segments for x in s))
+        self.assertEqual(b[40:72], m.build_id)
+        self.assertEqual(b[72:], bytes(m.image))

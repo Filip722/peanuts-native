@@ -1,5 +1,5 @@
-"""python3 -m a32 <module file> <out dir>: translate one 32-bit NSO/NRO. Writes <name>.a32code, <name>.a32table and
-<name>.a32.log into <out dir> (README.md, "Output files") and prints "progress <n> 1000 <phase>" lines as patch_nso.py
+"""python3 -m a32 <module file> <out dir>: translate one 32-bit NSO/NRO. Writes <name>.a32code, <name>.a32table,
+<name>.a32image and <name>.a32.log into <out dir> (README.md, "Output files") and prints "progress <n> 1000 <phase>" lines as patch_nso.py
 does, for Prepare's bar."""
 import collections
 import os
@@ -9,7 +9,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import nso   # noqa: E402
 from a32.decode import decode_any   # noqa: E402
-from a32.module import translate_module, write, A32_FORMAT   # noqa: E402
+from a32.module import translate_module, write, write_image, A32_FORMAT   # noqa: E402
 from a32.nso32 import read_module32   # noqa: E402
 
 PHASES = {'load': (0, 20), 'discover': (20, 180), 'translate': (200, 760), 'link': (960, 20), 'write': (980, 20)}
@@ -37,6 +37,7 @@ def main(argv):
     progress('write')
     os.makedirs(out, exist_ok=True)
     write(tr, os.path.join(out, name + '.a32code'), os.path.join(out, name + '.a32table'))
+    write_image(m, os.path.join(out, name + '.a32image'))
     rep = tr.report
     forms = collections.Counter((decode_any(w).name if decode_any(w) else '(undecoded)') for _, w in tr.undefs)
     with open(os.path.join(out, name + '.a32.log'), 'w') as f:
