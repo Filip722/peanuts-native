@@ -74,9 +74,9 @@ def operand2(t, need_carry, allow_ror):
     return (W16, 'lsl', 0), (('reg', W17) if need_carry else None)
 
 
-def set_nz(t, res, carry):
-    """N, Z from w<res>; C from carry (None: unchanged); V unchanged"""
-    t.emit(A.mrs_nzcv(W22), A.ands_reg(ZR, res, res), A.mrs_nzcv(W23))
+def set_nz(t, res, carry, sf=0):
+    """N, Z from w<res> (x<res> with sf=1); C from carry (None: unchanged); V unchanged"""
+    t.emit(A.mrs_nzcv(W22), A.ands_reg(ZR, res, res, sf=sf), A.mrs_nzcv(W23))
     if carry is None:
         t.emit(A.lsr_imm(W22, W22, 28), bfi(W23, W22, 28, 2))
     else:

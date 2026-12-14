@@ -91,6 +91,23 @@ CASES = [
     (A.br(16), 'br x16'),
     (A.blr(16), 'blr x16'),
     (A.nop(), 'nop'),
+    (A.sdiv(0, 1, 2), 'sdiv w0, w1, w2'),
+    (A.udiv(0, 1, 2), 'udiv w0, w1, w2'),
+    (A.smsubl(0, 1, 2, 3), 'smsubl x0, w1, w2, x3'),
+    (A.ldar(2, 1), 'ldar w2, [x1]'),
+    (A.ldarb(2, 1), 'ldarb w2, [x1]'),
+    (A.ldarh(2, 1), 'ldarh w2, [x1]'),
+    (A.stlr(2, 1), 'stlr w2, [x1]'),
+    (A.stlrb(2, 1), 'stlrb w2, [x1]'),
+    (A.stlrh(2, 1), 'stlrh w2, [x1]'),
+    (A.ldaxr(2, 1), 'ldaxr w2, [x1]'),
+    (A.ldaxrb(2, 1), 'ldaxrb w2, [x1]'),
+    (A.ldaxrh(2, 1), 'ldaxrh w2, [x1]'),
+    (A.ldaxp(2, 3, 1), 'ldaxp w2, w3, [x1]'),
+    (A.stlxr(17, 2, 1), 'stlxr w17, w2, [x1]'),
+    (A.stlxrb(17, 2, 1), 'stlxrb w17, w2, [x1]'),
+    (A.stlxrh(17, 2, 1), 'stlxrh w17, w2, [x1]'),
+    (A.stlxp(17, 2, 3, 1), 'stlxp w17, w2, w3, [x1]'),
 ]
 
 

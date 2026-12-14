@@ -171,3 +171,42 @@ def isb(t): t.emit(A.isb())
 
 @emitter('arm_PLD_imm', 'arm_PLD_reg', 'arm_NOP', 'arm_YIELD', 'arm_WFE', 'arm_WFI', 'arm_SEV')
 def hint(t): t.emit(A.nop())
+
+
+# ARMv8 AArch32 load-acquire / store-release and their exclusives
+
+@emitter('arm_LDA', 'arm_LDAB', 'arm_LDAH')
+def lda(t):
+    d, n = t.f['d'], t.f['n']
+    if 15 in (d, n): return t.undef()
+    t.emit({'arm_LDA': A.ldar, 'arm_LDAB': A.ldarb, 'arm_LDAH': A.ldarh}[t.insn.name](d, n))
+
+
+@emitter('arm_STL', 'arm_STLB', 'arm_STLH')
+def stl(t):
+    v, n = t.f.get('t', t.f.get('m')), t.f['n']
+    if 15 in (v, n): return t.undef()
+    t.emit({'arm_STL': A.stlr, 'arm_STLB': A.stlrb, 'arm_STLH': A.stlrh}[t.insn.name](v, n))
+
+
+@emitter('arm_LDAEX', 'arm_LDAEXB', 'arm_LDAEXH', 'arm_LDAEXD')
+def ldaex(t):
+    d, n, name = t.f['d'], t.f['n'], t.insn.name
+    if 15 in (d, n): return t.undef()
+    if name == 'arm_LDAEXD':
+        if d % 2 or d == 14: return t.undef()
+        return t.emit(A.ldaxp(d, d + 1, n))
+    t.emit({'arm_LDAEX': A.ldaxr, 'arm_LDAEXB': A.ldaxrb, 'arm_LDAEXH': A.ldaxrh}[name](d, n))
+
+
+@emitter('arm_STLEX', 'arm_STLEXB', 'arm_STLEXH', 'arm_STLEXD')
+def stlex(t):
+    d, n, name = t.f['d'], t.f['n'], t.insn.name
+    v = t.f.get('t', t.f.get('m'))
+    if 15 in (d, n, v) or d in (n, v): return t.undef()
+    if name == 'arm_STLEXD':
+        if v % 2 or v == 14 or d == v + 1: return t.undef()
+        t.emit(A.stlxp(W17, v, v + 1, n))
+    else:
+        t.emit({'arm_STLEX': A.stlxr, 'arm_STLEXB': A.stlxrb, 'arm_STLEXH': A.stlxrh}[name](W17, v, n))
+    t.emit(A.mov_reg(d, W17))

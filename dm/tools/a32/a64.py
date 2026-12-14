@@ -98,6 +98,9 @@ def madd(d, n, m, a, sf=0): return _rrr(0x1B000000, d, n, m, sf) | reg(a) << 10
 def msub(d, n, m, a, sf=0): return _rrr(0x1B008000, d, n, m, sf) | reg(a) << 10
 def smaddl(d, n, m, a): return 0x9B200000 | reg(m) << 16 | reg(a) << 10 | reg(n) << 5 | reg(d)   # xd = xa + wn * wm, signed
 def umaddl(d, n, m, a): return 0x9BA00000 | reg(m) << 16 | reg(a) << 10 | reg(n) << 5 | reg(d)
+def sdiv(d, n, m, sf=0): return _rrr(0x1AC00C00, d, n, m, sf)   # x / 0 = 0, INT_MIN / -1 = INT_MIN, as A32's SDIV
+def udiv(d, n, m, sf=0): return _rrr(0x1AC00800, d, n, m, sf)
+def smsubl(d, n, m, a): return 0x9B208000 | reg(m) << 16 | reg(a) << 10 | reg(n) << 5 | reg(d)   # xd = xa - wn * wm, signed
 def clz(d, n): return 0x5AC01000 | reg(n) << 5 | reg(d)
 def rbit(d, n): return 0x5AC00000 | reg(n) << 5 | reg(d)
 def rev(d, n): return 0x5AC00800 | reg(n) << 5 | reg(d)
@@ -180,6 +183,20 @@ def stxrb(s, t, n): return 0x08007C00 | reg(s) << 16 | reg(n) << 5 | reg(t)
 def stxrh(s, t, n): return 0x48007C00 | reg(s) << 16 | reg(n) << 5 | reg(t)
 def ldxp(t, t2, n): return 0x887F0000 | reg(t2) << 10 | reg(n) << 5 | reg(t)
 def stxp(s, t, t2, n): return 0x88200000 | reg(s) << 16 | reg(t2) << 10 | reg(n) << 5 | reg(t)
+def ldar(t, n): return 0x88DFFC00 | reg(n) << 5 | reg(t)
+def ldarb(t, n): return 0x08DFFC00 | reg(n) << 5 | reg(t)
+def ldarh(t, n): return 0x48DFFC00 | reg(n) << 5 | reg(t)
+def stlr(t, n): return 0x889FFC00 | reg(n) << 5 | reg(t)
+def stlrb(t, n): return 0x089FFC00 | reg(n) << 5 | reg(t)
+def stlrh(t, n): return 0x489FFC00 | reg(n) << 5 | reg(t)
+def ldaxr(t, n): return 0x885FFC00 | reg(n) << 5 | reg(t)
+def ldaxrb(t, n): return 0x085FFC00 | reg(n) << 5 | reg(t)
+def ldaxrh(t, n): return 0x485FFC00 | reg(n) << 5 | reg(t)
+def ldaxp(t, t2, n): return 0x887F8000 | reg(t2) << 10 | reg(n) << 5 | reg(t)
+def stlxr(s, t, n): return 0x8800FC00 | reg(s) << 16 | reg(n) << 5 | reg(t)
+def stlxrb(s, t, n): return 0x0800FC00 | reg(s) << 16 | reg(n) << 5 | reg(t)
+def stlxrh(s, t, n): return 0x4800FC00 | reg(s) << 16 | reg(n) << 5 | reg(t)
+def stlxp(s, t, t2, n): return 0x88208000 | reg(s) << 16 | reg(t2) << 10 | reg(n) << 5 | reg(t)
 def dmb(kind='ish'): return 0xD50330BF | BARRIERS[kind] << 8
 def dsb(kind='sy'): return 0xD503309F | BARRIERS[kind] << 8
 def isb(): return 0xD5033FDF

@@ -52,6 +52,26 @@ def bx(m, c='al'): return CONDS[c] << 28 | 0x012FFF10 | m
 def blx(m, c='al'): return CONDS[c] << 28 | 0x012FFF30 | m
 
 
+def asm(name, c='al', **fields):
+    """An A32 word from a handler's dynarmic pattern (arm_table.py): fixed bits as the pattern has them, '-' as 0, each
+    field letter's value spread over its bits most significant first; 'c' is the condition (a name or a number)"""
+    from a32.arm_table import ARM, VFP, ASIMD
+    pattern = next(r[2] for r in ARM + VFP + ASIMD if r[0] == name)
+    vals = dict(fields)
+    if 'c' in pattern: vals['c'] = CONDS[c] if isinstance(c, str) else c
+    word, left = 0, {}
+    for ch in pattern:
+        if ch in '01-': continue
+        left[ch] = left.get(ch, 0) + 1
+    for i, ch in enumerate(pattern):
+        bit = 31 - i
+        if ch == '1': word |= 1 << bit
+        elif ch not in '0-':
+            left[ch] -= 1
+            word |= (vals.get(ch, 0) >> left[ch] & 1) << bit
+    return word
+
+
 # --- states
 
 class State(NamedTuple):
@@ -59,6 +79,8 @@ class State(NamedTuple):
     nzcv: int          # bits 31-28
     mem: bytes         # the data window
     exit: tuple = ()   # A64 run only: (reason, arg, next_pc)
+    q: int = 0         # the sticky saturation flag
+    ge: int = 0        # GE[3:0]
 
 
 SPECIAL = (0, 1, 2, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 31, 32, 33, 63, 64, 255, 256, 0x80000001)
@@ -66,7 +88,8 @@ SPECIAL = (0, 1, 2, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 31, 32, 33, 63, 64, 255,
 
 def random_state(rng, mem=True):
     regs = tuple(rng.choice(SPECIAL) if rng.random() < 0.25 else rng.getrandbits(32) for _ in range(15))
-    return State(regs, rng.getrandbits(4) << 28, bytes(rng.getrandbits(8) for _ in range(256)) * (DATA_SIZE // 256) if mem else bytes(DATA_SIZE))
+    return State(regs, rng.getrandbits(4) << 28, bytes(rng.getrandbits(8) for _ in range(256)) * (DATA_SIZE // 256) if mem else bytes(DATA_SIZE),
+                 (), rng.getrandbits(1), rng.getrandbits(4))
 
 
 class Runner:
@@ -86,11 +109,12 @@ class Runner:
         u.mem_write(A32_CODE, b''.join(struct.pack('<I', w) for w in words))
         u.ctl_remove_cache(A32_CODE, A32_CODE + 0x10000)   # Unicorn keeps translated blocks across mem_write
         u.mem_write(DATA, st.mem)
-        u.reg_write(UA.UC_ARM_REG_CPSR, st.nzcv | 0x10)   # first: entering user mode switches the banked sp and lr
+        u.reg_write(UA.UC_ARM_REG_CPSR, st.nzcv | st.q << 27 | st.ge << 16 | 0x10)   # first: entering user mode switches the banked sp and lr
         for r, v in zip(A32_REGS, st.regs): u.reg_write(r, v)
         u.emu_start(A32_CODE, A32_CODE + 4 * len(words))
         regs = tuple(u.reg_read(r) for r in A32_REGS)
-        return State(regs, u.reg_read(UA.UC_ARM_REG_CPSR) & 0xF0000000, bytes(u.mem_read(DATA, DATA_SIZE)))
+        cpsr = u.reg_read(UA.UC_ARM_REG_CPSR)
+        return State(regs, cpsr & 0xF0000000, bytes(u.mem_read(DATA, DATA_SIZE)), (), cpsr >> 27 & 1, cpsr >> 16 & 0xF)
 
     def run_a64(self, block, st, upper_ok=False, guest=()):
         u = self.a64
@@ -99,6 +123,7 @@ class Runner:
         u.ctl_remove_cache(HOST, HOST + 0x80000)
         u.mem_write(DATA, st.mem)
         u.mem_write(CTX, bytes(0x1000))
+        u.mem_write(CTX + C.Q, struct.pack('<II', st.q, st.ge))
         for i, v in enumerate(st.regs): u.reg_write(U64.UC_ARM64_REG_X0 + i, v)
         for r in (15, 16, 17, 22, 23, 24): u.reg_write(U64.UC_ARM64_REG_X0 + r, 0xDEADBEEF_DEADBEEF)
         u.reg_write(U64.UC_ARM64_REG_X28, CTX)
@@ -111,8 +136,9 @@ class Runner:
             for i, v in enumerate(x):
                 if v >> 32: raise AssertionError(f'x{i} upper half not zero: {v:#x}')
         reason, arg, nxt = struct.unpack('<III', bytes(u.mem_read(CTX + C.EXIT_REASON, 12)))
+        q, ge = struct.unpack('<II', bytes(u.mem_read(CTX + C.Q, 8)))
         return State(tuple(v & 0xFFFFFFFF for v in x), u.reg_read(U64.UC_ARM64_REG_NZCV) & 0xF0000000,
-                     bytes(u.mem_read(DATA, DATA_SIZE)), (reason, arg, nxt))
+                     bytes(u.mem_read(DATA, DATA_SIZE)), (reason, arg, nxt), q, ge)
 
 
 def translate(words):
