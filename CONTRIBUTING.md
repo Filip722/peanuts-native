@@ -140,7 +140,7 @@ Run the relevant automated gates locally and report exact results in your PR:
    ```
    On JDK > 17, export `JDK_JAVAC_OPTIONS='--release 17'` so `-Xlint:all -Werror` JVM tests compile against Java 17 semantics.
 5. **Device runs ([TESTING.md](peanuts-docs/development/android/TESTING.md)):**
-   Run on a test package (`dev.nxnative.android.test.peanuts`) across system drivers and Turnip ([Custom GPU drivers](app/README.md#custom-gpu-drivers)) using copied saves. State exact device, OS, drivers, games, and before/after measurements. Always state what was **not** tested on hardware.
+   Run on a test package (`dev.peanuts.android.test`) across system drivers and Turnip ([Custom GPU drivers](app/README.md#custom-gpu-drivers)) using copied saves. State exact device, OS, drivers, games, and before/after measurements. Always state what was **not** tested on hardware.
 
 ## Coding conventions
 
@@ -231,7 +231,7 @@ Build kits and the `.pnk` v1 kit ecosystem are designed by [@davdxpx](https://gi
 `scripts/kits.py`'s commands: [BUILD-KITS.md, Making and checking kits](peanuts-docs/development/BUILD-KITS.md#making-and-checking-kits). The commands of a
 release, in order, and a fix of a game's tables: [release-and-kits.md, Build kits](peanuts-docs/development/release-and-kits.md#build-kits).
 
-Whatever tools or automation you use while developing locally, you are the sole author responsible for correctness, licensing (`GPL-3.0-only`), and verification of your pull request (see [Publishing rules](#publishing-rules-strict-checked-before-every-push)). Keep these non-negotiable standards:
+Whatever local tools or generators you use while developing, you are the sole author responsible for correctness, licensing (`GPL-3.0-only`), and verification of your pull request (see [Publishing rules](#publishing-rules-strict-checked-before-every-push)) and should start from [the PR template](.github/pull_request_template.md). Keep these non-negotiable standards:
 
 A mod for **Get mods** is a file in `kits/catalog/<title ID>/` ([BUILD-KITS.md](peanuts-docs/development/BUILD-KITS.md#the-catalogue)), checked by `kits.py mods verify`.
 What a mod needs to be listed: [release-and-kits.md, The catalogue](peanuts-docs/development/release-and-kits.md#the-catalogue).
@@ -265,6 +265,20 @@ applies to every change however it was produced. See `AGENTS.md` for the compact
 - **One concern per PR:** keep crate foundations, C runtime migrations, JNI bindings, `.pnk` UI, conformance tooling, and game profiles in separate or cleanly stacked PRs (`Depends on: #<n>`).
 - **Multi-GPU HAL changes:** changes targeting non-Adreno GPUs (Mali, Xclipse, PowerVR) or GPU fallback strategies must include standalone `peanuts-conformance/2` evidence alongside `test_mali_hal_shadow.py` / `test_conformance_hal.py`.
 
+## CI workflows and architecture guardrails
+
+Pull requests are checked automatically across focused GitHub Actions workflows, enforcing core purity (no game-specific hacks inside shared runtime code) and maintainer-only protection over governance files via `.github/CODEOWNERS`:
+
+| Workflow | Responsibility | Key checks |
+|---|---|---|
+| `.github/workflows/policy.yml` | Policy & Architecture Guards | `check_core_purity.py` (blocks mixing `games/` with `crates/`/`engine/`, blocks per-game core branches and baseline growth, checks LF line endings), `check_game_ids.py --new`, `check_copyright_headers.py`, `check_no_hotpath_env.py`, `check_no_new_c_subsystems.py`, `check_no_internal_reflection.py`, `check-publish.sh` |
+| `.github/workflows/rust-core.yml` | Core Engine & Rust Workspace | `cargo test --workspace --locked`, `cargo clippy --all-targets -D warnings`, PR `rustfmt` diff check, `rust_core_gate.py`, native C host test (`t_android_texlimit.c`), Android NDK clang syntax checks |
+| `.github/workflows/conformance-apk.yml` | Android Conformance APK | Builds standalone `dev.peanuts.android.conformance`, verifies via `check-apk-holes.py` and `aapt2` |
+| `.github/workflows/peanuts.yml` | Peanuts Tests & PR Checks | `tests/test_*.py`, `engine/peanuts/import` CTest, profile checks, blocking `check_game_ids.py --new`, `scripts/pr_checks.sh` |
+| `.github/workflows/game-lane.yml` | Games & Kits Lane | `pr_ready.py`, per-game `check-profiles.sh`, `kits.py equivalence`, automated `game-lane` labeling and author review requests |
+| `.github/workflows/docs.yml` | Docs & Switch Reference | `packer/tests/test_docs.py` and `scripts/docs_style.py` |
+| `.github/workflows/protected-files.yml` | Governance & Protected Paths | Rejects PRs modifying `.github/CODEOWNERS`, `.github/workflows/`, `LICENSE`, `VERSION`, `kits/signing-key.pub`, baselines, or guard scripts unless opened by `@davdxpx` or `@igawa6` |
+
 ## How changes get in
 
-Every PR goes through maintainer review ([07-pr-review.md](peanuts-docs/agents/07-pr-review.md)), CI verification (`.github/workflows/peanuts.yml`, `.github/workflows/rust-core.yml`, `.github/workflows/conformance-apk.yml`, and `.github/workflows/game-lane.yml` when touching games), and device validation before merging into `dev`. Merged changes ship in the next preview or release build.
+Every PR goes through maintainer review ([07-pr-review.md](peanuts-docs/agents/07-pr-review.md)), CI verification across the workflows above, and device validation before merging into `dev`. Merged changes ship in the next preview or release build.
