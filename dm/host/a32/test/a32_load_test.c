@@ -12,11 +12,12 @@ int a32_host_undef(a32_ctx *c, uint32_t word) { (void)c; (void)word; return 0; }
 void a32_host_log(const char *fmt, ...) { va_list a; va_start(a, fmt); vprintf(fmt, a); va_end(a); printf("\n"); }
 
 static uint32_t bridge_lo;
-static int bound_host_fn, asked_defined_a_get;
+static int bound_host_fn, asked_defined_a_get, opt_fn_flags = -1;
 static uint32_t bind(void *user, const char *name, int defined) {
     (void)user;
+    if (!strcmp(name, "opt_fn")) opt_fn_flags = defined;
     if (!strcmp(name, "host_fn")) { bound_host_fn++; return bridge_lo + 0x10; }
-    if (!strcmp(name, "a_get") && defined) asked_defined_a_get++;
+    if (!strcmp(name, "a_get") && (defined & A32_BIND_DEFINED)) asked_defined_a_get++;
     return 0;
 }
 
@@ -31,6 +32,7 @@ int main(int argc, char **argv) {
     CHECK(rt.n_mods == 2, "modules %d", rt.n_mods);
     for (int i = 0; i < rt.n_mods; i++) CHECK(rt.mods[i].base && rt.mods[i].base % 0x10000 == 0, "base of %s %#x", rt.mods[i].name, rt.mods[i].base);
     CHECK(rt.mods[0].base + rt.mods[0].size <= rt.mods[1].base || rt.mods[1].base + rt.mods[1].size <= rt.mods[0].base, "overlap");
+    CHECK(opt_fn_flags == A32_BIND_WEAK, "opt_fn (weak, defined nowhere) asked with flags %d, want A32_BIND_WEAK", opt_fn_flags);
     CHECK(bound_host_fn >= 1 && asked_defined_a_get >= 1, "bind calls: host_fn %d, a_get (defined) %d", bound_host_fn, asked_defined_a_get);
 
     uint32_t b_main = a32_sym(&rt, "b_main"), a_get = a32_sym(&rt, "a_get");

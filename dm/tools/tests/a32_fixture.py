@@ -26,9 +26,9 @@ def module(code_words, symbols=(), relocs=(), init_array=(), exidx=(), data_word
     ro = bytearray()
     strtab = bytearray(b'\0')
     syms = bytearray(bytes(16))   # symbol 0 is the null symbol
-    for name, value, is_func in symbols:
+    for name, value, is_func, *weak in symbols:   # a fourth item True: STB_WEAK
         off = len(strtab); strtab += name.encode() + b'\0'
-        info = (1 << 4) | (2 if is_func else 1)   # STB_GLOBAL, STT_FUNC / STT_OBJECT
+        info = ((2 if weak and weak[0] else 1) << 4) | (2 if is_func else 1)   # STB_GLOBAL / STB_WEAK, STT_FUNC / STT_OBJECT
         syms += struct.pack('<IIIBBH', off, value, 0, info, 0, 1 if value else 0)
     nsym = len(syms) // 16
     symtab_at = RO + len(ro); ro += syms

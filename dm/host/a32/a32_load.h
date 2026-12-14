@@ -4,9 +4,11 @@
 #include "a32_rt.h"
 #include "a32_mem.h"
 
-/* asked for every symbol a relocation names, defined somewhere (defined = 1) or not: the guest address of a host
-   function standing in for it (a bridge address), or 0 to take the module definition */
-typedef uint32_t (*a32_bind_fn)(void *user, const char *name, int defined);
+/* asked for every symbol a relocation names, with flags: A32_BIND_DEFINED if a loaded module defines it, A32_BIND_WEAK
+   if the reference is weak. Returns the guest address of a host function standing in for it (a bridge address), or 0
+   for the module definition (a weak reference nothing defines is then 0, as on the console) */
+enum { A32_BIND_DEFINED = 1, A32_BIND_WEAK = 2 };
+typedef uint32_t (*a32_bind_fn)(void *user, const char *name, int flags);
 
 /* fills rt->mods / n_mods; returns the number of symbols neither defined nor bound (each logged), -1 on an error */
 int a32_load(a32_rt *rt, const char *dir, const char *const *names, int n, a32_bind_fn bind, void *user);

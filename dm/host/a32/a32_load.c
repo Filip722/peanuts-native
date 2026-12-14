@@ -106,7 +106,7 @@ static int relocate(a32_rt *rt, a32_module *m, const uint32_t dyn[DT_MAX], const
             if (k >= m->nsym) { unresolved++; continue; }
             if (!done[k]) {
                 const char *name = sym_name(m, k);
-                uint32_t def = index_find(rt->syms, name), S = bind ? bind(user, name, def != 0) : 0;
+                uint32_t def = index_find(rt->syms, name), S = bind ? bind(user, name, (def ? A32_BIND_DEFINED : 0) | (sym_weak(m, k) ? A32_BIND_WEAK : 0)) : 0;
                 if (!S) S = def;
                 if (!S && !sym_weak(m, k)) { a32_host_log("a32: %s: unresolved symbol %s", m->name, name); unresolved++; }
                 cache[k] = S; done[k] = 1;

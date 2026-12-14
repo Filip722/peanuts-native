@@ -32,14 +32,15 @@ def module_b():
     p.w(lit('lit_rel')).w(asm('arm_LDR_imm', p=1, u=1, n=1, t=1, v=0))             # + 5 through a RELATIVE word
     p.w(asm('arm_ADD_reg', d=0, n=4, m=1))
     p.w(asm('arm_LDM', n=13, w=1, x=regs(4, 15)))
-    for k in ('lit_val', 'lit_abs', 'lit_get', 'lit_host'): p.label(k).w(4 if k == 'lit_abs' else 0)
+    for k in ('lit_val', 'lit_abs', 'lit_get', 'lit_host', 'lit_opt'): p.label(k).w(4 if k == 'lit_abs' else 0)
     p.label('lit_rel').addr_of('b_data')
-    syms = lambda L: [('b_main', L['b_main'], True), ('a_val', 0, False), ('a_get', 0, True), ('host_fn', 0, True)]
+    syms = lambda L: [('b_main', L['b_main'], True), ('a_val', 0, False), ('a_get', 0, True), ('host_fn', 0, True),
+                      ('opt_fn', 0, True, True)]   # a weak import nothing defines
     words, L = p.assemble(fx.CODE, {'b_data': 0})
     _, data_at = fx.module(words, symbols=syms(L), data_words=[5])
     words, L = p.assemble(fx.CODE, {'b_data': data_at})
     rel = [(L['lit_val'], fx.R_ARM_GLOB_DAT, 2), (L['lit_abs'], fx.R_ARM_ABS32, 2), (L['lit_get'], fx.R_ARM_JUMP_SLOT, 3),
-           (L['lit_host'], fx.R_ARM_JUMP_SLOT, 4), (L['lit_rel'], fx.R_ARM_RELATIVE, 0)]
+           (L['lit_host'], fx.R_ARM_JUMP_SLOT, 4), (L['lit_rel'], fx.R_ARM_RELATIVE, 0), (L['lit_opt'], fx.R_ARM_GLOB_DAT, 5)]
     raw, _ = fx.module(words, symbols=syms(L), relocs=rel, data_words=[5])
     return raw
 
