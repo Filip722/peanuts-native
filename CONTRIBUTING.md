@@ -13,35 +13,27 @@ each game is 230 MB on disk instead of 1,056 MB, and is enough for most changes 
 
 ## Reporting a problem
 
-Open an issue with the form that fits the problem: it asks for what a problem is traced with, the log of the run among
-it.
+Open an issue with the form that fits the problem: include what you tried to run, how to reproduce it, and the run log.
 
-- **The log.** Where the app shares it: [Where is the game log?](peanuts-docs/players/troubleshooting/README.md#where-the-logs-are). With `adb`, the logs
-  are in `/sdcard/Android/data/<app>/files/logs/`; for a crash, add `adb logcat -d -b crash`
-  ([peanuts-docs/development/android/TESTING.md](peanuts-docs/development/android/TESTING.md#7-send-the-log-back)).
-- **A summary.** `python3 scripts/log_digest.py <log, folder of logs or zip>` prints about 50-80 lines: the device and
-  driver, the stage the run reached, the crash, the `[RED]` lines and the frame rate. It leaves out key-like lines.
-- Look at what you attach before you attach it.
+- **The log.** Share it from the app ([Where is the game log?](peanuts-docs/players/troubleshooting/README.md#where-the-logs-are)). With `adb`, logs live under `/sdcard/Android/data/<app>/files/logs/`; for a native crash, include `adb logcat -d -b crash` ([peanuts-docs/development/android/TESTING.md](peanuts-docs/development/android/TESTING.md#7-send-the-log-back)).
+- **A summary.** `python3 scripts/log_digest.py <log, folder of logs or zip>` prints about 50-80 lines with the device, GPU driver, stage reached, crash info, `[RED]` lines, HAL backend selection, and frame rate, stripping key-like lines.
+- Inspect every file you attach before uploading it so no keys or private paths are included.
 
-Questions, ideas and device reports go in the **Question, device report or development topic** form.
+Questions, ideas, and device reports go in the **Question, device report or development topic** form.
 
 ## Where code goes
 
-New code goes in Peanuts-only places where that fits:
+Follow the repository directory layout and subsystem boundaries:
 
-- `app/src/main/java/dev/peanuts/` — launcher side: the `Presentation` on the second display, its view, the
-  JNI bridge, the library/build UI, the companion catalog.
-- `app/src/peanuts/` — the Peanuts app's clean launcher badge, and the rebrand's notes; every other resource is in
-  `app/src/main/res/`.
-- `engine/peanuts/` — host side, plain C: the companion package loader, guest readers, the per-frame tick, input
-  injection, the on-device NSP/XCI importer, the `.nup` RomFS provider, the companion runtime port (`engine/peanuts/rt/`).
-- `kits/`, `scripts/`, `tests/`, `release/` — build kits, dev/CI scripts, tests, and release data.
+- `crates/`: Rust Core workspace (`rt-config`, `rt-gpu-hal`, `rt-framegen`, `rt-companion`, `archives`, `shader-split`, `spv-passes`, `rewriter`, `golden`, `android-pack-jni`, `peanuts-pack`). Every new runtime, GPU HAL, frame-generation, companion, or packer subsystem belongs in Rust here rather than as a new C subsystem (enforced by `scripts/check_no_new_c_subsystems.py`).
+- `engine/include/`: generated C99 ABI headers (`cbindgen`: `pn_engine_config.h`, `pn_gpu_hal.h`, `pn_framegen.h`, `pn_core_host_api.h`) bridging `crates/` into C/C++. Never edit these headers by hand; regenerate them from their crates.
+- `engine/gfx/vk_android/`, `engine/gfx/nvn/`, `engine/host/`, `engine/peanuts/`: C/C++ runtime, Vulkan backend, multi-GPU HAL shims (`vka_hal.c`, `vka_shadow.c`, `vka_bcn_fallback.c`, `vka_conformance.c`), companion host hooks (`PnCoreHostApi`), and on-device NSP/XCI importer. Hot-path Vulkan files read configuration through `rt-config` (`vka_rt_config.c` and `PnLiveControls` via `vka_ctl.c`) with zero hot-path `getenv()` calls (enforced by `scripts/check_no_hotpath_env.py`).
+- `app/`: Android launcher (`dev.peanuts.*`), JNI pack bridge (`PnkNative`, `RustPackBridge`, `RustPackCutover`), `.pnk` import and capability UI (`PnkImporter`, `PnkStore`, `PnkCapabilitySheet`), `FrameGenSheet`, and standalone conformance runner (`ConformanceActivity`, `app/src/conformance/`). Internal `Class.forName("dev.peanuts.*")` or `Class.forName("dev.nxnative.*")` reflection is forbidden (enforced by `scripts/check_no_internal_reflection.py`).
+- `games/`: per-game profiles (`game.tsv`, shader tables, `README.md`, `smoke.tsv`, optional `patches.py` / `patches.tsv`).
+- `packer/`: shader chain tools (`dmsh_*.py`, `vk_android_*.py`), legacy Python fallback helpers, docs generators, and packer tests.
+- `kits/`, `scripts/`, `tests/`, `release/`, `peanuts-docs/`: build/mod kit metadata and catalog, verification/CI tooling, unit/conformance/HAL tests, release data, and documentation.
 
-A change to a file that came from Banana Native is fine when that is where it belongs. Keep it to what the change
-needs: don't reformat or restyle code you didn't otherwise need to touch.
-
-Settings go through the app's own mechanisms: `env.txt` keys prefixed `PN_*`, lines
-over `DM_CTL`. Don't add a new settings UI inside an upstream class.
+Settings belong in typed configuration structs (`rt-config` / `env_switches.tsv` / `PnLiveControls` over `DM_CTL`), not ad-hoc `getenv()` calls in rendering or packing hot paths.
 
 ## The shader chain is one thing, not two
 
@@ -55,13 +47,11 @@ how to make it.
 
 ## A new-game pull request
 
-A new-game pull request adds one game's profile and nothing else. Read NEW-GAME.md for the steps, and ARCHITECTURE.md for what a
-profile may hold: if your game only works with a key that hides a core problem (most ledger `goal: host` keys, such as
-`core_preempt`), keep it for now, open a "Core fix request" issue if none exists yet, and link it in the pull request.
+A new-game pull request adds one game's profile and nothing else. Read [NEW-GAME.md](peanuts-docs/development/NEW-GAME.md) for the end-to-end steps and [ARCHITECTURE.md](peanuts-docs/project/ARCHITECTURE.md) for what a profile may contain: if a game only works with a key that hides a core problem (such as `core_preempt`), keep it for now, open a "Core fix request" issue if none exists, and link it in the pull request.
 
-Before you open it
-- Base it on the `dev` branch, never on `main`. Rebase on it; do not merge it in.
-- One game per pull request. Any engine change (a host, renderer, rewriter, shader-tool, launcher, tool or table change: every file that is not the game's own, docs or a test) goes in its own pull request first. If your profile needs it, write "Depends on: #<n>" and keep the profile a draft until that one lands.
+Before you open it:
+- Base it on the `dev` branch, never on `main`. Rebase onto `dev`; do not merge `dev` into your branch.
+- One game per pull request. Any engine change (host, renderer, rewriter, shader tool, crate, launcher, or shared table change: every file that is not the game's own profile, docs, or tests) goes in its own pull request first. If your profile depends on it, write `"Depends on: #<n>"` and keep the profile a draft until that PR lands.
 - Touch only `games/<title ID>/` and the game's row in `games/README.md`.
 - Switch 1 games only. A game that needs a network sign-in to reach play cannot be supported, since Peanuts is always offline.
 
@@ -104,7 +94,7 @@ A pull request that changes a file a release game's build kit carries adds the k
 
 ### Migrations
 
-A maintainer's migration is the one exception. A migration moves a game's special case out of shared code into its profile in one change, so the engine side and the profile side cannot land apart, and it needs proof that the output is identical. With the label `migration` (only a maintainer can add a label) and an `Identical output:` line in the body saying how the output was compared, `pr_ready.py` (`--labels migration --body <file>` on your machine; the Game rules check passes both) reports the split rule and the kit notes' next version as notes, not as must fix. The release then writes one combined kit version per game (`kits.py next`). Without the label nothing changes, and a contributor's game pull request stays profile-only.
+A maintainer migration moves a game-specific special case out of shared code into its game profile in one atomic change with proof of identical output. With the `migration` label and an `Identical output:` summary line explaining the comparison, `pr_ready.py` allows the combined engine-plus-profile diff.
 
 ## The game lane
 
@@ -121,75 +111,45 @@ from no game file): [adding-a-game.md](peanuts-docs/development/adding-a-game.md
 
 ## Fixing a bug
 
-1. **Reproduce** on the device, with the system driver and a Turnip driver both, if the symptom could be
-   driver-dependent. Note the title, its build ID, the driver, and exactly what's wrong (a picture, a crash address,
-   a frame rate number) — not a vague description.
-2. **Log.** Pull the run's log (`/sdcard/Android/data/<app>/files/logs/`, or `adb logcat -d -b crash` for a crash).
-   `[RED]` lines mark something unimplemented or wrong on purpose — read them before anything else. The
-   `scripts/log_digest.py` summarizes a long log to ~50-80 lines if you need the shape of a run fast. Search the
-   [symptom index](peanuts-docs/agents/symptoms.md) for the text in the log: it leads to the reference entry and the games
-   it was found on.
-3. **Symbolicate a native crash** with `llvm-addr2line` against the unstripped library that actually crashed. Note
-   that Peanuts' companion runtime and `engine/peanuts/` are linked **into the host**, not into `libnxlaunch.so` alone —
-   a companion-side crash, like a game/host-side one, is almost always `libnxhost_<title ID>.so`:
-   ```
-   llvm-addr2line -f -C -e <path to the unstripped libnxhost_<id>.so> <pc offset from the crash log>
-   ```
-   Use the **unstripped** build output, not what's packaged in a release APK; match debug symbols to the exact build
-   that produced the crash log, not a newer rebuild.
-4. **Find the cause before changing code.** As `AGENTS.md` puts it: find the faulting
-   instruction, the value that went wrong and who wrote it, the Horizon/NVN/Vulkan semantics being violated — then
-   fix it there. A stub, a skipped call, a clamp, a retry, or a longer timeout is a workaround, not a fix, and gets
-   flagged as one in the comment and the commit message if you use it anyway because the real cause is out of reach
-   (the game's own code, or a platform/driver limit).
-5. **Decide where the fix goes.** A fix that holds for every title belongs in the core (`engine/peanuts/`, or the shared host
-   code if it's not Peanuts-specific at all). A fix that's genuinely true of only one title's own code goes
-   in that title's profile (`patches.tsv` rows, or `patches.py` for code, gated by build ID). Never a per-title `if` branch
-   inside shared code.
-6. **Verify on a real device.** Not "it builds" — actually boot the title on the Thor (or another dual-screen
-   handheld), confirm the companion still loads and its pages still read correctly, and say what you checked and on
-   what driver.
+1. **Reproduce on device:** Test with both system drivers and Turnip (and note the active `rt-gpu-hal` backend, memory strategy, and simulation flags when reproducing Mali/Xclipse or fallback bugs).
+2. **Read the log:** Pull `/sdcard/Android/data/<app>/files/logs/` (or `adb logcat -d -b crash`), check `[RED]` lines and `scripts/log_digest.py`, and search [peanuts-docs/agents/symptoms.md](peanuts-docs/agents/symptoms.md).
+3. **Symbolicate crashes** with `llvm-addr2line` against the matching **unstripped** `libnxhost_<title ID>.so` (companion and engine runtime code link into the host binary) or unstripped `libpeanuts_pack.so` / `libnxlaunch.so`.
+4. **Fix root causes, not symptoms:** Follow [AGENTS.md](AGENTS.md): trace the faulting instruction, NVN/Vulkan semantics, or HAL state violation before changing code. Any temporary workaround must be flagged explicitly.
+5. **Place fixes cleanly:** Shared behavior belongs in `crates/` or core `engine/`; single-title behavior belongs in `games/<title ID>/patches.tsv` or `patches.py` keyed by build ID. Never add per-title `if` branches in shared runtime code.
+6. **Verify on hardware:** Run on a real device (such as AYN Thor or a Mali/Xclipse handheld), verify logs, thermals/memory, and companion loading, and report exact test conditions.
 
 ## Testing
 
-CI runs the Peanuts checks on every pull request (`.github/workflows/peanuts.yml`); still run the checks yourself and
-say in the PR which ran ([Checking a change for Android](peanuts-docs/agents/06-dev-loop.md#checking-a-change-for-android);
-by what the change touches: [Before you open a pull request](peanuts-docs/agents/06-dev-loop.md#7-before-you-open-a-pull-request)).
+Run the relevant automated gates locally and report exact results in your PR:
 
-1. **Unit tests**: `make -C engine/host/tests GAME=<id> run`, and `make -C engine/gfx/tests GAME=<id> run` when the change
-   reaches graphics or the shader chain. No `-no-pie`, no AddressSanitizer leak detection, no Linux-only flags such as
-   `MAP_FIXED_NOREPLACE`.
-2. **Python tests**: `DM_GAME=<id> python3 -m unittest discover -s packer/tests`. They include the launcher's JVM
-   tests (`test_android_*.py`) and the docs check (`test_docs.py`).
-3. **Device runs** with a test app ([peanuts-docs/development/android/TESTING.md](peanuts-docs/development/android/TESTING.md)): about 20 s of play past the level
-   load, on the system driver **and** on a Turnip driver
-   ([Custom GPU drivers](app/README.md#custom-gpu-drivers)). Name the games, their versions, the device and
-   both drivers, and the numbers before and after when the change is about speed, memory, power or heat. Use a copied
-   save, never your only one ([Saves](peanuts-docs/development/android/TESTING.md#saves)).
-
-Say what was not checked too.
-
-- **Host unit tests** live in `engine/host/tests/` (e.g. `t_nup_dump.c`, `t_android_gmem.c`, `t_android_pwlist.c`) — run
-  through the repository's own CMake/CTest build, not duplicated here.
-- **Importer tests** live in `engine/peanuts/import/tests/` (`comp_test.c` + `comp_check.py`, checking the compression
-  layer against the reference LZ4). Build the importer standalone for these:
-  `cmake -S engine/peanuts/import -B build && cmake --build build`, then run `./build/comp_test` and
-  `python3 engine/peanuts/import/tests/comp_check.py`.
-- **Importer under AddressSanitizer**: there is no built-in CMake ASan option in
-  `engine/peanuts/import/CMakeLists.txt` today — add it yourself for the check
-  (`cmake -S engine/peanuts/import -B build-asan -DCMAKE_C_FLAGS="-fsanitize=address -fno-omit-frame-pointer"`, then
-  build and run `comp_test`/`nximport_cli` against a representative NSP/XCI). If you add a real ASan build target,
-  that's a small addition worth keeping.
-- **Companion runtime test**: `engine/peanuts/rt/test/rt_test.cpp` — a Linux-host test that loads a real package against
-  fake guest memory and renders PNGs; build with `PEANUTS_RT_TEST` on (see `engine/peanuts/rt/CMakeLists.txt`).
+1. **Rust Core & Architecture Guardrail Gate (`.github/workflows/rust-core.yml`):**
+   ```
+   python3 scripts/rust_core_gate.py --offline --check-publish origin/dev
+   ```
+   Runs `cargo test --manifest-path crates/Cargo.toml --workspace --offline --locked`, `cargo clippy ... -- -D warnings`, `scripts/check_no_hotpath_env.py`, `scripts/check_no_new_c_subsystems.py`, `scripts/check_no_internal_reflection.py`, Rust/HAL/pack/conformance unit suites (`tests/test_conformance_hal.py`, `tests/test_conformance_apk.py`, `tests/test_mali_hal_shadow.py`, `tests/test_hal_rt_migration.py`, `tests/test_framegen_ui.py`, `tests/test_core_rt_fixes.py`, `tests/test_ctl.py`, `tests/test_rust_pack_bridge.py`, `tests/test_packservice_rust_cutover.py`, `tests/test_wp20_companion_and_rewrite.py`, `tests/test_pnk_importer.py`), LF line-ending verification, and `scripts/check-publish.sh`.
+2. **Conformance APK (`.github/workflows/conformance-apk.yml`):**
+   Builds the standalone `peanuts-conformance/2` test application (`-PnxApp=conformance`) exercising HAL backend detection, `ShadowBufferPool`, BCn software decoding, frame-generation pacing/layouts, and memory/thermal telemetry without requiring game files.
+3. **Host C/C++ & Importer tests:**
+   - Host tests (`engine/host/tests/`): `make -C engine/host/tests GAME=<id> run` and `make -C engine/gfx/tests GAME=<id> run` (no `-no-pie`, no ASan leak detection, no Linux-only flags such as `MAP_FIXED_NOREPLACE`).
+   - Importer tests (`engine/peanuts/import/tests/`): `cmake -S engine/peanuts/import -B build && cmake --build build`, then `./build/comp_test` and `python3 engine/peanuts/import/tests/comp_check.py` (with optional ASan instrumentation build for fuzzing/validation).
+   - Companion runtime host test: `engine/peanuts/rt/test/rt_test.cpp` with `PEANUTS_RT_TEST` enabled.
+4. **Python, JVM, and Docs suites:**
+   ```
+   DM_GAME=<id> python3 -m unittest discover -s packer/tests
+   python3 scripts/docs_style.py origin/dev
+   ```
+   On JDK > 17, export `JDK_JAVAC_OPTIONS='--release 17'` so `-Xlint:all -Werror` JVM tests compile against Java 17 semantics.
+5. **Device runs ([TESTING.md](peanuts-docs/development/android/TESTING.md)):**
+   Run on a test package (`dev.nxnative.android.test.peanuts`) across system drivers and Turnip ([Custom GPU drivers](app/README.md#custom-gpu-drivers)) using copied saves. State exact device, OS, drivers, games, and before/after measurements. Always state what was **not** tested on hardware.
 
 ## Coding conventions
 
-- **Keep diffs minimal.** Never reformat or restyle a file you didn't otherwise need to touch.
-- **English everywhere** — code, comments, log messages, UI text — matching the repository's convention, including
-  `[RED] ` as the prefix for anything unimplemented or wrong.
-- **Per-game values stay in profiles**, never hardcoded with a title-ID branch in shared code.
-- **Match the surrounding code's density and style** rather than introducing a new one.
+- **New core/packer logic goes in Rust (`crates/`)** behind clean `cbindgen` headers (`engine/include/`) or JNI (`android-pack-jni`), never as new C subsystems (`check_no_new_c_subsystems.py`).
+- **No hot-path `getenv()`** in migrated Vulkan/runtime C files (`check_no_hotpath_env.py`); pass options via `rt-config` / `PnEngineConfig` / `PnLiveControls`.
+- **No internal Java reflection** (`Class.forName("dev.peanuts.*")` or `"dev.nxnative.*"` is banned by `check_no_internal_reflection.py`).
+- **Keep diffs minimal and focused:** do not reformat unrelated files; use LF line endings everywhere.
+- **English everywhere** in code, comments, logs, docs, and commit messages, keeping `[RED] ` for unimplemented or broken runtime conditions.
+- **No per-game branches in shared code:** keep game-specific configuration in `games/<title ID>/` or `.pnk` profiles.
 
 ## Commit and PR rules
 
@@ -247,19 +207,10 @@ Say what was not checked too.
 
 ### Publishing rules (strict, checked before every push)
 
-`scripts/check-publish.sh` must pass before anything is pushed to GitHub or any other shared remote;
-`scripts/install-hooks.sh` installs a `commit-msg` and a `pre-push` hook that enforce it.
+`scripts/check-publish.sh` must exit clean before anything is pushed to GitHub (`scripts/install-hooks.sh` installs `commit-msg` and `pre-push` hooks):
 
-- **No AI attribution, ever.** The person who submits a change is its author and committer. No AI tool or vendor
-  appears as an author, a committer, a `Co-Authored-By` / `Signed-off-by` / `Assisted-by` trailer, or a "Generated
-  with …" line (Claude, Anthropic, Codex, OpenAI, ChatGPT, Copilot, Gemini, Cursor, Devin, …). A commit that has one
-  is rewritten before it is pushed.
-- **No private data in a committed file.** No LAN addresses, no adb-over-network addresses, no home or mount paths
-  (your home folder, your mount points, Windows user folders), no assistant work folders, no personal e-mail addresses, no hostnames
-  of your own machines. Use placeholders: `<work dir>`, `<your dump folder>`, `<device ip>`.
-- **The public history starts at the import.** Banana Native's history before the fork point stays upstream; the
-  public repository begins with one commit that imports Banana Native at that point (crediting it, its license and
-  its authors in the message and in the README), followed by Peanuts' own commits.
+- **No AI attribution, ever.** Contributors author and verify their own commits under their own GitHub identity (`users.noreply.github.com` or personal git identity). No AI tool or vendor may appear as author, committer, `Co-Authored-By`, `Signed-off-by`, `Assisted-by`, or `"Generated with ..."` trailer anywhere in commits, PR bodies, code, or docs.
+- **No private data.** No LAN IPs, adb-over-network addresses, local usernames, Windows/macOS home paths, assistant scratch paths, or hostnames. Use placeholders (`<work dir>`, `<your dump folder>`, `<device ip>`).
 
 ### Release prewarm inputs
 
@@ -268,21 +219,19 @@ A signed generic-host build takes its prewarm seeds from the directory `PN_PREWA
 
 ### Checks of a release APK
 
-Version numbers, tags, version codes, hotfix branches and the beta channel: [RELEASING.md](peanuts-docs/project/RELEASING.md).
+Release versioning, tags, hotfix branches, and preview channels are documented in [RELEASING.md](peanuts-docs/project/RELEASING.md). Run after building and signing a release APK:
 
 The checks to run on the APK that is to be published, after it is built and signed (`check-min-api.py`, `test_android_api31.py`,
 `check-apk-holes.py`): [release-and-kits.md, Checks of a release APK](peanuts-docs/development/release-and-kits.md#checks-of-a-release-apk).
 
 ### Build kits
 
-Build kits are developed by [@davdxpx](https://github.com/davdxpx). A remote release APK (`-PnxKits=remote`) carries no game's tables: each game's build kit comes from this repository's kits release of the app's line (`kits` for 0.1.x, `kits-<major>.<minor>` from 0.2.0 on)
-([BUILD-KITS.md](peanuts-docs/development/BUILD-KITS.md)). Every other build bundles the tables as before. A kit is data only: a profile's `patches.py` stays in the APK,
-so a change to it needs an app release.
+Build kits and the `.pnk` v1 kit ecosystem are designed by [@davdxpx](https://github.com/davdxpx) ([BUILD-KITS.md](peanuts-docs/development/BUILD-KITS.md), [pnk-kits.md](peanuts-docs/development/pnk-kits.md)) under `GPL-3.0-only` licensing:
 
 `scripts/kits.py`'s commands: [BUILD-KITS.md, Making and checking kits](peanuts-docs/development/BUILD-KITS.md#making-and-checking-kits). The commands of a
 release, in order, and a fix of a game's tables: [release-and-kits.md, Build kits](peanuts-docs/development/release-and-kits.md#build-kits).
 
-### The catalogue
+Whatever tools or automation you use while developing locally, you are the sole author responsible for correctness, licensing (`GPL-3.0-only`), and verification of your pull request (see [Publishing rules](#publishing-rules-strict-checked-before-every-push)). Keep these non-negotiable standards:
 
 A mod for **Get mods** is a file in `kits/catalog/<title ID>/` ([BUILD-KITS.md](peanuts-docs/development/BUILD-KITS.md#the-catalogue)), checked by `kits.py mods verify`.
 What a mod needs to be listed: [release-and-kits.md, The catalogue](peanuts-docs/development/release-and-kits.md#the-catalogue).
@@ -312,25 +261,10 @@ applies to every change however it was produced. See `AGENTS.md` for the compact
 
 ## Large changes
 
-- **Agree on the scope first.** Open an issue before writing a change that adds a device class or a GPU vendor, adds a
-  second implementation of an existing path, or runs to more than about 1,000 lines. A large PR built on an older
-  `dev` can rarely be reviewed or merged, however well it was tested.
-- **One concern per PR.** A launcher feature, a host change and one game's fixes are separate PRs, each on the current
-  `dev`.
-- **Supported devices** are the ones the [README](README.md) names. 12 GB of RAM is recommended, not required: a
-  device with less is fine when the game runs fine on it, so name its RAM and give the memory peak. Supporting other
-  GPUs is the maintainer's decision, so ask in an issue first: it adds code paths that every later change has to keep
-  working and that few contributors can test.
+- **Agree on scope first:** open an issue before adding a new GPU backend/HAL strategy, a major crate boundary, or a PR exceeding ~1,000 lines. Large uncoordinated branches against an old `dev` create merge conflicts and delay review.
+- **One concern per PR:** keep crate foundations, C runtime migrations, JNI bindings, `.pnk` UI, conformance tooling, and game profiles in separate or cleanly stacked PRs (`Depends on: #<n>`).
+- **Multi-GPU HAL changes:** changes targeting non-Adreno GPUs (Mali, Xclipse, PowerVR) or GPU fallback strategies must include standalone `peanuts-conformance/2` evidence alongside `test_mali_hal_shadow.py` / `test_conformance_hal.py`.
 
 ## How changes get in
 
-The maintainer reviews every PR against [the review checklist](peanuts-docs/agents/07-pr-review.md), builds and tests it
-on the current tree, runs it on a device, and merges it into `dev`, so the PR shows as merged and its author as a
-contributor. A merged pull request lands with the contributor as the commit author and the maintainer as the
-committer, with a `Co-authored-by` line for the maintainer. No AI tool is ever named as an author or co-author. The
-maintainer may ask for a split, or rebase a PR that conflicts with `dev`. A merged change reaches players with the
-next release.
-
-CI runs on every pull request (`.github/workflows/peanuts.yml`): the Peanuts tests, the catalog and issue-form checks,
-the profile checks, the docs checks and the publishing rules, reporting what your change makes fail. A pull request that touches a game also gets
-the Game rules check (`.github/workflows/game-lane.yml`, [The game lane](#the-game-lane)). Still run the checks yourself and say in the PR description what ran, on what device and driver, and what was not checked.
+Every PR goes through maintainer review ([07-pr-review.md](peanuts-docs/agents/07-pr-review.md)), CI verification (`.github/workflows/peanuts.yml`, `.github/workflows/rust-core.yml`, `.github/workflows/conformance-apk.yml`, and `.github/workflows/game-lane.yml` when touching games), and device validation before merging into `dev`. Merged changes ship in the next preview or release build.
