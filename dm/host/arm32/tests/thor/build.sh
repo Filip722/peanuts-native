@@ -59,9 +59,9 @@ javac --release 17 -cp "$jar" -d classes "$here/MainActivity.java"
 "$bt/aapt2" link -I "$jar" --manifest "$here/AndroidManifest.xml" -A assets -o unsigned.apk
 zip -q unsigned.apk classes.dex "$lib/libprobe.so" "$lib/libnxhost.so"
 "$bt/zipalign" -f -P 16 4 unsigned.apk aligned.apk
-"$bt/apksigner" sign --ks "$key" --ks-pass pass:android --out Probe11.apk aligned.apk
-"$bt/apksigner" verify --verbose Probe11.apk
-"$bt/zipalign" -c -P 16 4 Probe11.apk
-"$bt/aapt" dump badging Probe11.apk | grep -E '^package:|launchable-activity|^native-code:|sdkVersion|targetSdkVersion'
-"$bt/aapt" dump permissions Probe11.apk
-mv Probe11.apk "$out/Probe11.apk"
+"$bt/apksigner" sign --ks "$key" --ks-pass pass:android --out Probe12.apk aligned.apk
+"$bt/apksigner" verify --verbose Probe12.apk
+"$bt/zipalign" -c -P 16 4 Probe12.apk
+"$bt/aapt" dump badging Probe12.apk | grep -E '^package:|launchable-activity|^native-code:|sdkVersion|targetSdkVersion'
+"$bt/aapt" dump permissions Probe12.apk
+mv Probe12.apk "$out/Probe12.apk"

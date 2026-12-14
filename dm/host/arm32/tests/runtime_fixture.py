@@ -53,6 +53,7 @@ def executable(provider):
         text[0x400:0x400+len(lifecycle)] = lifecycle
         text[0x500:0x500+len(sync)] = sync
         text[0x600:0x600+len(memory)] = memory
+        text[0x700:0x700+len(integration)] = integration
     header = f[:256]
     struct.pack_into('<I', header, 12, 0)
     struct.pack_into('<12I', header, 16, 256, 0, len(text), 0, 256+len(text), r, 96, 0,
@@ -68,6 +69,7 @@ threads = assemble(tools, 'thread')
 lifecycle = assemble(tools, 'lifecycle')
 sync = assemble(tools, 'sync')
 memory = assemble(tools, 'memory')
+integration = assemble(tools, 'integration')
 dump = Path.cwd() / 'dump'
 exe = dump / 'base/exefs'
 exe.mkdir(parents=True)

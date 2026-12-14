@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.pnprobe.a32" android:versionCode="10" android:versionName="1.9">
+    package="dev.pnprobe.a32" android:versionCode="11" android:versionName="1.10">
     <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="36"/>
     <application android:theme="@android:style/Theme.Material.NoActionBar"
         android:label="A32 Probe" android:allowBackup="false" android:extractNativeLibs="true">

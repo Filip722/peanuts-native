@@ -327,10 +327,10 @@ compiled only into the standalone tests.
 
 ## AYN Thor device check
 
-Probe 11 links a small JNI test against the optional generic Android
+Probe 12 links a small JNI test against the optional generic Android
 `libnxhost.so` above. Its assets are synthetic NSOs prepared by the packer.
 The test embeds their expected hashes. It does not read games or PN app data.
-The package is `dev.pnprobe.a32` version 1.9. Installing updates the earlier
+The package is `dev.pnprobe.a32` version 1.10. Installing updates the earlier
 probe if signed with the same local test key. Use a disposable Android test
 keystore with the standard debug password. Never use a release signing key.
 
@@ -341,7 +341,7 @@ The build uses Android platform 36, Build Tools 36.0.0 and the JDK.
 ```sh
 thor=dm/host/arm32/tests/thor
 sh "$thor/build.sh" "$NXNATIVE_ROOT" "$WORK/arm32-host/libnxhost.so" "$WORK/probe"
-ADB="$ANDROID_HOME/platform-tools/adb" sh "$thor/run.sh" "$WORK/probe/Probe11.apk"
+ADB="$ANDROID_HOME/platform-tools/adb" sh "$thor/run.sh" "$WORK/probe/Probe12.apk"
 ```
 
 The second command installs the probe and cold-starts it three times. It
@@ -364,5 +364,12 @@ indefinite waiter must finish in under two seconds. A fresh instance exercises h
 resizing, permission boundaries, pointer validation, stack moves and a
 worker's write surviving unmap. The Mac test also inspects native page
 protections and checks that exhausting the move table preserves both
-source and destination permissions. This test does not exercise the game launcher,
+source and destination permissions.
+
+Each cold start also runs three paired rounds. Both instances fill all eight
+worker slots with matching guest addresses and handles. One instance traps
+while the other must accept a fresh callback, cancel its workers, verify
+their TLS and stack values and recover every mapped stack through unmap.
+The standalone Mac test runs five rounds and checks that both 4 GiB windows
+are released after each round. The tests do not exercise the game launcher,
 graphics or gameplay.
