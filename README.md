@@ -19,7 +19,7 @@
 
 ## Contents
 
-[Supported games](#supported-games) | [Features](#features) | [What you need](#what-you-need) | [Getting started](#getting-started) | [Settings](#settings-worth-knowing) | [Companions](#companions) | [FAQ](#faq) | [Contributing](#contributing) | [Credits](#credits-and-license)
+[Supported games](#supported-games) | [Features](#features) | [What you need](#what-you-need) | [Getting started](#getting-started) | [Settings](#settings-worth-knowing) | [Companions](#companions) | [FAQ](#faq) | [Core](#core-architecture) | [Contributing](#contributing) | [Credits](#credits-and-license)
 
 ## What it is
 
@@ -130,6 +130,17 @@ from a game, and point other players to their own dump instead.
 their frame rate with the companion running.
 
 More questions and troubleshooting: [Questions and answers](peanuts-docs/players/faq/README.md).
+
+## Core architecture
+
+Peanuts Native's build engine, runtime configuration, Vulkan hardware abstraction, frame generation, and companion ABI live in a modular Rust workspace (`crates/`) with `cbindgen` C headers (`engine/include/`), a clean B-layout repository structure, and CI guardrails keeping C subsystems frozen and hot paths free of `getenv()` scans and internal Java reflection:
+
+- [Core architecture](peanuts-docs/development/core/README.md): Modular Rust workspace (`crates/`), B-layout, `cbindgen` ABI headers, and CI guardrails
+- [Modular `.pnk` build kits](peanuts-docs/development/pnk-kits.md): Portable `.pnk` v1 container, `pnk-cert/1` trust chains, and Android `PnkNative` integration
+- [Multi-GPU HAL and Mali groundwork](peanuts-docs/development/core/gpu-hal.md): Five-backend Vulkan HAL (`crates/rt-gpu-hal`), `ShadowBufferPool`, Rust BC1 to BC7 software decoder, and Vulkan 1.2 fallback
+- [Lossless Scaling frame generation](peanuts-docs/development/core/frame-generation.md): Safe Rust PE loader, 1x1 dummy descriptor fallback for `nullDescriptor`, `lslab` pooling, AFBC layouts, and Frame Generation UI
+- [Standalone Conformance Suite](peanuts-docs/development/core/conformance.md): Native `nxconformance` binary and Conformance APK running 8 synthetic Vulkan and frame-generation tests without game files
+- [Central engine config and epoch gates](peanuts-docs/development/core/runtime-config.md): Atomic `PnEngineConfig` / `PnLiveControls`, Universal Epoch Gates, `PN_GPU_FLOOR_BEAT`, and zero-idle companion ABI
 
 ## Contributing
 
