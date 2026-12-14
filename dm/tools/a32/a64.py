@@ -323,3 +323,27 @@ def fcvt_rm(rm, signed, ft, d, n):
     """fcvt{n,p,m,a}{s,u} w<d>, s|d<n>"""
     rmode, opcode = FCVT_RM[rm]
     return 0x1E200000 | ft << 22 | rmode << 19 | (opcode | (0 if signed else 1)) << 16 | reg(n) << 5 | reg(d)
+
+
+V3SAME.update({'sqadd': 0x0E200C00, 'uqadd': 0x2E200C00, 'sqsub': 0x0E202C00, 'uqsub': 0x2E202C00, 'sqdmulh': 0x0E20B400,
+               'smax': 0x0E206400, 'umax': 0x2E206400, 'smin': 0x0E206C00, 'umin': 0x2E206C00, 'pmul': 0x2E209C00,
+               'sshl': 0x0E204400, 'ushl': 0x2E204400})
+V2MISC['cnt'] = 0x0E205800
+SHIFT_IMM = {'shl': 0x0F005400, 'sshr': 0x0F000400, 'ushr': 0x2F000400, 'ssra': 0x0F001400, 'usra': 0x2F001400,
+             'shrn': 0x0F008400, 'sqshrn': 0x0F009400, 'uqshrn': 0x2F009400, 'sqrshrn': 0x0F009C00, 'uqrshrn': 0x2F009C00,
+             'sshll': 0x0F00A400, 'ushll': 0x2F00A400}
+V3DIFF = {'smull': 0x0E20C000, 'umull': 0x2E20C000, 'pmull': 0x0E20E000, 'smlal': 0x0E208000, 'umlal': 0x2E208000,
+          'smlsl': 0x0E20A000, 'umlsl': 0x2E20A000}
+
+
+def shift_imm(op, Q, immhb, d, n):
+    """vector shift by immediate; immhb = immh:immb (esize + shift for left shifts, 2 * esize - shift for right ones)"""
+    return SHIFT_IMM[op] | Q << 30 | immhb << 16 | reg(n) << 5 | reg(d)
+
+
+def shll(Q, size, d, n): return 0x2E213800 | Q << 30 | size << 22 | reg(n) << 5 | reg(d)
+def xtn(Q, size, d, n): return 0x0E212800 | Q << 30 | size << 22 | reg(n) << 5 | reg(d)
+def v3diff(op, Q, size, d, n, m): return V3DIFF[op] | Q << 30 | size << 22 | reg(m) << 16 | reg(n) << 5 | reg(d)
+def msr_fpsr(t): return 0xD51B4420 | reg(t)
+def mrs_fpsr(t): return 0xD53B4420 | reg(t)
+def crc32(c, sz, d, n, m): return 0x1AC04000 | reg(m) << 16 | int(c) << 12 | sz << 10 | reg(n) << 5 | reg(d)

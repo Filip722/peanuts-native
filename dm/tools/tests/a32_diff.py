@@ -72,7 +72,7 @@ def asm(name, c='al', **fields):
     return word
 
 
-FPSCR_MASK = 0xF7C00000   # NZCV, QC, AHP, DN, FZ, RMode: the cumulative exception flags are not modelled
+FPSCR_MASK = 0xFFC00000   # NZCV, QC, AHP, DN, FZ, RMode: the cumulative exception flags are not modelled
 FP32 = [0x00000000, 0x80000000, 0x3F800000, 0xBF800000, 0x7F800000, 0xFF800000, 0x7FC00000, 0xFFC00001, 0x7F800001,
         0x7FA00000, 0x00000001, 0x80000001, 0x007FFFFF, 0x00800000, 0x7F7FFFFF, 0x40490FDB, 0x4B000000, 0xCF000000,
         0x4F800000, 0x3EFFFFFF, 0x3F000000, 0x40000000]

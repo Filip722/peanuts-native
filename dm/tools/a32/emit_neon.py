@@ -467,3 +467,149 @@ def directed(t):
         fstore(t, z, V0, rn(z, f['d'], f['D']))
     else:
         t.emit(A.fcvt_rm(letter, bool(f['U']), z, W16, V1), A.str_imm(W16, 28, C.VFP + 4 * rn(0, f['d'], f['D'])))
+
+
+# --- shifts, narrowing, saturation, long multiplies and the rest of the integer three-same ops
+
+def _qc_begin(t): t.emit(A.msr_fpsr(ZR))
+
+
+def _qc_end(t):
+    """FPSCR.QC |= the host's FPSR.QC (same bit, 27), which _qc_begin cleared"""
+    t.emit(A.mrs_fpsr(W17), A.ubfx(W17, W17, 27, 1), A.ldr_imm(W16, 28, C.FPSCR), A.orr_reg(W16, W16, W17, 'lsl', 27),
+           A.str_imm(W16, 28, C.FPSCR))
+
+
+def _esize(L, imm6):
+    if L: return 64
+    for e in (32, 16, 8):
+        if imm6 >= e: return e
+    return None
+
+
+@emitter('asimd_VSHL', 'asimd_SHR', 'asimd_SRA')
+def shift_imm(t):
+    rr = regs3(t, ('d', 'm'))
+    if rr is None: return
+    d, m = rr
+    f, name = t.f, t.insn.name
+    Q, e = f['Q'], _esize(f['L'], f['i'])
+    if e is None: return t.undef()
+    opQ = 1 if e == 64 else Q   # A64 has no .1d shift: .2d, of which only the low half is stored
+    vload(t, Q, V1, m)
+    if name == 'asimd_VSHL':
+        shift = f['i'] if e == 64 else f['i'] - e
+        t.emit(A.shift_imm('shl', opQ, e + shift, V0, V1))
+    else:
+        shift = 64 - f['i'] if e == 64 else 2 * e - f['i']
+        op = ('u' if f['U'] else 's') + ('shr' if name == 'asimd_SHR' else 'sra')
+        if name == 'asimd_SRA': vload(t, Q, V0, d)
+        t.emit(A.shift_imm(op, opQ, 2 * e - shift, V0, V1))
+    vstore(t, Q, V0, d)
+
+
+@emitter('asimd_VSHRN', 'asimd_VQSHRN', 'asimd_VQRSHRN')
+def narrow_shift(t):
+    f, name = t.f, t.insn.name
+    d, m = dreg(f, 'd', 'D'), dreg(f, 'm', 'M')
+    if m & 1 or f['i'] < 8: return t.undef()
+    op = {'asimd_VSHRN': 'shrn', 'asimd_VQSHRN': 'qshrn', 'asimd_VQRSHRN': 'qrshrn'}[name]
+    if op != 'shrn': op = ('u' if f['U'] else 's') + op
+    vload(t, 1, V1, m)
+    if op != 'shrn': _qc_begin(t)
+    t.emit(A.shift_imm(op, 0, f['i'], V0, V1))   # A32's imm6 is A64's immh:immb for these
+    if op != 'shrn': _qc_end(t)
+    vstore(t, 0, V0, d)
+
+
+@emitter('asimd_VSHLL', 'asimd_VSHLL_max', 'asimd_VMOVN')
+def widen_narrow(t):
+    f, name = t.f, t.insn.name
+    d, m = dreg(f, 'd', 'D'), dreg(f, 'm', 'M')
+    wide_dst = name != 'asimd_VMOVN'
+    if (d if wide_dst else m) & 1: return t.undef()
+    vload(t, 0 if wide_dst else 1, V1, m)
+    if name == 'asimd_VSHLL':
+        if f['i'] < 8: return t.undef()
+        t.emit(A.shift_imm('ushll' if f['U'] else 'sshll', 0, f['i'], V0, V1))
+    elif name == 'asimd_VSHLL_max':
+        if f['z'] == 3: return t.undef()
+        t.emit(A.shll(0, f['z'], V0, V1))
+    else:
+        if f['z'] == 3: return t.undef()
+        t.emit(A.xtn(0, f['z'], V0, V1))
+    vstore(t, 1 if wide_dst else 0, V0, d)
+
+
+@emitter('asimd_VQADD', 'asimd_VQSUB', 'asimd_VQDMULH')
+def saturating3(t):
+    rr = regs3(t)
+    if rr is None: return
+    d, n, m = rr
+    f, name = t.f, t.insn.name
+    Q, z = f['Q'], f['z']
+    if name == 'asimd_VQDMULH':
+        if z not in (1, 2): return t.undef()
+        op = 'sqdmulh'
+    else: op = ('u' if f['U'] else 's') + ('qadd' if name == 'asimd_VQADD' else 'qsub')
+    vload(t, Q, V1, n); vload(t, Q, V2, m)
+    _qc_begin(t)
+    t.emit(A.v3same(op, 1 if z == 3 else Q, z, V0, V1, V2))
+    _qc_end(t)
+    vstore(t, Q, V0, d)
+
+
+@emitter('asimd_VMULL', 'asimd_VMLAL')
+def long_mul(t):
+    f, name = t.f, t.insn.name
+    d, n, m, z = dreg(f, 'd', 'D'), dreg(f, 'n', 'N'), dreg(f, 'm', 'M'), f['z']
+    if d & 1 or z == 3: return t.undef()
+    if name == 'asimd_VMULL' and f['P']:
+        if z or f['U']: return t.undef()   # VMULL.P64 (crypto) is not translated
+        op = 'pmull'
+    elif name == 'asimd_VMULL': op = 'umull' if f['U'] else 'smull'
+    else: op = ('u' if f['U'] else 's') + ('mlsl' if f['o'] else 'mlal')
+    vload(t, 0, V1, n); vload(t, 0, V2, m)
+    if name == 'asimd_VMLAL': vload(t, 1, V0, d)
+    t.emit(A.v3diff(op, 0, z, V0, V1, V2))
+    vstore(t, 1, V0, d)
+
+
+@emitter('asimd_VMAX')
+def vmax(t):
+    f = t.f
+    Q, z = f['Q'], f['z']
+    d, n, m = f['D'] << 4 | f['m'] >> 4, dreg(f, 'n', 'N'), f['M'] << 4 | (f['m'] & 15)   # Vd and Vm share the letter m
+    if z == 3 or (Q and (d | n | m) & 1): return t.undef()
+    op = ('u' if f['U'] else 's') + ('min' if f['o'] else 'max')
+    vload(t, Q, V1, n); vload(t, Q, V2, m)
+    t.emit(A.v3same(op, Q, z, V0, V1, V2))
+    vstore(t, Q, V0, d)
+
+
+@emitter('asimd_VMUL', 'asimd_VMLA', 'asimd_VCNT', 'asimd_VSHL_reg')
+def int3_more(t):
+    f, name = t.f, t.insn.name
+    rr = regs3(t, ('d', 'm') if name == 'asimd_VCNT' else ('d', 'n', 'm'))
+    if rr is None: return
+    Q, z = f['Q'], f['z']
+    if name == 'asimd_VCNT':
+        if z: return t.undef()
+        d, m = rr
+        vload(t, Q, V1, m)
+        t.emit(A.v2misc('cnt', Q, 0, V0, V1))
+        return vstore(t, Q, V0, d)
+    d, n, m = rr
+    if name == 'asimd_VSHL_reg':   # Vd = Vm shifted by Vn's elements
+        vload(t, Q, V1, m); vload(t, Q, V2, n)
+        t.emit(A.v3same('ushl' if f['U'] else 'sshl', 1 if z == 3 else Q, z, V0, V1, V2))
+        return vstore(t, Q, V0, d)
+    if z == 3: return t.undef()
+    if name == 'asimd_VMUL':
+        if f['P'] and z: return t.undef()
+        op = 'pmul' if f['P'] else 'mul'
+    else: op = 'mls' if f['o'] else 'mla'
+    vload(t, Q, V1, n); vload(t, Q, V2, m)
+    if name == 'asimd_VMLA': vload(t, Q, V0, d)
+    t.emit(A.v3same(op, Q, z, V0, V1, V2))
+    vstore(t, Q, V0, d)

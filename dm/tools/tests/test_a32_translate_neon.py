@@ -264,3 +264,86 @@ class NeonArith(unittest.TestCase):
                 for U in (0, 1):
                     with self.subTest('VCVT_rm', rm=rm, z=z, U=U):
                         self.check(lambda rng: [v3_rm('vfp_VCVT_rm', z, rng.randrange(32), rng.randrange(32), rm, U=U, dz=0)], runs=10)
+
+
+def left(e, s): return (1, s) if e == 64 else (0, e + s)          # (L, imm6) of a left shift by s of e-bit elements
+def right(e, s): return (1, 64 - s) if e == 64 else (0, 2 * e - s)  # ... of a right shift by s (1..e)
+
+
+@unittest.skipIf(D.U is None, 'Unicorn is not installed (PC test bench only)')
+class NeonTail(unittest.TestCase):
+    setUpClass = classmethod(lambda cls: setattr(cls, 'r', D.Runner()))
+    check = Neon.check
+    E = (8, 16, 32, 64)
+
+    def test_shift_immediate(self):
+        for name in ('asimd_VSHL', 'asimd_SHR', 'asimd_SRA'):
+            for e in self.E:
+                for U in ((0,) if name == 'asimd_VSHL' else (0, 1)):
+                    for Q in (0, 1):
+                        with self.subTest(name, e=e, U=U, Q=Q):
+                            def make(rng, name=name, e=e, U=U, Q=Q):
+                                L, imm = left(e, rng.randrange(e)) if name == 'asimd_VSHL' else right(e, rng.randrange(1, e + 1))
+                                return [q3(name, Q, r(rng, Q), m=r(rng, Q), L=L, i=imm, U=U)]
+                            self.check(make, runs=8)
+
+    def test_narrow_and_long_shifts(self):
+        for name, Us in (('asimd_VSHRN', (0,)), ('asimd_VQSHRN', (0, 1)), ('asimd_VQRSHRN', (0, 1))):
+            for e in (8, 16, 32):
+                for U in Us:
+                    with self.subTest(name, e=e, U=U):
+                        self.check(lambda rng: [q3(name, 0, r(rng, 0), m=r(rng, 1), i=2 * e - rng.randrange(1, e + 1), U=U)], runs=10)
+        for e in (8, 16, 32):
+            for U in (0, 1):
+                with self.subTest('VSHLL', e=e, U=U):
+                    self.check(lambda rng: [q3('asimd_VSHLL', 0, r(rng, 1), m=r(rng, 0), i=e + rng.randrange(e), U=U)], runs=10)
+        for z in range(3):
+            with self.subTest('VSHLL_max', z=z):
+                self.check(lambda rng: [q3('asimd_VSHLL_max', 0, r(rng, 1), m=r(rng, 0), z=z)], runs=6)
+            with self.subTest('VMOVN', z=z):
+                self.check(lambda rng: [q3('asimd_VMOVN', 0, r(rng, 0), m=r(rng, 1), z=z)], runs=6)
+
+    def test_saturating(self):   # FPSCR.QC compared too
+        for name in ('asimd_VQADD', 'asimd_VQSUB'):
+            for z in range(4):
+                for U in (0, 1):
+                    for Q in (0, 1):
+                        with self.subTest(name, z=z, U=U, Q=Q):
+                            self.check(lambda rng: [q3(name, Q, r(rng, Q), r(rng, Q), r(rng, Q), z=z, U=U)], runs=8)
+        for z in (1, 2):
+            for Q in (0, 1):
+                with self.subTest('VQDMULH', z=z, Q=Q):
+                    self.check(lambda rng: [q3('asimd_VQDMULH', Q, r(rng, Q), r(rng, Q), r(rng, Q), z=z)], runs=8)
+
+    def test_long_multiply(self):
+        for z in range(3):
+            for U in (0, 1):
+                with self.subTest('VMULL', z=z, U=U):
+                    self.check(lambda rng: [q3('asimd_VMULL', 0, r(rng, 1), r(rng, 0), r(rng, 0), z=z, U=U, P=0)], runs=8)
+                for o in (0, 1):
+                    with self.subTest('VMLAL', z=z, U=U, o=o):
+                        self.check(lambda rng: [q3('asimd_VMLAL', 0, r(rng, 1), r(rng, 0), r(rng, 0), z=z, U=U, o=o)], runs=8)
+        with self.subTest('VMULL.P8'):
+            self.check(lambda rng: [q3('asimd_VMULL', 0, r(rng, 1), r(rng, 0), r(rng, 0), z=0, U=0, P=1)], runs=8)
+
+    def test_integer_three_same(self):
+        for z in range(3):
+            for Q in (0, 1):
+                for U in (0, 1):
+                    for o in (0, 1):
+                        with self.subTest('VMAX', z=z, Q=Q, U=U, o=o):   # Vd and Vm share the letter m: Vd high
+                            self.check(lambda rng: [asm('asimd_VMAX', U=U, D=(d := r(rng, Q)) >> 4, z=z, n=(n := r(rng, Q)) & 15,
+                                                        N=n >> 4, m=(d & 15) << 4 | ((m := r(rng, Q)) & 15), Q=Q, M=m >> 4, o=o)], runs=6)
+                for o in (0, 1):
+                    with self.subTest('VMLA', z=z, Q=Q, o=o):
+                        self.check(lambda rng: [q3('asimd_VMLA', Q, r(rng, Q), r(rng, Q), r(rng, Q), z=z, o=o)], runs=6)
+                for U in (0, 1):
+                    with self.subTest('VSHL_reg', z=z, Q=Q, U=U):
+                        self.check(lambda rng: [q3('asimd_VSHL_reg', Q, r(rng, Q), r(rng, Q), r(rng, Q), z=z, U=U)], runs=6)
+                with self.subTest('VMUL', z=z, Q=Q):
+                    self.check(lambda rng: [q3('asimd_VMUL', Q, r(rng, Q), r(rng, Q), r(rng, Q), z=z, P=0)], runs=6)
+        for Q in (0, 1):
+            with self.subTest('VMUL.P8', Q=Q):
+                self.check(lambda rng: [q3('asimd_VMUL', Q, r(rng, Q), r(rng, Q), r(rng, Q), z=0, P=1)], runs=6)
+            with self.subTest('VCNT', Q=Q):
+                self.check(lambda rng: [q3('asimd_VCNT', Q, r(rng, Q), m=r(rng, Q), z=0)], runs=6)

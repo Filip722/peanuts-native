@@ -262,3 +262,43 @@ def mcr(t):
 
 @emitter('arm_UDF')
 def udf(t): t.exit(Exit.UNDEF, t.pc, t.word)   # a deliberate trap (abort paths): translated, not a miss
+
+
+@emitter('arm_UXTB16')
+def uxtb16(t):
+    d, m, rr = t.f['d'], t.f['m'], t.f['r']
+    if not _no_pc(t, d, m): return
+    src = m
+    if rr: t.emit(A.ror_imm(W16, m, 8 * rr)); src = W16
+    t.const(W17, 0x00FF00FF)
+    t.emit(A.and_reg(d, src, W17))
+
+
+@emitter('arm_PKHBT', 'arm_PKHTB')
+def pkh(t):
+    f = t.f
+    d, n, m, imm = f['d'], f['n'], f['m'], f['v']
+    if not _no_pc(t, d, n, m): return
+    if t.insn.name == 'arm_PKHBT':   # bottom half from n, top half from m lsl imm
+        t.emit(A.lsl_imm(W16, m, imm), A.bfm(W16, n, 0, 15), A.mov_reg(d, W16))
+    else:                            # top half from n, bottom half from m asr imm (imm 0: asr 32)
+        t.emit(A.asr_imm(W16, m, imm or 31), A.mov_reg(W17, n), A.bfm(W17, W16, 0, 15), A.mov_reg(d, W17))
+
+
+@emitter('arm_CRC32', 'arm_CRC32C')
+def crc32(t):
+    f = t.f
+    if f['z'] == 3: return t.undef()
+    if _no_pc(t, f['d'], f['n'], f['m']): t.emit(A.crc32(t.insn.name == 'arm_CRC32C', f['z'], f['d'], f['n'], f['m']))
+
+
+@emitter('arm_LDRHT', 'arm_LDRSBT', 'arm_LDRSHT', 'arm_STRHT', 'arm_LDRBT', 'arm_LDRT', 'arm_STRT', 'arm_STRBT')
+def unprivileged(t):
+    """user mode: the ...T forms are the post-indexed forms (W cleared)"""
+    from .decode import decode_any
+    from .translate import EMITTERS
+    insn = decode_any(t.word & ~(1 << 21))
+    fn = EMITTERS.get(insn.name) if insn else None
+    if fn is None or insn.name == t.insn.name: return t.undef()
+    t.insn, t.f = insn, insn.fields
+    fn(t)

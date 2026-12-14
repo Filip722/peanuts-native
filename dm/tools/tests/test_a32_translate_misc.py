@@ -127,3 +127,33 @@ class AcquireRelease(unittest.TestCase):   # ARMv8 AArch32 forms Unicorn's A32 C
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipIf(D.U is None, 'Unicorn is not installed (PC test bench only)')
+class MiscTail(unittest.TestCase):
+    setUpClass = classmethod(lambda cls: setattr(cls, 'r', D.Runner()))
+    check = Misc.check
+
+    def test_pack_and_extend16(self):
+        for rr in range(4): self.check([asm('arm_UXTB16', d=2, m=3, r=rr)])
+        for imm in (0, 1, 8, 16, 31):
+            self.check([asm('arm_PKHBT', d=2, n=4, m=3, v=imm)])
+            self.check([asm('arm_PKHTB', d=2, n=4, m=3, v=imm)])
+
+    def test_crc32(self):
+        for name in ('arm_CRC32', 'arm_CRC32C'):
+            for z in range(3): self.check([asm(name, z=z, d=2, n=4, m=3)])
+
+    def test_unprivileged_loads_stores(self):   # user mode: LDRT/STRT and friends are the post-indexed forms
+        def pointed(st, rng):
+            regs = list(st.regs); regs[1] = D.DATA + 0x400 + 2 * rng.randrange(0x400); regs[2] = 2 * rng.randrange(16)
+            return st._replace(regs=tuple(regs))
+        rng = random.Random(4)
+        for name, base in (('LDRH', 'arm_LDRH_imm'), ('STRH', 'arm_STRH_imm'), ('LDRSB', 'arm_LDRSB_imm'), ('LDRSH', 'arm_LDRSH_imm'),
+                           ('LDRH_reg', 'arm_LDRH_reg'), ('LDR_reg', 'arm_LDR_reg'), ('STRB_reg', 'arm_STRB_reg')):
+            word = asm(base, p=0, u=1, w=0, n=1, t=0, v=6, m=2) | 1 << 21
+            with self.subTest(name, word=hex(word)):
+                for k in range(10):
+                    st = pointed(D.random_state(rng, mem=True), rng)
+                    want, got = D.same(self.r, [word], st)
+                    self.assertEqual(got, want)

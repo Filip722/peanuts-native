@@ -43,3 +43,10 @@ exit stub read (x27 = table, x26 = `code_lo` + module base).
 - `unbounded_table_jumps`: table jumps whose bound was not found. Their cases reach the host's lookup.
 - `undecoded_stops`: walks that met a word no pattern takes.
 - `seconds`: wall time.
+
+## Pattern letters
+
+A letter that appears in two separate runs of a pattern becomes one field, the runs concatenated with the most
+significant first. dynarmic's own matcher splits such runs into separate arguments instead. Three patterns do this, and
+their emitters split the field back: VMAX/VMIN (integer), where `m` is Vd:Vm; VLD (all lanes), where `n` is Rn:count-1;
+and VRINT{A,N,P,M}/VCVT{A,N,P,M}, where `m` is rm:Vm.
