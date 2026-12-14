@@ -112,6 +112,9 @@ DM_GAME_ARGS_ADD	developer	Game			text			both
 DM_GAME_ENV	developer	Game			text			both						
 DM_GLSLC_CAPTURE	developer	Diagnostics			text			both						
 DM_GL_CAPTURE	developer	Diagnostics			text			both						
+DM_GL_FPS	developer	Diagnostics			text			both						
+DM_GL_MOTION	developer	Diagnostics			text			both						
+DM_GL_SHOT	developer	Diagnostics			text			both						
 DM_GRAPHICS_SCALE	developer	Game			text			both						
 DM_GUEST_BASE	developer	Diagnostics			text			both						
 DM_GUEST_SPAWN_TEST	developer	Diagnostics			text			both						
