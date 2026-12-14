@@ -48,7 +48,7 @@ public final class MainActivity extends Activity {
 
     private String launch() throws Exception {
         File dir = Files.createTempDirectory(getCacheDir().toPath(), "launch-").toFile();
-        File pack = new File(dir, "code.pack");
+        File pack = new File(dir, "arm32.pack");
         File log = new File(dir, "host.log");
         File record = new File(dir, "exit");
         try {
@@ -96,7 +96,7 @@ public final class MainActivity extends Activity {
         box.setPadding(pad, pad, pad, pad);
         screen.addView(box);
         setContentView(screen);
-        line(box, "A32 PROBE   /   13     •     " + Build.MODEL + "   /   ANDROID " + Build.VERSION.RELEASE,
+        line(box, "A32 PROBE   /   14     •     " + Build.MODEL + "   /   ANDROID " + Build.VERSION.RELEASE,
              13, 0xffa1b9cf);
         TextView title = line(box, "Testing the PN host…", 26, 0xfff7fafc);
         title.setTypeface(Typeface.DEFAULT_BOLD);
@@ -106,19 +106,19 @@ public final class MainActivity extends Activity {
             String result;
             try {
                 result = runProbe();
-                if (result.startsWith("PASS Probe13 ")) {
+                if (result.startsWith("PASS Probe14 ")) {
                     String error = launch();
-                    result = error == null ? result + " | nxlaunch + guest exit + rc=0"
-                                           : "FAIL Probe13 " + error;
+                    result = error == null ? result + " | package pin + mixed refusal + nxlaunch + guest exit + rc=0"
+                                           : "FAIL Probe14 " + error;
                 }
             } catch (Throwable e) {
-                result = "FAIL Probe13 " + e;
+                result = "FAIL Probe14 " + e;
             }
             final String output = result;
             Log.i("A32Proof", output);
             runOnUiThread(() -> {
-                boolean passed = output.startsWith("PASS Probe13 ");
-                title.setText(passed ? "Launcher tests passed" : "Host test failed");
+                boolean passed = output.startsWith("PASS Probe14 ");
+                title.setText(passed ? "Package checks passed" : "Host test failed");
                 title.setTextColor(passed ? 0xff73e2bf : 0xffffa688);
                 details.setText(output.replace(" | ", "\n"));
             });

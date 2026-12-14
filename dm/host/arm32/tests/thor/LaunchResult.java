@@ -4,7 +4,7 @@ package dev.pnprobe.a32;
 // Require its ordered transcript and the separate exit record.
 final class LaunchResult {
     private static final String[] EXPECTED = {
-        "[nxlaunch] build Probe13",
+        "[nxlaunch] build Probe14",
         "[nxlaunch] nxhost_main starts on its own thread (8 MiB stack)",
         "[a32] PASS pinned launch | 2 modules | worker joined | guest exited",
         "[nxlaunch] nxhost_main returned 0: the game ended"

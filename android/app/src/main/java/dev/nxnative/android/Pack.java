@@ -346,7 +346,7 @@ final class Pack {
 
     static Pack read(File dir) throws IOException {
         File f = new File(dir, "pack.tsv");
-        if (new File(dir, "arm32.pack").isFile())
+        if (Files.exists(new File(dir, "arm32.pack").toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
             throw new IOException(f.exists() ? "mixed ARM32 and ARM64 packs" :
                     "experimental ARM32 code cache only, launch support is unavailable");
         if (!f.isFile()) throw new IOException(dir + " has no pack.tsv");

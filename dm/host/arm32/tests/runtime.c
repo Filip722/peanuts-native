@@ -302,15 +302,38 @@ int main(void) {
 #endif
     const char *path = "code/arm32.pack";
 #ifdef NX_ARM32_LAUNCH_FIXTURE
-    char *argv[] = {"nxhost", "--arm32-fixture", "code/arm32.pack", NULL};
+    char *argv[] = {"nxhost", "--arm32-fixture", "code", NULL};
     assert(a32_launch_fixture(2, argv) == 2);
     assert(a32_launch_fixture(4, argv) == 2);
     argv[1] = "--unknown";
     assert(a32_launch_fixture(3, argv) == 2);
     argv[1] = "--arm32-fixture";
-    argv[2] = "compact/arm32.pack";
+    argv[2] = "compact";
     assert(a32_launch_fixture(3, argv) == 1);
-    argv[2] = "code/arm32.pack";
+    argv[2] = "code";
+    NxArm32 *candidate = NULL;
+    assert(a32_open_package("code", NULL, &candidate) && !candidate);
+    assert(!symlink("code", "alias"));
+    assert(a32_open_package("alias", &trusted, &candidate) && !candidate);
+    assert(!unlink("alias"));
+    assert(!symlink("absent", "code/pack.tsv"));
+    assert(a32_open_package("code", &trusted, &candidate) && !candidate);
+    assert(!unlink("code/pack.tsv"));
+    FILE *manifest = fopen("code/pack.tsv", "wb");
+    assert(manifest && !fclose(manifest));
+    assert(a32_open_package("code", &trusted, &candidate) && !candidate);
+    assert(!unlink("code/pack.tsv"));
+    // Simulate a file replacement between Java preflight and native open.
+    assert(!rename(path, "code/original"));
+    assert(!symlink("original", path));
+    assert(a32_open_package("code", &trusted, &candidate) && !candidate);
+    assert(!unlink(path));
+    assert(!rename("compact/arm32.pack", path));
+    const char *swapped = a32_open_package("code", &trusted, &candidate);
+    assert(swapped && !strcmp(swapped, "untrusted ARM32 package") && !candidate);
+    assert(!rename(path, "compact/arm32.pack"));
+    assert(!rename("code/original", path));
+    puts("PASS package directory, mixed manifest, symlinks and swapped cache refusal");
     assert(!a32_launch_fixture(3, argv));
     open_fixture(path, NX_A32_INSPECT);
     assert(a32_run_main(host));

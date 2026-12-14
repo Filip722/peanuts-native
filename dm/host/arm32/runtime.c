@@ -293,13 +293,8 @@ static const char *load(NxArm32 *h, const NxArm32Pin *pin, const uint8_t *data, 
     return err;
 }
 
-const char *nxhost_arm32_open(const char *path, const NxArm32Pin *pin, NxArm32Mode mode, NxArm32 **out) {
-    if (!out) return "missing ARM32 output";
-    *out = NULL;
-    if (!path || !pin || (mode != NX_A32_INSPECT && mode != NX_A32_EXECUTE))
-        return "invalid ARM32 request";
-    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
-    if (fd < 0) return "cannot open ARM32 package";
+// Consume the descriptor on every path. Hash, parse and execute one private snapshot.
+static const char *open_fd(int fd, const NxArm32Pin *pin, NxArm32Mode mode, NxArm32 **out) {
     struct stat st;
     if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < PREFIX + 32 || st.st_size > PACK_MAX) {
         close(fd);
@@ -324,6 +319,33 @@ const char *nxhost_arm32_open(const char *path, const NxArm32Pin *pin, NxArm32Mo
     if (err) nxhost_arm32_close(h);
     else *out = h;
     return err;
+}
+
+const char *nxhost_arm32_open(const char *path, const NxArm32Pin *pin, NxArm32Mode mode, NxArm32 **out) {
+    if (!out) return "missing ARM32 output";
+    *out = NULL;
+    if (!path || !pin || (mode != NX_A32_INSPECT && mode != NX_A32_EXECUTE))
+        return "invalid ARM32 request";
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return "cannot open ARM32 package";
+    return open_fd(fd, pin, mode, out);
+}
+
+const char *a32_open_package(const char *dir, const NxArm32Pin *pin, NxArm32 **out) {
+    if (!out) return "missing ARM32 output";
+    *out = NULL;
+    if (!dir || !pin) return "missing ARM32 launch identity";
+    int root = open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (root < 0) return "cannot open ARM32 package directory";
+    struct stat manifest;
+    if (fstatat(root, "pack.tsv", &manifest, AT_SYMLINK_NOFOLLOW) == 0 || errno != ENOENT) {
+        close(root);
+        return "mixed or unreadable ARM32 and ARM64 package directory";
+    }
+    int fd = openat(root, "arm32.pack", O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+    close(root);
+    if (fd < 0) return "cannot open ARM32 launch package";
+    return open_fd(fd, pin, NX_A32_EXECUTE, out);
 }
 
 // Never longjmp across a pthread boundary.

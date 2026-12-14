@@ -1,5 +1,4 @@
 """Pack two original, executable NSOs using the real Android code path."""
-import hashlib
 from pathlib import Path
 import struct
 import subprocess
@@ -92,9 +91,14 @@ for i, name in enumerate(('main', 'sdk')):
 
 def pack(folder, pin):
     sys.argv = ['pack_android.py', str(dump), '--experimental-arm32', '--code-only', '--in-process', '--out', folder]
-    pack_android.main()
-    _, revision = pack_arm32.native()
-    digest = hashlib.sha256((Path(folder) / 'arm32.pack').read_bytes()).digest()
+    received = []
+    pack_android.main(arm32_pin_sink=received.append)
+    record, = received
+    title, version, revision, digest = pack_arm32.PIN.unpack(record)
+    if (title, version) != (0x0100000000010000, 0):
+        raise ValueError('wrong synthetic identity')
+    if pin == 'trusted':
+        Path('fixture.pin').write_bytes(record)
     return ('static const NxArm32Pin ' + pin + ' = {0x0100000000010000ull, 0, {' +
             ','.join(map(str, revision)) + '}, {' + ','.join(map(str, digest)) + '}};\n')
 

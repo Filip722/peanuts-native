@@ -52,6 +52,7 @@ host="$out/native/host/libnxhost.so"
 "$bin/llvm-readelf" -d "$lib/libnxlaunch.so" | grep -F '[libnxhost.so]'
 "$bin/llvm-nm" -D "$lib/libnxlaunch.so" | grep ' T Java_dev_nxnative_android_Native_start$'
 "$bin/llvm-nm" -D "$lib/libnxlaunch.so" | grep ' U nxhost_main$'
+cp fixture.pin assets/fixture.pin
 cp code/arm32.pack assets/code.pack
 cp compact/arm32.pack assets/compact.pack
 cp "$src/LICENSE-nxnative" assets/
@@ -65,17 +66,20 @@ for op in open close call module; do
 done
 "$bin/llvm-objdump" --disassemble-symbols=arm32_dispatch_indirect --no-show-raw-insn "$lib/libnxhost.so" |
     grep -E 'b[.]eq[[:space:]]+.*<arm32_hle_trampoline>'
-javac --release 17 -d jvm "$here/LaunchResult.java" "$here/LaunchResultTest.java"
+verifier="$root/android/app/src/main/java/dev/nxnative/android/Arm32Package.java"
+javac --release 17 -d jvm "$here/LaunchResult.java" "$here/LaunchResultTest.java" "$verifier" "$here/Arm32PackageTest.java"
+java -cp jvm dev.nxnative.android.Arm32PackageTest code/arm32.pack fixture.pin
+echo 'PASS JVM package recognition, pin mismatch and modified cache checks'
 java -cp jvm dev.pnprobe.a32.LaunchResultTest
 echo 'PASS JVM launch record checks'
-javac --release 17 -cp "$jar" -d classes "$here/MainActivity.java" "$here/LaunchService.java" "$here/LaunchResult.java"
+javac --release 17 -cp "$jar" -d classes "$verifier" "$here/MainActivity.java" "$here/LaunchService.java" "$here/LaunchResult.java"
 "$bt/d8" --min-api 33 --lib "$jar" --output . classes/dev/pnprobe/a32/*.class classes/dev/nxnative/android/*.class
 "$bt/aapt2" link -I "$jar" --manifest "$here/AndroidManifest.xml" -A assets -o unsigned.apk
 zip -q unsigned.apk classes.dex "$lib/libprobe.so" "$lib/libnxhost.so" "$lib/libnxlaunch.so"
 "$bt/zipalign" -f -P 16 4 unsigned.apk aligned.apk
-"$bt/apksigner" sign --ks "$key" --ks-pass pass:android --out Probe13.apk aligned.apk
-"$bt/apksigner" verify --verbose Probe13.apk
-"$bt/zipalign" -c -P 16 4 Probe13.apk
-"$bt/aapt" dump badging Probe13.apk | grep -E '^package:|launchable-activity|^native-code:|sdkVersion|targetSdkVersion'
-"$bt/aapt" dump permissions Probe13.apk
-mv Probe13.apk "$out/Probe13.apk"
+"$bt/apksigner" sign --ks "$key" --ks-pass pass:android --out Probe14.apk aligned.apk
+"$bt/apksigner" verify --verbose Probe14.apk
+"$bt/zipalign" -c -P 16 4 Probe14.apk
+"$bt/aapt" dump badging Probe14.apk | grep -E '^package:|launchable-activity|^native-code:|sdkVersion|targetSdkVersion'
+"$bt/aapt" dump permissions Probe14.apk
+mv Probe14.apk "$out/Probe14.apk"

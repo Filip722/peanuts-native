@@ -174,8 +174,24 @@ process's privileges. For `nxhost_arm32_open`, supply the expected title,
 update, packer revision and SHA-256 of the **entire** package including its
 trailer. Record the digest at trusted creation or after independent validation.
 Reading a digest from a potentially modified file at launch defeats this check.
-The synthetic launcher test compiles its expected pin into the host. The
-game launcher still has no trusted ARM32 digest store.
+A trusted in-process caller can pass an `arm32_pin_sink` callback to
+`pack_android.main`. This forces fresh translation and rejects `--keep-code`.
+The packer hashes the bytes as it writes them, verifies the staged file
+against that digest and delivers the pin only after the atomic rename.
+The 76-byte pin contains the little-endian title (8 bytes) and update
+(4 bytes), the encoder revision (32 bytes) and full digest (32 bytes).
+Ordinary cache reuse never produces a pin. Do not save one beside the cache.
+
+The synthetic launcher test puts the pin in a signed APK asset and compiles
+the same identity into its native host. `Arm32Package.verify` checks the
+directory, header, identity and whole-file digest before JNI startup.
+`a32_open_package` opens the directory and its fixed `arm32.pack` entry
+without following links at either step. It rejects a `pack.tsv` entry,
+including a dangling symlink. Native execution checks the pin against the
+snapshot it actually uses, so replacing a file after Java preflight does
+not authorize different code. The ordinary ARM64 reader continues to
+reject mixed folders. The game preparation UI still needs a private store
+for pins associated with the selected build.
 
 The host snapshots a regular file up to 384 MiB, checks its identity, verifies
 the v1 layout and key, and relinks the original NSOs. Each instance reserves
@@ -328,22 +344,24 @@ compiled only into the standalone tests.
 
 ## AYN Thor device check
 
-Probe 13 builds PN's generic `libnxhost.so` and JNI launcher `libnxlaunch.so`
+Probe 14 builds PN's generic `libnxhost.so` and JNI launcher `libnxlaunch.so`
 together with a test-only Android application. Its assets are synthetic NSOs prepared by the packer.
 The test embeds their expected hashes. It does not read games or PN app data.
-The package is `dev.pnprobe.a32` version 1.11. Installing updates the earlier
+The package is `dev.pnprobe.a32` version 1.12. Installing updates the earlier
 probe if signed with the same local test key. Use a disposable Android test
 keystore with the standard debug password. Never use a release signing key.
 
 Set `ANDROID_HOME`, `ANDROID_NDK_HOME` and `PROBE_KEYSTORE` to absolute paths.
 Use a separate output directory. The build needs CMake, Ninja, Android
 platform 36, Build Tools 36.0.0 and JDK 17. The script also runs JVM tests
-for the launcher transcript and exit record.
+for package recognition, the launcher transcript and the exit record.
+Each cold start tests missing and mismatched pins and mixed pack folders
+before launching the trusted synthetic cache.
 
 ```sh
 thor=dm/host/arm32/tests/thor
 sh "$thor/build.sh" "$NXNATIVE_ROOT" "$WORK/probe"
-ADB="$ANDROID_HOME/platform-tools/adb" sh "$thor/run.sh" "$WORK/probe/Probe13.apk"
+ADB="$ANDROID_HOME/platform-tools/adb" sh "$thor/run.sh" "$WORK/probe/Probe14.apk"
 ```
 
 The second command installs the probe and cold-starts it three times. It

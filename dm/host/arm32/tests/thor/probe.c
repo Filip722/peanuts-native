@@ -9,7 +9,7 @@
 #ifdef __ANDROID__
 #include <jni.h>
 #include <android/log.h>
-#define STAGE(s) __android_log_print(ANDROID_LOG_INFO, "A32Proof", "Probe13 %s", s)
+#define STAGE(s) __android_log_print(ANDROID_LOG_INFO, "A32Proof", "Probe14 %s", s)
 #else
 #define STAGE(s) ((void)0)
 #endif
@@ -163,7 +163,7 @@ static int probe(const char *code, const char *small, char *out, size_t size) {
     const char *trap = nxhost_arm32_call(host, MAIN + 64, args, NULL, NULL, &value);
     CHECK(trap && !strcmp(trap, "unhandled ARM32 SVC"));
     CLOSE();
-    snprintf(out, size, "PASS Probe13 %u/8 | PN libnxhost.so | page %ld | 4 GiB window | "
+    snprintf(out, size, "PASS Probe14 %u/8 | PN libnxhost.so | page %ld | 4 GiB window | "
              "3 paired rounds + 48 workers + callback isolation | "
              "heap + permissions + mapped stack + copy-back | "
              "CNTPCT + GetSystemTick + CNTVCT 8/8 | thread queries 16/16 | isolated TLS + stacks | "
@@ -173,7 +173,7 @@ static int probe(const char *code, const char *small, char *out, size_t size) {
     return 0;
 fail:
     CLOSE();
-    snprintf(out, size, "FAIL Probe13 %u/8 | page %ld | %s | %s", passed, page, stage, err);
+    snprintf(out, size, "FAIL Probe14 %u/8 | page %ld | %s | %s", passed, page, stage, err);
     return 1;
 }
 

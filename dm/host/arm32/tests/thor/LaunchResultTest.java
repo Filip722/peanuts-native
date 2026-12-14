@@ -2,7 +2,7 @@ package dev.pnprobe.a32;
 
 public final class LaunchResultTest {
     private static final String R = "state=host_exit\nrc=0\n";
-    private static final String L1 = "[nxlaunch] build Probe13";
+    private static final String L1 = "[nxlaunch] build Probe14";
     private static final String L2 = "[nxlaunch] nxhost_main starts on its own thread (8 MiB stack)";
     private static final String L3 = "[a32] PASS pinned launch | 2 modules | worker joined | guest exited";
     private static final String L4 = "[nxlaunch] nxhost_main returned 0: the game ended";

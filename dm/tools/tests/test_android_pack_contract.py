@@ -84,6 +84,17 @@ class Launcher(unittest.TestCase):
                            capture_output=True, text=True, check=True)
         self.assertIn('refused experimental ARM32 code cache only', r.stdout)
 
+    def test_broken_arm32_link_cannot_fall_through(self):
+        d = self.tmp / 'pack'
+        d.mkdir(exist_ok=True)
+        cache = d / 'arm32.pack'
+        try:
+            cache.symlink_to('missing')
+        except OSError:
+            self.skipTest('symlinks unavailable')
+        self.addCleanup(cache.unlink)
+        self.assertEqual(self.read(OLD), ['refused mixed ARM32 and ARM64 packs'])
+
     def test_other_format_refused(self):   # the format check itself is unchanged
         self.assertTrue(self.read(OLD.replace('format\t1', 'format\t2'))[0].startswith('refused pack format 2'))
 

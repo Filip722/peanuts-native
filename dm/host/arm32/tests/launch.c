@@ -9,7 +9,7 @@ int a32_launch_fixture(int argc, char **argv) {
     if (argc != 3 || !argv || !argv[1] || strcmp(argv[1], "--arm32-fixture") ||
         !argv[2] || !*argv[2]) return 2;
     NxArm32 *h = NULL;
-    const char *err = nxhost_arm32_open(argv[2], &trusted, NX_A32_EXECUTE, &h);
+    const char *err = a32_open_package(argv[2], &trusted, &h);
     if (!err) {
         const NxArm32Module *m = nxhost_arm32_module(h, 0);
         if (!m || m->image_bytes < 0x18080 + 12 || !nxhost_arm32_module(h, 1) ||

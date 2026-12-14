@@ -1449,7 +1449,7 @@ def place_cheats(g, out):
     if files: print(f'cheats: {", ".join(f.name for f in files)} into {d}')
 
 
-def main():
+def main(*, arm32_pin_sink=None):
     ap = argparse.ArgumentParser(description='Pack a dumped game for the Android launcher: its code modules rewritten with --target android, no RomFS')
     ap.add_argument('game', type=Path, help='the game folder (base/exefs, base/romfs or an update\'s romfs, updates/<version>/, dlc/), or a .nup file')
     ap.add_argument('--version', type=int, help='the update version to pack (default: the newest in updates/; 0 = the base game)')
@@ -1488,7 +1488,7 @@ def main():
                 raise
             sys.exit('[RED] experimental ARM32 packer is not included in this build')
         try:
-            status, path = pack_arm32.pack(a, REPO)
+            status, path = pack_arm32.pack(a, REPO, pin_sink=arm32_pin_sink)
         except (pack_arm32.Error, pack_dump.Error, pack_dump.nup.Error, OSError, struct.error) as e:
             sys.exit(f'[RED] {e}')
         print(f'ARM32 code cache {status}: {path} (experimental, no launch manifest)')

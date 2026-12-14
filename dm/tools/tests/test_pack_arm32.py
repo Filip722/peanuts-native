@@ -1,6 +1,7 @@
 """Isolated Android ARM32 code cache. Synthetic inputs only."""
 import contextlib
 import hashlib
+import hashlib
 import io
 import os
 from pathlib import Path
@@ -67,10 +68,10 @@ class Fixture(unittest.TestCase):
         self.out = Path(tmp.name) / 'out'
         self.path = self.out / 'arm32.pack'
 
-    def pack(self, *flags):
+    def pack(self, *flags, pin_sink=None):
         argv = ['pack_android.py', str(self.dump), '--experimental-arm32', '--in-process', '--out', str(self.out), *flags]
         with mock.patch.object(sys, 'argv', argv), contextlib.redirect_stdout(io.StringIO()) as log:
-            pack_android.main()
+            pack_android.main(arm32_pin_sink=pin_sink)
         return log.getvalue()
 
 
@@ -112,6 +113,37 @@ class Inputs(Fixture):
 
 @unittest.skipUnless(os.environ.get('PN_A32_PACK_LIB'), 'build the optional ARM32 packer library first')
 class Native(Fixture):
+    def test_launch_pin_requires_fresh_translation(self):
+        self.pack()
+        pins = []
+        original = self.path.read_bytes()
+        with self.assertRaisesRegex(SystemExit, 'fresh translation'):
+            self.pack('--keep-code', pin_sink=pins.append)
+        # A valid checksum is insufficient evidence of trusted creation.
+        changed = bytearray(original)
+        changed[-33] ^= 1
+        changed[-32:] = hashlib.sha256(changed[:-32]).digest()
+        self.path.write_bytes(changed)
+        self.assertIn('built', self.pack(pin_sink=pins.append))
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertEqual(pins, [struct.pack('<QI', 0x0100000000010000, 0) +
+                                original[36:68] + hashlib.sha256(original).digest()])
+        self.assertEqual(list(self.out.iterdir()), [self.path])
+
+    def test_pin_not_delivered_for_replaced_staged_bytes(self):
+        pins = []
+        write = cache.write_pack
+
+        def wrong_digest(*args):
+            write(*args)
+            return bytes(32)
+
+        with mock.patch.object(cache, 'write_pack', wrong_digest):
+            with self.assertRaisesRegex(SystemExit, 'failed verification'):
+                self.pack(pin_sink=pins.append)
+        self.assertFalse(pins)
+        self.assertFalse(self.path.exists())
+
     def test_reuse_without_translation(self):
         with self.assertRaisesRegex(SystemExit, 'missing'):
             self.pack('--keep-code')

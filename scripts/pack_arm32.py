@@ -17,6 +17,7 @@ MODULE = struct.Struct('<16s16s7I')  # name, build ID, NSO length, base, image, 
 PAGE = 16384
 OUTPUT_LIMIT = 256 << 20
 FILENAME = 'arm32.pack'
+PIN = struct.Struct('<QI32s32s')  # title, version, encoder revision, whole-file SHA-256
 
 
 class Error(Exception):
@@ -127,15 +128,16 @@ def write_pack(stream, lib, prefix, meta, modules):
             add((C.c_ubyte * (16 + c.text)).from_address(c.index))
             add(bytes(-stream.tell() % PAGE))
             add((C.c_ubyte * c.size).from_address(c.code))
-        stream.write(digest.digest())
+        add(digest.digest())  # include the checksum trailer in the independent launch digest
         stream.flush()
         os.fsync(stream.fileno())
+        return digest.digest()
     finally:
         lib.a32_translation_free(translated)
         lib.a32_free(loaded)
 
 
-def valid(path, lib, prefix, meta, modules):
+def valid(path, lib, prefix, meta, modules, *, expected=None):
     """Check the complete input set and output before reusing or publishing it."""
     if not path.is_file() or path.is_symlink():
         return False
@@ -171,10 +173,17 @@ def valid(path, lib, prefix, meta, modules):
                 if len(take(chunk)) != chunk:
                     return False
                 size -= chunk
-        return f.read(33) == digest.digest()
+        trailer = f.read(33)
+        if trailer != digest.digest():
+            return False
+        digest.update(trailer)
+        return expected is None or digest.digest() == expected
 
 
-def pack(args, repo):
+def pack(args, repo, *, pin_sink=None):
+    """A trusted caller can request a fresh pin in memory. Never enroll a reused cache."""
+    if pin_sink is not None and args.keep_code:
+        raise Error('a trusted ARM32 pin requires fresh translation')
     if not args.out:
         raise Error('specify --out for a dedicated experimental ARM32 code directory')
     if (args.program or args.modules is not None or args.mod_exefs or args.mod_patches or args.mod_nro
@@ -189,7 +198,7 @@ def pack(args, repo):
         raise Error('use a separate ARM32 code directory without other pack files')
     lib, revision = native()
     inputs = sources(folder, args.version, revision)
-    if valid(path, lib, *inputs):
+    if pin_sink is None and valid(path, lib, *inputs):
         return 'reused', path
     if args.keep_code:
         raise Error('ARM32 cache missing, stale or damaged, rerun without --keep-code')
@@ -197,8 +206,11 @@ def pack(args, repo):
     with tempfile.TemporaryDirectory(prefix='.arm32-', dir=out) as tmp:
         staged = Path(tmp) / FILENAME
         with staged.open('xb') as stream:
-            write_pack(stream, lib, *inputs)
-        if not valid(staged, lib, *inputs):
+            digest = write_pack(stream, lib, *inputs)
+        if not valid(staged, lib, *inputs, expected=digest):
             raise Error('ARM32 pack failed verification')
         os.replace(staged, path)
+    if pin_sink is not None:
+        _, _, _, _, version, title, _, encoder = HEADER.unpack_from(inputs[0])
+        pin_sink(PIN.pack(title, version, encoder, digest))
     return 'built', path
