@@ -1,0 +1,121 @@
+"""The AArch64 encoders of the a32 translator (dm/tools/a32/a64.py), checked against Capstone's AArch64 disassembly.
+Skipped without Capstone (the PC test bench has it: see dm/tools/a32/README.md)."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from a32 import a64 as A   # noqa: E402
+
+try:
+    import capstone
+    CS = capstone.Cs(capstone.CS_ARCH_ARM64, capstone.CS_MODE_ARM)
+except ImportError:
+    CS = None
+
+
+def text(word, pc=0):
+    i = list(CS.disasm(word.to_bytes(4, 'little'), pc))
+    return f'{i[0].mnemonic} {i[0].op_str}'.strip() if i else None
+
+
+CASES = [
+    (A.add_reg(0, 1, 2), 'add w0, w1, w2'),
+    (A.adds_reg(0, 1, 2, 'lsl', 3), 'adds w0, w1, w2, lsl #3'),
+    (A.sub_reg(3, 4, 5, 'asr', 31), 'sub w3, w4, w5, asr #31'),
+    (A.subs_reg(31, 1, 2), 'cmp w1, w2'),
+    (A.add_imm(0, 1, 0xFFF), 'add w0, w1, #0xfff'),
+    (A.add_imm(0, 1, 1, shift12=True), 'add w0, w1, #1, lsl #12'),
+    (A.subs_imm(31, 1, 5), 'cmp w1, #5'),
+    (A.add_imm(28, 28, 8, sf=1), 'add x28, x28, #8'),
+    (A.adc(0, 1, 2), 'adc w0, w1, w2'),
+    (A.adcs(0, 1, 2), 'adcs w0, w1, w2'),
+    (A.sbc(0, 1, 2), 'sbc w0, w1, w2'),
+    (A.sbcs(0, 1, 2), 'sbcs w0, w1, w2'),
+    (A.and_reg(0, 1, 2, 'ror', 4), 'and w0, w1, w2, ror #4'),
+    (A.ands_reg(0, 1, 2), 'ands w0, w1, w2'),
+    (A.orr_reg(0, 1, 2), 'orr w0, w1, w2'),
+    (A.mov_reg(5, 6), 'mov w5, w6'),
+    (A.mov_reg(5, 6, sf=1), 'mov x5, x6'),
+    (A.eor_reg(0, 1, 2, 'lsr', 1), 'eor w0, w1, w2, lsr #1'),
+    (A.bic_reg(0, 1, 2), 'bic w0, w1, w2'),
+    (A.bics_reg(0, 1, 2), 'bics w0, w1, w2'),
+    (A.orn_reg(0, 31, 2), 'mvn w0, w2'),
+    (A.movz(15, 0x1234, 16), 'mov w15, #0x12340000'),
+    (A.movk(15, 0xABCD, 0), 'movk w15, #0xabcd'),
+    (A.movz(16, 0x10, 0, sf=1), 'mov x16, #0x10'),
+    (A.lslv(0, 1, 2), 'lsl w0, w1, w2'),
+    (A.lsrv(0, 1, 2), 'lsr w0, w1, w2'),
+    (A.asrv(0, 1, 2), 'asr w0, w1, w2'),
+    (A.rorv(0, 1, 2), 'ror w0, w1, w2'),
+    (A.madd(0, 1, 2, 3), 'madd w0, w1, w2, w3'),
+    (A.madd(0, 1, 2, 31), 'mul w0, w1, w2'),
+    (A.msub(0, 1, 2, 3), 'msub w0, w1, w2, w3'),
+    (A.umaddl(0, 1, 2, 31), 'umull x0, w1, w2'),
+    (A.smaddl(0, 1, 2, 3), 'smaddl x0, w1, w2, x3'),
+    (A.clz(0, 1), 'clz w0, w1'),
+    (A.rbit(0, 1), 'rbit w0, w1'),
+    (A.rev(0, 1), 'rev w0, w1'),
+    (A.rev16(0, 1), 'rev16 w0, w1'),
+    (A.ubfm(0, 1, 4, 11), 'ubfx w0, w1, #4, #8'),
+    (A.sbfm(0, 1, 0, 7), 'sxtb w0, w1'),
+    (A.bfm(0, 1, 28, 3), 'bfi w0, w1, #4, #4'),
+    (A.extr(0, 1, 1, 8), 'ror w0, w1, #8'),
+    (A.csel(0, 1, 2, 'ne'), 'csel w0, w1, w2, ne'),
+    (A.csinc(0, 31, 31, 'eq'), 'cset w0, ne'),
+    (A.ccmp_imm(1, 0, 0b0100, 'ne'), 'ccmp w1, #0, #4, ne'),
+    (A.mrs_nzcv(15), 'mrs x15, nzcv'),
+    (A.msr_nzcv(15), 'msr nzcv, x15'),
+    (A.ldr_imm(0, 1, 8), 'ldr w0, [x1, #8]'),
+    (A.ldr_imm(0, 28, 16, sf=1), 'ldr x0, [x28, #0x10]'),
+    (A.str_imm(0, 28, 0x40), 'str w0, [x28, #0x40]'),
+    (A.ldrb_imm(0, 1, 3), 'ldrb w0, [x1, #3]'),
+    (A.ldrh_imm(0, 1, 2), 'ldrh w0, [x1, #2]'),
+    (A.ldrsb_imm(0, 1, 0), 'ldrsb w0, [x1]'),
+    (A.ldrsh_imm(0, 1, 0), 'ldrsh w0, [x1]'),
+    (A.strb_imm(0, 1, 0), 'strb w0, [x1]'),
+    (A.strh_imm(0, 1, 0), 'strh w0, [x1]'),
+    (A.ldr_reg_uxtw(0, 25, 1), 'ldr w0, [x25, w1, uxtw]'),
+    (A.ldr_reg(0, 27, 15, sf=0, shift=False), 'ldr w0, [x27, x15]'),
+    (A.ldxr(0, 1), 'ldxr w0, [x1]'),
+    (A.stxr(2, 0, 1), 'stxr w2, w0, [x1]'),
+    (A.ldxrb(0, 1), 'ldxrb w0, [x1]'),
+    (A.stxrh(2, 0, 1), 'stxrh w2, w0, [x1]'),
+    (A.ldxp(0, 1, 2), 'ldxp w0, w1, [x2]'),
+    (A.stxp(3, 0, 1, 2), 'stxp w3, w0, w1, [x2]'),
+    (A.dmb('ish'), 'dmb ish'),
+    (A.dsb('sy'), 'dsb sy'),
+    (A.isb(), 'isb'),
+    (A.clrex(), 'clrex'),
+    (A.brk(0xA32), 'brk #0xa32'),
+    (A.br(16), 'br x16'),
+    (A.blr(16), 'blr x16'),
+    (A.nop(), 'nop'),
+]
+
+
+@unittest.skipIf(CS is None, 'Capstone is not installed (PC test bench only)')
+class Encoders(unittest.TestCase):
+    def test_against_capstone(self):
+        for word, want in CASES:
+            with self.subTest(want=want): self.assertEqual(text(word), want)
+
+    def test_branches_relative(self):
+        self.assertEqual(text(A.b(0x100, 0x180), 0x100), 'b #0x180')
+        self.assertEqual(text(A.bl(0x100, 0x80), 0x100), 'bl #0x80')
+        self.assertEqual(text(A.b_cond('lt', 0x100, 0x200), 0x100), 'b.lt #0x200')
+        self.assertEqual(text(A.cbz(3, 0x100, 0x104), 0x100), 'cbz w3, #0x104')
+        self.assertEqual(text(A.cbnz(3, 0x100, 0xF0), 0x100), 'cbnz w3, #0xf0')
+        self.assertEqual(text(A.tbnz(3, 31, 0x100, 0x110), 0x100), 'tbnz w3, #0x1f, #0x110')
+
+
+class Ranges(unittest.TestCase):
+    def test_out_of_range_immediates_raise(self):
+        for call in (lambda: A.add_imm(0, 1, 0x1000), lambda: A.movz(0, 0x10000, 0), lambda: A.ldr_imm(0, 1, 2),
+                     lambda: A.b(0, 1 << 28), lambda: A.b_cond('eq', 0, 1 << 21), lambda: A.add_reg(0, 1, 2, 'lsl', 32),
+                     lambda: A.reg(32)):
+            with self.assertRaises(ValueError): call()
+
+
+if __name__ == '__main__':
+    unittest.main()

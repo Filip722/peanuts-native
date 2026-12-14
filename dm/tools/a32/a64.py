@@ -1,0 +1,210 @@
+"""AArch64 instruction encoders for the a32 translator: the integer, memory, exclusive, barrier and branch forms it emits.
+Register numbers are 0-31 (31 is wzr/xzr or sp, as the instruction defines). sf=0 encodes the 32-bit (w) form, sf=1 the
+64-bit (x) form. Every encoder raises ValueError for an operand it cannot encode. Standard library only."""
+
+CONDS = {'eq': 0, 'ne': 1, 'cs': 2, 'hs': 2, 'cc': 3, 'lo': 3, 'mi': 4, 'pl': 5, 'vs': 6, 'vc': 7, 'hi': 8, 'ls': 9,
+         'ge': 10, 'lt': 11, 'gt': 12, 'le': 13, 'al': 14, 'nv': 15}
+SHIFTS = {'lsl': 0, 'lsr': 1, 'asr': 2, 'ror': 3}
+BARRIERS = {'oshld': 1, 'oshst': 2, 'osh': 3, 'nshld': 5, 'nshst': 6, 'nsh': 7, 'ishld': 9, 'ishst': 10, 'ish': 11,
+            'ld': 13, 'st': 14, 'sy': 15}
+
+
+def reg(r):
+    if not 0 <= r <= 31: raise ValueError(f'register {r}')
+    return r
+
+
+def _u(v, bits, what):
+    if not 0 <= v < 1 << bits: raise ValueError(f'{what} {v:#x} does not fit {bits} bits')
+    return v
+
+
+def cond(c):
+    if isinstance(c, int): return _u(c, 4, 'condition')
+    if c not in CONDS: raise ValueError(f'condition {c!r}')
+    return CONDS[c]
+
+
+def _rrr(base, d, n, m, sf=0): return base | sf << 31 | reg(m) << 16 | reg(n) << 5 | reg(d)
+
+
+# --- data processing, shifted register
+
+def _shifted(base, d, n, m, shift, amount, sf, allow_ror):
+    s = SHIFTS.get(shift)
+    if s is None or (s == 3 and not allow_ror): raise ValueError(f'shift {shift!r}')
+    _u(amount, 6 if sf else 5, 'shift amount')
+    return base | sf << 31 | s << 22 | reg(m) << 16 | amount << 10 | reg(n) << 5 | reg(d)
+
+
+def add_reg(d, n, m, shift='lsl', amount=0, sf=0): return _shifted(0x0B000000, d, n, m, shift, amount, sf, False)
+def adds_reg(d, n, m, shift='lsl', amount=0, sf=0): return _shifted(0x2B000000, d, n, m, shift, amount, sf, False)
+def sub_reg(d, n, m, shift='lsl', amount=0, sf=0): return _shifted(0x4B000000, d, n, m, shift, amount, sf, False)
+def subs_reg(d, n, m, shift='lsl', amount=0, sf=0): return _shifted(0x6B000000, d, n, m, shift, amount, sf, False)
+def and_reg(d, n, m, shift='lsl', amount=0, sf=0): return _shifted(0x0A000000, d, n, m, shift, amount, sf, True)
+def bic_reg(d, n, m, shift='lsl', amount=0, sf=0): return _shifted(0x0A200000, d, n, m, shift, amount, sf, True)
+def orr_reg(d, n, m, shift='lsl', amount=0, sf=0): return _shifted(0x2A000000, d, n, m, shift, amount, sf, True)
+def orn_reg(d, n, m, shift='lsl', amount=0, sf=0): return _shifted(0x2A200000, d, n, m, shift, amount, sf, True)
+def eor_reg(d, n, m, shift='lsl', amount=0, sf=0): return _shifted(0x4A000000, d, n, m, shift, amount, sf, True)
+def eon_reg(d, n, m, shift='lsl', amount=0, sf=0): return _shifted(0x4A200000, d, n, m, shift, amount, sf, True)
+def ands_reg(d, n, m, shift='lsl', amount=0, sf=0): return _shifted(0x6A000000, d, n, m, shift, amount, sf, True)
+def bics_reg(d, n, m, shift='lsl', amount=0, sf=0): return _shifted(0x6A200000, d, n, m, shift, amount, sf, True)
+def mov_reg(d, m, sf=0): return orr_reg(d, 31, m, sf=sf)
+
+
+# --- immediates
+
+def _addsub_imm(base, d, n, imm, shift12, sf):
+    return base | sf << 31 | int(shift12) << 22 | _u(imm, 12, 'imm12') << 10 | reg(n) << 5 | reg(d)
+
+
+def add_imm(d, n, imm, shift12=False, sf=0): return _addsub_imm(0x11000000, d, n, imm, shift12, sf)
+def adds_imm(d, n, imm, shift12=False, sf=0): return _addsub_imm(0x31000000, d, n, imm, shift12, sf)
+def sub_imm(d, n, imm, shift12=False, sf=0): return _addsub_imm(0x51000000, d, n, imm, shift12, sf)
+def subs_imm(d, n, imm, shift12=False, sf=0): return _addsub_imm(0x71000000, d, n, imm, shift12, sf)
+
+
+def _mov_wide(base, d, imm16, shift, sf):
+    if shift % 16 or shift >= (64 if sf else 32): raise ValueError(f'move-wide shift {shift}')
+    return base | sf << 31 | shift // 16 << 21 | _u(imm16, 16, 'imm16') << 5 | reg(d)
+
+
+def movz(d, imm16, shift=0, sf=0): return _mov_wide(0x52800000, d, imm16, shift, sf)
+def movk(d, imm16, shift=0, sf=0): return _mov_wide(0x72800000, d, imm16, shift, sf)
+def movn(d, imm16, shift=0, sf=0): return _mov_wide(0x12800000, d, imm16, shift, sf)
+
+
+def mov_imm32(d, value):
+    """[words] loading a 32-bit constant into wd (one or two instructions)"""
+    value &= 0xFFFFFFFF
+    lo, hi = value & 0xFFFF, value >> 16
+    if hi == 0: return [movz(d, lo)]
+    if lo == 0: return [movz(d, hi, 16)]
+    if hi == 0xFFFF: return [movn(d, lo ^ 0xFFFF)]
+    return [movz(d, lo), movk(d, hi, 16)]
+
+
+# --- carry, shifts by register, multiply, bit ops
+
+def adc(d, n, m, sf=0): return _rrr(0x1A000000, d, n, m, sf)
+def adcs(d, n, m, sf=0): return _rrr(0x3A000000, d, n, m, sf)
+def sbc(d, n, m, sf=0): return _rrr(0x5A000000, d, n, m, sf)
+def sbcs(d, n, m, sf=0): return _rrr(0x7A000000, d, n, m, sf)
+def lslv(d, n, m, sf=0): return _rrr(0x1AC02000, d, n, m, sf)
+def lsrv(d, n, m, sf=0): return _rrr(0x1AC02400, d, n, m, sf)
+def asrv(d, n, m, sf=0): return _rrr(0x1AC02800, d, n, m, sf)
+def rorv(d, n, m, sf=0): return _rrr(0x1AC02C00, d, n, m, sf)
+def madd(d, n, m, a, sf=0): return _rrr(0x1B000000, d, n, m, sf) | reg(a) << 10
+def msub(d, n, m, a, sf=0): return _rrr(0x1B008000, d, n, m, sf) | reg(a) << 10
+def smaddl(d, n, m, a): return 0x9B200000 | reg(m) << 16 | reg(a) << 10 | reg(n) << 5 | reg(d)   # xd = xa + wn * wm, signed
+def umaddl(d, n, m, a): return 0x9BA00000 | reg(m) << 16 | reg(a) << 10 | reg(n) << 5 | reg(d)
+def clz(d, n): return 0x5AC01000 | reg(n) << 5 | reg(d)
+def rbit(d, n): return 0x5AC00000 | reg(n) << 5 | reg(d)
+def rev(d, n): return 0x5AC00800 | reg(n) << 5 | reg(d)
+def rev16(d, n): return 0x5AC00400 | reg(n) << 5 | reg(d)
+
+
+def _bitfield(base, d, n, immr, imms, sf):
+    w = 6 if sf else 5
+    return base | sf << 31 | sf << 22 | _u(immr, w, 'immr') << 16 | _u(imms, w, 'imms') << 10 | reg(n) << 5 | reg(d)
+
+
+def ubfm(d, n, immr, imms, sf=0): return _bitfield(0x53000000, d, n, immr, imms, sf)
+def sbfm(d, n, immr, imms, sf=0): return _bitfield(0x13000000, d, n, immr, imms, sf)
+def bfm(d, n, immr, imms, sf=0): return _bitfield(0x33000000, d, n, immr, imms, sf)
+def extr(d, n, m, lsb): return 0x13800000 | reg(m) << 16 | _u(lsb, 5, 'lsb') << 10 | reg(n) << 5 | reg(d)
+def ubfx(d, n, lsb, width): return ubfm(d, n, lsb, lsb + width - 1)
+def sbfx(d, n, lsb, width): return sbfm(d, n, lsb, lsb + width - 1)
+def lsl_imm(d, n, s): return ubfm(d, n, -s % 32, 31 - s) if s else mov_reg(d, n)
+def lsr_imm(d, n, s): return ubfm(d, n, s, 31)
+def asr_imm(d, n, s): return sbfm(d, n, s, 31)
+def ror_imm(d, n, s): return extr(d, n, n, s)
+
+
+# --- conditional select and compare, flags
+
+def csel(d, n, m, c, sf=0): return _rrr(0x1A800000, d, n, m, sf) | cond(c) << 12
+def csinc(d, n, m, c, sf=0): return _rrr(0x1A800400, d, n, m, sf) | cond(c) << 12
+def csinv(d, n, m, c, sf=0): return _rrr(0x5A800000, d, n, m, sf) | cond(c) << 12
+def csneg(d, n, m, c, sf=0): return _rrr(0x5A800400, d, n, m, sf) | cond(c) << 12
+def cset(d, c): return csinc(d, 31, 31, cond(c) ^ 1)
+def ccmp_imm(n, imm5, nzcv, c, sf=0): return 0x7A400800 | sf << 31 | _u(imm5, 5, 'imm5') << 16 | cond(c) << 12 | reg(n) << 5 | _u(nzcv, 4, 'nzcv')
+def ccmp_reg(n, m, nzcv, c, sf=0): return 0x7A400000 | sf << 31 | reg(m) << 16 | cond(c) << 12 | reg(n) << 5 | _u(nzcv, 4, 'nzcv')
+def mrs_nzcv(t): return 0xD53B4200 | reg(t)
+def msr_nzcv(t): return 0xD51B4200 | reg(t)
+
+
+# --- loads and stores
+
+_LDST = {   # name: (unsigned-offset base, scale, register-offset base)
+    'ldr': (0xB9400000, 4, 0xB8600800), 'str': (0xB9000000, 4, 0xB8200800),
+    'ldrx': (0xF9400000, 8, 0xF8600800), 'strx': (0xF9000000, 8, 0xF8200800),
+    'ldrb': (0x39400000, 1, 0x38600800), 'strb': (0x39000000, 1, 0x38200800),
+    'ldrh': (0x79400000, 2, 0x78600800), 'strh': (0x79000000, 2, 0x78200800),
+    'ldrsb': (0x39C00000, 1, 0x38E00800), 'ldrsh': (0x79C00000, 2, 0x78E00800),
+    'ldrsw': (0xB9800000, 4, 0xB8A00800),
+}
+
+
+def ldst_imm(kind, t, n, offset):
+    base, scale, _ = _LDST[kind]
+    if offset % scale: raise ValueError(f'{kind} offset {offset:#x} not a multiple of {scale}')
+    return base | _u(offset // scale, 12, 'scaled offset') << 10 | reg(n) << 5 | reg(t)
+
+
+def ldst_reg(kind, t, n, m, extend='lsl', shift=False):
+    """[xn, xm] (extend 'lsl') or [xn, wm, uxtw|sxtw], optionally scaled by the access size"""
+    option = {'uxtw': 2, 'lsl': 3, 'sxtw': 6}[extend]
+    return _LDST[kind][2] | reg(m) << 16 | option << 13 | int(shift) << 12 | reg(n) << 5 | reg(t)
+
+
+def ldr_imm(t, n, off, sf=0): return ldst_imm('ldrx' if sf else 'ldr', t, n, off)
+def str_imm(t, n, off, sf=0): return ldst_imm('strx' if sf else 'str', t, n, off)
+def ldrb_imm(t, n, off): return ldst_imm('ldrb', t, n, off)
+def ldrh_imm(t, n, off): return ldst_imm('ldrh', t, n, off)
+def ldrsb_imm(t, n, off): return ldst_imm('ldrsb', t, n, off)
+def ldrsh_imm(t, n, off): return ldst_imm('ldrsh', t, n, off)
+def strb_imm(t, n, off): return ldst_imm('strb', t, n, off)
+def strh_imm(t, n, off): return ldst_imm('strh', t, n, off)
+def ldr_reg_uxtw(t, n, m): return ldst_reg('ldr', t, n, m, 'uxtw')
+def ldr_reg(t, n, m, sf=0, shift=False): return ldst_reg('ldrx' if sf else 'ldr', t, n, m, 'lsl', shift)
+
+
+# --- exclusives and barriers
+
+def ldxr(t, n, sf=0): return (0xC85F7C00 if sf else 0x885F7C00) | reg(n) << 5 | reg(t)
+def ldxrb(t, n): return 0x085F7C00 | reg(n) << 5 | reg(t)
+def ldxrh(t, n): return 0x485F7C00 | reg(n) << 5 | reg(t)
+def stxr(s, t, n, sf=0): return (0xC8007C00 if sf else 0x88007C00) | reg(s) << 16 | reg(n) << 5 | reg(t)
+def stxrb(s, t, n): return 0x08007C00 | reg(s) << 16 | reg(n) << 5 | reg(t)
+def stxrh(s, t, n): return 0x48007C00 | reg(s) << 16 | reg(n) << 5 | reg(t)
+def ldxp(t, t2, n): return 0x887F0000 | reg(t2) << 10 | reg(n) << 5 | reg(t)
+def stxp(s, t, t2, n): return 0x88200000 | reg(s) << 16 | reg(t2) << 10 | reg(n) << 5 | reg(t)
+def dmb(kind='ish'): return 0xD50330BF | BARRIERS[kind] << 8
+def dsb(kind='sy'): return 0xD503309F | BARRIERS[kind] << 8
+def isb(): return 0xD5033FDF
+def clrex(): return 0xD5033F5F
+
+
+# --- branches and system
+
+def _rel(frm, to, bits, what):
+    off = to - frm
+    if off % 4: raise ValueError(f'{what} target {to:#x} not word aligned')
+    off >>= 2
+    if not -(1 << (bits - 1)) <= off < 1 << (bits - 1): raise ValueError(f'{what} from {frm:#x} to {to:#x} out of range')
+    return off & ((1 << bits) - 1)
+
+
+def b(frm, to): return 0x14000000 | _rel(frm, to, 26, 'b')
+def bl(frm, to): return 0x94000000 | _rel(frm, to, 26, 'bl')
+def b_cond(c, frm, to): return 0x54000000 | _rel(frm, to, 19, 'b.cond') << 5 | cond(c)
+def cbz(t, frm, to, sf=0): return 0x34000000 | sf << 31 | _rel(frm, to, 19, 'cbz') << 5 | reg(t)
+def cbnz(t, frm, to, sf=0): return 0x35000000 | sf << 31 | _rel(frm, to, 19, 'cbnz') << 5 | reg(t)
+def tbz(t, bit, frm, to): return 0x36000000 | (bit >> 5) << 31 | (_u(bit, 6, 'bit') & 31) << 19 | _rel(frm, to, 14, 'tbz') << 5 | reg(t)
+def tbnz(t, bit, frm, to): return 0x37000000 | (bit >> 5) << 31 | (_u(bit, 6, 'bit') & 31) << 19 | _rel(frm, to, 14, 'tbnz') << 5 | reg(t)
+def br(n): return 0xD61F0000 | reg(n) << 5
+def blr(n): return 0xD63F0000 | reg(n) << 5
+def ret(n=30): return 0xD65F0000 | reg(n) << 5
+def brk(imm): return 0xD4200000 | _u(imm, 16, 'brk imm') << 5
+def nop(): return 0xD503201F
