@@ -1707,6 +1707,12 @@ Digimon Story Cyber Sleuth: Complete Edition (Media.Vision's MVGL engine, SDK 6.
 - **Check:** Odin 2 (Adreno 740), Turnip 27.0.0-R2 and the system driver: title, menus and a training fight show the 3D frame under the UI over many frames, at 30 fps (SurfaceFlinger); a docked → handheld → docked switch mid-fight shares the recreated texture each time (1600x900, 1120x630, 1600x900).
 - **Found on:** [NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS](../../games/01005A20190A6000/README.md) (1.70: `main+0x972cc4` and `main+0x973824`). <!-- PEANUTS -->
 
+### Water covers the ground when the depth attachment is missing on Android
+
+- **Symptom:** In The Smurfs Mission Vileaf 1.0.19.1, water obscures the player and the path. The HUD still draws.
+- **Cause:** The desktop renderer asks for an empty `GL_DEPTH_COMPONENT32` image. OpenGL ES rejects that format with `GL_INVALID_VALUE`. The draw framebuffer is incomplete.
+- **Fix:** For an empty depth allocation with unsigned int type, `glTexImage2D` requests `GL_DEPTH_COMPONENT32F` with `GL_FLOAT`. A pointer to data or a bound pixel unpack buffer keeps the original call. A null pointer with an unpack buffer means offset zero.
+
 ### Which GL functions a game calls
 
 - **Symptom:** a jump to address 0 right after `glGetFloatv(0xb12)` (`lr=main+0x2d58c4`).

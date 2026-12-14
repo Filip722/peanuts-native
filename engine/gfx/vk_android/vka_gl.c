@@ -534,7 +534,21 @@ FWDV(glShaderSource, (GLuint s, GLsizei n, const GLchar *const *src, const GLint
 FWDV(glStencilFunc, (GLenum f, GLint r, GLuint m), (f, r, m))
 FWDV(glStencilMask, (GLuint m), (m))
 FWDV(glStencilOp, (GLenum a, GLenum b, GLenum c), (a, b, c))
-FWDV(glTexImage2D, (GLenum t, GLint l, GLint ifmt, GLsizei w, GLsizei h, GLint b, GLenum f, GLenum ty, const void *p), (t, l, ifmt, w, h, b, f, ty, p))
+// ES lacks desktop GL_DEPTH_COMPONENT32. Allocate the ES 32-bit depth
+// attachment for empty storage only. With an unpack buffer, NULL is a byte offset.
+HOOK(glTexImage2D, void, GLenum t, GLint l, GLint ifmt, GLsizei w, GLsizei h, GLint b, GLenum f, GLenum ty, const void *p) {
+    REAL(glTexImage2D); if (!r_) return;
+    FP_IN;
+    const GLint depth_component32 = 0x81a7;
+    if (ifmt == depth_component32 && f == GL_DEPTH_COMPONENT && ty == GL_UNSIGNED_INT && !p) {
+        __typeof__(&glGetIntegerv) get = sym("glGetIntegerv");
+        GLint unpack = -1;
+        if (get) get(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpack);
+        if (!unpack) { ifmt = GL_DEPTH_COMPONENT32F; ty = GL_FLOAT; }
+    }
+    r_(t, l, ifmt, w, h, b, f, ty, p);
+    FP_OUT;
+}
 FWDV(glTexParameteri, (GLenum t, GLenum p, GLint v), (t, p, v))
 FWDV(glTexStorage2D, (GLenum t, GLsizei l, GLenum f, GLsizei w, GLsizei h), (t, l, f, w, h))
 FWDV(glTexSubImage2D, (GLenum t, GLint l, GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum ty, const void *p), (t, l, x, y, w, h, f, ty, p))
