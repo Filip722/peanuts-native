@@ -264,3 +264,28 @@ def cvtf(signed, ft, d, n): return 0x1E220000 | ft << 22 | (0 if signed else 1) 
 def fcvtz(signed, ft, d, n): return 0x1E380000 | ft << 22 | (0 if signed else 1) << 16 | reg(n) << 5 | reg(d)  # fcvtz[su] to w<d>
 def mrs_fpcr(t): return 0xD53B4400 | reg(t)
 def msr_fpcr(t): return 0xD51B4400 | reg(t)
+
+
+# --- SIMD vector (Q: 0 = 64-bit, 1 = 128-bit; size: element size 0 b, 1 h, 2 s, 3 d)
+
+VLOGIC = {'and': 0x0E201C00, 'bic': 0x0E601C00, 'orr': 0x0EA01C00, 'orn': 0x0EE01C00, 'eor': 0x2E201C00,
+          'bsl': 0x2E601C00, 'bit': 0x2EA01C00, 'bif': 0x2EE01C00}
+VPERM = {'uzp1': 0x0E001800, 'trn1': 0x0E002800, 'zip1': 0x0E003800, 'uzp2': 0x0E005800, 'trn2': 0x0E006800,
+         'zip2': 0x0E007800}
+
+
+def vlogic(op, Q, d, n, m): return VLOGIC[op] | Q << 30 | reg(m) << 16 | reg(n) << 5 | reg(d)
+def vnot(Q, d, n): return 0x2E205800 | Q << 30 | reg(n) << 5 | reg(d)
+def vperm(op, Q, size, d, n, m): return VPERM[op] | Q << 30 | size << 22 | reg(m) << 16 | reg(n) << 5 | reg(d)
+def vext(Q, d, n, m, imm4): return 0x2E000000 | Q << 30 | reg(m) << 16 | imm4 << 11 | reg(n) << 5 | reg(d)
+def vrev(bits, Q, size, d, n): return {16: 0x0E201800, 32: 0x2E200800, 64: 0x0E200800}[bits] | Q << 30 | size << 22 | reg(n) << 5 | reg(d)
+def dup_elem(Q, size, d, n, index): return 0x0E000400 | Q << 30 | (index << (size + 1) | 1 << size) << 16 | reg(n) << 5 | reg(d)
+
+
+def tbl(Q, d, n, regs, m, tbx=False):
+    """tbl/tbx Vd, {Vn..Vn+regs-1}.16b, Vm"""
+    return 0x0E000000 | Q << 30 | reg(m) << 16 | (regs - 1) << 13 | int(tbx) << 12 | reg(n) << 5 | reg(d)
+
+
+def movi8(Q, d, imm8): return 0x0F00E400 | Q << 30 | (imm8 >> 5) << 16 | (imm8 & 31) << 5 | reg(d)
+def cmhs(Q, size, d, n, m): return 0x2E203C00 | Q << 30 | size << 22 | reg(m) << 16 | reg(n) << 5 | reg(d)
