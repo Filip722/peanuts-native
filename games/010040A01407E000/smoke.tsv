@@ -1,0 +1,7 @@
+# New game, first slot, easy. Skip the introduction and walk to Farmer at the bridge.
+android_save	new
+android_keys	32:A~.2,36:A~.2,39:A~.2,42:LLeft~.25,44:A~.2,47:LLeft~.25,49:A~.2,56:A~2,64:A~2,75:A~2,83:A~2,86:LUp~4.1,91:L0.62/0.8~1.3,93:L-0.22/0.97~1.7,99:A*8/1.3
+android_secs	116
+android_reach	4500@100
+android_window	80	30
+android_shots	39,80,91,101

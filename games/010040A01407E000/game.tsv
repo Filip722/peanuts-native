@@ -1,0 +1,33 @@
+# Android profile for The Smurfs Mission Vileaf 1.0.19.1
+# Osome Studio engine, Nintendo SDK 10.4.1, EGL and OpenGL, FMOD
+
+# ---- Identity ----
+title_id	010040A01407E000
+program_id	010040A01407E000
+
+# ---- App ----
+name	The Smurfs Mission Vileaf
+
+# ---- Versions ----
+build	v262144	1.0.19.1	main=bbbbb9891f01415e684a289206e35c2a	sdk=d9add76fc264863d85fbbd1d70076c76
+package	v262144
+baseline	3
+shader_versions	v262144
+
+# ---- Files ----
+# not loaded, main takes nothing from them the host does not supply: subsdk0 (NintendoSDK_OpenGL)
+modules	main sdk
+romfs_marker	SmurfsResources/_CookingSwitch/Audio/Bank/VOICE_FR.bank
+
+# ---- Memory ----
+# Thor reported a 3.14 GB heap in a 3.25 GB region.
+mem_reserve	0x100000000
+# The 39-bit layout supplies the full 64 GB alias region at runtime.
+mem_alias	0x10000000
+# The NPDM declares no system resource memory.
+sys_resource	0x0
+# the NPDM declares a 39-bit address space: the Switch's 64 GB alias region, reserved without commit
+address_space	39
+
+# ---- Shader split ----
+shader_note	The Smurfs Mission Vileaf has no NVN shaders. It compiles GLSL through its OpenGL renderer.
