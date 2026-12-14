@@ -9,7 +9,8 @@ ndk=${ANDROID_NDK_HOME:-$(ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/ndk/* | sor
 cc="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang"
 mkdir -p "$out"
 build() { t=$1; shift; "$cc" -O2 -Wall -Wextra -Werror -std=gnu11 -I"$a32" -o "$out/$t" "$here/$t.c" "$@"; }
-build a32_rt_test "$a32/a32_rt.c" "$a32/a32_entry.S"
+build a32_rt_test "$here/host_stub64.c" "$a32/a32_rt.c" "$a32/a32_entry.S"
 build a32_mem_test "$a32/a32_mem.c"
-build a32_load_test "$a32/a32_load.c" "$a32/a32_mem.c" "$a32/a32_rt.c" "$a32/a32_entry.S"
+build a32_os_test "$a32/a32_os.c" "$a32/a32_mem.c" "$a32/a32_rt.c" "$a32/a32_entry.S"
+build a32_load_test "$here/host_stub64.c" "$a32/a32_load.c" "$a32/a32_mem.c" "$a32/a32_rt.c" "$a32/a32_entry.S"
 echo "built: $out"
