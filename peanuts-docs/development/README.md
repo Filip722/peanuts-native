@@ -9,6 +9,7 @@ Building, testing and changing the app, its games and its kits. How a change get
 | [NEW-GAME.md](NEW-GAME.md) | A Switch 1 game with no profile yet: guided Studio/CLI/MCP workflow and manual steps from survey to play |
 | [core/README.md](core/README.md) | Modular 8-chapter Core Architecture Handbook: build engine (`archives`, `shader-split`, `spv-passes`, `rewriter`), `rt-config`, thermals, GPU HAL, frame generation, companion ABI, and conformance |
 | [testlab.md](testlab.md) | The testlab runner: doctor, host test levels, device conformance runs, matrix and certified devices |
+| [add-a-scenario.md](add-a-scenario.md) | Adding a conformance scenario: metrics, budgets, known entries, baselines and compile-time injections |
 | [pnk-kits.md](pnk-kits.md) | Portable `.pnk` build kit container, typed `runtime.toml` / `patch-ops/1` schemas, 3-tier trust, `pnk-crates`, and Android `PnkNative` |
 | [adding-a-game.md](adding-a-game.md) | What a supported game means, and its jobs: getting it running, its profile, its companion, shaders that come from no file |
 | [new-game-pr.md](new-game-pr.md) | What a new-game pull request brings: the profile, frame rates, the prewarm keys, Fast Prepare, the checks, device evidence |
