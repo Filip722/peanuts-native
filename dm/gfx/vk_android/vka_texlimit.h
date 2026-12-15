@@ -153,12 +153,13 @@ static inline int vktl_evictable(uint64_t cur_frame, uint64_t last_frame, int ho
     return cur_frame - last_frame >= (uint64_t)VKTL_KEEP_FRAMES;
 }
 // PEANUTS: whether a GPU-written image is dead (issue #1499; peanuts-docs/reference/rendering.md "Superseded render targets kept until memory runs out"): 0 = live, 1 = orphaned
-// (the texture object nvnTextureInitialize ran on no longer holds its serial), 2 = superseded (a newer image over the same storage was used after this one: on the Switch
+// (the texture object nvnTextureInitialize ran on no longer holds its serial, and no texture pool entry with a live memory pool names it: a game may copy the object and
+// register the copy, and the Switch reads that memory whatever became of the first object), 2 = superseded (a newer image over the same storage was used after this one: on the Switch
 // that texture's writes went to the same memory, so this content is gone there too). Never before VKTL_GPU_FRAMES unused frames, while busy (held from outside the recording
 // thread, a video's, a level parent, lingering, region writes or an upload pending) or before its last submission is done. last_frame 0 = never used (kept)
-static inline int vktl_dead_kind(uint64_t cur_frame, uint64_t last_frame, int gpu_owned, int busy, int fence_pending, int newer_used, int owner_gone) {
+static inline int vktl_dead_kind(uint64_t cur_frame, uint64_t last_frame, int gpu_owned, int busy, int fence_pending, int newer_used, int owner_gone, int registered) {
     if (!gpu_owned || busy || fence_pending || !last_frame || cur_frame <= last_frame || cur_frame - last_frame < (uint64_t)VKTL_GPU_FRAMES) return 0;
-    return newer_used ? 2 : owner_gone ? 1 : 0;
+    return newer_used ? 2 : owner_gone && !registered ? 1 : 0;
 }
 // PEANUTS begin: which GPU-written images the pressure door (allow_gpu above) may take. One the game draws in frame after frame and reads only while it draws it (the scene,
 // a shadow map, a reflection target) is drawn again before it is next read, so made again empty it loses nothing. One the game draws once and then only samples (a map of

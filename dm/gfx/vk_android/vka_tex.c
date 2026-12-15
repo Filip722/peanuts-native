@@ -3093,6 +3093,14 @@ void mtl_tex_release(tex_t *t) {
     if (im && !linger_keep(im, t)) unref_locked(im);   // PEANUTS: a GPU-drawn image lingers (linger_keep)
     pthread_mutex_unlock(&g_tmu);
 }
+// A texture pool entry still names the image (its serial, its memory pool live): shaders can read it by that ID, whatever became of the texture object it was made from
+static int img_registered_locked(vka_img *im) {
+    const treg_ent *e = treg_lookup(im->reg_id);
+    if (im->reg_id && e->t.serial == im->serial && !treg_dead(im->reg_id, e)) return 1;
+    im->reg_id = 0;
+    for (int i = 0; i < g_ntreg; i++) if ((e = treg_at(i))->t.serial == im->serial && !treg_dead(treg_id(i), e)) { im->reg_id = treg_id(i); return 1; }
+    return 0;
+}
 // PEANUTS begin: dead GPU-written images (issue #1499, Cult of the Lamb; peanuts-docs/reference/rendering.md "Superseded render targets kept until memory runs out"). A GPU-written
 // image is never a prune candidate, and a texture finds an image again only by storage and shape (vka_tex_get's same_shape scan). Unity's dynamic resolution draws its
 // targets at a new size over the same memory (1530x861, 1361x766, 1516x853, ...), so every size made an image and the old ones stayed until the GPU ran out of memory.
@@ -3113,7 +3121,7 @@ static void img_dead_sweep_locked(uint64_t cur_frame) {
         if (busy || fence_pending || !im->last_frame || cur_frame <= im->last_frame || cur_frame - im->last_frame < (uint64_t)VKTL_GPU_FRAMES) continue;   // (the rule's cheap part first: no walk for an image in use)
         if (im->mem) { int k; for (vka_img *o = live_first(im->mem, &k); o && !newer; o = live_next(o, im->mem, &k)) newer = o != im && o->last_frame > im->last_frame; }
         if (!newer) { const void *own = g_tex_own.klen ? nvn_hm_get(&g_tex_own, &im->serial) : NULL; gone = own && !tex_obj_holds((uintptr_t)own, im->serial); }
-        int kind = vktl_dead_kind(cur_frame, im->last_frame, 1, busy, fence_pending, newer, gone);
+        int kind = vktl_dead_kind(cur_frame, im->last_frame, 1, busy, fence_pending, newer, gone, gone && img_registered_locked(im));
         if (!kind) continue;
         if (kind == 1) { n1++; b1 += im->bytes; } else { n2++; b2 += im->bytes; }
         dead[nd++] = im;
