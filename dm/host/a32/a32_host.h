@@ -8,5 +8,8 @@ int a32_host_svc(a32_ctx *c, uint32_t num);
    resumes and return 1, or return 0 to stop the run (A32_STOP_UNDEF) */
 int a32_host_undef(a32_ctx *c, uint32_t word);
 void a32_host_log(const char *fmt, ...);
+/* a guest call of bridge slot slot (a32_rt.h): make it as the host function's call, set c->next_pc to where the guest resumes and return 1, or
+   return 0 to stop the run (A32_STOP_BRIDGE) */
+int a32_host_bridge(a32_ctx *c, uint32_t slot);
 /* the host's 64-bit svc handler (svc_dispatch's convention: x0..x7 in regs[], results back in regs[]): 1 if served */
 int a32_host_svc64(uint32_t num, uint64_t *regs);

@@ -15,6 +15,7 @@ static int fails;
 static int svc_seen;
 int a32_host_svc(a32_ctx *c, uint32_t num) { if (num != 0x27) return 0; svc_seen++; c->r[0] = c->r[0] * 2; return 1; }
 int a32_host_undef(a32_ctx *c, uint32_t word) { (void)c; (void)word; return 0; }
+int a32_host_bridge(a32_ctx *c, uint32_t slot) { (void)c; (void)slot; return 0; }   // no host functions here: a bridge call stops the run
 void a32_host_log(const char *fmt, ...) { va_list a; va_start(a, fmt); vprintf(fmt, a); va_end(a); printf("\n"); }
 
 // calls fn(arg) with x19-x28 and d8-d15 set to known values; returns a bit mask of those that came back changed
@@ -83,6 +84,16 @@ int main(int argc, char **argv) {
     if (a32_module_map(&mod, &cf, GBASE, "fixture")) { printf("map failed\n"); return 4; }
     rt.mods = &mod; rt.n_mods = 1; rt.bridge_lo = BRIDGE; rt.bridge_hi = BRIDGE + 0x1000; rt.stop_pc = magic_lr;
 
+    {   // a host address in translated code names the guest instruction it translates (the crash report's)
+        uint32_t k = (off_main - mod.code_lo) / 4, k2 = k + 1;
+        while (k2 < mod.table_n && !mod.table[k2]) k2++;
+        const uint8_t *h = mod.code + mod.table[k];
+        a32_module *mm = NULL;
+        CHECK(a32_guest_pc_of(&rt, h, &mm) == GBASE + off_main && mm == &mod, "guest pc of main's translation %#x", a32_guest_pc_of(&rt, h, &mm));
+        CHECK(mod.table[k2] - mod.table[k] < 8 || a32_guest_pc_of(&rt, h + 4, NULL) == GBASE + off_main, "inside main's first translation %#x",
+              a32_guest_pc_of(&rt, h + 4, NULL));
+        CHECK(a32_guest_pc_of(&rt, &fails, NULL) == 0, "a host address outside the code");
+    }
     static a32_ctx c;
     for (uint32_t n = 0; n < n_expect; n++) {   // the fixture: fib, jump tables, setjmp/longjmp, a data function pointer
         memset(&c, 0, sizeof c); c.r[13] = STACK + 0x10000; c.r[0] = n;

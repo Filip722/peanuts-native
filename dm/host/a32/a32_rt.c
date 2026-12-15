@@ -55,6 +55,21 @@ a32_module *a32_module_of(a32_rt *rt, uint32_t a) {
     return NULL;
 }
 
+uint32_t a32_guest_pc_of(a32_rt *rt, const void *host_pc, a32_module **m) {
+    for (int i = 0; i < rt->n_mods; i++) {
+        a32_module *mod = &rt->mods[i];
+        uintptr_t off = (uintptr_t)host_pc - (uintptr_t)mod->code;
+        if ((uintptr_t)host_pc < (uintptr_t)mod->code || off >= mod->code_size) continue;
+        uint32_t best = 0, at = 0;   /* translations are not in guest order: the largest offset at or below off */
+        for (uint32_t k = 0; k < mod->table_n; k++)
+            if (mod->table[k] && mod->table[k] <= off && mod->table[k] >= best) { best = mod->table[k]; at = k; }
+        if (!best) continue;
+        if (m) *m = mod;
+        return mod->base + mod->code_lo + 4 * at;
+    }
+    return 0;
+}
+
 static const void *lookup(a32_rt *rt, uint32_t pc) {
     for (int i = 0; i < rt->n_mods; i++) {
         a32_module *m = &rt->mods[i];
@@ -73,7 +88,10 @@ int a32_run(a32_rt *rt, a32_ctx *c, uint32_t pc) {
     for (;;) {
         c->next_pc = pc;
         if (pc == rt->stop_pc) return A32_STOP_RETURN;
-        if (pc - rt->bridge_lo < rt->bridge_hi - rt->bridge_lo) return A32_STOP_BRIDGE;
+        if (pc - rt->bridge_lo < rt->bridge_hi - rt->bridge_lo) {
+            if (!a32_host_bridge(c, (pc - rt->bridge_lo) / 4)) return A32_STOP_BRIDGE;
+            pc = c->next_pc; continue;
+        }
         if (pc & 1) return A32_STOP_THUMB;
         const void *host = lookup(rt, pc);
         if (!host) return A32_STOP_MISS;

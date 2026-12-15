@@ -114,6 +114,7 @@ int dm_sdk_nvn2_item(unsigned item, int *out);   // a constant NVN2's own nvnDev
 #define DM_SDK_OLD(major) ((major) > 0 && (major) <= 10)   // SDK 10 and older: NVN API 53, the shared-font address points at the TTF itself
 int dm_game_imports(const char *prefix);   // main or an NRO imports a symbol whose name starts with prefix (loader.c)
 void *guest_sym(const char *name);
+extern void *(*guest_sym_fallback)(const char *name);   // a 32-bit game (dm/host/a32): its functions as host-callable thunks, when no 64-bit module defines name
 void *guest_sym_next(const void *caller, const char *name);   // PEANUTS(upstream-candidate): RTLD_NEXT lookup after caller's module (nn::ro::LookupNextSymbol)
 module_t *module_of(const void *p);
 // PEANUTS: a run with an exlaunch-style hook module (loader.c hook_pack): the module arena is shared memory, so svcMapProcessMemory can make a writable view of code; a stand-in rtld

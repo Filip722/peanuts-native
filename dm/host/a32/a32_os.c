@@ -1,5 +1,6 @@
 /* See a32_os.h. */
 #define _GNU_SOURCE
+#include <stdatomic.h>
 #include <string.h>
 #include <sys/mman.h>
 #include "a32_os.h"
@@ -61,6 +62,8 @@ static int get_info(a32_os *os, uint32_t id, uint64_t *v) {
     case 4: *v = os->heap_lo; return 1;        case 5: *v = os->heap_max; return 1;
     case 6: *v = (uint64_t)os->heap_max + used - os->heap_size; return 1;
     case 7: *v = used; return 1;
+    case 0x15: *v = (uint64_t)os->heap_max + used - os->heap_size; return 1;   /* Total/UsedNonSystemMemorySize: the same budget as 6 / 7 */
+    case 0x16: *v = used; return 1;
     case 12: *v = 0x200000; return 1;          case 13: *v = 0xFFE00000u; return 1;   /* AslrRegion: the 32-bit space */
     case 14: *v = os->stack_lo; return 1;      case 15: *v = os->stack_size; return 1;
     default: return 0;
@@ -128,7 +131,23 @@ static const a32_svc_abi *abi_of(uint32_t num) {
     return NULL;
 }
 
+static int svc_inner(a32_os *os, a32_ctx *c, uint32_t num);
+
+/* the first 64 svcs that fail, and every SetHeapSize, to the log: how a game's startup went */
 int a32_os_svc(a32_os *os, a32_ctx *c, uint32_t num) {
+    static _Atomic int failed;
+    uint32_t in[4] = {c->r[0], c->r[1], c->r[2], c->r[3]};
+    int done = svc_inner(os, c, num);
+    static _Atomic int infos;
+    if (done && num == 0x29 && atomic_fetch_add(&infos, 1) < 32)
+        a32_host_log("a32: GetInfo(%#x, %#x, %#x) = %#x, %#x:%#x", in[1], in[2], in[3], c->r[0], c->r[2], c->r[1]);
+    if (done && num == 0x01) a32_host_log("a32: SetHeapSize(%#x) = %#x, heap %#x", in[1], c->r[0], c->r[1]);
+    else if (done && c->r[0] && num && !strchr("\x07\x0A\x0B\x18\x1C\x1E\x26", (int)num) && atomic_fetch_add(&failed, 1) < 64)   /* waits time out routinely; sleep, the tick, the exits and Break give no result in r0 */
+        a32_host_log("a32: svc %#x(%#x, %#x, %#x, %#x) = %#x", num, in[0], in[1], in[2], in[3], c->r[0]);
+    return done;
+}
+
+static int svc_inner(a32_os *os, a32_ctx *c, uint32_t num) {
     if (memory_svc(os, c, num)) return 1;
     const a32_svc_abi *a = abi_of(num);
     if (!a) return 0;

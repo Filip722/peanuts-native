@@ -75,7 +75,15 @@ file(GLOB HOST_ANDROID_C CONFIGURE_DEPENDS ${HOST}/android/*.c)
 list(APPEND HOST_C ${HOST_ANDROID_C})
 file(GLOB HOST_A32_C CONFIGURE_DEPENDS ${HOST}/a32/*.c)   # 32-bit games (dm/host/a32): the runtime of the a32 translator's output
 list(APPEND HOST_C ${HOST_A32_C})
-list(APPEND ASM_OUT ${HOST}/a32/a32_entry.S)   # ELF assembly already: not through macho_asm_to_elf.py
+list(APPEND ASM_OUT ${HOST}/a32/a32_entry.S ${HOST}/a32/a32_hostcall.S)   # ELF assembly already: not through macho_asm_to_elf.py
+# the host functions' kinds the 32-bit bridge places arguments by, from dm/host's HLE_FORCE declarations as they are (dm/tools/a32/hostsigs.py)
+file(GLOB A32_SIG_SRC CONFIGURE_DEPENDS ${HOST}/*.[ch] ${ROOT}/dm/gfx/*.[ch] ${ROOT}/dm/gfx/nvn/*.[ch] ${ROOT}/dm/peanuts/*.[ch])   # hostsigs.HOST_DIRS
+add_custom_command(OUTPUT ${GEN}/a32/a32_hostsigs.h
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${GEN}/a32
+  COMMAND ${CMAKE_COMMAND} -E env PYTHONPATH=${ROOT}/dm/tools ${Python3_EXECUTABLE} -m a32.hostsigs ${GEN}/a32/a32_hostsigs.h
+  DEPENDS ${A32_SIG_SRC} ${ROOT}/dm/tools/a32/hostsigs.py)
+set_source_files_properties(${HOST}/a32/a32_host_app.c PROPERTIES OBJECT_DEPENDS ${GEN}/a32/a32_hostsigs.h INCLUDE_DIRECTORIES ${GEN}/a32)
+list(APPEND HOST_C ${GEN}/a32/a32_hostsigs.h)   # a source of each host library, so the command runs before a32_host_app.c compiles
 list(APPEND HOST_C ${ROOT}/dm/peanuts/peanuts.c)   # PEANUTS: the companion's reader (PEANUTS.md)
 list(APPEND HOST_C ${ROOT}/dm/peanuts/peanuts_nup.c)   # PEANUTS: the companion runtime's RomFS provider over a .nup (peanuts_nup.h)
 list(APPEND HOST_C ${ROOT}/dm/peanuts/peanuts_services.c)   # PEANUTS: the host's side of the companion runtime's battery, frame totals and add-on content (rt/shim/shim_services.cpp)

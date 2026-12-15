@@ -1,14 +1,18 @@
 /* The app's host running a 32-bit game (pack.tsv: arch a32) through the a32 runtime: modules loaded below 4 GB, the
    OS layer's svcs and the rest through the host's own svc_dispatch, host-replaced SDK functions (the HLE_FORCE table,
-   matched by their 32-bit names) bound to bridge addresses. The bridges themselves are the next step: a call to one
-   ends the run with its name logged. */
+   matched by their 32-bit names) bound to bridge addresses, whose calls a32_bridge.c makes as the host function's. */
+#include <pthread.h>
+#include <signal.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "../dm.h"
 #include "../hle.h"
 #include "../plat/plat.h"
+#include "a32_bridge.h"
+#include "a32_hostsigs.h"   /* generated at build time from dm/host's HLE_FORCE declarations (dm/tools/a32/hostsigs.py) */
 #include "a32_load.h"
 #include "a32_start.h"
 
@@ -43,11 +47,12 @@ static void force_index(void) {
         g_fidx[j] = i + 1;
     }
 }
-static const char *force_name(const char *n) {
+static const hle_force_ent *force_ent(const char *n) {
     for (unsigned j = fnv(n) & g_fmask; g_fidx[j]; j = (j + 1) & g_fmask)
-        if (!strcmp(g_force[g_fidx[j] - 1].name, n)) return g_force[g_fidx[j] - 1].name;
+        if (!strcmp(g_force[g_fidx[j] - 1].name, n)) return &g_force[g_fidx[j] - 1];
     return NULL;
 }
+static const char *force_name(const char *n) { const hle_force_ent *e = force_ent(n); return e ? e->name : NULL; }
 /* the 64-bit name a 32-bit mangled name is spelled as: size_t / uint64_t (j / y) are m there, ptrdiff_t / int64_t (i / x)
    l; identifiers (<length><name>) untouched (dm/tools/a32/bridge_names.py does the same the other way). The force table's
    entry when exactly one spelling is in it */
@@ -75,19 +80,149 @@ const char *a32_force_name64(const char *n32) {
     return found;
 }
 
-static char **g_slot32; static const char **g_slot64; static int g_slots, g_slot_cap;
+/* a bridge slot: the guest's name, the host function's, and the call's plan (a32_bridge.h), made when it is bound; why: why it cannot be made */
+typedef struct { char *name32; const char *name64; a32_bridge plan; const char *why; _Atomic int called; } slot_t;
+static slot_t *g_slot; static int g_slots, g_slot_cap;
+
+static const a32_hostsig *hostsig(const char *name64) {   /* the generated table is sorted by name */
+    int lo = 0, hi = (int)(sizeof a32_hostsigs / sizeof *a32_hostsigs) - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2, c = strcmp(a32_hostsigs[mid].name, name64);
+        if (!c) return &a32_hostsigs[mid];
+        if (c < 0) lo = mid + 1; else hi = mid - 1;
+    }
+    return NULL;
+}
+
 static uint32_t bind(void *user, const char *name, int flags) {
     (void)user;
     const char *n64 = a32_force_name64(name);
     if (!n64 && (flags & (A32_BIND_DEFINED | A32_BIND_WEAK))) return 0;
     if (g_slots == g_slot_cap) {
         g_slot_cap = g_slot_cap ? 2 * g_slot_cap : 1024;
-        g_slot32 = realloc(g_slot32, sizeof *g_slot32 * (size_t)g_slot_cap); g_slot64 = realloc(g_slot64, sizeof *g_slot64 * (size_t)g_slot_cap);
-        if (!g_slot32 || !g_slot64) die("a32: out of memory");
+        g_slot = realloc(g_slot, sizeof *g_slot * (size_t)g_slot_cap);
+        if (!g_slot) die("a32: out of memory");
     }
     if (4u * (uint32_t)g_slots >= g_rt.bridge_hi - g_rt.bridge_lo) die("a32: more bridge slots than the bridge page holds");
-    g_slot32[g_slots] = strdup(name); g_slot64[g_slots] = n64 ? n64 : "(defined by no module)";
+    slot_t *s = &g_slot[g_slots]; memset(s, 0, sizeof *s);
+    s->name32 = strdup(name); s->name64 = n64 ? n64 : "(defined by no module)";
+    if (!n64) s->why = "no module defines it and the host does not replace it";
+    else {
+        const a32_hostsig *sig = hostsig(n64);
+        const hle_force_ent *e = force_ent(n64);
+        if (!sig) s->why = "the host's declaration of it was not read (dm/tools/a32/hostsigs.py)";
+        else s->why = a32_bridge_plan(&s->plan, name, sig->ret, sig->params, e->fn);
+    }
     return g_rt.bridge_lo + 4 * (uint32_t)g_slots++;
+}
+
+/* a fault in translated code: the guest instruction and registers to the log, before the crash report (it never claims the fault) */
+static int fault_where(void *addr, int is_write, void *uc) {
+    ucontext_t *u = uc;
+    a32_module *m = NULL;
+    uint32_t pc = a32_guest_pc_of(&g_rt, (const void *)(uintptr_t)PLAT_UC_PC(u), &m);
+    if (!pc) return 0;
+    const uint64_t *x = (const uint64_t *)&PLAT_UC_X(u, 0);
+    fprintf(stderr, "[dm] a32: the fault (%s %p) is in the translation of %s+%#x (guest %#x)\n", is_write ? "write" : "read", addr, m->name,
+            pc - m->base, pc);
+    fprintf(stderr, "[dm] a32: guest r0-r3 %#x %#x %#x %#x r4-r7 %#x %#x %#x %#x r8-r12 %#x %#x %#x %#x %#x sp %#x lr %#x\n", (uint32_t)x[0],
+            (uint32_t)x[1], (uint32_t)x[2], (uint32_t)x[3], (uint32_t)x[4], (uint32_t)x[5], (uint32_t)x[6], (uint32_t)x[7], (uint32_t)x[8],
+            (uint32_t)x[9], (uint32_t)x[10], (uint32_t)x[11], (uint32_t)x[12], (uint32_t)x[13], (uint32_t)x[14]);
+    a32_module *lm = a32_module_of(&g_rt, (uint32_t)x[14]);
+    if (lm) fprintf(stderr, "[dm] a32: guest lr is %s+%#x\n", lm->name, (uint32_t)x[14] - lm->base);
+    /* words on the guest stack that point into a module: return addresses among them, a backtrace to read with the disassembly */
+    uint32_t sp = (uint32_t)x[13], seen = 0, hi = g_os.stack_lo + g_os.stack_size;
+    if (sp - g_os.stack_lo < g_os.stack_size) {
+        fprintf(stderr, "[dm] a32: guest stack from %#x:", sp);
+        for (uint32_t a = sp, w; a < hi && a - sp < 0x800 && seen < 24; a += 4) {
+            if (plat_mem_read(a, &w, sizeof w)) break;   /* an uncommitted page (nonzero: not copied): the scan ends there */
+            a32_module *wm = a32_module_of(&g_rt, w);
+            if (wm && w - wm->base < wm->code_lo + 4 * wm->table_n) { fprintf(stderr, " [sp+%#x] %s+%#x", a - sp, wm->name, w - wm->base); seen++; }
+        }
+        fprintf(stderr, "\n");
+    }
+    return 0;
+}
+
+/* ---- the host calling the game's functions (guest_sym): thunks (a32_bridge.h) that run them on the calling guest thread ---- */
+static __thread a32_ctx *t_cur;   /* the guest thread whose bridge call this host thread is making */
+static pthread_mutex_t g_thunk_mu = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t g_thunk_fn[A32_THUNKS]; static char *g_thunk_name[A32_THUNKS]; static int g_nthunks;
+
+/* the 32-bit spelling of a 64-bit name: each long (m, l) as int (j, i) or long long (y, x), outside identifiers; a unique match */
+static uint32_t sym_narrowed(const char *n64) {
+    uint32_t a = a32_sym(&g_rt, n64);
+    if (a || strncmp(n64, "_Z", 2)) return a;
+    size_t len = strlen(n64);
+    int pos[8], np = 0;
+    for (size_t i = 2; i < len;) {
+        if (n64[i] >= '0' && n64[i] <= '9') { size_t k = 0; while (i < len && n64[i] >= '0' && n64[i] <= '9') k = 10 * k + (size_t)(n64[i++] - '0'); i += k; continue; }
+        if (n64[i] == 'm' || n64[i] == 'l') { if (np == 8) return 0; pos[np++] = (int)i; }
+        i++;
+    }
+    char buf[1024];
+    if (!np || len >= sizeof buf) return 0;
+    uint32_t found = 0; int n = 1;
+    for (int b = 0; b < np; b++) n *= 3;
+    for (int code = 1; code < n; code++) {   /* each position kept, narrowed to 32 bits or spelled as 64 */
+        memcpy(buf, n64, len + 1);
+        for (int b = 0, k = code; b < np; b++, k /= 3)
+            if (k % 3) buf[pos[b]] = n64[pos[b]] == 'm' ? (k % 3 == 1 ? 'j' : 'y') : (k % 3 == 1 ? 'i' : 'x');
+        uint32_t f = a32_sym(&g_rt, buf);
+        if (f) { if (found && found != f) return 0; found = f; }
+    }
+    return found;
+}
+
+static void *sym_fallback(const char *name) {
+    if (!strncmp(name, "_ZTV", 4) || !strncmp(name, "_ZTI", 4) || !strncmp(name, "_ZTS", 4)) return NULL;   /* data, not a function */
+    uint32_t fn = sym_narrowed(name);
+    if (!fn) return NULL;
+    pthread_mutex_lock(&g_thunk_mu);
+    int i = 0;
+    while (i < g_nthunks && g_thunk_fn[i] != fn) i++;
+    if (i == g_nthunks) {
+        if (i == A32_THUNKS) die("a32: more of the game's functions called by the host than thunks (%d)", A32_THUNKS);
+        g_thunk_fn[i] = fn; g_thunk_name[i] = strdup(name); g_nthunks++;
+        LOG("a32: the host calls the game's %s (%#x) through thunk %d", name, fn, i);
+    }
+    pthread_mutex_unlock(&g_thunk_mu);
+    return a32_thunk(i);
+}
+
+/* thunk i: the guest function on the calling guest thread's stack (below its frame) and TLS; 8 word arguments (the extra are ignored), r0 back */
+uint64_t a32_thunk_call(uint64_t i, const uint64_t *x) {
+    a32_ctx *cur = t_cur;
+    if (!cur) die("a32: the host called the game's %s from a thread that runs no guest code", g_thunk_name[i]);
+    a32_ctx *c = malloc(sizeof *c);
+    if (!c) die("a32: out of memory");
+    *c = *cur;
+    c->r[13] = (cur->r[13] - 0x100) & ~7u;
+    uint32_t a[8];
+    for (int k = 0; k < 8; k++) a[k] = (uint32_t)x[k];
+    a32_ctx *prev = t_cur; t_cur = c;
+    int stop;
+    uint32_t r = a32_call(&g_rt, c, g_thunk_fn[i], 8, a, &stop);
+    t_cur = prev;
+    if (stop != A32_STOP_RETURN) {
+        a32_module *m = a32_module_of(&g_rt, c->next_pc);
+        die("a32: the game's %s, called by the host, stopped %s at %s+%#x", g_thunk_name[i], a32_stop_name(stop), m ? m->name : "?",
+            m ? c->next_pc - m->base : c->next_pc);
+    }
+    free(c);
+    return r;
+}
+
+int a32_host_bridge(a32_ctx *c, uint32_t i) {
+    if (i >= (uint32_t)g_slots) return 0;
+    slot_t *s = &g_slot[i];
+    if (s->why) { LOG("a32: host call %s [%s] refused: %s", s->name32, s->name64, s->why); return 0; }
+    if (!atomic_exchange(&s->called, 1)) LOG("a32: host call %s [%s] (%s → %c)", s->name32, s->name64, s->plan.guest, s->plan.ret);
+    a32_ctx *prev = t_cur; t_cur = c;
+    const char *why = a32_bridge_call(&s->plan, c);
+    t_cur = prev;
+    if (why) { LOG("a32: host call %s [%s] stopped: %s", s->name32, s->name64, why); return 0; }
+    return 1;
 }
 
 int a32_pack_is(const char *dir) {
@@ -104,12 +239,18 @@ void a32_app_preload(const char *dir, const char **names, int n) {
     g_rt.bridge_lo = a32_mem_reserve(0x10000, 0x10000);
     if (!g_rt.bridge_lo) die("a32: no room below 4 GB for the bridge page");
     g_rt.bridge_hi = g_rt.bridge_lo + 0xFFF0; g_rt.stop_pc = g_rt.bridge_lo + 0xFFF0;
-    a32_gap gap[4]; int ng = a32_mem_gaps(gap, 4);
-    LOG("a32: a 32-bit game; largest free range below 4 GB %#x-%#x (%u MB)", ng ? gap[0].lo : 0, ng ? gap[0].hi : 0, ng ? (gap[0].hi - gap[0].lo) >> 20 : 0);
+    uint32_t proxies = a32_mem_reserve(0x1000000, 0x10000);   /* stand-ins for host objects above 4 GB (a32_bridge.h), never accessible */
+    if (!proxies || a32_proxy_init(proxies, 0x1000000)) die("a32: no room below 4 GB for the host objects' stand-ins");
+    static a32_gap gap[256]; int ng = a32_mem_gaps(gap, 256);
+    LOG("a32: a 32-bit game; free ranges below 4 GB of 16 MB or more:");
+    for (int i = 0; i < ng; i++) if (gap[i].hi - gap[i].lo >= 0x1000000) LOG("a32:   %#x-%#x (%u MB)", gap[i].lo, gap[i].hi, (gap[i].hi - gap[i].lo) >> 20);
     int unresolved = a32_load(&g_rt, dir, names, n, bind, NULL);
     if (unresolved < 0) die("a32: the modules could not be loaded (above)");
     LOG("a32: %d modules loaded, %d host-replaced or missing names on the bridge page, %d unresolved", g_rt.n_mods, g_slots, unresolved);
-    static const uint32_t heaps[] = {0x50000000u, 0x38000000u, 0x28000000u, 0x18000000u};
+    dm_fault_hook_register(fault_where);
+    guest_sym_fallback = sym_fallback;
+    /* the largest that fits first: a game sizes its heaps by what GetInfo says it has (Pikmin 3 Deluxe asks 0x60900000 + 0x3400000) */
+    static const uint32_t heaps[] = {0x80000000u, 0x70000000u, 0x68000000u, 0x50000000u, 0x38000000u, 0x28000000u, 0x18000000u};
     for (size_t i = 0; i < sizeof heaps / sizeof *heaps; i++)
         if (!a32_os_init(&g_os, &g_rt, heaps[i], 0x8000000u, 0x4000000u)) return;
     die("a32: no room below 4 GB for the heap");
@@ -125,9 +266,11 @@ void a32_app_guest_main(int argc, char **argv) {
     a32_module *m = a32_module_of(&g_rt, g_main.r[14]);
     if (stop == A32_STOP_BRIDGE) {
         int i = (int)((g_main.next_pc - g_rt.bridge_lo) / 4);
-        LOG("a32: first host call %s [%s] during %s, from %s+%#x", g_slot32[i], g_slot64[i], step, m ? m->name : "?", m ? g_main.r[14] - m->base : g_main.r[14]);
-        die("a32: the 32-bit SDK bridges are not written yet: a 32-bit game stops at its first host call");
+        LOG("a32: the host call %s [%s] could not be made (above), during %s, from %s+%#x", g_slot[i].name32, g_slot[i].name64, step, m ? m->name : "?",
+            m ? g_main.r[14] - m->base : g_main.r[14]);
+        die("a32: a 32-bit game called a host function the bridge cannot call yet");
     }
+    if (stop == A32_STOP_RETURN) { LOG("a32: nnMain returned"); return; }
     a32_module *pm = a32_module_of(&g_rt, g_main.next_pc);
     LOG("a32: stopped %s during %s at %#x (%s+%#x), lr %#x, exit arg %#x", a32_stop_name(stop), step, g_main.next_pc, pm ? pm->name : "?",
         pm ? g_main.next_pc - pm->base : 0, g_main.r[14], g_main.exit_arg);

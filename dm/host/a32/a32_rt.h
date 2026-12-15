@@ -44,6 +44,10 @@ uint32_t a32_call(a32_rt *rt, a32_ctx *c, uint32_t fn, int argc, const uint32_t 
 /* the module holding guest address a, or NULL */
 a32_module *a32_module_of(a32_rt *rt, uint32_t a);
 
+/* the guest address whose translation holds host address host_pc (the start of the nearest translation at or before it), and its module in *m
+   (if m); 0 when host_pc is in no module's code */
+uint32_t a32_guest_pc_of(a32_rt *rt, const void *host_pc, a32_module **m);
+
 /* a32_entry.S */
 void a32_enter(a32_ctx *c, const void *host_pc);
 void a32_exit_stub(void);

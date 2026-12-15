@@ -9,6 +9,7 @@ static int fails;
 
 int a32_host_svc(a32_ctx *c, uint32_t num) { (void)c; (void)num; return 0; }
 int a32_host_undef(a32_ctx *c, uint32_t word) { (void)c; (void)word; return 0; }
+int a32_host_bridge(a32_ctx *c, uint32_t slot) { (void)c; (void)slot; return 0; }   // no host functions here: a bridge call stops the run
 void a32_host_log(const char *fmt, ...) { va_list a; va_start(a, fmt); vprintf(fmt, a); va_end(a); printf("\n"); }
 
 static uint32_t bridge_lo;

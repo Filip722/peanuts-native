@@ -1,0 +1,358 @@
+/* See a32_bridge.h. */
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include "a32_bridge.h"
+
+/* ---- stand-ins for host pointers above 4 GB ---- */
+static pthread_mutex_t g_plock = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t g_plo, g_pn, g_pused;   /* the range, its slots (16 bytes each), those given */
+static uint64_t *g_phost;               /* slot → host pointer */
+static uint32_t *g_phash, g_pmask;      /* host pointer → slot + 1, open addressing */
+
+int a32_proxy_init(uint32_t lo, uint32_t size) {
+    uint32_t n = size / 16, hn = 1;
+    while (hn < 2 * n) hn <<= 1;
+    uint64_t *host = calloc(n, sizeof *host); uint32_t *hash = calloc(hn, sizeof *hash);
+    if (!lo || !n || !host || !hash) { free(host); free(hash); return -1; }
+    pthread_mutex_lock(&g_plock);
+    free(g_phost); free(g_phash);
+    g_plo = lo; g_pn = n; g_pused = 1;   /* slot 0 unused: no token is the range's first byte */
+    g_phost = host; g_phash = hash; g_pmask = hn - 1;
+    pthread_mutex_unlock(&g_plock);
+    return 0;
+}
+
+/* a host pointer as the guest sees it: itself below 4 GB, else its token; 0 = no room for it */
+static int to_guest(uint64_t v, uint32_t *out) {
+    if (!(v >> 32)) { *out = (uint32_t)v; return 1; }
+    int ok = 0;
+    pthread_mutex_lock(&g_plock);
+    if (g_pn) {
+        uint32_t j = (uint32_t)((v >> 4) * 0x9E3779B97F4A7C15ull >> 40) & g_pmask;
+        while (g_phash[j] && g_phost[g_phash[j] - 1] != v) j = (j + 1) & g_pmask;
+        if (g_phash[j]) { *out = g_plo + 16 * (g_phash[j] - 1); ok = 1; }
+        else if (g_pused < g_pn) { g_phost[g_pused] = v; g_phash[j] = g_pused + 1; *out = g_plo + 16 * g_pused++; ok = 1; }
+    }
+    pthread_mutex_unlock(&g_plock);
+    return ok;
+}
+
+/* a guest pointer as the host takes it: a token's host pointer, anything else itself */
+static uint64_t to_host(uint32_t w) {
+    if (w - g_plo >= 16 * g_pn) return w;
+    pthread_mutex_lock(&g_plock);
+    uint32_t k = (w - g_plo) / 16;
+    uint64_t v = k < g_pused && k && !((w - g_plo) & 15) ? g_phost[k] : w;
+    pthread_mutex_unlock(&g_plock);
+    return v;
+}
+
+/* ---- the guest's parameters from its mangled name (Itanium C++ ABI, as far as SDK function names need) ----
+   Internal kinds: those of a32_guest_params, and u / U for an unsigned / signed integer smaller than 32 bits (its pointer is no n), v for void, F for a
+   function type. Each substitutable component (a name's prefixes, a class, a qualified, pointer, reference or function type) gets an entry, so S<n>_
+   reads as what it stands for. */
+typedef struct { const char *s; char subs[256]; int nsubs, bad; } prs;
+
+static void sub(prs *p, char k) { if (p->nsubs < 256) p->subs[p->nsubs++] = k; else p->bad = 1; }
+static int digit(char c) { return c >= '0' && c <= '9'; }
+
+static int srcname(prs *p) {
+    if (!digit(*p->s)) { p->bad = 1; return 0; }
+    int n = 0;
+    while (digit(*p->s)) n = 10 * n + (*p->s++ - '0');
+    for (int i = 0; i < n; i++) if (!p->s[i]) { p->bad = 1; return 0; }
+    p->s += n;
+    return 1;
+}
+
+static char builtin(char c) {
+    switch (c) {
+    case 'v': return 'v';
+    case 'b': case 'c': case 'h': case 't': return 'u';   /* char is unsigned on ARM */
+    case 'a': case 's': return 'U';
+    case 'i': case 'l': return 'W';                        /* long is 32 bits in a 32-bit guest */
+    case 'j': case 'm': case 'w': return 'w';              /* wchar_t is an unsigned int on ARM */
+    case 'x': case 'y': return 'x';
+    case 'f': return 'f';
+    case 'd': case 'e': return 'd';                        /* long double is a double on ARM */
+    case 'z': return '.';
+    case 'n': case 'o': case 'g': return '?';
+    default: return 0;
+    }
+}
+
+static char type(prs *p);
+
+static int seq(prs *p) {   /* S_ = 0, S<base 36>_ = that + 1 */
+    if (*p->s == '_') { p->s++; return 0; }
+    int n = 0;
+    while (*p->s && *p->s != '_') {
+        char c = *p->s++;
+        if (digit(c)) n = 36 * n + (c - '0'); else if (c >= 'A' && c <= 'Z') n = 36 * n + (c - 'A' + 10); else { p->bad = 1; return 0; }
+    }
+    if (*p->s != '_') { p->bad = 1; return 0; }
+    p->s++;
+    return n + 1;
+}
+
+static char subref(prs *p) {   /* at the S of S<seq>_ */
+    p->s++;
+    int i = seq(p);
+    if (p->bad || i >= p->nsubs) { p->bad = 1; return '?'; }
+    return p->subs[i];
+}
+
+static void targs(prs *p) {   /* at I: template arguments to the E */
+    p->s++;
+    while (!p->bad && *p->s != 'E') {
+        if (!*p->s) { p->bad = 1; return; }
+        if (*p->s == 'L') {   /* a literal: its type, its value */
+            p->s++;
+            if (*p->s == '_') { p->bad = 1; return; }
+            type(p);
+            while (*p->s && *p->s != 'E') p->s++;
+            if (*p->s != 'E') { p->bad = 1; return; }
+            p->s++;
+        } else if (*p->s == 'J') { targs(p); }   /* a pack: as I…E */
+        else if (*p->s == 'X') { p->bad = 1; return; }
+        else type(p);
+    }
+    if (!p->bad) p->s++;
+}
+
+/* a nested name N…E; fn: the function's own name, whose last component is no substitution. *templ: it ends in template arguments */
+static char nested(prs *p, int fn, int *templ) {
+    p->s++;
+    while (*p->s == 'r' || *p->s == 'V' || *p->s == 'K') p->s++;
+    if (*p->s == 'R' || *p->s == 'O') p->s++;
+    int any = 0;
+    while (!p->bad && *p->s != 'E') {
+        char c = *p->s;
+        int name = 0;
+        if (!c) { p->bad = 1; break; }
+        if (digit(c)) { srcname(p); name = 1; }
+        else if (c == 'S') {
+            if (p->s[1] == 't') { p->s += 2; continue; }
+            if (strchr("absiod", p->s[1]) && p->s[1]) { p->s += 2; any = 1; continue; }
+            subref(p); any = 1; continue;                               /* a prefix seen before: no new entry */
+        } else if (c == 'I') {
+            targs(p);
+            if (templ) *templ = *p->s == 'E';
+            if (!(fn && *p->s == 'E')) sub(p, 'c');
+            any = 1; continue;
+        } else if (c == 'C' && digit(p->s[1])) { p->s += 2; any = 1; continue; }
+        else if (c == 'D' && (p->s[1] == '0' || p->s[1] == '1' || p->s[1] == '2')) { p->s += 2; any = 1; continue; }
+        else if (c == 'B') { p->s++; srcname(p); continue; }               /* an ABI tag */
+        else if (c == 'L') { p->s++; continue; }
+        else if (c >= 'a' && c <= 'z' && p->s[1] >= 'a' && p->s[1] <= 'z') {   /* an operator */
+            int cv = c == 'c' && p->s[1] == 'v', li = c == 'l' && p->s[1] == 'i';
+            p->s += 2;
+            if (cv) type(p); else if (li) srcname(p);
+            name = 1;
+        } else { p->bad = 1; break; }
+        if (name) {
+            if (templ) *templ = 0;
+            if (!(fn && *p->s == 'E') || *p->s == 'I') sub(p, 'c');
+        }
+        any = 1;
+    }
+    if (!any) p->bad = 1;
+    if (!p->bad) p->s++;
+    return 'c';
+}
+
+static char type(prs *p) {
+    char c = *p->s, k;
+    if (p->bad || !c) { p->bad = 1; return '?'; }
+    if ((k = builtin(c))) { p->s++; return k; }
+    switch (c) {
+    case 'u': p->s++; srcname(p); sub(p, '?'); return '?';
+    case 'D':
+        if (p->s[1] == 'n') { p->s += 2; return 'w'; }
+        if (p->s[1] == 's' || p->s[1] == 'u') { p->s += 2; return 'u'; }
+        if (p->s[1] == 'i') { p->s += 2; return 'w'; }
+        p->bad = 1; return '?';
+    case 'r': case 'V': case 'K':
+        p->s++; k = type(p); sub(p, k); return k;
+    case 'P': case 'R': case 'O':
+        p->s++; k = type(p);
+        k = k == 'w' || k == 'W' ? 'n' : k == 'p' || k == 'n' || k == 'o' ? 'o' : 'p';
+        sub(p, k); return k;
+    case 'F':
+        p->s++;
+        if (*p->s == 'Y') p->s++;
+        while (!p->bad && *p->s != 'E') {
+            if ((*p->s == 'R' || *p->s == 'O') && p->s[1] == 'E') { p->s++; continue; }
+            type(p);
+        }
+        if (!p->bad) p->s++;
+        sub(p, 'F'); return 'F';
+    case 'A':
+        p->s++;
+        while (digit(*p->s)) p->s++;
+        if (*p->s != '_') { p->bad = 1; return '?'; }
+        p->s++; type(p); sub(p, 'p'); return 'p';
+    case 'M': p->s++; type(p); type(p); sub(p, '?'); return '?';
+    case 'T': p->s++; seq(p); sub(p, '?'); return '?';
+    case 'S':
+        if (p->s[1] == 't') {
+            p->s += 2; srcname(p); sub(p, 'c');
+            if (*p->s == 'I') { targs(p); sub(p, 'c'); }
+            return 'c';
+        }
+        if (p->s[1] && strchr("absiod", p->s[1])) {
+            p->s += 2;
+            if (*p->s == 'I') { targs(p); sub(p, 'c'); }
+            return 'c';
+        }
+        k = subref(p);
+        if (*p->s == 'I') { targs(p); sub(p, 'c'); return 'c'; }
+        return k;
+    case 'N': return nested(p, 0, NULL);
+    default:
+        if (digit(c)) {
+            srcname(p); sub(p, 'c');
+            if (*p->s == 'I') { targs(p); sub(p, 'c'); }
+            return 'c';
+        }
+        p->bad = 1; return '?';
+    }
+}
+
+int a32_guest_params(const char *name, char *out, int max) {
+    if (strncmp(name, "_Z", 2)) return -2;
+    prs p; memset(&p, 0, sizeof p); p.s = name + 2;
+    int templ = 0;
+    char c = *p.s;
+    if (c == 'N') nested(&p, 1, &templ);
+    else if (digit(c)) { srcname(&p); if (*p.s == 'I') { sub(&p, 'c'); targs(&p); templ = 1; } }
+    else if (c == 'S' && p.s[1] == 't') { p.s += 2; srcname(&p); if (*p.s == 'I') { sub(&p, 'c'); targs(&p); templ = 1; } }
+    else if (c >= 'a' && c <= 'z' && p.s[1] >= 'a' && p.s[1] <= 'z') { int cv = c == 'c' && p.s[1] == 'v'; p.s += 2; if (cv) type(&p); }
+    else return -1;
+    if (templ && !p.bad) type(&p);   /* a template function's name encodes its return type first */
+    int n = 0;
+    if (*p.s == 'v' && (!p.s[1] || p.s[1] == '.')) p.s++;
+    while (!p.bad && *p.s && *p.s != '.') {
+        char k = type(&p);
+        if (k == 'u') k = 'w'; else if (k == 'U') k = 'W'; else if (k == 'F' || k == 'v') k = '?';
+        if (n + 1 >= max) return -1;
+        out[n++] = k;
+    }
+    if (p.bad) return -1;
+    out[n] = 0;
+    return n;
+}
+
+/* ---- thunks ---- */
+extern const char a32_thunks[];
+void *a32_thunk(int i) { return i >= 0 && i < A32_THUNKS ? (void *)(a32_thunks + 8 * i) : NULL; }
+
+/* ---- the plan ---- */
+static char from_host(char h) {
+    switch (h) {
+    case 'w': return 'w'; case 'x': return 'x'; case 'z': return 'w'; case 'p': case 'Q': return 'p'; case 'q': return 'n'; case 'r': return 'o';
+    case 'f': return 'f'; case 'd': return 'd'; default: return '?';
+    }
+}
+
+static int fits(char g, char h) {   /* a guest kind the host's parameter can take */
+    switch (g) {
+    case 'w': case 'W': return strchr("wxzp", h) != NULL;
+    case 'x': return strchr("wxz", h) != NULL;
+    case 'p': case 'n': case 'o': return strchr("pqQrwxz", h) != NULL;
+    case 'c': return strchr("wxz", h) != NULL;
+    case 'f': return h == 'f';
+    case 'd': return h == 'd';
+    default: return 0;
+    }
+}
+
+const char *a32_bridge_plan(a32_bridge *b, const char *name32, const char *ret, const char *params, void *fn) {
+    memset(b, 0, sizeof *b);
+    b->fn = fn; b->ret = ret[0];
+    int hn = (int)strlen(params);
+    if (hn > A32_BRIDGE_MAX) return "more parameters than the bridge takes";
+    if (strchr(params, '?') || strchr(params, '.')) return "a parameter the bridge cannot place (a struct by value, an unknown type, or ...)";
+    if (!strchr("vwxzpfdqQr", b->ret) || !b->ret) return "a return value the bridge cannot place (a struct by value or an unknown type)";
+    memcpy(b->host, params, (size_t)hn); b->n = hn;
+    char g[A32_BRIDGE_MAX + 2];
+    int gn = a32_guest_params(name32, g, (int)sizeof g);
+    if (gn == -1) return "the 32-bit name is not one the bridge reads";
+    if (gn == -2) { for (int i = 0; i < hn; i++) g[i] = from_host(params[i]); gn = hn; }
+    else if (gn == hn - 1 && params[0] == 'p') { memmove(g + 1, g, (size_t)gn + 1); g[0] = 'p'; gn++; }   /* a member function: this first */
+    else if (gn != hn) return "the 32-bit name has another number of parameters than the host function";
+    for (int i = 0; i < hn; i++) if (!fits(g[i], params[i])) return "a parameter of the 32-bit name the host function takes as another kind";
+    memcpy(b->guest, g, (size_t)hn); b->guest[hn] = 0;
+    return NULL;
+}
+
+/* ---- the call ---- */
+typedef struct { a32_ctx *c; uint32_t ncrn, nsaa, sfree; int vstack; } gargs;
+
+static uint32_t gword(gargs *a) {
+    if (a->ncrn < 4) return a->c->r[a->ncrn++];
+    uint32_t w = *(volatile uint32_t *)(uintptr_t)a->nsaa; a->nsaa += 4; return w;
+}
+static uint64_t gdword(gargs *a) {
+    if (a->ncrn & 1) a->ncrn++;
+    if (a->ncrn <= 2) { uint64_t v = a->c->r[a->ncrn] | (uint64_t)a->c->r[a->ncrn + 1] << 32; a->ncrn += 2; return v; }
+    a->ncrn = 4; a->nsaa = (a->nsaa + 7) & ~7u;
+    uint64_t v = *(volatile uint32_t *)(uintptr_t)a->nsaa | (uint64_t)*(volatile uint32_t *)(uintptr_t)(a->nsaa + 4) << 32;
+    a->nsaa += 8; return v;
+}
+static uint32_t gsingle(gargs *a) {   /* the lowest free s register (back-filling), else the stack */
+    if (!a->vstack) for (int i = 0; i < 16; i++) if (a->sfree >> i & 1) { a->sfree &= ~(1u << i); return (uint32_t)(a->c->d[i / 2] >> (32 * (i & 1))); }
+    a->vstack = 1;
+    uint32_t w = *(volatile uint32_t *)(uintptr_t)a->nsaa; a->nsaa += 4; return w;
+}
+static uint64_t gdouble(gargs *a) {
+    if (!a->vstack) for (int i = 0; i < 16; i += 2) if ((a->sfree >> i & 3) == 3) { a->sfree &= ~(3u << i); return a->c->d[i / 2]; }
+    a->vstack = 1; a->nsaa = (a->nsaa + 7) & ~7u;
+    uint64_t v = *(volatile uint32_t *)(uintptr_t)a->nsaa | (uint64_t)*(volatile uint32_t *)(uintptr_t)(a->nsaa + 4) << 32;
+    a->nsaa += 8; return v;
+}
+
+const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c) {
+    uint64_t x[8] = {0}, v[8] = {0}, stk[A32_BRIDGE_MAX + 1], out[2];
+    uint64_t shadow[A32_BRIDGE_MAX]; uint32_t shadow_at[A32_BRIDGE_MAX]; char shadow_ptr[A32_BRIDGE_MAX];
+    int nx = 0, nv = 0, ns = 0, nsh = 0;
+    gargs a = {c, 0, c->r[13], 0xFFFF, 0};
+    for (int i = 0; i < b->n; i++) {
+        char g = b->guest[i], h = b->host[i];
+        uint64_t val;
+        if (g == 'f') val = gsingle(&a);
+        else if (g == 'd') val = gdouble(&a);
+        else if (g == 'x' || (g == 'c' && h == 'x')) val = gdword(&a);
+        else {
+            uint32_t w = gword(&a);
+            val = g == 'W' && (h == 'x' || h == 'z') ? (uint64_t)(int64_t)(int32_t)w : h == 'p' ? to_host(w) : w;
+            if (w && (h == 'r' || (g == 'n' && (h == 'q' || h == 'Q')))) {   /* the host writes 8 bytes where the guest has 4 */
+                shadow_at[nsh] = w; shadow_ptr[nsh] = h == 'r';
+                shadow[nsh] = *(volatile uint32_t *)(uintptr_t)w;
+                if (h == 'r') shadow[nsh] = to_host((uint32_t)shadow[nsh]);   /* a pointer the host may read first */
+                val = (uint64_t)(uintptr_t)&shadow[nsh++];
+            }
+        }
+        if (h == 'f' || h == 'd') { if (nv < 8) v[nv++] = val; else stk[ns++] = val; }
+        else { if (nx < 8) x[nx++] = val; else stk[ns++] = val; }
+    }
+    a32_hostcall(b->fn, x, v, stk, (uint64_t)ns, out);
+    for (int i = 0; i < nsh; i++) {
+        uint32_t w = (uint32_t)shadow[i];
+        if (shadow_ptr[i] && !to_guest(shadow[i], &w)) return "the host wrote a pointer above 4 GB where the guest keeps one (no stand-in for it)";
+        *(volatile uint32_t *)(uintptr_t)shadow_at[i] = w;
+    }
+    switch (b->ret) {
+    case 'v': break;
+    case 'w': case 'z': c->r[0] = (uint32_t)out[0]; break;
+    case 'x': c->r[0] = (uint32_t)out[0]; c->r[1] = (uint32_t)(out[0] >> 32); break;
+    case 'p': case 'q': case 'Q': case 'r':
+        if (!to_guest(out[0], &c->r[0])) return "the host returned a pointer above 4 GB (no stand-in for it)";
+        break;
+    case 'f': c->d[0] = (c->d[0] & ~0xFFFFFFFFull) | (uint32_t)out[1]; break;
+    case 'd': c->d[0] = out[1]; break;
+    }
+    c->next_pc = c->r[14];
+    return NULL;
+}

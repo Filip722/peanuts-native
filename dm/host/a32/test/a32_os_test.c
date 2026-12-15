@@ -9,6 +9,7 @@ static int fails;
 
 int a32_host_svc(a32_ctx *c, uint32_t num) { (void)c; (void)num; return 0; }
 int a32_host_undef(a32_ctx *c, uint32_t word) { (void)c; (void)word; return 0; }
+int a32_host_bridge(a32_ctx *c, uint32_t slot) { (void)c; (void)slot; return 0; }   // no host functions here: a bridge call stops the run
 void a32_host_log(const char *fmt, ...) { va_list a; va_start(a, fmt); vprintf(fmt, a); va_end(a); printf("\n"); }
 
 static uint64_t seen[8]; static uint32_t seen_num;
@@ -26,6 +27,14 @@ int main(void) {
     // GetInfo of a region id comes from the OS layer; a 64-bit value lands in r1:r2
     memset(&c, 0, sizeof c); c.r[1] = 4; c.r[2] = 0xFFFF8001; c.r[0] = 0; c.r[3] = 0;   // HeapRegionAddress
     CHECK(a32_os_svc(&os, &c, 0x29) == 1 && c.r[0] == 0 && c.r[1] == os.heap_lo && c.r[2] == 0, "GetInfo heap: r0 %#x r1 %#x r2 %#x", c.r[0], c.r[1], c.r[2]);
+    // the memory a game may take (TotalNonSystemMemorySize 0x15 less UsedNonSystemMemorySize 0x16; the SDK sizes its heap by it) is the heap's
+    // room: the 64-bit host's own answer would be a 64-bit game's
+    uint32_t tot, used;
+    memset(&c, 0, sizeof c); c.r[1] = 0x15; c.r[2] = 0xFFFF8001;
+    CHECK(a32_os_svc(&os, &c, 0x29) == 1 && c.r[0] == 0 && c.r[2] == 0, "GetInfo 0x15 r0 %#x r2 %#x", c.r[0], c.r[2]); tot = c.r[1];
+    memset(&c, 0, sizeof c); c.r[1] = 0x16; c.r[2] = 0xFFFF8001;
+    CHECK(a32_os_svc(&os, &c, 0x29) == 1 && c.r[0] == 0 && c.r[2] == 0, "GetInfo 0x16 r0 %#x r2 %#x", c.r[0], c.r[2]); used = c.r[1];
+    CHECK(tot - used == os.heap_max - os.heap_size, "non-system memory free %#x, want the heap's room %#x", tot - used, os.heap_max - os.heap_size);
     memset(&c, 0, sizeof c); c.r[1] = 0x11; c.r[2] = 0xFFFF8001; c.r[0] = 0x89ABCDEF; c.r[3] = 0x01234567;
     CHECK(a32_os_svc(&os, &c, 0x29) == 1, "GetInfo delegated");
     CHECK(seen_num == 0x29 && seen[1] == 0x11 && seen[2] == 0xFFFF8001 && seen[3] == 0x0123456789ABCDEFull, "GetInfo inputs %#llx %#llx %#llx",
