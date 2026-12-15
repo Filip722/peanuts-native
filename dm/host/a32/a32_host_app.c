@@ -432,6 +432,12 @@ void a32_app_preload(const char *dir, const char **names, int n) {
     int unresolved = a32_load(&g_rt, dir, names, n, bind, NULL);
     if (unresolved < 0) die("a32: the modules could not be loaded (above)");
     LOG("a32: %d modules loaded, %d host-replaced or missing names on the bridge page, %d unresolved", g_rt.n_mods, g_slots, unresolved);
+    const char *rows = getenv("DM_OPTION_PATCHES");   /* the options switched on in Game settings (game.tsv option_patch) */
+    for (int i = 0; rows && *rows && i < g_rt.n_mods; i++) if (!strcmp(g_rt.mods[i].name, "main")) {
+        int k = a32_option_patch(&g_rt.mods[i], rows);
+        if (k < 0) die("a32: option code patches failed their check (%d); none applied", k);
+        LOG("a32: option code patches: %d for main build %s", k, g_rt.mods[i].build_id);
+    }
     dm_fault_hook_register(fault_where);
     for (int i = 0; i < g_rt.n_mods; i++)   /* the SDK version (NVN's API version follows it) from the 32-bit sdk module */
         if (!strcmp(g_rt.mods[i].name, "sdk")) dm_sdk_image((const void *)(uintptr_t)g_rt.mods[i].base, g_rt.mods[i].size);

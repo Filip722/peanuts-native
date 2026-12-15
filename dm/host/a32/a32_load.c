@@ -5,8 +5,9 @@
 #include <string.h>
 #include <sys/mman.h>
 #include "a32_load.h"
+#include "../fpslocker_plan.h"   /* the rows' parser */
 
-enum { IMAGE_HEADER = 72, FORMAT = 2, MODULE_ALIGN = 0x10000 };
+enum { IMAGE_HEADER = 72, IMAGE_BUILD_ID = 40, FORMAT = 2, MODULE_ALIGN = 0x10000 };
 enum { DT_NULL = 0, DT_PLTRELSZ = 2, DT_HASH = 4, DT_STRTAB = 5, DT_SYMTAB = 6, DT_INIT = 12, DT_REL = 17, DT_RELSZ = 18,
        DT_JMPREL = 23, DT_INIT_ARRAY = 25, DT_INIT_ARRAYSZ = 27, DT_MAX = 32 };
 enum { R_ARM_ABS32 = 2, R_ARM_GLOB_DAT = 21, R_ARM_JUMP_SLOT = 22, R_ARM_RELATIVE = 23 };
@@ -145,6 +146,7 @@ int a32_load(a32_rt *rt, const char *dir, const char *const *names, int n, a32_b
         a32_module *m = &rt->mods[i];
         m->name = strdup(names[i]); m->base = base + p[i].at; m->size = p[i].size + p[i].bss;
         memcpy((void *)(uintptr_t)m->base, p[i].img + IMAGE_HEADER, p[i].size);
+        for (int k = 0; k < 16; k++) snprintf(m->build_id + 2 * k, 3, "%02x", p[i].img[IMAGE_BUILD_ID + k]);
         if (parse_dynamic(m, dyn[i], have[i])) { a32_host_log("a32: %s: no MOD0 / dynamic section", m->name); free(dyn); free(have); goto out; }
         a32_host_log("a32: %s: base %#x size %#x", m->name, m->base, m->size);
     }
@@ -169,4 +171,21 @@ out:
     for (int i = 0; i < n; i++) { free(p[i].img); free(p[i].code); free(p[i].table); }
     free(p);
     return ret;
+}
+
+int a32_option_patch(a32_module *m, const char *spec) {
+    enum { BX_LR = 0xE12FFF1Eu };
+    struct fpw_plan *p = malloc(sizeof *p);
+    if (!p) return -5;
+    int n = fpw_plan_parse(spec, m->build_id, p), bad = n < 0 ? n : p->clock || p->aux ? -4 : 0;
+    const uint32_t *text = (const uint32_t *)(uintptr_t)(m->base + m->code_lo);
+    for (unsigned i = 0; i < p->n && n > 0 && !bad; i++) {
+        const struct fpw_insn *r = &p->row[i]; uint64_t k = (r->off - m->code_lo) / 4;
+        if (r->where != 'm' || r->op != 'w' || r->word != BX_LR) bad = -4;
+        else if (r->off < m->code_lo || k >= m->table_n || !m->table[k]) bad = -1;
+        else if (text[k] != r->expected) bad = -2;
+    }
+    for (unsigned i = 0; i < p->n && n > 0 && !bad; i++) if (a32_module_ret(m, (uint32_t)p->row[i].off)) bad = -5;
+    free(p);
+    return bad ? bad : n;
 }

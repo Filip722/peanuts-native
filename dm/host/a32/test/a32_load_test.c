@@ -53,6 +53,22 @@ int main(int argc, char **argv) {
     stop = a32_run(&rt, &c, c.r[14]);
     CHECK(stop == A32_STOP_RETURN && c.r[0] == 2312, "b_main: stop %s r0 %u, want RETURN 2312", a32_stop_name(stop), c.r[0]);
 
+    // option patches: a_get's first word (mov r0, #7) replaced by bx lr, so it returns what r0 held (b_main calls it with r0 = 0, its argument)
+    a32_module *a = &rt.mods[0]; char spec[256]; uint32_t off = a_get - a->base;
+    CHECK(strlen(a->build_id) == 32, "build ID of a: \"%s\"", a->build_id);
+#define SPEC(id, old, new) (snprintf(spec, sizeof spec, "%s,m%#x,%s,%s", id, off, old, new), spec)
+    CHECK(a32_option_patch(a, NULL) == 0 && a32_option_patch(a, "") == 0, "no rows");
+    char other[33]; snprintf(other, sizeof other, "%032d", 1);
+    CHECK(a32_option_patch(a, SPEC(other, "0700a0e3", "1eff2fe1")) == 0, "another build's row");
+    CHECK(a32_option_patch(a, SPEC(a->build_id, "0800a0e3", "1eff2fe1")) < 0, "another expected word");
+    CHECK(a32_option_patch(a, SPEC(a->build_id, "0700a0e3", "0800a0e3")) < 0, "a word other than bx lr");
+    CHECK(a32_option_patch(a, "nonsense") < 0, "a malformed row");
+    c.r[0] = 5; a32_call(&rt, &c, a_get, 0, NULL, &stop);
+    CHECK(stop == A32_STOP_RETURN && c.r[0] == 7, "a_get before the patch: %u, want 7", c.r[0]);
+    CHECK(a32_option_patch(a, SPEC(a->build_id, "0700a0e3", "1eff2fe1")) == 1, "the row");
+    uint32_t arg = 5; a32_call(&rt, &c, a_get, 1, &arg, &stop);
+    CHECK(stop == A32_STOP_RETURN && c.r[0] == 5, "a_get patched: stop %s r0 %u, want RETURN 5", a32_stop_name(stop), c.r[0]);
+
     printf(fails ? "FAIL (%d)\n" : "PASS\n", fails);
     return fails != 0;
 }

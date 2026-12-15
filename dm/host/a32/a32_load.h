@@ -14,3 +14,7 @@ typedef uint32_t (*a32_bind_fn)(void *user, const char *name, int flags);
 int a32_load(a32_rt *rt, const char *dir, const char *const *names, int n, a32_bind_fn bind, void *user);
 /* a symbol defined by a loaded module (the first in load order), 0 if none */
 uint32_t a32_sym(a32_rt *rt, const char *name);
+/* a profile's option_patch rows (DM_OPTION_PATCHES) for a module: "<build ID>,m<offset>,<expected word>,<word>;...", words as bytes in hex. The code is already
+   translated, so the one replacement it takes is bx lr (1eff2fe1) at a function's first word: the function returns at once. Returns the rows applied (0: none
+   for this build), or a negative number with nothing changed: a malformed row, another expected word, another replacement, no translation there */
+int a32_option_patch(a32_module *m, const char *spec);

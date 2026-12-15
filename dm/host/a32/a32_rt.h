@@ -7,6 +7,7 @@
 
 typedef struct a32_module {
     const char *name;
+    char build_id[33];          /* the first 16 bytes, in hex */
     uint32_t base, size;        /* guest image: load address (guest == host address, below 4 GB) and size */
     uint32_t code_lo;           /* module offset of the first table entry */
     uint8_t *code;              /* the translated code, executable */
@@ -35,6 +36,9 @@ typedef struct a32_code_file {
 int a32_code_parse(const uint8_t *code_file, size_t code_len, const uint8_t *table_file, size_t table_len, a32_code_file *out);
 /* copies the code into executable memory, rebased for a module loaded at base, with the exit and jump stubs in its veneers */
 int a32_module_map(a32_module *m, const a32_code_file *f, uint32_t base, const char *name);
+
+/* from now on the guest function at module offset off returns at once (its first word is bx lr). 0, or -1: no translation starts there */
+int a32_module_ret(a32_module *m, uint32_t off);
 
 /* runs guest code from pc until stop_pc, a bridge address or an exit the host does not serve; returns an a32_stop.
    c->next_pc is the guest address it stopped at. */

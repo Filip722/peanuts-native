@@ -5,7 +5,8 @@
 #include <sys/mman.h>
 #include "a32_rt.h"
 
-enum { CODE_HEADER = 32, TABLE_HEADER = 16, FORMAT = 2, VENEER = 32 };
+enum { CODE_HEADER = 32, TABLE_HEADER = 16, FORMAT = 2, VENEER = 32, RET = 8 };
+#define MAP_LEN(size) (((size_t)(size) + RET + 0xFFFF) & ~(size_t)0xFFFF)   /* behind the code: what a32_module_ret branches to */
 
 a32_page a32_index[65536];
 
@@ -23,7 +24,7 @@ int a32_code_parse(const uint8_t *cf, size_t cl, const uint8_t *tf, size_t tl, a
 }
 
 int a32_module_map(a32_module *m, const a32_code_file *f, uint32_t base, const char *name) {
-    size_t len = (f->code_size + 0xFFFF) & ~(size_t)0xFFFF;
+    size_t len = MAP_LEN(f->code_size);
     uint8_t *code = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (code == MAP_FAILED) return -1;
     memcpy(code, f->code, f->code_size);
@@ -40,7 +41,9 @@ int a32_module_map(a32_module *m, const a32_code_file *f, uint32_t base, const c
     memcpy(code + 8, &stub, 8);
     stub = (uint64_t)(uintptr_t)a32_jump_stub;
     memcpy(code + 24, &stub, 8);
-    __builtin___clear_cache((char *)code, (char *)code + f->code_size);
+    uint32_t ret[2] = {0x2A0E03EFu /* mov w15, w14 */, 0x14000000u | (((16 - (f->code_size + 4)) >> 2) & 0x3FFFFFF) /* b the second veneer: goes on at w15 */};
+    memcpy(code + f->code_size, ret, sizeof ret);
+    __builtin___clear_cache((char *)code, (char *)code + f->code_size + RET);
     if (mprotect(code, len, PROT_READ | PROT_EXEC)) { munmap(code, len); return -1; }
     uint32_t *table = calloc((f->table_n + 0x3FFF) & ~0x3FFFu, 4);   /* whole 64 KB pages of guest code: the index hands out pages */
     if (!table) { munmap(code, len); return -1; }
@@ -51,6 +54,16 @@ int a32_module_map(a32_module *m, const a32_code_file *f, uint32_t base, const c
     if (!((base + f->code_lo) & 0xFFFF))   /* (else a32_run's own lookup serves it) */
         for (uint32_t k = 0; k < f->table_n; k += 0x4000) a32_index[((base + f->code_lo) >> 16) + (k >> 14)] = (a32_page){table + k, code};
     return 0;
+}
+
+int a32_module_ret(a32_module *m, uint32_t off) {
+    uint32_t k = (off - m->code_lo) / 4;
+    if (off < m->code_lo || (off & 3) || k >= m->table_n || !m->table[k]) return -1;
+    uint32_t at = m->table[k], b = 0x14000000u | (((uint32_t)(m->code_size - at) >> 2) & 0x3FFFFFF);
+    if (m->code_size - at >= 1u << 27 || mprotect(m->code, MAP_LEN(m->code_size), PROT_READ | PROT_WRITE)) return -1;
+    memcpy(m->code + at, &b, 4);
+    __builtin___clear_cache((char *)m->code + at, (char *)m->code + at + 4);
+    return mprotect(m->code, MAP_LEN(m->code_size), PROT_READ | PROT_EXEC) ? -1 : 0;
 }
 
 a32_module *a32_module_of(a32_rt *rt, uint32_t a) {
