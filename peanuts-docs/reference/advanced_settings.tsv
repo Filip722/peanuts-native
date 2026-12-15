@@ -508,6 +508,7 @@ DM_VK_POOL_FB	developer	Memory			text			both
 DM_VK_POOL_SLOT_BIND	developer	Diagnostics			text			both						
 DM_VK_PREFAULT	developer	Diagnostics			text			both						
 DM_VK_PRESENT_BY_STORAGE	developer	Graphics			text			both						
+DM_VK_PRESENT_CATCH_UP	developer	Graphics			text			both						
 DM_VK_PRESENT_DEADLINE	developer	Performance			text			both						
 DM_VK_PRESENT_GATE_WAIT	developer	Performance			text		30 ms with Turnip, 0 (off) with other drivers	both						
 DM_VK_PRESENT_GRID	developer	Performance			text			both						

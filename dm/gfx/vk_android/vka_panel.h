@@ -112,7 +112,7 @@ static inline uint32_t vkpanel_hold(uint64_t period_ns, uint64_t r) {
 // than half a refresh away, so the time handed to the system would be in the past) takes the first grid point it can have, and the chain goes on from there: the
 // lateness is paid once, not carried. The time to hand to vkQueuePresentKHR is the target minus half a refresh (the system shows a frame at the first refresh not
 // before its desired time). Returns the target, 0 when the period is not a whole number of refreshes (the chain ends)
-typedef struct { uint64_t last; } vkgrid;
+typedef struct { uint64_t last, spare; uint32_t seen; } vkgrid;   // spare, seen: vkgrid_catch_up's least time to spare and the frames it was taken over
 // PEANUTS(upstream-candidate): Android reports the queue lead required by its compositor; a future API timestamp alone is not a reachable display target.
 static inline uint64_t vkgrid_next_deadline(vkgrid *g, uint64_t anchor, uint64_t r, uint64_t period_ns, uint64_t now, uint64_t deadline_ns, int *late) {
     uint32_t hold = vkpanel_hold(period_ns, r);
@@ -124,6 +124,20 @@ static inline uint64_t vkgrid_next_deadline(vkgrid *g, uint64_t anchor, uint64_t
     if (t < first || t > first + 8ull * hold * r) { if (late) *late = g->last != 0; t = vkpanel_up(anchor, r, first); }
     g->last = t;
     return t;
+}
+// Before vkgrid_next_deadline of the same frame: a late frame moves the chain back for good, and every later frame then waits on the screen's side though it is ready (a
+// game held to its own rate never hands one over earlier). When each of the last VKPN_CATCH frames had two refreshes or more to spare, the chain comes forward by one, so
+// one refresh stays in reserve. Only for a frame held two refreshes or more: it is held one less, once; at one refresh a frame two would meet in one. 1: moved
+enum { VKPN_CATCH = 30 };
+static inline int vkgrid_catch_up(vkgrid *g, uint64_t r, uint64_t period_ns, uint64_t now, uint64_t deadline_ns) {
+    uint32_t hold = vkpanel_hold(period_ns, r);
+    if (hold < 2 || !g->last) { g->seen = 0; return 0; }
+    uint64_t first = now + (deadline_ns > r / 2 ? deadline_ns : r / 2), t = g->last + (uint64_t)hold * r, spare = t > first ? t - first : 0;
+    if (!g->seen++ || spare < g->spare) g->spare = spare;
+    if (g->seen < VKPN_CATCH) return 0;
+    int m = g->spare >= 2 * r;
+    if (m) g->last -= r;
+    g->seen = 0; return m;
 }
 // PEANUTS: callers without Android display metadata retain the previous fallback.
 static inline uint64_t vkgrid_next(vkgrid *g, uint64_t anchor, uint64_t r, uint64_t period_ns, uint64_t now, int *late) {

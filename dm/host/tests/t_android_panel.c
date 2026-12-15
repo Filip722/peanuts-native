@@ -235,6 +235,30 @@ int main(void) {
       uint64_t tg = vkgrid_next(&g, a, THOR, SIXTY, a + 1000, &late); g.last = tg + 100 * THOR;
       CHECK(vkgrid_next(&g, a, THOR, SIXTY, a + THOR, &late) == vkpanel_up(a, THOR, a + THOR + THOR / 2) && late, "a chain too far ahead starts again"); }
 
+    // 30 fps on a 120 Hz panel (Pikmin 3 Deluxe on a Retroid Pocket Duo): one frame 45 ms late moves the chain back, and every frame after it waits five refreshes
+    // longer than it must. The chain comes forward a refresh at a time, at most one a second, until the frame with the least time has one refresh to spare
+    { vkgrid g = {0}; const uint64_t r = 8308542, lead = 11333333, per = 33333333; uint64_t a = 1000000000ull, now = a + 1000000, prev = 0, wait0 = 0, wait1 = 0; int late, moved = 0, close = 0, bad = 0, nlate = 0;
+      for (int i = 0; i < 400; i++) {
+          uint64_t t = now + (i == 20 ? 45000000 : 0) + (uint64_t)(rnd() % 2000000);
+          int m = vkgrid_catch_up(&g, r, per, t, lead);
+          uint64_t tg = vkgrid_next_deadline(&g, a, r, per, t, lead, &late);
+          if (i > 20) nlate += late;
+          if (m) { if (moved && i - close < 30) bad++; moved++; close = i; }
+          if (prev && i != 20 && tg - prev != 4 * r && !(m && tg - prev == 3 * r)) bad++;
+          if (i == 25) wait0 = tg - t;
+          if (i == 399) wait1 = tg - t;
+          prev = tg; now += 4 * r;
+      }
+      CHECK(wait0 > 40000000 && wait1 < lead + 2 * r + 2000000 && wait1 >= lead + r && !bad && !nlate, "a late frame's delay is worked off: %.1f ms after it, %.1f at the end, %d moves, %d wrong, %d late",
+            wait0 / 1e6, wait1 / 1e6, moved, bad, nlate); }
+    // one refresh a frame (60 fps on 60 Hz): a move would put two frames into one refresh, so there is none; nor with frames that are ready only just in time now and then
+    { vkgrid g = {0}; int late, moved = 0; uint64_t a = 1000000000ull, now = a + 1000000;
+      for (int i = 0; i < 300; i++) { moved += vkgrid_catch_up(&g, THOR, SIXTY, now, 0); vkgrid_next(&g, a, THOR, SIXTY, now + (i == 20 ? 3 * THOR : 0), &late); now += THOR; }
+      CHECK(!moved, "one refresh a frame: %d moves", moved); }
+    { vkgrid g = {0}; const uint64_t r = THOR / 2; int late, moved = 0; uint64_t a = 1000000000ull, now = a + 1000000;
+      for (int i = 0; i < 600; i++) { uint64_t t = now + (i % 25 == 7 ? 30000000 : 0); if (i > 60) moved += vkgrid_catch_up(&g, r, 4 * r, t, 0); vkgrid_next(&g, a, r, 4 * r, t, &late); now += 4 * r; }
+      CHECK(!moved, "a frame in 25 is 30 ms slower: %d moves", moved); }
+
     // local play: two panels measured at 121.80 and 118.76 Hz pace 60 fps at 16.42 and 16.84 ms apart; in local play both stay on the host's 16.667 ms
     { const uint64_t odin3 = 8210181, odin2 = 8420344;
       CHECK(vkpanel_tick(SIXTY, odin3, 1, 0) == 2 * odin3 && vkpanel_tick(SIXTY, odin2, 1, 0) == 2 * odin2, "alone: whole refreshes of each panel");
