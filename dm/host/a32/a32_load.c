@@ -6,7 +6,7 @@
 #include <sys/mman.h>
 #include "a32_load.h"
 
-enum { IMAGE_HEADER = 72, FORMAT = 1, MODULE_ALIGN = 0x10000 };
+enum { IMAGE_HEADER = 72, FORMAT = 2, MODULE_ALIGN = 0x10000 };
 enum { DT_NULL = 0, DT_PLTRELSZ = 2, DT_HASH = 4, DT_STRTAB = 5, DT_SYMTAB = 6, DT_INIT = 12, DT_REL = 17, DT_RELSZ = 18,
        DT_JMPREL = 23, DT_INIT_ARRAY = 25, DT_INIT_ARRAYSZ = 27, DT_MAX = 32 };
 enum { R_ARM_ABS32 = 2, R_ARM_GLOB_DAT = 21, R_ARM_JUMP_SLOT = 22, R_ARM_RELATIVE = 23 };

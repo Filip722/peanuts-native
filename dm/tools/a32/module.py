@@ -6,15 +6,18 @@ import struct
 from typing import NamedTuple
 
 from . import a64 as A
+from .decode import decode_any
 from .discover import discover_report, Report
 from .nso32 import read_module32
 from .translate import translate_block, LATER
 
-A32_FORMAT = 1
+A32_FORMAT = 2
 # The code blob starts with the veneer every exit branches to: ldr x16, #8; br x16; .quad <host exit stub>. The loader
 # writes the stub address into the quad; x16 is scratch at every exit (the exit has stored what it needs in Ctx).
-VENEER = 16
-VENEER_CODE = struct.pack('<IIQ', 0x58000000 | 2 << 5 | 16, A.br(16), 0)
+# A second one follows for jumps to a guest address in w15 (emit_dp.pc_write): the host's jump stub looks it up and goes there.
+VENEER, JUMP = 32, 16   # both veneers' size; the second one's offset
+EXIT_QUAD, JUMP_QUAD = 8, JUMP + 8
+VENEER_CODE = 2 * struct.pack('<IIQ', 0x58000000 | 2 << 5 | 16, A.br(16), 0)
 CODE_MAGIC, TABLE_MAGIC, IMAGE_MAGIC = b'A32C', b'A32T', b'A32I'
 
 
@@ -46,13 +49,26 @@ def runs(addrs):
     return [tuple(r) for r in out]
 
 
+def leftovers(img, lo, size, reached):
+    """the text words the walk did not reach that decode as A32: literals, and the code behind jumps it could not follow. Translated too: a literal's
+    translation is never run, and code without one stops the game"""
+    seen, out = {}, set()   # word -> whether it decodes
+    for i, (w,) in enumerate(struct.iter_unpack('<I', img[lo:lo + size - size % 4])):
+        a = lo + 4 * i
+        if a in reached: continue
+        ok = seen.get(w)
+        if ok is None: ok = seen[w] = decode_any(w) is not None
+        if ok: out.add(a)
+    return out
+
+
 def translate_module(img, segments, mod=None, progress=None) -> Translation:
     progress = progress or (lambda phase, done=0, total=1: None)
     mod = mod or read_module32(img)
     lo, size = segments[0]
     progress('discover')
     rep = discover_report(mod, img, (lo, size))
-    reached = rep.reached
+    reached = rep.reached | leftovers(img, lo, size, rep.reached)
     table = [0] * (size // 4)
     code = bytearray(VENEER_CODE)
     relocs, far, undefs = [], [], []
@@ -64,11 +80,11 @@ def translate_module(img, segments, mod=None, progress=None) -> Translation:
         if k % 256 == 0: progress('translate', k, len(rs))
         words = struct.unpack_from(f'<{n}I', img, start)
         base = len(code)
-        blk = translate_block(words, start, base, 0, lookup)
+        blk = translate_block(words, start, base, 0, lookup, JUMP)
         for g, off in blk.entries.items(): table[(g - lo) // 4] = base + off
         relocs += [base + r for r in blk.relocs]
         far += [(base + at, t) for at, t in blk.far]
-        undefs += blk.undefs
+        undefs += [u for u in blk.undefs if u[0] in rep.reached]
         code += blk.code
     progress('link')
     for at, t in far:

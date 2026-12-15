@@ -13,7 +13,8 @@ from a32_diff import asm   # noqa: E402
 from a32.ctx import Exit   # noqa: E402
 from a32 import ctx as C   # noqa: E402
 from a32.translate import translate_block, LATER   # noqa: E402
-from a32.module import translate_module, rebase, A32_FORMAT, VENEER   # noqa: E402
+from a32 import a64 as A   # noqa: E402
+from a32.module import translate_module, rebase, A32_FORMAT, EXIT_QUAD, JUMP_QUAD   # noqa: E402
 from a32_prog import MAGIC_LR, reference   # noqa: E402
 from test_a32_discover import build_prog   # noqa: E402
 
@@ -80,11 +81,14 @@ class ModuleRun(unittest.TestCase):
         u.mem_map(STACK, 0x10000)
         code = bytearray(tr.code)
         rebase(code, tr.relocs, GBASE)
-        struct.pack_into('<Q', code, VENEER - 8, STUB)   # the loader points the veneer at the host's exit stub
+        struct.pack_into('<Q', code, EXIT_QUAD, STUB)   # the loader points the veneers at the host's stubs
+        struct.pack_into('<Q', code, JUMP_QUAD, STUB + 0x100)
         u.mem_map(HOST, len(code) + (-len(code) % 0x1000)); u.mem_write(HOST, bytes(code))
         table = struct.unpack(f'<{len(tr.table) // 4}I', tr.table)
         u.mem_map(CTX, 0x1000); u.mem_map(STUB, 0x1000); u.mem_map(TABLE, 0x1000)
         u.mem_write(STUB, struct.pack('<I', 0xD4200000 | 0xA32 << 5))
+        jump = [A.str_imm(15, 28, C.NEXT_PC), A.movz(16, int(Exit.LOOKUP)), A.str_imm(16, 28, C.EXIT_REASON), A.b(STUB + 0x10C, STUB)]   # the host's jump stub, its lookup left to the test
+        u.mem_write(STUB + 0x100, struct.pack('<4I', *jump))
         u.reg_write(U64.UC_ARM64_REG_X0, n)
         u.reg_write(U64.UC_ARM64_REG_X13, STACK + 0x10000)
         u.reg_write(U64.UC_ARM64_REG_X14, MAGIC_LR)
@@ -118,16 +122,32 @@ class ModuleRun(unittest.TestCase):
     def test_coverage_and_no_misses(self):
         self.assertEqual(self.tr.misses, [])
         translated = sum(1 for e in struct.unpack(f'<{len(self.tr.table) // 4}I', self.tr.table) if e)
-        self.assertEqual(translated, len(self.tr.report.reached))
+        self.assertGreaterEqual(translated, len(self.tr.report.reached))   # and the words it did not reach that decode (Leftovers)
         self.assertAlmostEqual(self.tr.coverage, translated / (self.text[1] // 4))   # text words, padding included
 
     def test_format(self):
-        self.assertEqual(A32_FORMAT, 1)
+        self.assertEqual(A32_FORMAT, 2)
         self.assertEqual(len(self.tr.table) % 4, 0)
 
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Leftovers(unittest.TestCase):
+    def test_code_the_walk_missed_is_translated(self):
+        """code behind a jump discovery cannot bound (the audio renderer's sort in Pikmin 3 Deluxe's sdk, whose cmp is on another path) has a
+        translation all the same; a word no pattern takes has none"""
+        import nso
+        import a32_fixture as fx
+        raw, _ = fx.module([0xE12FFF11, 0xE3A00005, 0xE12FFF1E, 0xF7F7F7F7], symbols=[('f', fx.CODE, True)])   # bx r1; mov r0, #5; bx lr; not an instruction
+        m = nso.load(raw, 'fixture')
+        tr = translate_module(bytes(m.image), m.segments)
+        at = [struct.unpack_from('<I', tr.table, fx.CODE - tr.code_lo + 4 * i)[0] for i in range(4)]
+        self.assertTrue(at[0] and at[1] and at[2], at)
+        self.assertEqual(at[3], 0)
+        self.assertNotIn(fx.CODE + 4, tr.report.reached)   # the walk's own report stays what it found
+        self.assertEqual(tr.misses, [])
 
 
 class ImageFile(unittest.TestCase):

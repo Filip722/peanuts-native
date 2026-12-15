@@ -5,7 +5,9 @@
 #include <sys/mman.h>
 #include "a32_rt.h"
 
-enum { CODE_HEADER = 32, TABLE_HEADER = 16, FORMAT = 1, VENEER = 16 };
+enum { CODE_HEADER = 32, TABLE_HEADER = 16, FORMAT = 2, VENEER = 32 };
+
+a32_page a32_index[65536];
 
 static uint32_t u32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
 
@@ -36,14 +38,18 @@ int a32_module_map(a32_module *m, const a32_code_file *f, uint32_t base, const c
     }
     uint64_t stub = (uint64_t)(uintptr_t)a32_exit_stub;
     memcpy(code + 8, &stub, 8);
+    stub = (uint64_t)(uintptr_t)a32_jump_stub;
+    memcpy(code + 24, &stub, 8);
     __builtin___clear_cache((char *)code, (char *)code + f->code_size);
     if (mprotect(code, len, PROT_READ | PROT_EXEC)) { munmap(code, len); return -1; }
-    uint32_t *table = malloc(4 * (size_t)f->table_n);
+    uint32_t *table = calloc((f->table_n + 0x3FFF) & ~0x3FFFu, 4);   /* whole 64 KB pages of guest code: the index hands out pages */
     if (!table) { munmap(code, len); return -1; }
     memcpy(table, f->table, 4 * (size_t)f->table_n);
     m->name = name; m->base = base; m->code_lo = f->code_lo; m->code = code; m->code_size = f->code_size;
     m->table = table; m->table_n = f->table_n;
     if (!m->size) m->size = f->code_lo + 4 * f->table_n;
+    if (!((base + f->code_lo) & 0xFFFF))   /* (else a32_run's own lookup serves it) */
+        for (uint32_t k = 0; k < f->table_n; k += 0x4000) a32_index[((base + f->code_lo) >> 16) + (k >> 14)] = (a32_page){table + k, code};
     return 0;
 }
 

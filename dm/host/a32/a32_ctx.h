@@ -4,6 +4,8 @@
 #define A32_CTX_R 0x0
 #define A32_CTX_NZCV 0x40
 #define A32_CTX_FPSCR 0x4c
+#define A32_CTX_EXIT_REASON 0x58
+#define A32_CTX_EXIT_ARG 0x5c
 #define A32_CTX_NEXT_PC 0x60
 #define A32_CTX_HOST_SP 0x68
 #define A32_CTX_SIZE 0x200

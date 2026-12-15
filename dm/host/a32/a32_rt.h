@@ -1,4 +1,4 @@
-/* The a32 runtime core: translated modules (dm/tools/a32, format 1) and the loop that runs guest code through them. */
+/* The a32 runtime core: translated modules (dm/tools/a32, format 2) and the loop that runs guest code through them. */
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -33,7 +33,7 @@ typedef struct a32_code_file {
     const uint8_t *code; const uint32_t *relocs, *table;
 } a32_code_file;
 int a32_code_parse(const uint8_t *code_file, size_t code_len, const uint8_t *table_file, size_t table_len, a32_code_file *out);
-/* copies the code into executable memory, rebased for a module loaded at base, with the exit stub in its veneer */
+/* copies the code into executable memory, rebased for a module loaded at base, with the exit and jump stubs in its veneers */
 int a32_module_map(a32_module *m, const a32_code_file *f, uint32_t base, const char *name);
 
 /* runs guest code from pc until stop_pc, a bridge address or an exit the host does not serve; returns an a32_stop.
@@ -51,3 +51,7 @@ uint32_t a32_guest_pc_of(a32_rt *rt, const void *host_pc, a32_module **m);
 /* a32_entry.S */
 void a32_enter(a32_ctx *c, const void *host_pc);
 void a32_exit_stub(void);
+void a32_jump_stub(void);
+/* what the jump stub looks guest addresses up in: for each 64 KB of them, the module's table from there on and its code (no table: no module) */
+typedef struct a32_page { const uint32_t *table; const uint8_t *code; } a32_page;
+extern a32_page a32_index[65536] __attribute__((visibility("hidden")));

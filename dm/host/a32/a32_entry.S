@@ -39,8 +39,33 @@ a32_enter:                          // x0 = a32_ctx *, x1 = host address of the 
     ldp     w10, w11, [x28, #40]
     ldp     w12, w13, [x28, #48]
     ldr     w14, [x28, #56]
+    adrp    x26, a32_index
+    add     x26, x26, :lo12:a32_index
     br      x16
     .size a32_enter, . - a32_enter
+
+    .global a32_jump_stub
+    .type a32_jump_stub, %function
+a32_jump_stub:                      // from a translation's second veneer: goes on at guest address w15. Guest registers and NZCV are live; w16, w17 and w22 are scratch
+    lsr     w16, w15, #16
+    add     x16, x26, x16, lsl #4   // a32_page
+    ldp     x16, x17, [x16]
+    tbnz    w15, #0, 2f
+    cbz     x16, 1f
+    ubfx    w22, w15, #2, #14
+    ldr     w22, [x16, x22, lsl #2]
+    cbz     w22, 1f
+    add     x17, x17, x22
+    br      x17
+1:  mov     w16, #A32_EXIT_LOOKUP
+    b       3f
+2:  mov     w16, #A32_EXIT_THUMB
+3:  str     w15, [x28, #A32_CTX_NEXT_PC]
+    str     w16, [x28, #A32_CTX_EXIT_REASON]
+    str     wzr, [x28, #A32_CTX_EXIT_ARG]
+    clrex                           // as T.exit (dm/tools/a32/translate.py)
+    b       a32_exit_stub
+    .size a32_jump_stub, . - a32_jump_stub
 
     .global a32_exit_stub
     .type a32_exit_stub, %function

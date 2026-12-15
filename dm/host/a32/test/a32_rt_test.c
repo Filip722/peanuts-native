@@ -104,6 +104,12 @@ int main(int argc, char **argv) {
         CHECK(changed == 0, "main(%u): callee-saved registers changed, mask %#llx", n, (unsigned long long)changed);
     }
 
+    for (uint32_t n = 0; n < n_expect; n++) {   // one entry runs main to its return: calls through registers, jump tables and returns stay in translated code
+        memset(&c, 0, sizeof c); c.r[13] = STACK + 0x10000; c.r[0] = n; c.r[14] = magic_lr;
+        a32_enter(&c, mod.code + mod.table[(off_main - mod.code_lo) / 4]);
+        CHECK(c.exit_reason == A32_EXIT_LOOKUP && c.next_pc == magic_lr && c.r[0] == expect[n], "main(%u) in one entry: reason %u at %#x, r0 %u want %u", n, c.exit_reason, c.next_pc, c.r[0], expect[n]);
+    }
+
     // a call through a register into the bridge range stops there with lr = the return address; resuming at lr finishes it
     memset(&c, 0, sizeof c); c.r[13] = STACK + 0x10000;
     int stop; uint32_t a[2] = {5, BRIDGE + 0x40};

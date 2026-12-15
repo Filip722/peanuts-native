@@ -84,15 +84,16 @@ class T:
 
 
 class _Out:
-    def __init__(self, guest_pc, n, host_pc, exit_stub, lookup):
+    def __init__(self, guest_pc, n, host_pc, exit_stub, lookup, jump_stub):
+        self.jump_stub = jump_stub   # where a jump to the guest address in w15 goes (module.JUMP); None: exits with Exit.LOOKUP / THUMB
         self.guest_pc, self.guest_end, self.host_pc, self.exit_stub, self.lookup = guest_pc, guest_pc + 4 * n, host_pc, exit_stub, lookup
         self.words, self.fixups, self.relocs, self.far, self.undefs = [], [], [], [], []
 
 
 def translate_block(words: Sequence[int], guest_pc: int, host_pc: int, exit_stub: int,
-                    lookup: Callable[[int], Optional[int]]) -> Block:
+                    lookup: Callable[[int], Optional[int]], jump_stub: Optional[int] = None) -> Block:
     from . import emit_dp, emit_branch, emit_mem, emit_misc, emit_vfp, emit_neon   # noqa: F401  (register their emitters)
-    out = _Out(guest_pc, len(words), host_pc, exit_stub, lookup)
+    out = _Out(guest_pc, len(words), host_pc, exit_stub, lookup, jump_stub)
     entries = {}
     for k, word in enumerate(words):
         pc = guest_pc + 4 * k
