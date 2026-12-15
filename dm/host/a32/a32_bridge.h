@@ -34,6 +34,8 @@ const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c);
 int a32_proxy_init(uint32_t lo, uint32_t size);
 /* the host pointer a token stands for; any other value itself */
 uint64_t a32_proxy_host(uint32_t w);
+/* a host pointer as the guest holds it: itself below 4 GB, else its stand-in (made the first time); 0 when there is no room for one */
+int a32_proxy_guest(uint64_t h, uint32_t *w);
 /* a guest function the host will call (a parameter of kind F) → a host-callable function (the app's thunk), NULL if none can be made */
 void a32_bridge_set_fn_hook(void *(*hook)(uint32_t guest_fn));
 

@@ -121,8 +121,19 @@ static void targs(prs *p) {   /* at I: template arguments to the E */
     if (!p->bad) p->s++;
 }
 
+/* Classes that hold pointers only on Horizon (a word each in a 32-bit game), 8 bytes each on the host: → how many (0: not one of them).
+   One pointer: by value 'h' (a stand-in word, to_host), a pointer to one 'H' (the host writes 8 bytes: shadowed, written back with to_guest).
+   Two: by value 'g', two 'h' parameters (the host takes the two pointers apart: hle_audren.c's (obj, state)); a pointer to one stays 'p': the host hands it on to the
+   game's own function, so it reads the game's layout itself (dm_guest_ptr4) */
+static int handle_class(const char *s, int n) {
+    if ((n == 12 && !memcmp(s, "10FileHandle", 12)) || (n == 17 && !memcmp(s, "15DirectoryHandle", 17))) return 1;
+    if (n == 21 && !memcmp(s, "19AudioRendererHandle", 21)) return 2;
+    return 0;
+}
+
 /* a nested name N…E; fn: the function's own name, whose last component is no substitution. *templ: it ends in template arguments */
 static char nested(prs *p, int fn, int *templ) {
+    const char *last = NULL; int lastn = 0;   /* the last component, when it is a source name */
     p->s++;
     while (*p->s == 'r' || *p->s == 'V' || *p->s == 'K') p->s++;
     if (*p->s == 'R' || *p->s == 'O') p->s++;
@@ -131,7 +142,8 @@ static char nested(prs *p, int fn, int *templ) {
         char c = *p->s;
         int name = 0;
         if (!c) { p->bad = 1; break; }
-        if (digit(c)) { srcname(p); name = 1; }
+        last = NULL;
+        if (digit(c)) { last = p->s; srcname(p); lastn = (int)(p->s - last); name = 1; }
         else if (c == 'S') {
             if (p->s[1] == 't') { p->s += 2; continue; }
             if (strchr("absiod", p->s[1]) && p->s[1]) { p->s += 2; any = 1; continue; }
@@ -159,6 +171,8 @@ static char nested(prs *p, int fn, int *templ) {
     }
     if (!any) p->bad = 1;
     if (!p->bad) p->s++;
+    int hn = !p->bad && !fn && last ? handle_class(last, lastn) : 0;
+    if (hn) { char k = hn == 1 ? 'h' : 'g'; p->subs[p->nsubs - 1] = k; return k; }
     return 'c';
 }
 
@@ -177,7 +191,7 @@ static char type(prs *p) {
         p->s++; k = type(p); sub(p, k); return k;
     case 'P': case 'R': case 'O':
         p->s++; k = type(p);
-        k = k == 'w' || k == 'W' ? 'n' : k == 'p' || k == 'n' || k == 'o' ? 'o' : 'p';
+        k = k == 'w' || k == 'W' ? 'n' : k == 'p' || k == 'n' || k == 'o' ? 'o' : k == 'h' ? 'H' : 'p';
         sub(p, k); return k;
     case 'F':
         p->s++;
@@ -236,7 +250,8 @@ int a32_guest_params(const char *name, char *out, int max) {
     while (!p.bad && *p.s && *p.s != '.') {
         char k = type(&p);
         if (k == 'u') k = 'w'; else if (k == 'U') k = 'W'; else if (k == 'F' || k == 'v') k = '?';
-        if (n + 1 >= max) return -1;
+        if (n + 2 >= max) return -1;
+        if (k == 'g') { out[n++] = 'h'; k = 'h'; }   /* a two-pointer handle by value: two words, two host parameters */
         out[n++] = k;
     }
     if (p.bad) return -1;
@@ -245,6 +260,7 @@ int a32_guest_params(const char *name, char *out, int max) {
 }
 
 uint64_t a32_proxy_host(uint32_t w) { return to_host(w); }
+int a32_proxy_guest(uint64_t h, uint32_t *w) { return to_guest(h, w); }
 
 static void *(*g_fn_hook)(uint32_t);
 void a32_bridge_set_fn_hook(void *(*hook)(uint32_t guest_fn)) { g_fn_hook = hook; }
@@ -256,7 +272,7 @@ void *a32_thunk(int i) { return i >= 0 && i < A32_THUNKS ? (void *)(a32_thunks +
 /* ---- the plan ---- */
 static char from_host(char h) {
     switch (h) {
-    case 'w': return 'w'; case 'x': return 'x'; case 'z': return 'w'; case 'p': case 'Q': case 'A': case 'F': return 'p'; case 'q': return 'n'; case 'r': return 'o';
+    case 'w': return 'w'; case 'x': return 'x'; case 'z': return 'w'; case 'p': case 'Q': case 'A': case 'F': case 'S': case 'M': case 'E': return 'p'; case 'q': return 'n'; case 'r': return 'o';
     case 'f': return 'f'; case 'd': return 'd'; default: return '?';
     }
 }
@@ -265,8 +281,10 @@ static int fits(char g, char h) {   /* a guest kind the host's parameter can tak
     switch (g) {
     case 'w': case 'W': return strchr("wxzp", h) != NULL;
     case 'x': return strchr("wxz", h) != NULL;
-    case 'p': case 'n': case 'o': return strchr("pqQrAFwxz", h) != NULL;
+    case 'p': case 'n': case 'o': return strchr("pqQrAFSMEwxz", h) != NULL;
     case 'c': return strchr("wxz", h) != NULL;
+    case 'h': return strchr("wxzp", h) != NULL;
+    case 'H': return strchr("pqQr", h) != NULL;
     case 'f': return h == 'f';
     case 'd': return h == 'd';
     default: return 0;
@@ -293,6 +311,14 @@ const char *a32_bridge_plan(a32_bridge *b, const char *name32, const char *ret, 
 }
 
 /* ---- the call ---- */
+/* Arrays of the structs with a pointer in them (hostsigs' STRUCT_ARRAYS), counted by the last host int before them: the pointer is 4 bytes and 4 of padding in the guest
+   (each field after it 8-aligned), 8 in the host, the other fields where they are. A copy is made for the call: each guest element (gsize bytes) at the host's stride
+   (hsize, the rest zero), its pointer widened (to_host) */
+static const struct { char kind; uint32_t gsize, hsize, ptr; } g_structs[] = {
+    {'S', 16, 16, 8},      /* NVNshaderData {NVNbufferAddress data; const void *control} */
+    {'M', 0x28, 0x28, 0},  /* NVNmappingRequest (hle_nvn.c's map_req) {NVNmemoryPool *phys; int64 poff, voff; uint64 size; int32 storage class} */
+    {'E', 16, 0x18, 8},    /* hle_nvn.c's shader_data_ext {data; control; uint64 ext} (NVN 55); a 32-bit game's (NVN 53) are plain NVNshaderData: ext 0 */
+};
 typedef struct { a32_ctx *c; uint32_t ncrn, nsaa, sfree; int vstack; } gargs;
 
 static uint32_t gword(gargs *a) {
@@ -322,6 +348,7 @@ const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c) {
     uint64_t x[8] = {0}, v[8] = {0}, stk[A32_BRIDGE_MAX + 1], out[2];
     uint64_t shadow[A32_BRIDGE_MAX]; uint32_t shadow_at[A32_BRIDGE_MAX]; char shadow_ptr[A32_BRIDGE_MAX];
     uint64_t apool[64]; uint32_t napool = 0, count = 0;   /* widened arrays ('A'), counted by the last host int before them */
+    uint64_t spool[128]; uint8_t *sheap = NULL; size_t nspool = 0;   /* copied struct arrays (g_structs): here, a long one on the heap */
     int nx = 0, nv = 0, ns = 0, nsh = 0;
     gargs a = {c, 0, c->r[13], 0xFFFF, 0};
     for (int i = 0; i < b->n; i++) {
@@ -332,7 +359,7 @@ const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c) {
         else if (g == 'x' || (g == 'c' && h == 'x')) val = gdword(&a);
         else {
             uint32_t w = gword(&a);
-            val = g == 'W' && (h == 'x' || h == 'z') ? (uint64_t)(int64_t)(int32_t)w : h == 'p' ? to_host(w) : w;
+            val = g == 'W' && (h == 'x' || h == 'z') ? (uint64_t)(int64_t)(int32_t)w : h == 'p' || g == 'h' ? to_host(w) : w;
             if (h == 'w') count = w;
             if (h == 'F' && w) {   /* a function the host will call: a host function's stand-in is that function, a guest one gets a thunk */
                 val = to_host(w);
@@ -347,10 +374,30 @@ const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c) {
                 for (uint32_t k = 0; k < count; k++) apool[napool + k] = to_host(*(volatile uint32_t *)(uintptr_t)(w + 4 * k));
                 val = (uint64_t)(uintptr_t)&apool[napool]; napool += count;
             }
-            if (w && (h == 'r' || (g == 'n' && (h == 'q' || h == 'Q')))) {   /* the host writes 8 bytes where the guest has 4 */
-                shadow_at[nsh] = w; shadow_ptr[nsh] = h == 'r';
+            if (strchr("SME", h) && w) {
+                unsigned si = 0; while (g_structs[si].kind != h) si++;
+                uint32_t gs = g_structs[si].gsize, hs = g_structs[si].hsize, po = g_structs[si].ptr;
+                if (count > 0x10000) return "a struct array longer than the bridge takes";
+                size_t need = (size_t)count * hs;
+                uint8_t *dst;
+                if (!sheap && nspool + need <= sizeof spool) { dst = (uint8_t *)spool + nspool; nspool += (need + 7) & ~(size_t)7; }
+                else {
+                    if (sheap) return "two long struct arrays in one call";
+                    if (!(sheap = malloc(need ? need : 1))) return "no memory for a struct array";
+                    dst = sheap;
+                }
+                memset(dst, 0, need);
+                for (uint32_t k = 0; k < count; k++) {
+                    memcpy(dst + (size_t)k * hs, (const void *)(uintptr_t)(w + k * gs), gs);
+                    uint64_t p = to_host(*(volatile uint32_t *)(uintptr_t)(w + k * gs + po));
+                    memcpy(dst + (size_t)k * hs + po, &p, 8);
+                }
+                val = (uint64_t)(uintptr_t)dst;
+            }
+            if (w && (h == 'r' || g == 'H' || (g == 'n' && (h == 'q' || h == 'Q')))) {   /* the host writes 8 bytes where the guest has 4 */
+                shadow_at[nsh] = w; shadow_ptr[nsh] = h == 'r' || g == 'H';
                 shadow[nsh] = *(volatile uint32_t *)(uintptr_t)w;
-                if (h == 'r') shadow[nsh] = to_host((uint32_t)shadow[nsh]);   /* a pointer the host may read first */
+                if (shadow_ptr[nsh]) shadow[nsh] = to_host((uint32_t)shadow[nsh]);   /* a pointer the host may read first */
                 val = (uint64_t)(uintptr_t)&shadow[nsh++];
             }
         }
@@ -358,6 +405,7 @@ const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c) {
         else { if (nx < 8) x[nx++] = val; else stk[ns++] = val; }
     }
     a32_hostcall(b->fn, x, v, stk, (uint64_t)ns, out);
+    free(sheap);
     for (int i = 0; i < nsh; i++) {
         uint32_t w = (uint32_t)shadow[i];
         if (shadow_ptr[i] && !to_guest(shadow[i], &w)) return "the host wrote a pointer above 4 GB where the guest keeps one (no stand-in for it)";

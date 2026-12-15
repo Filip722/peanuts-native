@@ -69,6 +69,9 @@ class Kinds(unittest.TestCase):
         self.assertEqual(hostsigs.scan_nvn_impl([src], 'typedef uint8_t NVNboolean;\n'), [('nvnX', 'b', 'pw'), ('nvnY', 'v', 'pw')])
         real = dict((n, (r, p)) for n, r, p in hostsigs.nvn_sigs(REPO))
         self.assertEqual(real['nvnWindowBuilderSetNumActiveTextures'], ('v', 'pw'))
+        self.assertEqual(real['nvnProgramSetShaders'], ('b', 'pwS'))   # NVNshaderData holds a pointer: its array is widened
+        self.assertEqual(real['nvnMemoryPoolMapVirtual'], ('b', 'pwM'))   # so does NVNmappingRequest (its physical pool)
+        self.assertEqual(real['nvnProgramSetShadersExt'], ('b', 'pwE'))   # and the host's shader_data_ext (NVNshaderData and an extension word)
         self.assertEqual(real['nvnDeviceInitialize'], ('b', 'pp'))
         self.assertEqual(real['nvnWindowBuilderSetTextures'], ('v', 'pwA'))
         self.assertLessEqual(sum('?' in r + p for r, p in real.values()), 6)   # struct-wrapped separate handles only

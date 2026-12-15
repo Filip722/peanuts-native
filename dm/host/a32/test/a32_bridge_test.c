@@ -34,6 +34,13 @@ static void *h7(void) { return g_put; }
 static int64_t h8(int32_t a, int64_t b) { return (int64_t)a + b; }
 static void h9(void *p) { got[0] = (uint64_t)(uintptr_t)p; }
 static void h10(void **pp) { got[1] = (uint64_t)(uintptr_t)*pp; }
+static uint32_t hOpen(uint64_t *out, const char *path, int mode) { (void)path; (void)mode; got[2] = *out; *out = 0x400000000000150ull; return 0; }
+static uint32_t hSize(int64_t *out, uint64_t h) { got[3] = h; *out = 0x1234; return 0; }
+static uint64_t hS(void *p, int n, const uint64_t *sd) { (void)p; for (int i = 0; i < 2 * n && i < 4; i++) got[i] = sd[i]; return 1; }
+static uint8_t gotm[0x50 * 40];
+static uint64_t hM(void *p, int n, const void *rq) { (void)p; memcpy(gotm, rq, (size_t)n * 0x28); return 1; }
+static uint64_t hE(void *p, int n, const uint64_t *sd) { (void)p; for (int i = 0; i < 3 * n && i < 6; i++) got[i] = sd[i]; return 1; }
+static void hCloseAR(void *obj, void *state) { got[2] = (uint64_t)(uintptr_t)obj; got[3] = (uint64_t)(uintptr_t)state; }
 static uint64_t hb(void) { return 0xFFFFFF01u; }   /* a bool whose upper bits AAPCS64 leaves undefined */
 static void hA(void *self, int n, void *const *p) { got[0] = (uint64_t)(uintptr_t)self; got[1] = (uint64_t)n; got[2] = 0; if (p) for (int i = 0; i < n && i < 4; i++) got[2 + i] = (uint64_t)(uintptr_t)p[i]; }
 static void hF(void (*cb)(void), void *p) { got[0] = (uint64_t)(uintptr_t)cb; got[1] = (uint64_t)(uintptr_t)p; }
@@ -49,7 +56,7 @@ static void set_df(a32_ctx *c, int i, double f) { memcpy(&c->d[i], &f, 8); }
 
 int main(void) {
     // ---- the guest's parameters, read from its 32-bit names ----
-    params("_ZN2nn2fs8ReadFileEPjNS0_10FileHandleExPvj", 5, "ncxpw");
+    params("_ZN2nn2fs8ReadFileEPjNS0_10FileHandleExPvj", 5, "nhxpw");
     params("nndiagStartup", -2, "");
     params("_ZN2nn2oe16GetOperationModeEv", 0, "");
     params("_ZN2nn7account13ListOpenUsersEPiPNS0_3UidEi", 3, "npW");
@@ -58,7 +65,7 @@ int main(void) {
     params("_ZNK2nn3hid9NpadState3GetEv", 0, "");
     params("_ZN2nn3hid22SetSupportedNpadIdTypeEPKjj", 2, "nw");
     params("_ZN2nn5audio24GetInputStreamStatisticsEPNS0_15InputStreamTypeEb", 2, "pw");
-    params("_ZN2nn2fs9CloseFileENS0_10FileHandleE", 1, "c");
+    params("_ZN2nn2fs9CloseFileENS0_10FileHandleE", 1, "h");
     params("_ZN2nn2fs12SetAllocatorEPFPvjEPFvS1_jE", 2, "pp");
     params("_Z1hPKcz", 2, "p.");
     params("_ZN2nn2os11SetHostArgvEPPc", 1, "o");
@@ -137,6 +144,9 @@ int main(void) {
     uint32_t tok = gw[0x10];
     CHECK(!a32_bridge_plan(&b, "_Z2h7v", "p", "", (void *)h7), "plan h7");
     CHECK(!a32_bridge_call(&b, &c) && c.r[0] == tok, "h7 token %#x, want %#x", c.r[0], tok);
+    uint32_t pw = 0;
+    CHECK(a32_proxy_guest(0x712345678ull, &pw) && pw == tok, "a32_proxy_guest %#x, want %#x", pw, tok);
+    CHECK(a32_proxy_guest(g + 0x10, &pw) && pw == g + 0x10, "a32_proxy_guest of a low address %#x", pw);
     CHECK(!a32_bridge_plan(&b, "_Z2h9Pv", "v", "p", (void *)h9), "plan h9");
     memset(&c, 0, sizeof c); c.r[0] = tok; c.r[13] = g + 0x1000;
     CHECK(!a32_bridge_call(&b, &c) && got[0] == 0x712345678ull, "h9 got %#llx", (unsigned long long)got[0]);
@@ -145,6 +155,59 @@ int main(void) {
     CHECK(!a32_bridge_plan(&b, "_Z3h10PPv", "v", "r", (void *)h10), "plan h10");
     memset(&c, 0, sizeof c); c.r[0] = g + 0x40; gw[0x10] = tok; c.r[13] = g + 0x1000;
     CHECK(!a32_bridge_call(&b, &c) && got[1] == 0x712345678ull, "h10 read %#llx", (unsigned long long)got[1]);
+
+    // an nn::fs handle is one pointer: a word in the guest, 8 bytes in the host; its value reaches the guest as a stand-in and comes back as itself
+    params("_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", 3, "HpW");
+    params("_ZN2nn2fs11GetFileSizeEPxNS0_10FileHandleE", 2, "ph");
+    params("_ZN2nn2fs8ReadFileENS0_10FileHandleExPvj", 4, "hxpw");
+    params("_ZN2nn2fs13OpenDirectoryEPNS0_15DirectoryHandleEPKci", 3, "HpW");
+    params("_ZN2nn2fs14CloseDirectoryENS0_15DirectoryHandleE", 1, "h");
+    CHECK(!a32_bridge_plan(&b, "_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci", "w", "Qpw", (void *)hOpen), "plan OpenFile");
+    memset(&c, 0, sizeof c); c.r[0] = g + 0x40; gw[0x10] = 0; gw[0x11] = 0xCCCCCCCC; c.r[1] = g + 0x30; c.r[13] = g + 0x1000;
+    CHECK(!a32_bridge_call(&b, &c) && gw[0x10] - plo < 0x10000 && gw[0x11] == 0xCCCCCCCC && got[2] == 0, "OpenFile handle %#x next %#x", gw[0x10], gw[0x11]);
+    CHECK(!a32_bridge_plan(&b, "_ZN2nn2fs11GetFileSizeEPxNS0_10FileHandleE", "w", "Qx", (void *)hSize), "plan GetFileSize");
+    memset(&c, 0, sizeof c); c.r[0] = g + 0x50; c.r[1] = gw[0x10]; c.r[2] = 0xDEAD; c.r[3] = 0xBEEF; c.r[13] = g + 0x1000;
+    CHECK(!a32_bridge_call(&b, &c) && got[3] == 0x400000000000150ull && gw[0x14] == 0x1234, "GetFileSize handle %#llx", (unsigned long long)got[3]);
+
+    // an NVNshaderData array (count before it): {u64 data; control pointer + 4 bytes of padding} in the guest, {u64; 8-byte pointer} in the host
+    CHECK(!a32_bridge_plan(&b, "nvnProgramSetShaders", "b", "pwS", (void *)hS), "plan SetShaders");
+    memset(&c, 0, sizeof c); memset(got, 0, sizeof got); c.r[0] = g + 0x30; c.r[1] = 2; c.r[2] = g + 0x80; c.r[13] = g + 0x1000;
+    gw[0x20] = 0x11110000; gw[0x21] = 0x1; gw[0x22] = g + 0x200; gw[0x23] = 0x5a68d480;
+    gw[0x24] = 0x22220000; gw[0x25] = 0x2; gw[0x26] = tok; gw[0x27] = 0xffffffff;
+    CHECK(!a32_bridge_call(&b, &c) && c.r[0] == 1, "SetShaders call");
+    CHECK(got[0] == 0x111110000ull && got[1] == g + 0x200 && got[2] == 0x222220000ull && got[3] == 0x712345678ull,
+          "SetShaders %#llx %#llx %#llx %#llx", (unsigned long long)got[0], (unsigned long long)got[1], (unsigned long long)got[2], (unsigned long long)got[3]);
+
+    // NVNmappingRequest[count] (0x28 bytes): its physical pool (offset 0, 4 bytes and padding in the guest) widened; 40 of them, more than a small buffer holds
+    CHECK(!a32_bridge_plan(&b, "nvnMemoryPoolMapVirtual", "b", "pwM", (void *)hM), "plan MapVirtual");
+    for (int k = 0; k < 40; k++) {
+        uint32_t *e = &gw[0x100 + 10 * k];
+        e[0] = k & 1 ? tok : g + 0x300 + k; e[1] = 0xdeadbeef; e[2] = 0x1000 * k; e[3] = 0; e[4] = 0x2000 * k; e[5] = 1; e[6] = 0x10000; e[7] = 0; e[8] = 7; e[9] = 0x55;
+    }
+    memset(&c, 0, sizeof c); c.r[0] = g + 0x30; c.r[1] = 40; c.r[2] = g + 0x400; c.r[13] = g + 0x1000;
+    CHECK(!a32_bridge_call(&b, &c) && c.r[0] == 1, "MapVirtual call");
+    int mok = 1;
+    for (int k = 0; k < 40; k++) {
+        const uint64_t *m = (const uint64_t *)(gotm + 0x28 * k);
+        mok &= m[0] == (k & 1 ? 0x712345678ull : g + 0x300 + k) && m[1] == 0x1000ull * k && m[2] == (0x2000ull * k | 1ull << 32) && m[3] == 0x10000 && (uint32_t)m[4] == 7;
+    }
+    CHECK(mok, "MapVirtual requests %#llx %#llx", (unsigned long long)((const uint64_t *)gotm)[0], (unsigned long long)((const uint64_t *)(gotm + 0x28))[0]);
+
+    // the host's shader_data_ext (0x18 bytes: data, control, extension word); a 32-bit game's (NVN 53, Pikmin 3 Deluxe 1.2.0) are plain 16-byte NVNshaderData
+    CHECK(!a32_bridge_plan(&b, "nvnProgramSetShadersExt", "b", "pwE", (void *)hE), "plan SetShadersExt");
+    memset(&c, 0, sizeof c); memset(got, 0xEE, sizeof got); c.r[0] = g + 0x30; c.r[1] = 2; c.r[2] = g + 0x80; c.r[13] = g + 0x1000;
+    gw[0x20] = 0x10; gw[0x21] = 0; gw[0x22] = g + 0x200; gw[0x23] = 0x1a01;
+    gw[0x24] = 0x20; gw[0x25] = 0; gw[0x26] = tok; gw[0x27] = 0x1a01; gw[0x28] = 0x1000; gw[0x29] = 0;
+    CHECK(!a32_bridge_call(&b, &c) && got[0] == 0x10 && got[1] == g + 0x200 && got[2] == 0 && got[3] == 0x20 && got[4] == 0x712345678ull && got[5] == 0,
+          "SetShadersExt %#llx %#llx", (unsigned long long)got[1], (unsigned long long)got[4]);
+
+    // nn::audio::AudioRendererHandle is two pointers (renderer, client state): by value two words → the host's two pointer parameters
+    params("_ZN2nn5audio17OpenAudioRendererEPNS0_19AudioRendererHandleERKNS0_22AudioRendererParameterEPvj", 4, "pppw");   // handed on to the SDK's own
+    params("_ZN2nn5audio18CloseAudioRendererENS0_19AudioRendererHandleE", 2, "hh");
+    params("_ZN2nn5audio26RequestUpdateAudioRendererENS0_19AudioRendererHandleEPKNS0_19AudioRendererConfigE", 3, "hhp");
+    CHECK(!a32_bridge_plan(&b, "_ZN2nn5audio18CloseAudioRendererENS0_19AudioRendererHandleE", "v", "pp", (void *)hCloseAR), "plan CloseAudioRenderer");
+    memset(&c, 0, sizeof c); c.r[0] = 0x7a6b0010u; c.r[1] = 0x7a6b0400u; c.r[13] = g + 0x1000;
+    CHECK(!a32_bridge_call(&b, &c) && got[2] == 0x7a6b0010u && got[3] == 0x7a6b0400u, "CloseAudioRenderer %#llx %#llx", (unsigned long long)got[2], (unsigned long long)got[3]);
 
     // a bool comes back zero-extended from its low byte; an array of pointers after its count is widened, stand-ins resolved
     CHECK(!a32_bridge_plan(&b, "hb", "b", "", (void *)hb), "plan hb");

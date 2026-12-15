@@ -7,6 +7,9 @@ A declaration is HLE_FORCE(_BIG)?("<64-bit name>", "<why>", <return type>, <C na
   p  a pointer                               q  a pointer to a z (size_t *): the host writes 8 bytes
   Q  a pointer to an x (uint64_t *)          r  a pointer to a pointer (void **): the host writes 8 bytes
   A  an array of pointers the function reads (T * const *), counted by the nearest int before it: widened to 8-byte pointers
+  S  an array of NVNshaderData ({buffer address, control pointer}) the function reads, counted the same way: its control pointers widened
+  E  an array for nvnProgramSetShadersExt: a 32-bit game's are plain NVNshaderData, the host's shader_data_ext adds an extension word (0)
+  M  an array of NVNmappingRequest ({physical pool, offsets, size, storage class}), counted the same way: its pool pointers widened
   F  a function pointer (a parameter): a guest function the host may call, given as a thunk
   b  (a return) bool or uint8_t: zero-extended from its low byte
   .  the ... of a variadic function          ?  anything else (a struct by value, an unknown type name): the bridge refuses it
@@ -76,6 +79,8 @@ def kind(param, ret=False, pointers=None, aliases=None):
 
 
 ARRAY = re.compile(r'\*\s*const\s*\*\s*\w*\s*$')   # T * const * [name]: an array of pointers the function reads
+STRUCT_ARRAYS = {'NVNshaderData': 'S', 'NVNmappingRequest': 'M', 'shader_data_ext': 'E'}   # NVN's structs with a pointer in them (the host's layout: a32_bridge.c's g_structs)
+STRUCT_ARRAY = re.compile(r'\b(' + '|'.join(STRUCT_ARRAYS) + r')\s*\*\s*\w*\s*$')
 
 
 def _arrays(params, kinds):
@@ -83,6 +88,8 @@ def _arrays(params, kinds):
     ks = list(kinds)
     for i, p in enumerate(params):
         if ks[i] == 'r' and ARRAY.search(' '.join(p.split())) and 'w' in ks[:i]: ks[i] = 'A'
+        m = STRUCT_ARRAY.search(' '.join(p.split()))
+        if ks[i] == 'p' and m and 'w' in ks[:i]: ks[i] = STRUCT_ARRAYS[m.group(1)]
     return ''.join(ks)
 
 
