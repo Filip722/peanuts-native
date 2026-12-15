@@ -102,6 +102,10 @@ public final class ControllersJvmTest {
         eq(PadSetup.decode("v1;2;1;5;-3;9;0.1;7;1;").dzLeft, 0.9f, "dead zone at most 0.9");
         eq(PadSetup.decode("v1;2;1;5;-3;9;0.1;7;1;").rangeRight, 0.5f, "range at least 0.5");
         eq(PadSetup.decode("v1;2;1;5;-3;9;0.1;7;1;").rumble, 3, "rumble at most strong");
+        eq(PadSetup.decode("v1;2;1;-1;-1;1.00;0.90;2;1;").rangeLeft, PadSetup.RANGE, "an old setup's range of 1 was the default");
+        eq(PadSetup.decode("v1;2;1;-1;-1;1.00;0.90;2;1;").rangeRight, 0.9f, "an old setup's own range stays");
+        ps.rangeLeft = 1;
+        eq(PadSetup.decode(ps.encode()).rangeLeft, 1f, "a chosen range of 1 stays");
         eq(PadSetup.percent(-1), "10 %", "default dead zone");
         // The set-up: an Xbox-layout pad Android reports by position
         SetupSteps w = new SetupSteps();

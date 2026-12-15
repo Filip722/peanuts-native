@@ -58,6 +58,9 @@ void nxin_stick_ex(float x, float y, float deadzone, float anti_deadzone, int32_
 // Each stick its own dead zone, anti-dead zone and range (the launcher's Controllers page, per controller): range < 1 reaches full tilt before the edge
 // (a worn stick), > 1 needs more than the edge's travel; 0.5..1.5, 1 is Android's own. [0] the left stick, [1] the right
 typedef struct { float dz[2], anti[2], range[2]; } nxin_sticks;
+// A controller's range while the player has set none (PadSetup.RANGE in the launcher): a Switch reports full tilt a little before the rim, and a pad whose stick
+// stops at 0.89 of its axes in one direction never did. Pikmin 3 Deluxe's captain starts to walk only from about 0.95
+#define NXIN_RANGE 0.87f
 void nxin_pad_out_sticks(nxin_pad *p, const nxin_sticks *k, uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry);
 void nxin_stick_range(float x, float y, float deadzone, float anti_deadzone, float range, int32_t *ox, int32_t *oy);
 

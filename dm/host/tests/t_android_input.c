@@ -48,6 +48,15 @@ static void t_sticks(void) {
     CHECK(rx < DM_STICK_MAX * 0.7 && rx > DM_STICK_MAX * 0.6, "range is at most 1.5: %d", rx);
     nxin_stick_range(0.5f, 0, 0, 0, 0, &lx, &ly); nxin_stick_ex(0.5f, 0, 0, 0, &rx, &ry);
     CHECK(lx == rx, "range 0 (unset) is Android's own: %d %d", lx, rx);
+    // The default range: a Retroid Pocket Duo's stick pushed against its rim down and to the right gives these; a game that walks only near full tilt (Pikmin 3 Deluxe,
+    // from 0.95) stood still with them
+    static const float rim[][2] = {{0.47f, 0.77f}, {0.44f, 0.80f}, {0.52f, 0.75f}, {0.48f, 0.75f}, {0.23f, 0.93f}};
+    for (int i = 0; i < 5; i++) {
+        nxin_stick_range(rim[i][0], rim[i][1], 0.1f, 0, NXIN_RANGE, &lx, &ly);
+        CHECK(hypot(lx, ly) > DM_STICK_MAX * 0.99, "a stick that stops short of its edge reaches full tilt: %d %d", lx, ly);
+    }
+    nxin_stick_range(0.5f, 0, 0.1f, 0, NXIN_RANGE, &lx, &ly);
+    CHECK(lx > DM_STICK_MAX * 0.4 && lx < DM_STICK_MAX * 0.6, "half way stays about half: %d", lx);
 }
 static void t_pad(void) {
     nxin_pad p = {0}; uint64_t b; int32_t lx, ly, rx, ry;

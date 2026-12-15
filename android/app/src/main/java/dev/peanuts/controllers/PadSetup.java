@@ -17,7 +17,8 @@ public final class PadSetup {
     public boolean aByLabel = true;          // Xbox and PlayStation layouts: A is the button labelled A (or the bottom one); false: the right one, as on a Switch
     public String map = "";                  // DM_PAD_MAP form, "" for the default
     public float dzLeft = -1, dzRight = -1;  // 0..0.9; -1: the default (10 %)
-    public float rangeLeft = 1, rangeRight = 1;   // 0.5..1.5
+    public static final float RANGE = 0.87f;   // the default: full tilt a little before the rim, as a Switch reports it (the host's NXIN_RANGE)
+    public float rangeLeft = RANGE, rangeRight = RANGE;   // 0.5..1.5
     public int rumble = 2;
     public boolean setUp;                    // the set-up ran to its end
 
@@ -236,13 +237,13 @@ public final class PadSetup {
     public static int layoutFromA(int pos) { return pos == BOTTOM ? XBOX : pos == RIGHT ? NINTENDO : UNKNOWN; }
 
     public String encode() {
-        return String.format(Locale.ROOT, "v1;%d;%d;%.2f;%.2f;%.2f;%.2f;%d;%d;%s", layout, aByLabel ? 1 : 0, dzLeft, dzRight, rangeLeft, rangeRight, rumble, setUp ? 1 : 0, map);
+        return String.format(Locale.ROOT, "v2;%d;%d;%.2f;%.2f;%.2f;%.2f;%d;%d;%s", layout, aByLabel ? 1 : 0, dzLeft, dzRight, rangeLeft, rangeRight, rumble, setUp ? 1 : 0, map);
     }
 
     /** A stored setup; the defaults when it cannot be read */
     public static PadSetup decode(String s) {
         PadSetup p = new PadSetup();
-        if (s == null || !s.startsWith("v1;")) return p;
+        if (s == null || !(s.startsWith("v2;") || s.startsWith("v1;"))) return p;
         String[] f = s.split(";", 10);
         if (f.length < 10) return p;
         try {
@@ -252,6 +253,10 @@ public final class PadSetup {
             p.dzRight = clampDz(Float.parseFloat(f[4]));
             p.rangeLeft = clampRange(Float.parseFloat(f[5]));
             p.rangeRight = clampRange(Float.parseFloat(f[6]));
+            if (f[0].equals("v1")) {   // its 1 was the default, not a choice
+                if (p.rangeLeft == 1) p.rangeLeft = RANGE;
+                if (p.rangeRight == 1) p.rangeRight = RANGE;
+            }
             p.rumble = Math.max(0, Math.min(3, Integer.parseInt(f[7])));
             p.setUp = f[8].equals("1");
             p.map = f[9];

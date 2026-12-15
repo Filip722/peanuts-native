@@ -76,7 +76,7 @@ static void anti_deadzone(float *l, float *r) {
 static void publish_pad(int p) {   // under g_mu
     uint64_t b; int32_t lx, ly, rx, ry; float al, ar;
     anti_deadzone(&al, &ar);
-    nxin_sticks k = {{deadzone(), deadzone()}, {al, ar}, {1, 1}};
+    nxin_sticks k = {{deadzone(), deadzone()}, {al, ar}, {NXIN_RANGE, NXIN_RANGE}};
     int i = setup_of_owner(g_slots.owner[p]);
     for (int s = 0; i >= 0 && s < 2; s++) {   // the controller's own sticks
         if (g_setup[i].sticks.dz[s] >= 0) k.dz[s] = g_setup[i].sticks.dz[s];
