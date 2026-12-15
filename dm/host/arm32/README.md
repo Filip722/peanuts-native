@@ -160,9 +160,11 @@ Identical content in another slot remains valid.
 
 The screen opens PN's per-game GPU driver picker under the isolated app ID.
 It refreshes the selected preference on return. No setting is copied from
-another installation. This screen prepares only CPU code. The launcher
-does not pass driver settings to a renderer or initialize Vulkan. Driver
-selection alone cannot verify a custom driver is active.
+another installation. The launcher uses GameActivity's GpuDriver.env
+helper for the same title ID. Pool creation may start Vulkan. Check the
+driver reported by the Vulkan device in the log to confirm the selection
+took effect. The experimental screen still prepares only CPU code and
+does not supply a rendering surface or a shader library.
 
 The pack process runs `scripts/prepare_arm32.py` in PN's embedded Python.
 It writes a temporary identity record outside the code directory. The
@@ -308,11 +310,79 @@ slots retain normal dispatch. Direct branches and the on-disk code cache
 are unchanged. The initialization hooks use PN's existing host defaults.
 Their execution does not demonstrate that later service calls work.
 
-Run the dedicated synthetic bridge test with a pinned source tree.
+### Graphics bootstrap
 
-```sh
+The reviewed graphics aliases include the ARM32 form of
+`nv::InitializeGraphics` with a 32-bit size. The host checks the entire
+writable guest span before translating the pool pointer and widening the
+length. SDK-dependent calls use the version in the active ARM32 SDK
+module's read-only data. They leave the regular loader's version cache
+unchanged.
+
+The build derives NVN name slots from PN's `nvn/names.txt`. Both
+`nvnBootstrapLoader` and `nvnDeviceGetProcAddress` use the native resolver.
+The guest receives an address in the ARM32 trampoline range. Each host
+instance retains its own native pointers. The bridge copies bounded names
+before lookup and limits dispatch to typed adapters for device builder
+setup, device initialization and finalization, property queries, origin
+and depth settings, shader cache settings and the external debugger switch.
+A known name may be looked up before its adapter exists. Calling such a
+slot ends the test with a diagnostic naming the missing operation.
+
+### Display and vertical sync
+
+For the default display, PN supplies static display, layer and native
+window objects. The ARM32 adapters keep those pointers on the host and
+write a four-byte opaque token at each validated guest output address.
+The adapter checks the parent token before opening a child object.
+
+The prepared runtime resolves CreateSystemEvent and
+GetWritableHandleOfSystemEvent in the guest SDK. It calls them with a
+separate CPU context on the same guest thread, outside the instance lock.
+The SDK owns the event layout. The host schedules a nominal 60 Hz signal
+on the resulting handle pair. Wait and reset operations account for
+elapsed ticks using the monotonic clock. Closing either endpoint cancels
+the schedule. This startup timer runs independently of the panel.
+
+### Memory pools
+
+A copyable builder holds four guest words for device, storage, size and
+flags. Initialization validates the guest storage against the writable
+heap and reconstructs PN's native builder. Each live guest pool address
+identifies one host allocation, up to 4096 per instance. The runtime
+rejects conflicting heap changes and releases any outstanding pools
+after workers stop, before discarding the guest mappings.
+
+Map and GetBufferAddress translate PN's pointer back to the guest storage
+base. The buffer address has a zero high word in r1. Future GPU command
+adapters must translate guest buffer addresses before calling PN. Sparse
+virtual pools and submission remain outside this subset. A successful
+initialization can precede actual GPU memory placement.
+
+### Sampler and texture descriptor pools
+
+Both descriptor pool types retain a live host memory pool. The bridge
+queries PN for each type's stride and maximum count, then checks the
+guest offset and number of entries against the remaining storage.
+Distinct objects may refer to shared storage. Each getter returns the
+original guest address, offset or count. A parent cannot be finalized
+with live children. Shutdown releases all descriptors first.
+
+This covers pool creation, queries, labels and finalization. Populating
+descriptors with actual samplers, textures or images requires separate
+adapters for those objects.
+
+Run these checks with a pinned source tree. The display, memory pool and
+descriptor commands each run a focused test on Apple Silicon with the
+Android NDK configured. They substitute host functions for the graphics
+driver.
+
+~~~sh
 sh dm/host/arm32/tests/bridges.sh "$NXNATIVE_ROOT"
-```
+sh dm/host/arm32/tests/runtime.sh "$NXNATIVE_ROOT" --display
+sh dm/host/arm32/tests/runtime.sh "$NXNATIVE_ROOT" --pools
+sh dm/host/arm32/tests/runtime.sh "$NXNATIVE_ROOT" --descriptors
+~~~
 
 ### Service manager startup
 

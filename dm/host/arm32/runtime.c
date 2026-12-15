@@ -136,6 +136,8 @@ typedef struct {
     unsigned waiters;
     int signaled;
     uint64_t generation;
+    uint32_t vsync_addr;
+    uint64_t next_tick;
 } GuestEvent;
 
 struct NxArm32 {
@@ -144,6 +146,8 @@ struct NxArm32 {
     GuestEvent events[EVENTS];
 #ifdef NX_ARM32_PREPARED
     A32Bindings bindings;
+    uint32_t create_system_event, event_writer;
+    int creating_vsync;
 #endif
     SmSession sm[SM_SLOTS];
     FsProxy proxies[SM_SLOTS];
@@ -337,6 +341,9 @@ void nxhost_arm32_close(NxArm32 *h) {
     if (!h) return;
     if (h->sync_ready) {
         if (!shutdown_workers(h)) return; // never unmap a live worker
+#ifdef NX_ARM32_PREPARED
+        a32_close_pools(&h->bindings);
+#endif
         pthread_cond_destroy(&h->changed);
         pthread_mutex_destroy(&h->lock);
     }
@@ -360,6 +367,10 @@ static void init_thread_local(NxArm32 *h, uint32_t tls) {
     uint32_t object = tls + TLR_SIZE;
     memcpy(h->window + tls + TLR_SIZE - sizeof object, &object, sizeof object);
 }
+
+#ifdef NX_ARM32_PREPARED
+static void *map_graphics(uint32_t addr, uint32_t bytes, int write);
+#endif
 
 static const char *load(NxArm32 *h, const NxArm32Pin *pin, const uint8_t *data, size_t size) {
     Package pkg = {0};
@@ -385,8 +396,20 @@ static const char *load(NxArm32 *h, const NxArm32Pin *pin, const uint8_t *data, 
 #ifdef NX_ARM32_PREPARED
     if (!err && h->mode == NX_A32_EXECUTE) {
         err = a32_bind_forced(&h->bindings, set, a32_find_host);
+        h->bindings.map = map_graphics;
+        // Use the linked guest SDK to construct its own SystemEventType.
+        // These exports are optional until a title asks for display vsync.
+        if (!err && set->count) {
+            a32_entry(set, set->count - 1,
+                      "_ZN2nn2os17CreateSystemEventEPNS0_15SystemEventTypeENS0_14EventClearModeEb",
+                      &h->create_system_event);
+            a32_entry(set, set->count - 1,
+                      "_ZN2nn2os30GetWritableHandleOfSystemEventEPKNS0_15SystemEventTypeE",
+                      &h->event_writer);
+        }
         if (!err && h->bindings.count)
-            fprintf(stderr, "[a32] %u PN host bindings\n", h->bindings.count);
+            fprintf(stderr, "[a32] %u PN host bindings, SDK major %u\n",
+                    h->bindings.count, h->bindings.sdk_major);
     }
 #endif
     for (size_t i = 0; !err && i < h->count; ++i)
@@ -549,10 +572,21 @@ static void dispatch(NxArm32Event event, uint32_t id, arm32_ctx_t *c) {
     memcpy(c->r, args, sizeof args);
 }
 
+#ifdef NX_ARM32_PREPARED
+static void bind_vsync(NxArm32 *h, arm32_ctx_t *c);
+#endif
+
 void arm32_hle_dispatch(uint32_t slot, arm32_ctx_t *c) {
     if ((c->r[15] & 3) || slot >= ARM32_HLE_MAX_SLOTS) stop("bad ARM32 HLE address");
 #ifdef NX_ARM32_PREPARED
-    if (a32_call_forced(&active->host->bindings, slot, c->r)) return;
+    NxArm32 *h = active->host;
+    pthread_mutex_lock(&h->lock);
+    int rc = a32_call_forced(&h->bindings, slot, c->r);
+    pthread_mutex_unlock(&h->lock);
+    if (rc == A32_CALL_VSYNC) { bind_vsync(h, c); return; }
+    if (rc == -1) stop("invalid ARM32 graphics argument");
+    if (rc < 0) stop("unsupported ARM32 graphics call");
+    if (rc) return;
 #endif
     dispatch(NX_A32_HLE, slot, c);
 }
@@ -820,6 +854,17 @@ static int guest_bytes(NxArm32 *h, uint32_t addr, uint32_t bytes, int write) {
     return a32_mem_access(&h->memory, addr, bytes, write);
 }
 
+#ifdef NX_ARM32_PREPARED
+static void *map_graphics(uint32_t addr, uint32_t bytes, int write) {
+    NxArm32 *h = active->host;
+    return guest_bytes(h, addr, bytes, write) ? h->window + addr : NULL;
+}
+
+int a32_active_sdk_major(void) {
+    return active ? (int)active->host->bindings.sdk_major : -1;
+}
+#endif
+
 static int guest_span(NxArm32 *h, uint32_t addr, uint32_t bytes, int write) {
     return !(addr & 3) && guest_bytes(h, addr, bytes, write);
 }
@@ -871,10 +916,15 @@ static uint32_t connect_port(NxArm32 *h, uint32_t addr, uint32_t *out) {
 #ifdef NX_ARM32_PREPARED
 // Report only known public service names. Never print arbitrary guest bytes.
 static const char *sm_target(const uint8_t *name) {
-    static const char services[][8] = {
+    static const char services[][9] = {
         "appletOE", "appletAE", "fsp-srv", "set", "set:sys", "hid", "time:u",
         "time:s", "acc:u0", "lm", "fatal:u", "nvdrv", "vi:u", "audren:u",
-        "nifm:u", "pctl", "pm:info", "psc:m", "ldr:ro", "csrng", "spl:", "bcat:u"
+        "nifm:u", "pctl", "pm:info", "psc:m", "ldr:ro", "csrng", "spl:", "bcat:u",
+        "vi:s", "vi:m", "dispdrv", "apm", "apm:p", "apm:sys", "acc:u1",
+        "pl:u", "aoc:u", "audout:u", "nvdrv:a", "nvdrv:s", "caps:u", "pctl:a",
+        "hid:sys", "time:a", "mm:u", "hwopus", "lbl", "nfc:user", "fsp-pr",
+        "ns:am2", "sfdnsres", "ssl", "prepo:u", "nifm:a", "audctl", "auddev",
+        "audin:u", "friend:u", "set:cal", "psm", "apm:am", "pctl:s", "mii:u"
     };
     for (size_t i = 0; i < sizeof services / sizeof *services; ++i)
         if (!memcmp(name, services[i], 8)) return services[i];
@@ -1057,7 +1107,7 @@ static int send_sm(NxArm32 *h, uint32_t *r) {
         fprintf(stderr, "[a32] %s unsupported %s %u words %u pid %d registered %d\n",
                 label, control ? "control" : "command", cmd, words, pid, s->registered);
         if (s->kind == SERVICE_MANAGER && !control && cmd == 1 && !pid && words == 10)
-            fprintf(stderr, "[a32] sm GetService %.8s\n", sm_target(msg + cm + 16));
+            fprintf(stderr, "[a32] sm GetService %s\n", sm_target(msg + cm + 16));
 #endif
         return 0;
     }
@@ -1097,6 +1147,17 @@ static uint32_t memory_service(NxArm32 *h, uint32_t id, uint32_t *r) {
         return NO_RESOURCES;
     }
     if (id == 4 && touches_stack(h, r[0], r[2])) return 0xd401;
+#ifdef NX_ARM32_PREPARED
+    // PN retains the storage until pool finalization. Reject a heap
+    // shrink, protection downgrade or move that could invalidate it.
+    if (id == 1 && r[1] < h->memory.heap &&
+        a32_pool_overlaps(&h->bindings, ARM32_HEAP_START + r[1], h->memory.heap - r[1])) {
+        r[1] = 0;
+        return BAD_STATE;
+    }
+    if ((id == 2 && r[2] != 3 && a32_pool_overlaps(&h->bindings, r[0], r[1])) ||
+        (id == 4 && a32_pool_overlaps(&h->bindings, r[1], r[2]))) return BAD_STATE;
+#endif
     uint32_t status = a32_mem_change(&h->memory, id, r);
     if (h->memory.failed) fail_locked(h, "ARM32 memory protection failure");
     return status;
@@ -1137,6 +1198,9 @@ static uint32_t create_transfer(NxArm32 *h, uint32_t addr, uint32_t bytes, uint3
     *out = 0;
     if (h->object_serial >= OBJECT_LIMIT) return NO_RESOURCES;
     if (perm != 3 && !exclusive_memory(h)) return BAD_STATE;
+#ifdef NX_ARM32_PREPARED
+    if (perm != 3 && a32_pool_overlaps(&h->bindings, addr, bytes)) return BAD_STATE;
+#endif
     for (unsigned i = 0; i < TRANSFERS; ++i) {
         Transfer *v = &h->transfer[i];
         if (v->handle) continue;
@@ -1173,6 +1237,72 @@ static uint32_t create_event(NxArm32 *h, uint32_t *r) {
     return NO_RESOURCES;
 }
 
+enum { VSYNC_NS = 1000000000 / 60 };
+
+#ifdef NX_ARM32_PREPARED
+// Mirror PN's hle_bind_system_event without calling the A64 guest_sym
+// path. Keep the outer CPU (including its host return frame) intact.
+// The nested SVC uses the same active thread, escape target and TLS.
+static uint32_t sdk_event_call(const arm32_ctx_t *outer, uint32_t pc) {
+    arm32_ctx_t nested = *outer;
+    nested.r[1] = 1; // auto-clear
+    nested.r[2] = 1; // inter-process event
+    nested.r[3] = 0;
+    nested.r[14] = ARM32_RETURN_SENTINEL;
+    arm32_enter(&nested, pc);
+    return nested.r[0];
+}
+
+static void bind_vsync(NxArm32 *h, arm32_ctx_t *c) {
+    uint32_t addr = c->r[0], sp = c->r[13];
+    if (c != &active->cpu || (sp & 7) || sp > active->stack_top ||
+        active->stack_top - sp >= active->stack_bytes)
+        stop("invalid ARM32 display callback context");
+    if (!valid_entry(h, h->create_system_event) || !valid_entry(h, h->event_writer))
+        stop("missing ARM32 SDK system event helper");
+    pthread_mutex_lock(&h->lock);
+    for (unsigned i = 0; i < EVENTS; ++i) {
+        if (h->events[i].vsync_addr == addr) {
+            pthread_mutex_unlock(&h->lock);
+            c->r[0] = 0;
+            return;
+        }
+    }
+    if (h->creating_vsync) {
+        pthread_mutex_unlock(&h->lock);
+        c->r[0] = BAD_STATE;
+        return;
+    }
+    h->creating_vsync = 1;
+    uint32_t prior = OBJECT_BASE + h->object_serial;
+    pthread_mutex_unlock(&h->lock);
+    uint32_t result = sdk_event_call(c, h->create_system_event);
+    uint32_t writer = result ? 0 : sdk_event_call(c, h->event_writer);
+    pthread_mutex_lock(&h->lock);
+    h->creating_vsync = 0;
+    GuestEvent *event = event_for(h, writer);
+    int ok = event && writer > prior && event->writer == writer && event->reader && !event->next_tick;
+    if (ok) {
+        event->vsync_addr = addr;
+        event->next_tick = monotonic_ns() + VSYNC_NS;
+        pthread_cond_broadcast(&h->changed);
+    }
+    pthread_mutex_unlock(&h->lock);
+    if (!result && !ok) stop("invalid ARM32 SDK vsync event writer");
+    c->r[0] = result;
+    fprintf(stderr, "[a32] vi::GetDisplayVsyncEvent result 0x%x\n", result);
+}
+#endif
+
+// No detached timer can outlive this instance. Materialize elapsed ticks
+// on waits and resets. A delayed consumer sees one signal, never a burst.
+static void refresh_vsync(GuestEvent *e, uint64_t now) {
+    if (!e->next_tick || now < e->next_tick) return;
+    e->next_tick += (1 + (now - e->next_tick) / VSYNC_NS) * VSYNC_NS;
+    e->signaled = 1;
+    ++e->generation;
+}
+
 static uint32_t change_event(NxArm32 *h, uint32_t id, uint32_t handle) {
     GuestEvent *e = event_for(h, handle);
     if (!e) return id == 0x17 && lookup(handle) ? BAD_STATE : BAD_HANDLE;
@@ -1183,6 +1313,7 @@ static uint32_t change_event(NxArm32 *h, uint32_t id, uint32_t handle) {
         pthread_cond_broadcast(&h->changed);
     } else {
         if (id == 0x17 && handle != e->reader) return BAD_HANDLE;
+        if (e->next_tick) refresh_vsync(e, monotonic_ns());
         if (id == 0x17 && !e->signaled) return BAD_STATE;
         e->signaled = 0;
     }
@@ -1192,6 +1323,8 @@ static uint32_t change_event(NxArm32 *h, uint32_t id, uint32_t handle) {
 static uint32_t close_object(NxArm32 *h, uint32_t handle) {
     GuestEvent *e = event_for(h, handle);
     if (e) {
+        e->next_tick = 0;
+        e->vsync_addr = 0;
         if (handle == e->writer) e->writer = 0;
         else e->reader = 0;
         return 0;
@@ -1238,7 +1371,20 @@ static uint32_t wait_threads(NxArm32 *h, uint32_t addr, uint32_t count, int64_t 
     uint32_t result = CANCELLED;
     while (!h->stopping && !h->failure) {
         if (active->cancel) { active->cancel = 0; break; }
+        int64_t limit = ns;
+        uint64_t now = 0;
         for (unsigned i = 0; i < count; ++i) {
+            GuestEvent *e = events[i];
+            if (e && e->next_tick) {
+                if (!now) now = monotonic_ns();
+                uint64_t tick = e->next_tick;
+                // A late host wake must not turn a shorter timeout into a signal.
+                if (ns < 0 || tick <= start || tick - start <= (uint64_t)ns) {
+                    refresh_vsync(e, now);
+                    uint64_t deadline = e->next_tick - start;
+                    if (limit < 0 || deadline < (uint64_t)limit) limit = (int64_t)deadline;
+                }
+            }
             // A signal followed immediately by clear must still release
             // callers registered at the instant of the signal.
             if (events[i] ? events[i]->signaled || events[i]->generation != observed[i]
@@ -1248,7 +1394,8 @@ static uint32_t wait_threads(NxArm32 *h, uint32_t addr, uint32_t count, int64_t 
                 goto done;
             }
         }
-        int rc = wait_changed(h, start, ns);
+        int rc = wait_changed(h, start, limit);
+        if (rc == ETIMEDOUT && limit != ns) continue;
         if (rc == ETIMEDOUT) { result = TIMED_OUT; break; }
         if (rc) { fail_locked(h, "ARM32 synchronization failure"); break; }
     }
@@ -1662,7 +1809,8 @@ void arm32_svc_dispatch(uint32_t id, arm32_ctx_t *c) {
     // The prepared route has no fallback. Record only the missing service
     // and its guest call site, never an IPC buffer or a host address.
     if (!active->service) {
-        fprintf(stderr, "[a32] unsupported SVC 0x%02x at guest PC 0x%08x\n", id, c->r[15]);
+        fprintf(stderr, "[a32] unsupported SVC 0x%02x at guest PC 0x%08x LR 0x%08x\n",
+                id, c->r[15], c->r[14]);
         if (id == 0x29) fprintf(stderr, "[a32] GetInfo type %u\n", c->r[1]);
     }
 #endif

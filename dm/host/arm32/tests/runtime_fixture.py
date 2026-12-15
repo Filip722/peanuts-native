@@ -44,6 +44,7 @@ def executable(provider):
         text[0xb00:0xb00+len(port)] = port
         text[0xc00:0xc00+len(scheduling)] = scheduling
         text[0xd00:0xd00+len(kernel)] = kernel
+        text[0xe00:0xe00+len(display)] = display
         # push {r4,lr}, blx r1 (sdk), add r0,r0,#1, str r0,[r3,#4], pop {r4,pc}
         struct.pack_into('<5I', text, 0x40, 0xe92d4010, 0xe12fff31, 0xe2800001, 0xe5830004, 0xe8bd8010)
         struct.pack_into('<I', text, 0x60, 0xe7f000f0)  # UDF
@@ -125,6 +126,7 @@ getinfo = assemble(tools, 'getinfo')
 port = assemble(tools, 'port')
 scheduling = assemble(tools, 'scheduling')
 kernel = assemble(tools, 'kernel')
+display = assemble(tools, 'display') if sys.argv[2:] == ['--display'] else b''
 dump = Path.cwd() / 'dump'
 exe = dump / 'base/exefs'
 exe.mkdir(parents=True)
@@ -156,6 +158,9 @@ def pack(folder, pin):
 
 
 pins = pack('code', 'trusted')
+if display:
+    Path('fixture.h').write_text(pins)
+    sys.exit(0)
 # Keep the original inputs for the on-device Prepare test before making
 # the compact negative fixture below.
 Path('inputs').mkdir()

@@ -3,6 +3,8 @@ package dev.nxnative.android;
 import android.content.Context;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Experimental code-only preparation and process start. Call from separate worker processes. */
 final class Arm32Workflow {
@@ -41,7 +43,7 @@ final class Arm32Workflow {
     private static native boolean bind(String directory, byte[] pin);
 
     static void start(Context context, long title, long version, File log, File exit, String tag,
-                      byte[] checked) throws IOException {
+                      byte[] checked, List<String> driver) throws IOException {
         if (!BuildConfig.NX_ARM32_PREPARED) throw new IOException("ARM32 launch disabled");
         Arm32Store.Selection selected = new Arm32Store(context.getNoBackupFilesDir()).resolve(title, version);
         selected.requireMatch(checked);
@@ -49,8 +51,11 @@ final class Arm32Workflow {
         System.loadLibrary("nxlaunch");
         if (!bind(selected.dir.getAbsolutePath(), selected.pin)) throw new IOException("ARM32 launch already bound");
         String[] args = {"nxhost", "--arm32-prepared"};
-        String[] env = {"NX_BUILD_TAG=" + tag, "NX_EXIT_RECORD=" + exit.getAbsolutePath()};
-        int rc = Native.start(args, env, log.getAbsolutePath(), context.getFilesDir().getAbsolutePath());
+        ArrayList<String> env = new ArrayList<>(driver);
+        env.add("NX_BUILD_TAG=" + tag);
+        env.add("NX_EXIT_RECORD=" + exit.getAbsolutePath());
+        int rc = Native.start(args, env.toArray(new String[0]), log.getAbsolutePath(),
+                              context.getFilesDir().getAbsolutePath());
         if (rc != 0) throw new IOException("Native.start returned " + rc);
     }
 }

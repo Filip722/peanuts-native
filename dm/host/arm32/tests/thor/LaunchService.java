@@ -45,7 +45,7 @@ public final class LaunchService extends Service {
             File dir = new File(getCacheDir(), name);
             byte[] checked = checkPackage();
             Arm32Workflow.start(this, PrepareService.TITLE, 0, new File(dir, "host.log"),
-                                new File(dir, "exit"), "Probe15", checked);
+                                new File(dir, "exit"), "Probe15", checked, java.util.Collections.emptyList());
         } catch (Throwable e) {
             Log.e("A32Proof", "Launcher process failed", e);
             stopSelf(id);

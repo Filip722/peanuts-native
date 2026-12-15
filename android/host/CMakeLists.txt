@@ -238,11 +238,14 @@ if(NX_GENERIC_HOST)
     target_include_directories(nxhost PRIVATE ${A32_GEN})
     if(NX_ARM32_PREPARED)
       target_compile_definitions(nxhost PRIVATE NX_ARM32_PREPARED=1)
-      add_custom_command(OUTPUT ${A32_GEN}/a32_forced.inc
+      add_custom_command(OUTPUT ${A32_GEN}/a32_forced.inc ${A32_GEN}/a32_nvn.inc
         COMMAND ${Python3_EXECUTABLE} ${A32}/gen_bridges.py ${A32_GEN}/a32_forced.inc
         DEPENDS ${A32}/gen_bridges.py ${HOST}/hle_sdkinit.c ${HOST}/hle_oe.c ${HOST}/hle_fs.c
+                ${GFX}/hle_nv.c ${GFX}/nvn/hle_nvn.c ${GFX}/nvn/names.txt
+                ${GFX}/hle_vi.c ${HOST}/hle_sdk16.c
         VERBATIM)
-      target_sources(nxhost PRIVATE ${A32}/prepared.c ${A32}/bridges.c ${A32_GEN}/a32_forced.inc)
+      target_sources(nxhost PRIVATE ${A32}/prepared.c ${A32}/bridges.c ${A32}/graphics.c
+                       ${A32_GEN}/a32_forced.inc ${A32_GEN}/a32_nvn.inc)
     endif()
     if(NX_ARM32_LAUNCH_FIXTURE)
       configure_file("${NX_ARM32_LAUNCH_FIXTURE}" "${A32_GEN}/fixture.h" COPYONLY)

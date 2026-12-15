@@ -17,6 +17,21 @@ case $(uname -s) in
     *) exit 1 ;;
 esac
 bin="${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/$host/bin"
+if [ "${2:-}" = --display ] || [ "${2:-}" = --pools ] || [ "${2:-}" = --descriptors ]; then
+    test "$(uname -s)-$(uname -m)" = Darwin-arm64 || { echo "Requires Apple Silicon"; exit 1; }
+    test_src=pools
+    if [ "$2" = --display ]; then
+        test_src=display
+        python3 "$src/tests/runtime_fixture.py" "$bin" --display
+    fi
+    python3 "$src/gen_bridges.py" a32_forced.inc
+    "${CC:-cc}" -DNX_ARM32_PREPARED -std=c11 -D_DARWIN_C_SOURCE -O1 -Wall -Wextra -Werror \
+        -fsanitize=address,undefined -fno-sanitize-recover=all -I. -I"$src" -I"$src/../../gfx/nvn/include" \
+        "$src/memory.c" "$src/loader.c" "$src/nso.c" "$imp/nx_lz4.c" "$imp/nx_crypto.c" \
+        "$src/bridges.c" "$src/graphics.c" "$src/tests/$test_src.c" arm32_entry.S -o "test-$test_src"
+    "./test-$test_src" "$2"
+    exit 0
+fi
 python3 "$src/tests/runtime_fixture.py" "$bin" --invalid-threads
 build() {
     cc=$1

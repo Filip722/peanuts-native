@@ -23,7 +23,7 @@ public final class Arm32PrepareActivity extends Activity {
         if (graphics == null) return;
         GpuDriver.Info driver = GpuDriver.selected(this, titleId);
         graphics.setText("Selected GPU driver · " + (driver == null ? "System" : driver.label())
-                + "\nCode-only test · Shaders not prepared · Vulkan inactive");
+                + "\nStartup test · Shaders not prepared · No game surface");
     }
 
     static Intent offer(MainActivity owner, File dump, String id) throws IOException {
@@ -61,7 +61,7 @@ public final class Arm32PrepareActivity extends Activity {
         box.addView(prepare);
 
         // Use the normal per-title preference in this app's own storage.
-        // A startup test does not create a Vulkan device or load the driver.
+        // A memory pool can trigger Vulkan setup before a game surface exists.
         titleId = String.format(Locale.ROOT, "%016X", title);
         graphics = new TextView(this);
         graphics.setPadding(0, pad / 2, 0, 0);
