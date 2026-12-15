@@ -32,10 +32,14 @@ const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c);
 /* stand-ins: host pointers above 4 GB (objects a 32-bit game only hands back) given to the guest as tokens in [lo, lo + size), an inaccessible
    range below 4 GB; a token the guest passes as a pointer becomes the host pointer again. Without it such a pointer is refused. 0 = done */
 int a32_proxy_init(uint32_t lo, uint32_t size);
+/* the host pointer a token stands for; any other value itself */
+uint64_t a32_proxy_host(uint32_t w);
+/* a guest function the host will call (a parameter of kind F) → a host-callable function (the app's thunk), NULL if none can be made */
+void a32_bridge_set_fn_hook(void *(*hook)(uint32_t guest_fn));
 
 /* thunks (a32_hostcall.S): A32_THUNKS host-callable functions; thunk i calls a32_thunk_call(i, x0..x7) and returns its value. The host's
    a32_thunk_call runs the guest function it gave thunk i (a host function pointer to a 32-bit game's function: guest_sym) */
-#define A32_THUNKS 64
+#define A32_THUNKS 256
 void *a32_thunk(int i);   /* NULL past the last */
 uint64_t a32_thunk_call(uint64_t i, const uint64_t *x);
 

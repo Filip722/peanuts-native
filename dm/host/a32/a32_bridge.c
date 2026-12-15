@@ -244,6 +244,11 @@ int a32_guest_params(const char *name, char *out, int max) {
     return n;
 }
 
+uint64_t a32_proxy_host(uint32_t w) { return to_host(w); }
+
+static void *(*g_fn_hook)(uint32_t);
+void a32_bridge_set_fn_hook(void *(*hook)(uint32_t guest_fn)) { g_fn_hook = hook; }
+
 /* ---- thunks ---- */
 extern const char a32_thunks[];
 void *a32_thunk(int i) { return i >= 0 && i < A32_THUNKS ? (void *)(a32_thunks + 8 * i) : NULL; }
@@ -251,7 +256,7 @@ void *a32_thunk(int i) { return i >= 0 && i < A32_THUNKS ? (void *)(a32_thunks +
 /* ---- the plan ---- */
 static char from_host(char h) {
     switch (h) {
-    case 'w': return 'w'; case 'x': return 'x'; case 'z': return 'w'; case 'p': case 'Q': return 'p'; case 'q': return 'n'; case 'r': return 'o';
+    case 'w': return 'w'; case 'x': return 'x'; case 'z': return 'w'; case 'p': case 'Q': case 'A': case 'F': return 'p'; case 'q': return 'n'; case 'r': return 'o';
     case 'f': return 'f'; case 'd': return 'd'; default: return '?';
     }
 }
@@ -260,7 +265,7 @@ static int fits(char g, char h) {   /* a guest kind the host's parameter can tak
     switch (g) {
     case 'w': case 'W': return strchr("wxzp", h) != NULL;
     case 'x': return strchr("wxz", h) != NULL;
-    case 'p': case 'n': case 'o': return strchr("pqQrwxz", h) != NULL;
+    case 'p': case 'n': case 'o': return strchr("pqQrAFwxz", h) != NULL;
     case 'c': return strchr("wxz", h) != NULL;
     case 'f': return h == 'f';
     case 'd': return h == 'd';
@@ -274,7 +279,7 @@ const char *a32_bridge_plan(a32_bridge *b, const char *name32, const char *ret, 
     int hn = (int)strlen(params);
     if (hn > A32_BRIDGE_MAX) return "more parameters than the bridge takes";
     if (strchr(params, '?') || strchr(params, '.')) return "a parameter the bridge cannot place (a struct by value, an unknown type, or ...)";
-    if (!strchr("vwxzpfdqQr", b->ret) || !b->ret) return "a return value the bridge cannot place (a struct by value or an unknown type)";
+    if (!strchr("vbwxzpfdqQr", b->ret) || !b->ret) return "a return value the bridge cannot place (a struct by value or an unknown type)";
     memcpy(b->host, params, (size_t)hn); b->n = hn;
     char g[A32_BRIDGE_MAX + 2];
     int gn = a32_guest_params(name32, g, (int)sizeof g);
@@ -316,6 +321,7 @@ static uint64_t gdouble(gargs *a) {
 const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c) {
     uint64_t x[8] = {0}, v[8] = {0}, stk[A32_BRIDGE_MAX + 1], out[2];
     uint64_t shadow[A32_BRIDGE_MAX]; uint32_t shadow_at[A32_BRIDGE_MAX]; char shadow_ptr[A32_BRIDGE_MAX];
+    uint64_t apool[64]; uint32_t napool = 0, count = 0;   /* widened arrays ('A'), counted by the last host int before them */
     int nx = 0, nv = 0, ns = 0, nsh = 0;
     gargs a = {c, 0, c->r[13], 0xFFFF, 0};
     for (int i = 0; i < b->n; i++) {
@@ -327,6 +333,20 @@ const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c) {
         else {
             uint32_t w = gword(&a);
             val = g == 'W' && (h == 'x' || h == 'z') ? (uint64_t)(int64_t)(int32_t)w : h == 'p' ? to_host(w) : w;
+            if (h == 'w') count = w;
+            if (h == 'F' && w) {   /* a function the host will call: a host function's stand-in is that function, a guest one gets a thunk */
+                val = to_host(w);
+                if (val == w) {
+                    void *t = g_fn_hook ? g_fn_hook(w) : NULL;
+                    if (!t) return "a guest function the host would call, with no thunk for it";
+                    val = (uint64_t)(uintptr_t)t;
+                }
+            }
+            if (h == 'A' && w) {
+                if (count > 64 - napool) return "an array of pointers longer than the bridge takes";
+                for (uint32_t k = 0; k < count; k++) apool[napool + k] = to_host(*(volatile uint32_t *)(uintptr_t)(w + 4 * k));
+                val = (uint64_t)(uintptr_t)&apool[napool]; napool += count;
+            }
             if (w && (h == 'r' || (g == 'n' && (h == 'q' || h == 'Q')))) {   /* the host writes 8 bytes where the guest has 4 */
                 shadow_at[nsh] = w; shadow_ptr[nsh] = h == 'r';
                 shadow[nsh] = *(volatile uint32_t *)(uintptr_t)w;
@@ -345,6 +365,7 @@ const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c) {
     }
     switch (b->ret) {
     case 'v': break;
+    case 'b': c->r[0] = (uint8_t)out[0]; break;
     case 'w': case 'z': c->r[0] = (uint32_t)out[0]; break;
     case 'x': c->r[0] = (uint32_t)out[0]; c->r[1] = (uint32_t)(out[0] >> 32); break;
     case 'p': case 'q': case 'Q': case 'r':

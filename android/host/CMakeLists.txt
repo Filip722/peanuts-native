@@ -81,7 +81,7 @@ file(GLOB A32_SIG_SRC CONFIGURE_DEPENDS ${HOST}/*.[ch] ${ROOT}/dm/gfx/*.[ch] ${R
 add_custom_command(OUTPUT ${GEN}/a32/a32_hostsigs.h
   COMMAND ${CMAKE_COMMAND} -E make_directory ${GEN}/a32
   COMMAND ${CMAKE_COMMAND} -E env PYTHONPATH=${ROOT}/dm/tools ${Python3_EXECUTABLE} -m a32.hostsigs ${GEN}/a32/a32_hostsigs.h
-  DEPENDS ${A32_SIG_SRC} ${ROOT}/dm/tools/a32/hostsigs.py)
+  DEPENDS ${A32_SIG_SRC} ${ROOT}/dm/tools/a32/hostsigs.py ${ROOT}/dm/gfx/nvn/nvn_protos.h ${ROOT}/dm/gfx/nvn/include/nvn.h ${ROOT}/dm/gfx/nvn/names.txt)
 set_source_files_properties(${HOST}/a32/a32_host_app.c PROPERTIES OBJECT_DEPENDS ${GEN}/a32/a32_hostsigs.h INCLUDE_DIRECTORIES ${GEN}/a32)
 list(APPEND HOST_C ${GEN}/a32/a32_hostsigs.h)   # a source of each host library, so the command runs before a32_host_app.c compiles
 list(APPEND HOST_C ${ROOT}/dm/peanuts/peanuts.c)   # PEANUTS: the companion's reader (PEANUTS.md)

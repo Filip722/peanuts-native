@@ -34,6 +34,10 @@ static void *h7(void) { return g_put; }
 static int64_t h8(int32_t a, int64_t b) { return (int64_t)a + b; }
 static void h9(void *p) { got[0] = (uint64_t)(uintptr_t)p; }
 static void h10(void **pp) { got[1] = (uint64_t)(uintptr_t)*pp; }
+static uint64_t hb(void) { return 0xFFFFFF01u; }   /* a bool whose upper bits AAPCS64 leaves undefined */
+static void hA(void *self, int n, void *const *p) { got[0] = (uint64_t)(uintptr_t)self; got[1] = (uint64_t)n; got[2] = 0; if (p) for (int i = 0; i < n && i < 4; i++) got[2 + i] = (uint64_t)(uintptr_t)p[i]; }
+static void hF(void (*cb)(void), void *p) { got[0] = (uint64_t)(uintptr_t)cb; got[1] = (uint64_t)(uintptr_t)p; }
+static void *fn_hook(uint32_t guest_fn) { return (void *)(uintptr_t)(0x900000000ull + guest_fn); }   /* the app gives a thunk */
 static uint64_t thunk_seen[9];
 uint64_t a32_thunk_call(uint64_t i, const uint64_t *x) {   /* the thunks' C side: here a record of what arrived */
     thunk_seen[0] = i; memcpy(thunk_seen + 1, x, 8 * sizeof *x); return 0xABCD0000u + i;
@@ -141,6 +145,29 @@ int main(void) {
     CHECK(!a32_bridge_plan(&b, "_Z3h10PPv", "v", "r", (void *)h10), "plan h10");
     memset(&c, 0, sizeof c); c.r[0] = g + 0x40; gw[0x10] = tok; c.r[13] = g + 0x1000;
     CHECK(!a32_bridge_call(&b, &c) && got[1] == 0x712345678ull, "h10 read %#llx", (unsigned long long)got[1]);
+
+    // a bool comes back zero-extended from its low byte; an array of pointers after its count is widened, stand-ins resolved
+    CHECK(!a32_bridge_plan(&b, "hb", "b", "", (void *)hb), "plan hb");
+    memset(&c, 0, sizeof c); c.r[13] = g + 0x1000;
+    CHECK(!a32_bridge_call(&b, &c) && c.r[0] == 1, "hb %#x", c.r[0]);
+    CHECK(!a32_bridge_plan(&b, "hA", "v", "pwA", (void *)hA), "plan hA");
+    memset(&c, 0, sizeof c); c.r[0] = g + 0x10; c.r[1] = 3; c.r[2] = g + 0x80; c.r[13] = g + 0x1000;
+    gw[0x80 / 4] = g + 0x100; gw[0x84 / 4] = tok; gw[0x88 / 4] = 0; gw[0x8C / 4] = 0xEEEEEEEE;
+    CHECK(!a32_bridge_call(&b, &c) && got[0] == g + 0x10 && got[1] == 3 && got[2] == g + 0x100 && got[3] == 0x712345678ull && got[4] == 0,
+          "hA %#llx %llu %#llx %#llx %#llx", (unsigned long long)got[0], (unsigned long long)got[1], (unsigned long long)got[2],
+          (unsigned long long)got[3], (unsigned long long)got[4]);
+    c.r[2] = 0; got[2] = 1;
+    CHECK(!a32_bridge_call(&b, &c) && got[1] == 3 && got[2] == 0, "hA with no array: NULL to the host");
+
+    // a function pointer the host will call: a guest function becomes what the app's hook gives (a thunk), a stand-in its host function, NULL stays
+    a32_bridge_set_fn_hook(fn_hook);
+    CHECK(!a32_bridge_plan(&b, "hF", "v", "Fp", (void *)hF), "plan hF");
+    memset(&c, 0, sizeof c); c.r[0] = g + 0x200; c.r[1] = g + 0x300; c.r[13] = g + 0x1000;
+    CHECK(!a32_bridge_call(&b, &c) && got[0] == 0x900000000ull + g + 0x200 && got[1] == g + 0x300, "hF %#llx", (unsigned long long)got[0]);
+    c.r[0] = tok;
+    CHECK(!a32_bridge_call(&b, &c) && got[0] == 0x712345678ull, "hF a stand-in %#llx", (unsigned long long)got[0]);
+    c.r[0] = 0;
+    CHECK(!a32_bridge_call(&b, &c) && got[0] == 0, "hF NULL %#llx", (unsigned long long)got[0]);
 
     // a thunk: a host-callable function that hands its index and x0-x7 to a32_thunk_call and returns what it returns
     {

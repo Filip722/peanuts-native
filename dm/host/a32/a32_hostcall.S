@@ -48,7 +48,7 @@ a32_hostcall:
     .type a32_thunks, %function
 a32_thunks:
     .set i, 0
-    .rept 64
+    .rept 256
     mov x9, #i
     b a32_thunk_entry
     .set i, i + 1
