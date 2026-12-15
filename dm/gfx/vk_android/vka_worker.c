@@ -47,7 +47,9 @@ typedef struct {
     int w0done, w0kind; volatile uint32_t *w0word; uint32_t w0mode, w0value; uint64_t w0fence;   // J_SUB: its first wait, when no event signal comes before it (qs_sub.w0kind)
     uint64_t ticket; tex_t t; double period; int has_crop, crop[4]; vka_img *pin;   // J_PRESENT (pin: PEANUTS(upstream-candidate), vka_present_fill)
 } job_t;
-enum { NJOB = 256 };
+// Room for a frame of a game that submits its command buffers one by one (Pikmin 3 Deluxe: 1,800 submissions a frame): with 256 its thread waited 8 to 10 ms a frame for the
+// worker to make room. How far the game runs ahead is the present bound's (g_frames), not this
+enum { NJOB = 4096 };
 static job_t g_q[NJOB]; static uint64_t g_qin, g_qout, g_pres_in, g_pres_out;   // jobs queued / done; presents queued / done
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_cv = PTHREAD_COND_INITIALIZER;
 static int g_on = -1, g_frames = 1, g_up;
