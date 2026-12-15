@@ -305,7 +305,15 @@ def float3(t):
     if t.f['z'] or (name == 'asimd_VPADD_float' and Q): return t.undef()   # z: half precision (not ARMv8.0)
     vload(t, Q, V1, n); vload(t, Q, V2, m)
     _standard_fpcr(t)
-    if name in FLOAT3: t.emit(A.v3same(FLOAT3[name], Q, 0, V0, V1, V2))
+    if name in ('asimd_VRECPS', 'asimd_VRSQRTS'):
+        # 2 - n * m, or (3 - n * m) / 2, with the product rounded (A64's are fused). A NaN product is left to the fused form: 0 * inf
+        # counts as 0 in both, and an operand's NaN gives the default one
+        recps = name == 'asimd_VRECPS'
+        t.emit(A.v3same('fmul', Q, 0, V3, V1, V2), A.v3same(FLOAT3[name], Q, 0, V1, V1, V2),
+               A.vfmov(Q, V0, 0x00 if recps else 0x08), A.v3same('fsub', Q, 0, V2, V0, V3))   # 2.0 or 3.0
+        if not recps: t.emit(A.vfmov(Q, V0, 0x60), A.v3same('fmul', Q, 0, V2, V2, V0))   # 0.5
+        t.emit(A.v3same('fcmeq', Q, 0, V0, V3, V3), A.vlogic('bsl', Q, V0, V2, V1))
+    elif name in FLOAT3: t.emit(A.v3same(FLOAT3[name], Q, 0, V0, V1, V2))
     else:   # not fused: d + (n * m) rounded, or d + -(n * m)
         vload(t, Q, V0, d)
         t.emit(A.v3same('fmul', Q, 0, V3, V1, V2))
@@ -407,19 +415,19 @@ def vcvt_integer(t):
     vstore(t, Q, V0, d)
 
 
-@emitter('v8_AESE', 'v8_AESD', 'v8_AESMC', 'v8_AESIMC', 'v8_SHA256SU0')
+@emitter('v8_AESE', 'v8_AESD', 'v8_AESMC', 'v8_AESIMC', 'v8_SHA256SU0', 'v8_SHA1H', 'v8_SHA1SU1')
 def crypto2(t):
     f, name = t.f, t.insn.name
     d, m = dreg(f, 'd', 'D'), dreg(f, 'm', 'M')
-    if d & 1 or m & 1 or f['z'] != (2 if name == 'v8_SHA256SU0' else 0): return t.undef()
+    if d & 1 or m & 1 or f['z'] != (2 if '_SHA' in name else 0): return t.undef()
     op = name[3:].lower()
-    if name in ('v8_AESE', 'v8_AESD', 'v8_SHA256SU0'): vload(t, 1, V0, d)   # these read the destination too
+    if name in ('v8_AESE', 'v8_AESD', 'v8_SHA256SU0', 'v8_SHA1SU1'): vload(t, 1, V0, d)   # these read the destination too
     vload(t, 1, V1, m)
     t.emit(A.v2misc(op, 0, 0, V0, V1))
     vstore(t, 1, V0, d)
 
 
-@emitter('v8_SHA256H', 'v8_SHA256H2', 'v8_SHA256SU1')
+@emitter('v8_SHA256H', 'v8_SHA256H2', 'v8_SHA256SU1', 'v8_SHA1C', 'v8_SHA1P', 'v8_SHA1M', 'v8_SHA1SU0')
 def crypto3(t):
     rr = regs3(t)
     if rr is None: return

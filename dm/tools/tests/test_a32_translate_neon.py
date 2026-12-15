@@ -1,6 +1,7 @@
 """The a32 translator's NEON (Advanced SIMD) instructions, differential against Unicorn's ARMv8 A32 CPU: d0-d31, FPSCR,
 core registers and memory compared, from random states (the VFP tests' value pools). PC test bench only."""
 import random
+import struct
 import unittest
 
 import a32_diff as D
@@ -244,6 +245,35 @@ class NeonArith(unittest.TestCase):
         for name in ('v8_SHA256H', 'v8_SHA256H2', 'v8_SHA256SU1'):
             with self.subTest(name):
                 self.check(lambda rng: [q3(name, 1, r(rng, 1), r(rng, 1), r(rng, 1))], runs=8)
+
+    def test_refinement_steps_round_twice(self):
+        # AArch32 rounds the product of VRECPS / VRSQRTS before it subtracts; A64's frecps / frsqrts are fused. Near a solution (n * m close to 1) they differ
+        def near(st, rng):
+            d = []
+            for _ in range(32):
+                a = rng.uniform(0.001, 2000) * rng.choice((1, -1))
+                d.append(struct.unpack('<Q', struct.pack('<2f', a, rng.uniform(-3, 3)))[0])
+            return st._replace(d=tuple(d))
+        def step(name, Q):   # vrecpe / vrsqrte first, so that the step runs on its own estimate, as compiled code has it
+            est = 'asimd_' + name[:-1] + 'E'
+            return lambda rng: [q3(est, Q, 0, m=2, z=2, F=1), q3(f'asimd_{name}', Q, 4, 0, 2, z=0), q3(f'asimd_{name}', Q, 6, 8, 10, z=0)]
+        for name in ('VRECPS', 'VRSQRTS'):
+            for Q in (0, 1):
+                with self.subTest(name, Q=Q): self.check(step(name, Q), runs=200, fix=near)
+
+    def test_sha1(self):
+        for op, word in (('c', 0xF2000C40), ('p', 0xF2100C40), ('m', 0xF2200C40), ('su0', 0xF2300C40)):
+            with self.subTest(op):
+                self.check(lambda rng: [word | self.q(rng, 12, 22) | self.q(rng, 16, 7) | self.q(rng, 0, 5)], runs=8)
+        for op, word in (('h', 0xF3B902C0), ('su1', 0xF3BA0380)):
+            with self.subTest(op):
+                self.check(lambda rng: [word | self.q(rng, 12, 22) | self.q(rng, 0, 5)], runs=8)
+
+    @staticmethod
+    def q(rng, lo, hi):
+        """a random q register's number in a word: its 4 low bits at lo, the high one at hi"""
+        x = rng.randrange(0, 32, 2)
+        return (x & 15) << lo | (x >> 4) << hi
 
     def test_core_lane_moves(self):
         for name, bits in (('vfp_VMOV_to_i16', 2), ('vfp_VMOV_to_i8', 3), ('vfp_VMOV_from_i16', 2), ('vfp_VMOV_from_i8', 3)):

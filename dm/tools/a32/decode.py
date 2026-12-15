@@ -59,6 +59,10 @@ class _Matcher:
 def _fixed(m): return bin(m.mask).count('1')
 
 
+# dynarmic leaves SHA-1 undefined; the console's cores have it
+_SHA1 = [(f'v8_SHA1{n}', f'SHA1{n}', p, 'v8') for n, p in (
+    ('C', '111100100D00nnnndddd1100NQM0mmmm'), ('P', '111100100D01nnnndddd1100NQM0mmmm'), ('M', '111100100D10nnnndddd1100NQM0mmmm'),
+    ('SU0', '111100100D11nnnndddd1100NQM0mmmm'), ('H', '111100111D11zz01dddd001011M0mmmm'), ('SU1', '111100111D11zz10dddd001110M0mmmm'))]
 _ARM = sorted((_Matcher(r) for r in ARM), key=lambda m: -_fixed(m))   # sorted() is stable
 _vfp = [_Matcher(r) for r in VFP]
 _VFP_UNCOND = [m for m in _vfp if m.mask & 0xF0000000 == 0xF0000000]
@@ -66,7 +70,7 @@ _VFP_COND = [m for m in _vfp if m.mask & 0xF0000000 != 0xF0000000]
 _FIRST = {'VBIC, VMOV, VMVN, VORR (immediate)', 'VEXT', 'VTBL', 'VTBX', 'VDUP (scalar)'}
 _LAST = {'VMLA (scalar)', 'VMLAL (scalar)', 'VQDMLAL/VQDMLSL (scalar)', 'VMUL (scalar)', 'VMULL (scalar)', 'VQDMULL (scalar)',
          'VQDMULH (scalar)', 'VQRDMULH (scalar)'}
-_asimd = [_Matcher(r) for r in ASIMD]
+_asimd = [_Matcher(r) for r in _SHA1 + ASIMD]
 _ASIMD = ([m for m in _asimd if m.name in _FIRST]
           + sorted((m for m in _asimd if m.name not in _FIRST and m.name not in _LAST), key=lambda m: -_fixed(m))
           + [m for m in _asimd if m.name in _LAST])
@@ -86,7 +90,9 @@ def _first(matchers, word):
 
 def decode(word, table=ARM):
     """Decode one word against one of the tables ARM, VFP, ASIMD (the lists of arm_table.py); None when nothing matches"""
-    if table is ARM: return _first(_ARM_BUCKETS[_arm_index(word)], word)
+    if table is ARM:
+        i = _first(_ARM_BUCKETS[_arm_index(word)], word)
+        return None if i and word >> 28 == 0xF and 'c' in i.fields else i   # cond 0b1111 is not a condition: an unconditional word
     if table is VFP: return _first(_VFP_UNCOND if word & 0xF0000000 == 0xF0000000 else _VFP_COND, word)
     if table is ASIMD: return _first(_ASIMD, word)
     raise ValueError('table must be arm_table.ARM, VFP or ASIMD')

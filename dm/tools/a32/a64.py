@@ -288,6 +288,7 @@ def tbl(Q, d, n, regs, m, tbx=False):
 
 
 def movi8(Q, d, imm8): return 0x0F00E400 | Q << 30 | (imm8 >> 5) << 16 | (imm8 & 31) << 5 | reg(d)
+def vfmov(Q, d, imm8): return 0x0F00F400 | Q << 30 | (imm8 >> 5) << 16 | (imm8 & 31) << 5 | reg(d)   # fmov Vd.2s/4s, #VFPExpandImm(imm8)
 def cmhs(Q, size, d, n, m): return 0x2E203C00 | Q << 30 | size << 22 | reg(m) << 16 | reg(n) << 5 | reg(d)
 
 
@@ -300,8 +301,9 @@ V2MISC = {'frecpe': 0x0EA1D800, 'frsqrte': 0x2EA1D800, 'urecpe': 0x0EA1C800, 'ur
           'fneg': 0x2EA0F800, 'cmeq0': 0x0E209800, 'cmge0': 0x2E208800, 'cmgt0': 0x0E208800, 'cmle0': 0x2E209800,
           'cmlt0': 0x0E20A800, 'fcmeq0': 0x0EA0D800, 'fcmge0': 0x2EA0C800, 'fcmgt0': 0x0EA0C800, 'fcmle0': 0x2EA0D800,
           'fcmlt0': 0x0EA0E800, 'scvtf': 0x0E21D800, 'ucvtf': 0x2E21D800, 'fcvtzs': 0x0EA1B800, 'fcvtzu': 0x2EA1B800,
-          'aese': 0x4E284800, 'aesd': 0x4E285800, 'aesmc': 0x4E286800, 'aesimc': 0x4E287800, 'sha256su0': 0x5E282800}
-SHA3 = {'sha256h': 0x5E004000, 'sha256h2': 0x5E005000, 'sha256su1': 0x5E006000}
+          'aese': 0x4E284800, 'aesd': 0x4E285800, 'aesmc': 0x4E286800, 'aesimc': 0x4E287800, 'sha256su0': 0x5E282800,
+          'sha1h': 0x5E280800, 'sha1su1': 0x5E281800}
+SHA3 = {'sha1c': 0x5E000000, 'sha1p': 0x5E001000, 'sha1m': 0x5E002000, 'sha1su0': 0x5E003000, 'sha256h': 0x5E004000, 'sha256h2': 0x5E005000, 'sha256su1': 0x5E006000}
 FCVT_RM = {'n': (0, 0), 'p': (1, 0), 'm': (2, 0), 'a': (0, 4)}   # rounding letter -> (rmode, opcode for signed)
 
 

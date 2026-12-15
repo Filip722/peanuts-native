@@ -39,6 +39,11 @@ class Decode(unittest.TestCase):
         self.assertEqual(decode_any(0xF2000D40).name, 'asimd_VADD_float')   # vadd.f32 q0, q0, q0
         self.assertEqual(decode_any(0xE0810002).name, 'arm_ADD_reg')
 
+    def test_condition_1111_is_no_condition(self):   # an unconditional word is never a conditional ARM instruction (0xF2008C6C was read as an AND)
+        for w in (0xF2048C6C, 0xF1A00001, 0xF0800001, 0xF3E00DAF):
+            i = decode_any(w)
+            self.assertFalse(i and i.name.startswith('arm_') and 'c' in i.fields, (hex(w), i))
+
     def test_fields_of_a_vfp_single(self):   # vadd.f32 s1, s3, s5: Sd = d:D, so s1 is d=0 D=1, s3 n=1 N=1, s5 m=2 M=1
         word = 0xEE300A00 | 1 << 22 | 1 << 16 | 0 << 12 | 1 << 7 | 1 << 5 | 2
         i = decode(word, VFP)
