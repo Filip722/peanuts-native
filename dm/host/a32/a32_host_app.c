@@ -3,6 +3,9 @@
    matched by their 32-bit names) bound to bridge addresses, whose calls a32_bridge.c makes as the host function's. */
 #include <pthread.h>
 #include <sys/mman.h>
+#include <unistd.h>
+#include <sys/syscall.h>
+#include <ucontext.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdatomic.h>
@@ -23,7 +26,67 @@ void a32_host_log(const char *fmt, ...) {
     char b[1024]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a);
     LOG("%s", b);
 }
-int a32_host_svc(a32_ctx *c, uint32_t num) { return a32_os_svc(&g_os, c, num); }
+/* ---- where each thread of the game is (DM_A32_WHERE=<seconds>: logged that often): the svc or host function it is in, from where in the game ---- */
+enum { WHERE_MAX = 64 };
+static struct { _Atomic(const char *) what; _Atomic uint32_t num, lr, sp, spc, slr; _Atomic int in; pid_t tid; } g_where[WHERE_MAX];
+static _Atomic int g_nwhere; static int g_where_on;
+static __thread int t_where = -1;
+static void where_enter(const char *what, uint32_t num, uint32_t lr, uint32_t sp) {
+    if (!g_where_on) return;
+    if (t_where < 0) { int i = atomic_fetch_add(&g_nwhere, 1); if (i >= WHERE_MAX) { t_where = WHERE_MAX; return; } t_where = i; g_where[i].tid = gettid(); }
+    if (t_where >= WHERE_MAX) return;
+    g_where[t_where].what = what; g_where[t_where].num = num; g_where[t_where].lr = lr; g_where[t_where].sp = sp; g_where[t_where].in = 1;
+}
+static void where_leave(void) { if (g_where_on && t_where >= 0 && t_where < WHERE_MAX) g_where[t_where].in = 0; }
+/* a thread running the game's code, sampled: the guest pc of the translation it is in, and its lr (r14 is x14) */
+static void where_sig(int sig, siginfo_t *si, void *uc) {
+    (void)sig; (void)si;
+    if (t_where < 0 || t_where >= WHERE_MAX) return;
+    ucontext_t *u = uc; a32_module *m = NULL;
+    g_where[t_where].spc = a32_guest_pc_of(&g_rt, (const void *)(uintptr_t)PLAT_UC_PC(u), &m);
+    g_where[t_where].slr = (uint32_t)PLAT_UC_X(u, 14);
+}
+static void *where_watch(void *p) {
+    unsigned s = (unsigned)(uintptr_t)p;
+    for (;;) {
+        sleep(s);
+        int n = atomic_load(&g_nwhere); if (n > WHERE_MAX) n = WHERE_MAX;
+        for (int i = 0; i < n; i++) if (!g_where[i].in) {
+            char out[400]; int o = 0;
+            for (int k = 0; k < 6 && o < (int)sizeof out - 60; k++) {
+                g_where[i].spc = 0; syscall(SYS_tgkill, getpid(), g_where[i].tid, SIGRTMIN + 5); usleep(15000);
+                uint32_t pc = g_where[i].spc, lr = g_where[i].slr; a32_module *pm = a32_module_of(&g_rt, pc), *lm = a32_module_of(&g_rt, lr);
+                o += snprintf(out + o, sizeof out - (size_t)o, " %s+%#x(lr %s+%#x)", pm ? pm->name : "?", pm ? pc - pm->base : pc, lm ? lm->name : "?", lm ? lr - lm->base : lr);
+            }
+            LOG("a32: where: thread %d samples%s", g_where[i].tid, out);
+        }
+        for (int i = 0; i < n; i++) {
+            uint32_t lr = g_where[i].lr; a32_module *m = a32_module_of(&g_rt, lr);
+            if (g_where[i].in) {
+                char bt[512]; int o = 0; uint32_t sp = g_where[i].sp, seen = 0;
+                for (uint32_t a = sp, w; a - sp < 0x400 && seen < 12 && o < (int)sizeof bt - 40; a += 4) {   /* code addresses on its stack: a backtrace to read with the disassembly */
+                    if (plat_mem_read(a, &w, sizeof w)) break;
+                    a32_module *wm = a32_module_of(&g_rt, w);
+                    if (wm && w - wm->base < wm->code_lo + 4 * wm->table_n) { o += snprintf(bt + o, sizeof bt - (size_t)o, " %s+%#x", wm->name, w - wm->base); seen++; }
+                }
+                bt[o] = 0;
+                LOG("a32: where: thread %d in %s %#x, from %s+%#x; stack%s", g_where[i].tid, g_where[i].what, g_where[i].num, m ? m->name : "?", m ? lr - m->base : lr, bt);
+            }
+            else LOG("a32: where: thread %d running the game's code (last %s %#x from %s+%#x)", g_where[i].tid, g_where[i].what, g_where[i].num, m ? m->name : "?", m ? lr - m->base : lr);
+        }
+    }
+    return NULL;
+}
+static void where_start(void) {
+    const char *e = getenv("DM_A32_WHERE"); unsigned s = e ? (unsigned)atoi(e) : 0;
+    if (!s) return;
+    g_where_on = 1; pthread_t t;
+    struct sigaction sa; memset(&sa, 0, sizeof sa); sa.sa_sigaction = where_sig; sa.sa_flags = SA_SIGINFO | SA_RESTART; sigemptyset(&sa.sa_mask);
+    sigaction(SIGRTMIN + 5, &sa, NULL);
+    if (!pthread_create(&t, NULL, where_watch, (void *)(uintptr_t)s)) pthread_detach(t);
+}
+
+int a32_host_svc(a32_ctx *c, uint32_t num) { where_enter("svc", num, c->r[14], c->r[13]); int r = a32_os_svc(&g_os, c, num); where_leave(); return r; }
 int a32_host_undef(a32_ctx *c, uint32_t word) { return a32_os_undef(&g_os, c, word); }
 int a32_host_svc64(uint32_t num, uint64_t *x) {
     uint64_t svc_dispatch(int, uint64_t *, uint64_t); void thr_svc_enter(uint64_t *, uint64_t), thr_svc_leave(void);
@@ -328,7 +391,9 @@ int a32_host_bridge(a32_ctx *c, uint32_t i) {
     if (s->why) { LOG("a32: host call %s [%s] refused: %s", s->name32, s->name64, s->why); return 0; }
     if (!atomic_exchange(&s->called, 1)) LOG("a32: host call %s [%s] (%s → %c)", s->name32, s->name64, s->plan.guest, s->plan.ret);
     a32_ctx *prev = t_cur; t_cur = c;
+    where_enter(s->name32, i, c->r[14], c->r[13]);
     const char *why = a32_bridge_call(&s->plan, c);
+    where_leave();
     t_cur = prev;
     if (why) { LOG("a32: host call %s [%s] stopped: %s", s->name32, s->name64, why); return 0; }
     return 1;
@@ -346,6 +411,7 @@ int a32_pack_is(const char *dir) {
 
 void a32_app_preload(const char *dir, const char **names, int n) {
     dm_set_module_dir(dir);   /* the pack: its shader library (vka_shader.c) and the rewriter's tables are read there */
+    where_start();
     g_rt.bridge_lo = a32_mem_reserve(0x10000, 0x10000);
     if (!g_rt.bridge_lo) die("a32: no room below 4 GB for the bridge page");
     g_rt.bridge_hi = g_rt.bridge_lo + 0xFFF0; g_rt.stop_pc = g_rt.bridge_lo + 0xFFF0;

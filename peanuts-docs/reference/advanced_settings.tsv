@@ -17,6 +17,7 @@ DMSH_VK_WORKER	developer	Diagnostics			text			both
 DMSH_VK_WORKERS	developer	Packing			text			both						
 DMSH_VK_XLATE_J	developer	Packing			text			both						
 DMSH_VK_ZSTD_LEVEL	developer	Packing			text			both						
+DM_A32_WHERE	developer	Diagnostics			text			both						
 DM_ALIAS_SIZE	internal	Diagnostics			text			both						any platform (an iPhone: the profile's size at most)
 DM_ALIAS_WINDOWS	developer	Diagnostics			text			both						
 DM_ALLOC_BIG_ALIGN	developer	Memory			text			both						
