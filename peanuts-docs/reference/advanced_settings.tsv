@@ -618,6 +618,7 @@ DM_VK_TL_HOST	developer	Graphics			text			both
 DM_VK_TL_POLL	developer	Diagnostics			text			both						
 DM_VK_TS_LOG	developer	Diagnostics			text			both						
 DM_VK_TU_FLUSHALL	developer	Graphics			text			both						
+DM_VK_TU_LATE_PREAMBLE	developer	Graphics			text			both						
 DM_VK_TU_UBWC_HINT	developer	Graphics			text			both						
 DM_VK_UBM_HASH	developer	Graphics			text			both						
 DM_VK_UBWC	developer	Graphics			text			both						

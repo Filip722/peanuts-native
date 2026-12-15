@@ -399,6 +399,7 @@ static int init_once(void) {
     if (getenv("DM_VK_TU_FLUSHALL") && V.driver_id == VK_DRIVER_ID_MESA_TURNIP) VLOG("DM_VK_TU_FLUSHALL: TU_DEBUG=%s", getenv("TU_DEBUG") ? getenv("TU_DEBUG") : "(unset)");
     // PEANUTS: DM_VK_IR3_NOPREAMBLE=1 (a game option) has the launcher put IR3_SHADER_DEBUG=nopreamble in the environment (GameActivity.settingsEnv): say what Turnip got
     if (getenv("DM_VK_IR3_NOPREAMBLE") && V.driver_id == VK_DRIVER_ID_MESA_TURNIP) VLOG("DM_VK_IR3_NOPREAMBLE: IR3_SHADER_DEBUG=%s", getenv("IR3_SHADER_DEBUG") ? getenv("IR3_SHADER_DEBUG") : "(unset)");
+    if (getenv("DM_VK_TU_LATE_PREAMBLE") && V.driver_id == VK_DRIVER_ID_MESA_TURNIP) VLOG("DM_VK_TU_LATE_PREAMBLE: IR3_SHADER_DEBUG=%s", getenv("IR3_SHADER_DEBUG") ? getenv("IR3_SHADER_DEBUG") : "(unset)");
     // PEANUTS (PR #164): PurpleVK T30 reports 30.2 MHz on this A650, but its timestamp queries read the 19.2 MHz always-on counter (measured against CLOCK_MONOTONIC).
     if (V.driver_id == VK_DRIVER_ID_MESA_TURNIP && V.props.driverVersion == 0x06802063 &&
         strstr(pdr.driverInfo, "git-62ac221a33") && strstr(V.props.deviceName, "Adreno (TM) 650") &&

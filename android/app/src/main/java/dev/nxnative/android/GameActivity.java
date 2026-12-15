@@ -716,6 +716,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (env.contains("DM_VK_TU_FLUSHALL=1")) env.add("TU_DEBUG=flushall");
         // PEANUTS: DM_VK_IR3_NOPREAMBLE=1 (a game option) is IR3_SHADER_DEBUG=nopreamble for the same reason: Turnip's shader compiler reads it once, at its first device
         if (env.contains("DM_VK_IR3_NOPREAMBLE=1")) env.add("IR3_SHADER_DEBUG=nopreamble");
+        // DM_VK_TU_LATE_PREAMBLE=1 (a game option) is IR3_SHADER_DEBUG=noearlypreamble, for the same reason here: Turnip's shader compiler reads it once. A line of the
+        // player's own wins too
+        if (env.contains("DM_VK_TU_LATE_PREAMBLE=1")) env.add("IR3_SHADER_DEBUG=noearlypreamble");
         // PEANUTS: DM_VK_BAR_SPLIT=1 (a game option; an option can only say 1) is DM_VK_BAR_KEEP=0: the replay ends the draw pass at every game barrier. A DM_VK_BAR_KEEP
         // line of env.txt or the game's settings comes later and wins
         if (env.contains("DM_VK_BAR_SPLIT=1")) env.add("DM_VK_BAR_KEEP=0");

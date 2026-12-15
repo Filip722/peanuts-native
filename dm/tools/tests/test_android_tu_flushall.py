@@ -6,6 +6,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 ACT = REPO / 'android/app/src/main/java/dev/nxnative/android/GameActivity.java'
 LINE = 'if (env.contains("DM_VK_TU_FLUSHALL=1")) env.add("TU_DEBUG=flushall");'
+PREAMBLE = 'if (env.contains("DM_VK_TU_LATE_PREAMBLE=1")) env.add("IR3_SHADER_DEBUG=noearlypreamble");'
 
 
 class TuFlushall(unittest.TestCase):
@@ -14,6 +15,12 @@ class TuFlushall(unittest.TestCase):
         body = s[s.index('private String settingsEnv('):]
         self.assertLess(body.index('prof.optionsEnv('), body.index(LINE))
         self.assertLess(body.index(LINE), body.index('fpsModeAtStart = onScreen('), 'the line is inside settingsEnv')
+
+    def test_settings_env_adds_the_late_preamble_after_the_option_lines(self):
+        s = ACT.read_text(encoding='utf-8')
+        body = s[s.index('private String settingsEnv('):]
+        self.assertLess(body.index('prof.optionsEnv('), body.index(PREAMBLE))
+        self.assertLess(body.index(PREAMBLE), body.index('fpsModeAtStart = onScreen('), 'the line is inside settingsEnv')
 
     def test_readiness_check_takes_it_before_the_user_lines(self):
         s = ACT.read_text(encoding='utf-8')
