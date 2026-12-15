@@ -90,6 +90,15 @@ class Discover(unittest.TestCase):
             found, table = self._table_shape(prefix)
             self.assertTrue(found, what); self.assertEqual(table, [], what)
 
+    def test_vfp_between_the_load_and_the_jump(self):   # a VFP instruction's d/n/m are its own registers, not core ones (main+0xf9b084 of Pikmin 3 Deluxe)
+        b = lambda cond, at: (lambda d: cond << 28 | 0x0A000000 | ((d - at - 2) & 0xFFFFFF))
+        # cmp r0, #3; bhi default; adr r1, table; ldr r0, [r1, r0, lsl #2]; vmov.f32 s0, s26; add pc, r1, r0
+        found, table = self._table_shape([0xE3500003, b(8, 1), 0xE28F1008, 0xE7910100, 0xEEB00A4D, 0xE081F000])
+        self.assertTrue(found); self.assertEqual(table, [])
+        # vmov r0, s0 in its place writes the entry's register: no table
+        found, _ = self._table_shape([0xE3500003, b(8, 1), 0xE28F1008, 0xE7910100, 0xEE100A10, 0xE081F000])
+        self.assertFalse(found)
+
     def test_division_ladder(self):   # compiler-rt's __udivsi3: bx into an unrolled ladder, 12 bytes a step back from its end by clz(a) - clz(b)
         w = [0xE16FCF10, 0xE16F3F11, 0xE043300C, 0xE28FCF64,   # clz ip, r0; clz r3, r1; sub r3, r3, ip; add ip, pc, #400 (the ladder's end, word 105)
              0xE04CC103, 0xE04CC183, 0xE3A03000, 0xE12FFF1C]   # sub ip, ip, r3, lsl #2; sub ip, ip, r3, lsl #3; mov r3, #0; bx ip

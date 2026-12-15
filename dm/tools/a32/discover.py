@@ -87,6 +87,10 @@ def _table_count(img, lo, pc, index, cond, lookback=BOUND_LOOKBACK):
 def _writes(insn, r):
     """whether a decoded instruction may write register r: its d or t field (a store's t is read), its base on writeback, a load or pop with r in its list"""
     f = insn.fields
+    if insn.name.startswith(('vfp_', 'asimd_')):   # d, n, m name its own registers: a core one only as t / t2 (a move to it, vmrs), or a base it writes back
+        if insn.name.startswith(('asimd_VLD', 'asimd_VST')): return f.get('n') == r and f.get('m') != 15
+        if f.get('n') == r and f.get('w'): return True
+        return f.get('t') == r or f.get('t2') == r
     if f.get('n') == r and (f.get('w') or f.get('p') == 0): return True   # writeback: pre-indexed with !, or post-indexed
     if insn.name.startswith('arm_ST') or insn.name.startswith('arm_PUSH'): return False
     if f.get('d') == r or f.get('t') == r: return True
