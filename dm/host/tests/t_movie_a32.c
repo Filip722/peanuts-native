@@ -38,8 +38,8 @@ void dm_host_helper_qos(plat_qos_t q) { (void)q; }
 __typeof__(g_profile) g_profile;
 // hle_movie_avc.c and android/aac_android.c: no picture or sound is decoded here
 int mavc_colour(const mavc *a, int *bt709, int *full) { return 0; }
-int maac_decode(maac *m, const uint8_t *p, int n, int64_t pts_us, int16_t *out, int max_vals) { return 0; }
-maac *maac_new(int *rate, int *ch, const uint8_t *asc, int asc_n) { return 0; }
+static int aac_samples; int maac_decode(maac *m, const uint8_t *p, int n, int64_t pts_us, int16_t *out, int max_vals) { return aac_samples < max_vals ? aac_samples : max_vals; }
+maac *maac_new(int *rate, int *ch, const uint8_t *asc, int asc_n) { return (maac *)1; }
 void mavc_avcc(mavc *a, const uint8_t *p, size_t n) { }
 int mavc_decode(mavc *a, const uint8_t *p, int n, int64_t pts_us) { return 0; }
 mavc *mavc_new(void) { return 0; }
@@ -61,6 +61,11 @@ int main(void) {
     void *md = low_get(16), *buf = low_get(16);
     assert(!h_movie_Configure((void *)self, md) && md_of((void *)self)->ch == 2 && md_of((void *)self)->rate == 32000);
     assert(!h_movie_OutFmt((void *)self, md) && i32s == 2 && keys_low);
+    // an AAC track of 24 kHz or less with no AudioSpecificConfig may carry SBR the container does not name: the decoder then gives 2,048 samples a channel at twice the rate
+    int *size = low_get(4), *mode = low_get(4);
+    assert(!h_movie_OutSize((void *)self, size, mode) && *size == 1024 * 2 * 2);   // 32 kHz
+    md_of((void *)self)->rate = 24000; assert(!h_movie_OutSize((void *)self, size, mode) && *size == 2048 * 2 * 2);
+    aac_samples = 2048 * 2; assert(md_aac(md_of((void *)self), (const uint8_t *)"x", 1, 0) == 1 && md_of((void *)self)->out[0].bytes == 2048 * 2 * 2);   // the whole packet in one output
     md_of((void *)self)->type = MD_TYPE_AVC; md_of((void *)self)->w = md_of((void *)self)->h = 16;   // the video format's keys
     assert(!h_movie_OutFmt((void *)self, md) && keys_low);
     md_of((void *)self)->type = MD_TYPE_AAC;

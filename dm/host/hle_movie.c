@@ -482,11 +482,17 @@ static int md_vorbis(mdec_t *d, const uint8_t *p, int n, int slot) {
 // The demuxer hands over raw AAC frames (1024 samples each) and the AudioSpecificConfig in csd-0. AudioToolbox takes the configuration as an MPEG-4 ES descriptor (the magic cookie built
 // here as FFmpeg's AudioToolbox decoder builds it); without csd-0 an AAC-LC configuration is made from the sample rate and channel count
 // one packet → at most one AAC frame of PCM16 in the slot (the size GetOutputBufferSize promised); samples the decoder gave beyond it wait in maac for the next packet
+// Whether a frame may be 2,048 samples a channel: SBR named by the AudioSpecificConfig (object type 5 or 29), or a track of 24 kHz or less, where the decoder finds SBR in the frames
+// by itself and gives twice the rate. Pikmin 3 Deluxe's opening movie is one (24,000 Hz in the container, 48,000 Hz out); given 1,024 a frame, its player, which plays the track
+// at 48 kHz and reads no rate, got half of each frame and the sound was choppy. The SDK's GetOutputBufferSize gives 4,096 bytes a channel for every track (subsdk0+0x147dc4 there)
+static int md_aac_sbr(const mdec_t *d) {
+    return (d->vhdr_n[0] > 0 && ((d->vhdr[0][0] >> 3) == 5 || (d->vhdr[0][0] >> 3) == 29)) || (d->rate > 0 && d->rate <= 24000);
+}
 static int md_aac(mdec_t *d, const uint8_t *p, int n, int slot) {
     if (!d->aac) { if (d->red_vb) return 0; if (!(d->aac = maac_new(&d->rate, &d->ch, d->vhdr[0], d->vhdr_n[0]))) { d->red_vb++; return 0; } }
     if (n <= 0) return 0;
     if (d->out[slot].cap < MD_PCM_CAP) { free(d->out[slot].frm); d->out[slot].frm = malloc(MD_PCM_CAP); d->out[slot].cap = MD_PCM_CAP; }
-    int sbr = d->vhdr_n[0] > 0 && ((d->vhdr[0][0] >> 3) == 5 || (d->vhdr[0][0] >> 3) == 29);
+    int sbr = md_aac_sbr(d);
     int max = 1024 * (sbr ? 2 : 1) * d->ch; if (max * 2 > MD_PCM_CAP) max = MD_PCM_CAP / 2;
     int v = maac_decode(d->aac, p, n, d->jpts, (int16_t *)d->out[slot].frm, max);
     d->out[slot].bytes = (size_t)v * 2;
@@ -935,7 +941,7 @@ HLE_FORCE("_ZN5movie7Decoder19GetOutputBufferSizeEPiS1_", "movie decoder: output
     // of a Vorbis bound every 4 KB AAC frame was played as 0.68 s, the clock crawled, the player stopped taking audio and the opening movie froze on its first second.
     // Vorbis packets vary in length (a long block gives far more than a short one), so its outputs stay at the bound
     if (MD_AUDIO(d)) {
-        int sbr = d->vhdr_n[0] > 0 && ((d->vhdr[0][0] >> 3) == 5 || (d->vhdr[0][0] >> 3) == 29);
+        int sbr = md_aac_sbr(d);
         *size = d->type == MD_TYPE_AAC && d->ch > 0 ? 1024 * (sbr ? 2 : 1) * d->ch * 2 : MD_PCM_CAP; *mode = d->out_align ? d->out_align : d->mode;
         MD_TRACE(d, 11, "GetOutputBufferSize → %d (PCM)", *size); return 0;
     }
