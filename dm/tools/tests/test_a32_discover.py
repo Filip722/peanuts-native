@@ -45,6 +45,59 @@ class Discover(unittest.TestCase):
         self.assertNotIn(L['lit_buf'], got)
         self.assertNotIn(L['junk'], got)
 
+    def test_relative_offset_table(self):   # adr rT, table; ldr rI, [rT, rI, lsl #2]; add pc, rT, rI: entries are offsets from the table (subsdk0 of Pikmin 3 Deluxe)
+        w = [0xE3500003, 0x8A00000E, 0xE28F1004, 0xE7910100, 0xE081F000,   # cmp r0, #3; bhi default; add r1, pc, #4; ldr r0, [r1, r0, lsl #2]; add pc, r1, r0
+             0x10, 0x18, 0x20, 0x28]                                       # the table: offsets from its own start
+        for k in range(1, 5): w += [0xE3A00000 | k, BX_LR]                 # the cases: mov r0, #k; bx lr
+        w += [0xE3A00000, BX_LR]                                           # default
+        raw, _ = fx.module(w, symbols=[('f', fx.CODE, True)])
+        m = nso.load(raw, 'reltable'); img = bytes(m.image)
+        got = discover(read_module32(img), img, m.segments[0])
+        for i in (9, 11, 13, 15, 17): self.assertIn(fx.CODE + 4 * i, got, i)
+        for i in range(5, 9): self.assertNotIn(fx.CODE + 4 * i, got, i)
+
+    def _table_shape(self, prefix):
+        """prefix (callables of the default's index → a word, or words) then a table of 4 offsets from its own start, 4 cases and a default:
+        → (whether discovery found every case, the table words it took as code)"""
+        n = len(prefix); cases = [n + 4 + 2 * k for k in range(4)]; default = n + 12
+        w = [x(default) if callable(x) else x for x in prefix] + [4 * (c - n) for c in cases]
+        for k in range(4): w += [0xE3A00001 + k, BX_LR]
+        w += [0xE3A00000, BX_LR]
+        raw, _ = fx.module(w, symbols=[('f', fx.CODE, True)])
+        m = nso.load(raw, 'shape'); img = bytes(m.image)
+        got = discover(read_module32(img), img, m.segments[0])
+        return all(fx.CODE + 4 * c in got for c in cases), [i for i in range(n, n + 4) if fx.CODE + 4 * i in got]
+
+    def test_relative_table_shapes(self):   # the forms the compiler gives the same table (Pikmin 3 Deluxe's modules)
+        b = lambda cond, at: (lambda d: cond << 28 | 0x0A000000 | ((d - at - 2) & 0xFFFFFF))
+        shapes = {
+            'an instruction between the load and the jump; another value register':   # bhi; adr r1; ldr r2, [r1, r0, lsl #2]; mov r0, #5; add pc, r1, r2
+                [0xE3500003, b(8, 1), 0xE28F1008, 0xE7912100, 0xE3A00005, 0xE081F002],
+            'bls to the table, b to the default':                                       # cmp; bls 3; b default; adr; ldr; add pc
+                [0xE3500003, 0x9A000000, b(14, 2), 0xE28F1004, 0xE7910100, 0xE081F000],
+            'four instructions between the load and the jump, the index overwritten among them (vfprintf)':   # cmp r1; bhi; adr r2; ldr r3, [r2, r1, lsl #2]; ...; add pc, r2, r3
+                [0xE3510003, b(8, 1), 0xE28F2014, 0xE7923101, 0xE59D1030, 0xE3A00000, 0xE0800000, 0xE58D0010, 0xE082F003],
+            'stores between the cmp and the table code':                                # cmp r0; str x3; bhi; adr; ldr; add pc
+                [0xE3500003, 0xE58D4000, 0xE58D4004, 0xE58D4008, b(8, 4), 0xE28F1004, 0xE7910100, 0xE081F000],
+            'the index copied after the bound':                                         # cmp r0; bhi; mov r2, r0; adr r1; ldr r0, [r1, r2, lsl #2]; add pc
+                [0xE3500003, b(8, 1), 0xE1A02000, 0xE28F1004, 0xE7910102, 0xE081F000],
+            'bxhi lr: a conditional return for the default':                            # cmp; bxhi lr; adr; ldr; add pc
+                [0xE3500003, 0x812FFF1E, 0xE28F1004, 0xE7910100, 0xE081F000],
+        }
+        for what, prefix in shapes.items():
+            found, table = self._table_shape(prefix)
+            self.assertTrue(found, what); self.assertEqual(table, [], what)
+
+    def test_division_ladder(self):   # compiler-rt's __udivsi3: bx into an unrolled ladder, 12 bytes a step back from its end by clz(a) - clz(b)
+        w = [0xE16FCF10, 0xE16F3F11, 0xE043300C, 0xE28FCF64,   # clz ip, r0; clz r3, r1; sub r3, r3, ip; add ip, pc, #400 (the ladder's end, word 105)
+             0xE04CC103, 0xE04CC183, 0xE3A03000, 0xE12FFF1C]   # sub ip, ip, r3, lsl #2; sub ip, ip, r3, lsl #3; mov r3, #0; bx ip
+        w += [BX_LR] * 4 + [0xE1A00000] * 93 + [BX_LR]       # unreached; the ladder's 31 steps (words 12..104); its end
+        raw, _ = fx.module(w, symbols=[('f', fx.CODE, True)])
+        m = nso.load(raw, 'ladder'); img = bytes(m.image)
+        got = discover(read_module32(img), img, m.segments[0])
+        for i in (12, 15, 102, 105): self.assertIn(fx.CODE + 4 * i, got, i)
+        self.assertNotIn(fx.CODE + 4 * 8, got)
+
     def test_entry_word(self):
         img, mod, text, L = build_prog()
         self.assertIn(0, discover(mod, img, text))   # the module's first word, the branch over MOD0
