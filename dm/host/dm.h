@@ -96,6 +96,7 @@ static inline const char *dm_main_build(void) { for (int i = 0; i < g_nmod; i++)
 // where each lies is written into the key page by the loader
 
 void load_modules(const char *dir, const char **names, int n);
+void dm_set_module_dir(const char *dir);
 const char *dm_module_dir(void);   // the folder load_modules read the modules and the rewriter's tables from (the cheat engine reads main.changed.tsv there)
 const char *dm_main_dir(void);   // the folder main and its tables were loaded from: dm_module_dir, or its variant folder <dir>/<DM_PATCH_VARIANT> (loader.c)
 void run_module_inits(void);
@@ -110,12 +111,14 @@ int svc_nro_deactivate(module_t *m);   // mark inactive under the memory map loc
 void *module_sym(module_t *m, const char *name);
 int dm_sdk_major(void);   // SDK major version from the sdk module's version string (loader.c); 0 = unknown
 int dm_sdk_ounce(void);   // 1 when the sdk module was built for the Switch 2 (its spec string "spec: Ounce", loader.c)
-void dm_sdk_image(const void *lo, size_t size);   // the sdk module's image when no 64-bit module is loaded (a 32-bit game, dm/host/a32): the two above read it
+void dm_sdk_image(const void *lo, size_t size);
+extern int dm_guest_ptr4;   // a 32-bit game (dm/host/a32): its pointers are 4 bytes in the structs it shares with the host   // the sdk module's image when no 64-bit module is loaded (a 32-bit game, dm/host/a32): the two above read it
 int dm_sdk_nvn2_item(unsigned item, int *out);   // a constant NVN2's own nvnDeviceGetInteger answers for item, read from the sdk module (loader.c); 0 when it has none
 #define DM_SDK_OLD(major) ((major) > 0 && (major) <= 10)   // SDK 10 and older: NVN API 53, the shared-font address points at the TTF itself
 int dm_game_imports(const char *prefix);   // main or an NRO imports a symbol whose name starts with prefix (loader.c)
 void *guest_sym(const char *name);
 extern void *(*guest_sym_fallback)(const char *name);
+extern void *(*guest_thread_stack_hook)(size_t size);   // a 32-bit game: a new guest thread's host stack, below 4 GB (host code hands its locals to the game's code)
 extern void (*guest_thread_enter_hook)(uint64_t entry, uint64_t arg, uint64_t sp);   // a 32-bit game: runs a new guest thread's entry instead of dm_thread_enter   // a 32-bit game (dm/host/a32): its functions as host-callable thunks, when no 64-bit module defines name
 void *guest_sym_next(const void *caller, const char *name);   // PEANUTS(upstream-candidate): RTLD_NEXT lookup after caller's module (nn::ro::LookupNextSymbol)
 module_t *module_of(const void *p);

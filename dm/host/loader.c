@@ -123,6 +123,7 @@ int dm_game_imports(const char *prefix) {
 // Switch 2 SDKs name a variant first: "NintendoSdk_nnSdk-Generic_20_5_19", Donkey Kong Bananza).
 // Behaviour that follows the SDK version is decided by it (the NVN API version, the shared-font layout), not by the game profile. 0 = no sdk module or no version string
 static const char *g_sdk_lo; static size_t g_sdk_size;
+int dm_guest_ptr4;
 void dm_sdk_image(const void *lo, size_t size) { g_sdk_lo = lo; g_sdk_size = size; }
 // the sdk module's read-only data, data and bss: the 64-bit module's, else the image dm_sdk_image named. 0 = none
 static int sdk_range(const char **b, const char **e) {
@@ -1049,6 +1050,7 @@ static void xmod_apply_all(const char **mdir, int ptrs) {
 
 static char g_module_dir[1024];   // the folder the modules were loaded from (dm_module_dir)
 const char *dm_module_dir(void) { return g_module_dir; }
+void dm_set_module_dir(const char *dir) { strlcpy(g_module_dir, dir, sizeof g_module_dir); }   // a 32-bit game's pack (dm/host/a32 loads its modules itself)
 static char g_main_dir[1024];   // the folder main was loaded from: the pack's, or its variant's (DM_PATCH_VARIANT)
 const char *dm_main_dir(void) { return *g_main_dir ? g_main_dir : g_module_dir; }
 

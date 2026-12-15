@@ -2,6 +2,7 @@
    OS layer's svcs and the rest through the host's own svc_dispatch, host-replaced SDK functions (the HLE_FORCE table,
    matched by their 32-bit names) bound to bridge addresses, whose calls a32_bridge.c makes as the host function's. */
 #include <pthread.h>
+#include <sys/mman.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdatomic.h>
@@ -130,6 +131,9 @@ static int fault_where(void *addr, int is_write, void *uc) {
             (uint32_t)x[9], (uint32_t)x[10], (uint32_t)x[11], (uint32_t)x[12], (uint32_t)x[13], (uint32_t)x[14]);
     a32_module *lm = a32_module_of(&g_rt, (uint32_t)x[14]);
     if (lm) fprintf(stderr, "[dm] a32: guest lr is %s+%#x\n", lm->name, (uint32_t)x[14] - lm->base);
+    uint32_t fa = (uint32_t)(uintptr_t)addr;   /* a bridge address read as data: the name bound there (a data symbol the host replaces by name, or a function used as an object) */
+    if ((uintptr_t)addr == fa && fa - g_rt.bridge_lo < 4u * (uint32_t)g_slots)
+        fprintf(stderr, "[dm] a32: %#x is the bridge address of %s\n", fa, g_slot[(fa - g_rt.bridge_lo) / 4].name32);
     /* words on the guest stack that point into a module: return addresses among them, a backtrace to read with the disassembly */
     uint32_t sp = (uint32_t)x[13], seen = 0, hi = g_os.stack_lo + g_os.stack_size;
     if (sp - g_os.stack_lo < g_os.stack_size) {
@@ -228,9 +232,41 @@ static void far_index(void) {   /* every NVN function the host gives by name, by
     LOG("a32: %d NVN functions callable by a 32-bit game, %d not (%s)", planned, refused, boot ? "nvnBootstrapLoader's" : "no nvnBootstrapLoader");
 }
 
+/* ---- host functions the game's code calls as void fn(void *): a host-started guest thread's entry (hle_guestthread.c) ---- */
+enum { ENTRIES = 16 };
+static struct { uint64_t host; a32_bridge plan; } g_entry[ENTRIES];
+static int g_nentry;
+static pthread_mutex_t g_entry_mu = PTHREAD_MUTEX_INITIALIZER;
+static void *guest_entry(void (*fn)(void *)) {
+    uint64_t h = (uint64_t)(uintptr_t)fn; uint32_t tok;
+    if (!a32_proxy_guest(h, &tok)) die("a32: no stand-in for a host thread entry");
+    pthread_mutex_lock(&g_entry_mu);
+    int i = 0; while (i < g_nentry && g_entry[i].host != h) i++;
+    if (i == g_nentry) {
+        if (g_nentry == ENTRIES) die("a32: more host thread entries than %d", ENTRIES);
+        if (a32_bridge_plan(&g_entry[i].plan, "host entry", "v", "p", fn)) die("a32: no plan for a host thread entry");
+        g_entry[i].host = h; g_nentry++;
+    }
+    pthread_mutex_unlock(&g_entry_mu);
+    return (void *)(uintptr_t)tok;
+}
+static void *guest_malloc(size_t n) { static void *(*m)(size_t); if (!m) m = guest_sym("malloc"); void *p = m ? m(n) : NULL; if (!p) die("a32: the game's malloc gave no %#zx bytes", n); return p; }
+static void guest_free(void *p) { static void (*f)(void *); if (!f) f = guest_sym("free"); if (f) f(p); }
+
 int a32_host_miss(a32_ctx *c, uint32_t pc) {
     uint64_t h = a32_proxy_host(pc);
     if (h == pc) return 0;
+    pthread_mutex_lock(&g_entry_mu);
+    const a32_bridge *ep = NULL;
+    for (int i = 0; i < g_nentry; i++) if (g_entry[i].host == h) ep = &g_entry[i].plan;
+    pthread_mutex_unlock(&g_entry_mu);
+    if (ep) {
+        a32_ctx *prev = t_cur; t_cur = c;
+        const char *why = a32_bridge_call(ep, c);
+        t_cur = prev;
+        if (why) { LOG("a32: host thread entry stopped: %s", why); return 0; }
+        return 1;
+    }
     pthread_once(&g_far_once, far_index);
     uint32_t j = (uint32_t)(h >> 2) & g_far_mask;
     while (g_far[j].host && g_far[j].host != h) j = (j + 1) & g_far_mask;
@@ -271,6 +307,7 @@ uint64_t a32_thunk_call(uint64_t i, const uint64_t *x) {
 }
 
 /* ---- the game's other threads (svc CreateThread / StartThread): their entries run through the a32 runtime ---- */
+static void *low_stack(size_t size);
 static pthread_mutex_t g_tlr_mu = PTHREAD_MUTEX_INITIALIZER;
 static void thread_enter(uint64_t entry, uint64_t arg, uint64_t sp) {
     a32_ctx *c = calloc(1, sizeof *c);
@@ -281,7 +318,9 @@ static void thread_enter(uint64_t entry, uint64_t arg, uint64_t sp) {
     c->fpscr = g_main.fpscr;
     int stop = a32_run(&g_rt, c, (uint32_t)entry);   /* ExitThread ends the thread inside its svc: a return is a stop */
     a32_module *m = a32_module_of(&g_rt, c->next_pc);
-    die("a32: a game thread (entry %#x) stopped %s at %s+%#x", (uint32_t)entry, a32_stop_name(stop), m ? m->name : "?", m ? c->next_pc - m->base : c->next_pc);
+    a32_module *lm = a32_module_of(&g_rt, c->r[14]);
+    die("a32: a game thread (entry %#x) stopped %s at %s+%#x, lr %s+%#x, r0-r3 %#x %#x %#x %#x", (uint32_t)entry, a32_stop_name(stop), m ? m->name : "?",
+        m ? c->next_pc - m->base : c->next_pc, lm ? lm->name : "?", lm ? c->r[14] - lm->base : c->r[14], c->r[0], c->r[1], c->r[2], c->r[3]);
 }
 
 int a32_host_bridge(a32_ctx *c, uint32_t i) {
@@ -307,6 +346,7 @@ int a32_pack_is(const char *dir) {
 }
 
 void a32_app_preload(const char *dir, const char **names, int n) {
+    dm_set_module_dir(dir);   /* the pack: its shader library (vka_shader.c) and the rewriter's tables are read there */
     g_rt.bridge_lo = a32_mem_reserve(0x10000, 0x10000);
     if (!g_rt.bridge_lo) die("a32: no room below 4 GB for the bridge page");
     g_rt.bridge_hi = g_rt.bridge_lo + 0xFFF0; g_rt.stop_pc = g_rt.bridge_lo + 0xFFF0;
@@ -324,6 +364,10 @@ void a32_app_preload(const char *dir, const char **names, int n) {
     guest_sym_fallback = sym_fallback;
     a32_bridge_set_fn_hook(callback_thunk);
     guest_thread_enter_hook = thread_enter;
+    guest_thread_stack_hook = low_stack;
+    dm_guest_ptr4 = 1;
+    extern void *(*dm_guest_low_alloc)(size_t); extern void (*dm_guest_low_free)(void *); extern void *(*dm_guest_entry_hook)(void (*)(void *));
+    dm_guest_low_alloc = guest_malloc; dm_guest_low_free = guest_free; dm_guest_entry_hook = guest_entry;
     /* the largest that fits first: a game sizes its heaps by what GetInfo says it has (Pikmin 3 Deluxe asks 0x60900000 + 0x3400000) */
     static const uint32_t heaps[] = {0x80000000u, 0x70000000u, 0x68000000u, 0x50000000u, 0x38000000u, 0x28000000u, 0x18000000u};
     for (size_t i = 0; i < sizeof heaps / sizeof *heaps; i++)
@@ -331,7 +375,30 @@ void a32_app_preload(const char *dir, const char **names, int n) {
     die("a32: no room below 4 GB for the heap");
 }
 
-void a32_app_guest_main(int argc, char **argv) {
+/* A host stack below 4 GB for each thread that runs the game's code: host functions hand pointers to their locals to the game's functions (the audio renderer's
+   parameter copy, hle_audren.c), which a 32-bit address reaches only there. A guard page below it; never given back (1 MB for each thread the game makes) */
+static void *low_stack(size_t size) {
+    uint32_t lo = a32_mem_reserve((uint32_t)size + 0x10000u, 0x10000u);
+    if (!lo || a32_mem_commit(lo + 0x10000u, (uint32_t)size, PROT_READ | PROT_WRITE)) die("a32: no room below 4 GB for a thread's stack");
+    return (void *)(uintptr_t)(lo + 0x10000u);
+}
+
+static void guest_main_body(int argc, char **argv);
+typedef struct { int argc; char **argv; } main_args;
+static void *guest_main_thread(void *p) { main_args *a = p; guest_main_body(a->argc, a->argv); return NULL; }
+
+void a32_app_guest_main(int argc, char **argv) {   /* on a thread of its own, its stack below 4 GB (low_stack) */
+    enum { MAIN_STACK = 8 << 20 };
+    main_args a = {argc, argv};
+    pthread_attr_t at; pthread_attr_init(&at);
+    pthread_attr_setstack(&at, low_stack(MAIN_STACK), MAIN_STACK);
+    pthread_t th;
+    if (pthread_create(&th, &at, guest_main_thread, &a)) die("a32: cannot start the game's main thread");
+    pthread_attr_destroy(&at);
+    pthread_join(th, NULL);
+}
+
+static void guest_main_body(int argc, char **argv) {
     void guest_thread_init(void); uint32_t svc_thread_main_init(void);
     guest_thread_init();
     uint32_t hmain = svc_thread_main_init();

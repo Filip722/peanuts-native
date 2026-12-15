@@ -684,6 +684,7 @@ static int lock_spin(thr_t *t, uint32_t tag, uint64_t addr, uint64_t spin) {
 // ---------- Threads ----------
 extern void dm_thread_enter(uint64_t entry, uint64_t arg, uint64_t sp);   // entry.S
 void (*guest_thread_enter_hook)(uint64_t entry, uint64_t arg, uint64_t sp);
+void *(*guest_thread_stack_hook)(size_t size);
 uint32_t (*dm_thread_tick_fn)(void);   // Gets the current game tick; registered when diag.c initializes (unit tests do not register it, the tick number is recorded as 0)
 void crash_thread_init(void);
 void guest_thread_init(void);   // thread.c: the single place that sets the per-thread TSD slots (x18, TLS, TLR)
@@ -1698,6 +1699,7 @@ static int svc_thread_impl(int num, uint64_t *regs) {
         t->born_ns = now_ns(); t->born_tick = dm_thread_tick_fn ? dm_thread_tick_fn() : 0;
         pthread_mutex_lock(&G); t->handle = h_new(O_THREAD, t); t->id = g_next_id++; pthread_mutex_unlock(&G);
         pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 1 << 20);
+        if (guest_thread_stack_hook) pthread_attr_setstack(&a, guest_thread_stack_hook(1 << 20), 1 << 20);   // a 32-bit game's: below 4 GB (dm/host/a32)
         pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);   // Host resources are reclaimed on exit (the guest waits through the handle, no join)
         pthread_t pt; if (pthread_create(&pt, &a, thread_main, t)) die("pthread_create");
         pthread_attr_destroy(&a);

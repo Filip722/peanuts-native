@@ -9,6 +9,13 @@
 typedef int (*create_fn)(void *tt, void (*fn)(void *), void *arg, void *stack, size_t size, int prio);
 typedef void (*tt_fn)(void *tt);
 static void *need(const char *n) { void *p = guest_sym(n); if (!p) die("host guest thread: missing symbol %s", n); return p; }
+// A 32-bit game (dm/host/a32) reaches only memory below 4 GB and calls a host function only through an address it can hold: the thread's records come from low_alloc
+// (the game's malloc) and its entry from guest_entry (a stand-in the bridge calls as void fn(void *))
+void *(*dm_guest_low_alloc)(size_t size);
+void (*dm_guest_low_free)(void *p);
+void *(*dm_guest_entry_hook)(void (*fn)(void *));
+static void *low_calloc(size_t n) { void *p = dm_guest_low_alloc ? dm_guest_low_alloc(n) : calloc(1, n); if (p && dm_guest_low_alloc) memset(p, 0, n); return p; }
+static void low_free(void *p) { if (dm_guest_low_free) dm_guest_low_free(p); else free(p); }
 // an entry shim: first register the thread as host-created (hle_thread.c dm_yield_to_core_peers does not wait for them), then run fn
 typedef struct { void (*fn)(void *); void *arg; } spawn_arg;
 typedef struct { _Alignas(16) uint8_t tt[0x200]; void *stack_alloc; uint64_t stack_region, stack_pages; } host_thread;
@@ -30,11 +37,12 @@ static int stack_from_vam(host_thread *t, size_t size) {
     return 1;
 }
 void dm_thread_mark_host(void);
-static void spawn_tramp(void *p) { spawn_arg a = *(spawn_arg *)p; free(p); dm_thread_mark_host(); a.fn(a.arg); }
+static void spawn_tramp(void *p) { spawn_arg a = *(spawn_arg *)p; low_free(p); dm_thread_mark_host(); a.fn(a.arg); }
 void *dm_guest_thread_spawn(void (*fn)(void *), void *arg, int prio, size_t stack_size) {
-    spawn_arg *sa = malloc(sizeof *sa); if (!sa) die("host guest thread: allocation failed"); sa->fn = fn; sa->arg = arg; fn = spawn_tramp; arg = sa;
+    spawn_arg *sa = low_calloc(sizeof *sa); if (!sa) die("host guest thread: allocation failed"); sa->fn = fn; sa->arg = arg; arg = sa;
+    fn = dm_guest_entry_hook ? (void (*)(void *))dm_guest_entry_hook(spawn_tramp) : spawn_tramp;
     stack_size = (stack_size + 0xfff) & ~(size_t)0xfff;
-    host_thread *t = calloc(1, sizeof *t);                       // ThreadType is first, 0x1c0 bytes with headroom
+    host_thread *t = low_calloc(sizeof *t);                      // ThreadType is first, 0x1c0 bytes with headroom
     if (!t) die("host guest thread: allocation failed");
     // CreateThread borrows this range through MapMemory. Host malloc has no
     // guest backing/state (the audio worker failed here in Tears of the Kingdom).
@@ -60,7 +68,7 @@ void dm_guest_thread_join(void *tt) {
         ((int (*)(uint64_t, size_t))need("_ZN2nn2os15FreeMemoryPagesEmm"))(t->stack_region, t->stack_pages);
         ((int (*)(uint64_t))need("_ZN2nn2os17FreeAddressRegionEm"))(t->stack_region);
     }
-    free(t);
+    low_free(t);
 }
 
 static struct { int malloc_ok, lock_owned, handle; } g_st;

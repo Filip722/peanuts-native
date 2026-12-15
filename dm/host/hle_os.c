@@ -178,13 +178,14 @@ static size_t (*g_sa_free_size)(const void *), (*g_sa_free_big)(const void *);  
 static int g_sa_big_align;
 static sa_stats g_sa_st;
 static pthread_once_t g_sa_once = PTHREAD_ONCE_INIT;
+static void *sa_sym(module_t *ms, const char *name) { return ms ? module_sym(ms, name) : g_nmod ? NULL : guest_sym(name); }   // no 64-bit modules: a 32-bit game's (guest_sym_fallback)
 static void sa_init(void) {
     module_t *ms = NULL; for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "sdk")) ms = &g_mod[i];
-    g_sa_alloc = ms ? module_sym(ms, "_ZN2nn3mem17StandardAllocator8AllocateEm") : NULL;
-    g_sa_alloc_al = ms ? module_sym(ms, "_ZN2nn3mem17StandardAllocator8AllocateEmm") : NULL;
+    g_sa_alloc = sa_sym(ms, "_ZN2nn3mem17StandardAllocator8AllocateEm");
+    g_sa_alloc_al = sa_sym(ms, "_ZN2nn3mem17StandardAllocator8AllocateEmm");
     if (!g_sa_alloc || !g_sa_alloc_al) die("StandardAllocator::Allocate not found in the SDK");
-    g_sa_free_size = ms ? module_sym(ms, "_ZNK2nn3mem17StandardAllocator16GetTotalFreeSizeEv") : NULL;
-    g_sa_free_big = ms ? module_sym(ms, "_ZNK2nn3mem17StandardAllocator18GetAllocatableSizeEv") : NULL;
+    g_sa_free_size = sa_sym(ms, "_ZNK2nn3mem17StandardAllocator16GetTotalFreeSizeEv");
+    g_sa_free_big = sa_sym(ms, "_ZNK2nn3mem17StandardAllocator18GetAllocatableSizeEv");
     const char *why; g_sa_big_align = sa_align_mode(getenv("DM_ALLOC_BIG_ALIGN"), DM_GAME_ALLOC_BIG_ALIGN, &why);
     LOG("StandardAllocator::Allocate: allocations ≥ 64 KB %s (%s; a memory pool's GPU address on hardware, see sa_align.h)", g_sa_big_align ? "are 64 KB aligned" : "keep the SDK's alignment", why);
 }
