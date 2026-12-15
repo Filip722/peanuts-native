@@ -86,6 +86,8 @@ class Kinds(unittest.TestCase):
         self.assertGreater(len(sigs), 800)
         self.assertIn(('nndiagStartup', 'v', ''), sigs)
         sigs = dict((n, (r, p)) for n, r, p in hostsigs.scan([REPO / d for d in hostsigs.HOST_DIRS]))   # the graphics layer's too
+        self.assertEqual(sigs['_ZN2nn2oe18GetDesiredLanguageEv'], ('X', ''))   # a LanguageCode: 8 bytes AAPCS32 returns in memory
+        self.assertEqual(sigs['_ZN2nn5audio25GetAudioOutBufferDataSizeEPKNS0_14AudioOutBufferE'], ('x', 'p'))   # an integer
         self.assertEqual(sigs['_ZN2nv20SetGraphicsAllocatorEPFPvmmS0_EPFvS0_S0_EPFS0_S0_mS0_ES0_'], ('v', 'FFFp'))
 
 

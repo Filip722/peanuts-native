@@ -323,7 +323,7 @@ const char *a32_bridge_plan(a32_bridge *b, const char *name32, const char *ret, 
     int hn = (int)strlen(params);
     if (hn > A32_BRIDGE_MAX) return "more parameters than the bridge takes";
     if (strchr(params, '?') || strchr(params, '.')) return "a parameter the bridge cannot place (a struct by value, an unknown type, or ...)";
-    if (!strchr("vbwxzpfdqQr", b->ret) || !b->ret) return "a return value the bridge cannot place (a struct by value or an unknown type)";
+    if (!strchr("vbwxXzpfdqQr", b->ret) || !b->ret) return "a return value the bridge cannot place (a struct by value or an unknown type)";
     memcpy(b->host, params, (size_t)hn); b->n = hn;
     char g[A32_BRIDGE_MAX + 2];
     int gn = a32_guest_params(name32, g, (int)sizeof g);
@@ -377,6 +377,7 @@ const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c) {
     uint64_t spool[128]; uint8_t *sheap = NULL; size_t nspool = 0;   /* copied struct arrays (g_structs): here, a long one on the heap */
     int nx = 0, nv = 0, ns = 0, nsh = 0;
     gargs a = {c, 0, c->r[13], 0xFFFF, 0};
+    uint32_t ret_at = b->ret == 'X' ? gword(&a) : 0;   /* a struct over 4 bytes: the guest's address for it comes before the parameters */
     for (int i = 0; i < b->n; i++) {
         char g = b->guest[i], h = b->host[i];
         uint64_t val;
@@ -442,6 +443,7 @@ const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c) {
     case 'b': c->r[0] = (uint8_t)out[0]; break;
     case 'w': case 'z': c->r[0] = (uint32_t)out[0]; break;
     case 'x': c->r[0] = (uint32_t)out[0]; c->r[1] = (uint32_t)(out[0] >> 32); break;
+    case 'X': memcpy((void *)(uintptr_t)ret_at, out, 8); c->r[0] = ret_at; break;
     case 'p': case 'q': case 'Q': case 'r':
         if (!to_guest(out[0], &c->r[0])) return "the host returned a pointer above 4 GB (no stand-in for it)";
         break;

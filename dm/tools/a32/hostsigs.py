@@ -11,6 +11,7 @@ A declaration is HLE_FORCE(_BIG)?("<64-bit name>", "<why>", <return type>, <C na
   E  an array for nvnProgramSetShadersExt: a 32-bit game's are plain NVNshaderData, the host's shader_data_ext adds an extension word (0)
   M  an array of NVNmappingRequest ({physical pool, offsets, size, storage class}), counted the same way: its pool pointers widened
   F  a function pointer (a parameter): a guest function the host may call, given as a thunk
+  X  (a return) an 8-byte struct the host declares as a 64-bit integer (STRUCT_RETURNS): a 32-bit guest has it written to memory
   b  (a return) bool or uint8_t: zero-extended from its low byte
   .  the ... of a variadic function          ?  anything else (a struct by value, an unknown type name): the bridge refuses it
 A name declared twice (#if branches) with other kinds gets '?' for its return and parameters.
@@ -44,6 +45,13 @@ def pointer_typedefs(src):
     return {a or b: 'F' if a else 'p' for a, b in TYPEDEF_PTR.findall(src)}
 
 
+# The host functions whose uint64_t is a struct in the SDK's headers (LanguageCode, CalendarTime, PosixTime, TimeSpan, ErrorCode, AppletResourceUserId): AAPCS64 returns
+# 8 bytes in x0 either way, AAPCS32 a struct over 4 bytes in memory, at an address the caller gives before the parameters. The mangled name does not tell
+STRUCT_RETURNS = {'_ZN2nn2oe18GetDesiredLanguageEv', '_ZN2nn8settings12LanguageCode4MakeENS0_8LanguageE', '_ZN2nn2oe25GetProgramTotalActiveTimeEv',
+                  '_ZN2nn4time18ToPosixTimeFromUtcERKNS0_12CalendarTimeE', '_ZN2nn4time19ToCalendarTimeInUtcERKNS0_9PosixTimeE',
+                  '_ZN2nn4time23StandardUserSystemClock3nowEv', '_ZN2nn4time48CalculateStandardUserSystemClockDifferenceByUserERKNS0_13ClockSnapshotES3_',
+                  '_ZN2nn5codec47GetHardwareOpusMultiStreamDecoderProcessingTimeEPKNS0_34HardwareOpusMultiStreamDecoderTypeE',
+                  '_ZN2nn6applet23GetAppletResourceUserIdEv', '_ZNK2nn2ec19ShopServiceAccessor13AsyncResponse12GetErrorCodeEv'}
 NARROW = {'bool', '_Bool', 'uint8_t', 'unsigned char', 'char'}   # returned zero-extended to a word in a 32-bit guest: 'b'
 
 
@@ -122,6 +130,7 @@ def scan(dirs):
             ret, params = kind(parts[0], ret=True, pointers=pointers), parts[2:]
             ps = '' if params == ['void'] or params == [''] else _arrays(params, ''.join(kind(p, pointers=pointers) for p in params))
             name = m.group(1)
+            if ret == 'x' and name in STRUCT_RETURNS: ret = 'X'
             if name in seen and seen[name] != (ret, ps): seen[name] = ('?', '?')
             else: seen.setdefault(name, (ret, ps))
     return sorted((n, r, p) for n, (r, p) in seen.items())

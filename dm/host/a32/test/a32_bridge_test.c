@@ -259,6 +259,13 @@ int main(void) {
         CHECK(r == 0xABCD0000u + A32_THUNKS - 1 && thunk_seen[1] == 9, "the last thunk %#llx", (unsigned long long)r);
     }
 
+    // an 8-byte struct: the host returns it in x0, the guest gives the address for it before its parameters (nn::oe::GetDesiredLanguage)
+    CHECK(!a32_bridge_plan(&b, "_Z2h3jy", "X", "wx", (void *)h3), "plan h3 as a struct");
+    memset(&c, 0, sizeof c); c.r[0] = g + 0x400; c.r[1] = 5; c.r[2] = 0x10; c.r[3] = 2; c.r[13] = g + 0x1000;
+    *(uint64_t *)(uintptr_t)(g + 0x400) = 0;
+    CHECK(!a32_bridge_call(&b, &c) && *(uint64_t *)(uintptr_t)(g + 0x400) == 0x200000015ull && c.r[0] == g + 0x400, "h3 as a struct: %#llx r0 %#x",
+          (unsigned long long)*(uint64_t *)(uintptr_t)(g + 0x400), c.r[0]);
+
     // refused at the plan: a struct the host takes by value, a count that matches neither way, a variadic host
     CHECK(a32_bridge_plan(&b, "_ZN2nn2fs9CloseFileENS0_10FileHandleE", "v", "?", (void *)h2) != NULL, "a ? is refused");
     CHECK(a32_bridge_plan(&b, "_Z1fjjj", "v", "w", (void *)h2) != NULL, "a count mismatch is refused");
