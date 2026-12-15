@@ -137,8 +137,8 @@ def ldrex(t):
     if not _ex_regs_ok(n, d): return t.undef()
     if name == 'arm_LDREXD':
         if d % 2 or d == 14: return t.undef()
-        return t.emit(A.ldxp(d, d + 1, n))
-    t.emit({'arm_LDREX': A.ldxr, 'arm_LDREXB': A.ldxrb, 'arm_LDREXH': A.ldxrh}[name](d, n))
+        return t.emit(A.ldaxp(d, d + 1, n))
+    t.emit({'arm_LDREX': A.ldaxr, 'arm_LDREXB': A.ldaxrb, 'arm_LDREXH': A.ldaxrh}[name](d, n))
 
 
 @emitter('arm_STREX', 'arm_STREXB', 'arm_STREXH', 'arm_STREXD')
@@ -147,9 +147,9 @@ def strex(t):
     if not _ex_regs_ok(n, d, m) or d in (n, m): return t.undef()
     if name == 'arm_STREXD':
         if m % 2 or m == 14 or d == m + 1: return t.undef()
-        t.emit(A.stxp(W17, m, m + 1, n))
+        t.emit(A.stlxp(W17, m, m + 1, n))
     else:
-        t.emit({'arm_STREX': A.stxr, 'arm_STREXB': A.stxrb, 'arm_STREXH': A.stxrh}[name](W17, m, n))
+        t.emit({'arm_STREX': A.stlxr, 'arm_STREXB': A.stlxrb, 'arm_STREXH': A.stlxrh}[name](W17, m, n))
     t.emit(A.mov_reg(d, W17))
 
 

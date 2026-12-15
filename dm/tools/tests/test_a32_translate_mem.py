@@ -5,6 +5,7 @@ import struct
 import unittest
 
 import a32_diff as D
+from a32 import a64 as A
 from a32.ctx import Exit
 
 CO = D.CONDS
@@ -130,6 +131,17 @@ class Exclusive(unittest.TestCase):
             st = pointed(D.random_state(rng), rng, align=8)
             want, got = D.same(self.r, words, st)
             self.assertEqual(got.regs, want.regs)
+
+    def test_plain_exclusives_are_ordered(self):
+        """A game's spinlock takes its lock with LDREX / STREX and reads what it guards with plain loads, no DMB between: the
+        Switch's cores let it pass, a phone's reorder the loads before the lock. So the exclusives carry acquire / release."""
+        for size, load, store in (('', A.ldaxr(0, 1), A.stlxr(17, 3, 1)), ('b', A.ldaxrb(0, 1), A.stlxrb(17, 3, 1)),
+                                  ('h', A.ldaxrh(0, 1), A.stlxrh(17, 3, 1)), ('d', A.ldaxp(4, 5, 1), A.stlxp(17, 4, 5, 1))):
+            t, m = (4, 4) if size == 'd' else (0, 3)
+            blk = D.translate([ldrex(t, 1, size), strex(2, m, 1, size)])
+            code = struct.unpack(f'<{len(blk.code) // 4}I', blk.code)
+            self.assertIn(load, code, f'LDREX{size} acquires')
+            self.assertIn(store, code, f'STREX{size} releases')
 
     def test_exclusive_monitor_across_exit(self):   # Review Focus 5: every exit clears the monitor
         blk = D.translate([D.dp_imm('mov', 0, 0, 0, 0, 1)])
