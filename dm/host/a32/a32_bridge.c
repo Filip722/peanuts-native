@@ -26,9 +26,15 @@ int a32_proxy_init(uint32_t lo, uint32_t size) {
     return 0;
 }
 
-/* a host pointer as the guest sees it: itself below 4 GB, else its token; 0 = no room for it */
+extern const char a32_thunks[];   /* a32_hostcall.S: 8 bytes each */
+static uint32_t (*g_thunk_guest)(int);
+void a32_bridge_set_thunk_guest(uint32_t (*hook)(int i)) { g_thunk_guest = hook; }
+
+/* a host pointer as the guest sees it: itself below 4 GB, a thunk the guest function it runs, else its token; 0 = no room for it */
 static int to_guest(uint64_t v, uint32_t *out) {
     if (!(v >> 32)) { *out = (uint32_t)v; return 1; }
+    uint64_t th = v - (uint64_t)(uintptr_t)a32_thunks;
+    if (g_thunk_guest && th < 8 * A32_THUNKS && !(th & 7)) { uint32_t fn = g_thunk_guest((int)(th / 8)); if (fn) { *out = fn; return 1; } }
     if (!g_pn) return 0;
     uint32_t j = (uint32_t)((v >> 4) * 0x9E3779B97F4A7C15ull >> 40) & g_pmask, e;
     while ((e = atomic_load_explicit(&g_phash[j], memory_order_acquire)) && g_phost[e - 1] != v) j = (j + 1) & g_pmask;
@@ -121,7 +127,12 @@ static void targs(prs *p) {   /* at I: template arguments to the E */
             if (*p->s != 'E') { p->bad = 1; return; }
             p->s++;
         } else if (*p->s == 'J') { targs(p); }   /* a pack: as I…E */
-        else if (*p->s == 'X') { p->bad = 1; return; }
+        else if (*p->s == 'X') {   /* an expression: only a template parameter by itself is read (XT_E, XT<number>_E) */
+            if (p->s[1] != 'T') { p->bad = 1; return; }
+            p->s += 2; seq(p);
+            if (*p->s != 'E') { p->bad = 1; return; }
+            p->s++;
+        }
         else type(p);
     }
     if (!p->bad) p->s++;
@@ -163,7 +174,7 @@ static char nested(prs *p, int fn, int *templ) {
         else if (c == 'D' && (p->s[1] == '0' || p->s[1] == '1' || p->s[1] == '2')) { p->s += 2; any = 1; continue; }
         else if (c == 'B') { p->s++; srcname(p); continue; }               /* an ABI tag */
         else if (c == 'L') { p->s++; continue; }
-        else if (c >= 'a' && c <= 'z' && p->s[1] >= 'a' && p->s[1] <= 'z') {   /* an operator */
+        else if (c >= 'a' && c <= 'z' && ((p->s[1] >= 'a' && p->s[1] <= 'z') || (p->s[1] >= 'A' && p->s[1] <= 'Z'))) {   /* an operator (pl, aS) */
             int cv = c == 'c' && p->s[1] == 'v', li = c == 'l' && p->s[1] == 'i';
             p->s += 2;
             if (cv) type(p); else if (li) srcname(p);
@@ -274,6 +285,11 @@ int a32_narrow_positions(const char *n64, int *pos, int max) {
     for (size_t i = 2; i < len;) {
         char ch = n64[i];
         if (ch >= '0' && ch <= '9') { size_t k = 0; while (i < len && n64[i] >= '0' && n64[i] <= '9') k = 10 * k + (size_t)(n64[i++] - '0'); i += k; continue; }   /* an identifier */
+        if (ch == 'L' && i + 2 < len && n64[i + 1] >= 'a' && n64[i + 1] <= 'z' && n64[i + 2] >= '0' && n64[i + 2] <= '9') {   /* L<type><number>E: a literal, its digits no length */
+            if ((n64[i + 1] == 'm' || n64[i + 1] == 'l') && np < max) pos[np++] = (int)i + 1;
+            while (i < len && n64[i] != 'E') i++;
+            continue;
+        }
         if ((ch == 'S' || ch == 'T') && i + 1 < len && (n64[i + 1] == '_' || (n64[i + 1] >= '0' && n64[i + 1] <= '9') || (n64[i + 1] >= 'A' && n64[i + 1] <= 'Z'))) {
             i++; while (i < len && n64[i] != '_') i++;   /* S<id>_ / T<id>_: a reference, its digits no length */
             i++; continue;
@@ -298,7 +314,6 @@ static void *(*g_fn_hook)(uint32_t);
 void a32_bridge_set_fn_hook(void *(*hook)(uint32_t guest_fn)) { g_fn_hook = hook; }
 
 /* ---- thunks ---- */
-extern const char a32_thunks[];
 void *a32_thunk(int i) { return i >= 0 && i < A32_THUNKS ? (void *)(a32_thunks + 8 * i) : NULL; }
 
 /* ---- the plan ---- */
@@ -337,6 +352,7 @@ const char *a32_bridge_plan(a32_bridge *b, const char *name32, const char *ret, 
     if (gn == -2) { for (int i = 0; i < hn; i++) g[i] = from_host(params[i]); gn = hn; }
     else if (gn == hn - 1 && params[0] == 'p') { memmove(g + 1, g, (size_t)gn + 1); g[0] = 'p'; gn++; }   /* a member function: this first */
     else if (gn != hn) return "the 32-bit name has another number of parameters than the host function";
+    if (gn > 0 && g[gn - 1] == '.' && (params[hn - 1] == 'w' || params[hn - 1] == 'z')) g[gn - 1] = 'W';   /* a variadic function the host declares with its one argument (fcntl): the next word */
     for (int i = 0; i < hn; i++) if (!fits(g[i], params[i])) return "a parameter of the 32-bit name the host function takes as another kind";
     memcpy(b->guest, g, (size_t)hn); b->guest[hn] = 0;
     return NULL;

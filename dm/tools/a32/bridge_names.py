@@ -36,6 +36,8 @@ def _type_positions(name):
             continue
         if name[i] in ALT and i > 1: out.append(i)
         i += 1
+        if name[i - 2] == 'L' and name[i - 1].islower():   # L<type><number>E: a template's literal, its digits no length
+            while i < len(name) and name[i] != 'E': i += 1
     return out
 
 

@@ -29,6 +29,10 @@ class BridgeNames(unittest.TestCase):
         got, _ = B.match(['_ZN2nn2os5mlistEm'], {'_ZN2nn2os5mlistEj', '_ZN2nn2os5jiistEj'})
         self.assertEqual(got, {'_ZN2nn2os5mlistEj': '_ZN2nn2os5mlistEm'})
 
+    def test_template_number(self):   # Lm16E: the literal 16 of type m, no identifier's length
+        got, _ = B.match(['_Z5stateILm16EEvPvm'], {'_Z5stateILj16EEvPvj'})
+        self.assertEqual(got, {'_Z5stateILj16EEvPvj': '_Z5stateILm16EEvPvm'})
+
     def test_unsigned_int_is_not_widened(self):   # a 64-bit j (unsigned int) stays j: only m/l are 64-bit-only
         got, _ = B.match(['_Z3fooj'], {'_Z3fooj'})
         self.assertEqual(got, {'_Z3fooj': '_Z3fooj'})

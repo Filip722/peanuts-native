@@ -26,7 +26,7 @@ W = {'int', 'unsigned', 'unsigned int', 'signed', 'signed int', 'uint32_t', 'int
      'uint8_t', 'int8_t', 'uint16_t', 'int16_t', 'short', 'unsigned short', 'short int', 'unsigned short int'}
 X = {'uint64_t', 'int64_t', 'long long', 'unsigned long long', 'long long int', 'unsigned long long int'}
 Z = {'size_t', 'ssize_t', 'long', 'unsigned long', 'long int', 'unsigned long int', 'uintptr_t', 'intptr_t', 'ptrdiff_t', 'off_t'}
-HEAD = re.compile(r'\bHLE_FORCE(?:_BIG)?\(\s*"([^"]+)"\s*,\s*(?:(?:"(?:[^"\\]|\\.)*"|\w+)\s*)+,')   # the why: strings and macros (WHY "...")
+HEAD = re.compile(r'\bHLE_FORCE(?:_BIG)?\(\s*((?:"[^"]*"\s*)+),\s*(?:(?:"(?:[^"\\]|\\.)*"|\w+)\s*)+,')   # the why: strings and macros (WHY "...")
 COMMENT = re.compile(r'//[^\n]*|/\*.*?\*/', re.S)
 QUAL = re.compile(r'\b(const|volatile|struct|enum|union|restrict|__restrict)\b')
 
@@ -112,6 +112,28 @@ def _split(args):
     return [a.strip() for a in out]
 
 
+DEFINE = re.compile(r'^[ \t]*#[ \t]*define[ \t]+(\w+)\(([^)]*)\)((?:[^\n]*\\\n)*[^\n]*)', re.M)
+
+
+def _macros(src):
+    """(comment-free) src's declarations made by its own macros: the body of each use of a macro whose body has HLE_FORCE, its parameters put in (#p a string, ## a paste)"""
+    out = []
+    for m in DEFINE.finditer(src):
+        name, params, body = m.group(1), [x.strip() for x in m.group(2).split(',')], m.group(3).replace('\\\n', ' ')
+        if 'HLE_FORCE' not in body: continue
+        for u in re.finditer(r'\b%s\(' % re.escape(name), src[m.end():]):
+            i = j = m.end() + u.end(); depth = 1
+            while depth and j < len(src):
+                depth += {'(': 1, ')': -1}.get(src[j], 0); j += 1
+            args = _split(src[i:j - 1])
+            if params[-1] == '...': args = args[:len(params) - 1] + [', '.join(args[len(params) - 1:])]
+            if len(args) != len(params): continue
+            val = dict(zip([p if p != '...' else '__VA_ARGS__' for p in params], args))
+            out.append(re.sub(r'(?<!#)#[ \t]*(\w+)|\b\w+\b', lambda w: '"%s"' % val[w.group(1)] if w.group(1) in val else val.get(w.group(0), w.group(0)),
+                              body).replace('##', ''))
+    return out
+
+
 def scan(dirs):
     """every HLE_FORCE declaration of the .c files of dirs → sorted [(name, return kind, parameter kinds)]"""
     seen, pointers, srcs = {}, {}, []
@@ -120,6 +142,7 @@ def scan(dirs):
             src = COMMENT.sub(' ', f.read_text(encoding='utf-8', errors='replace'))
             pointers.update(pointer_typedefs(src))
             if f.suffix == '.c': srcs.append(f.read_text(encoding='utf-8', errors='replace'))
+            if f.suffix == '.c': srcs += _macros(src)
     for src in srcs:
         for m in HEAD.finditer(src):
             i, depth, j = m.end(), 1, m.end()
@@ -129,7 +152,7 @@ def scan(dirs):
             if len(parts) < 3: continue
             ret, params = kind(parts[0], ret=True, pointers=pointers), parts[2:]
             ps = '' if params == ['void'] or params == [''] else _arrays(params, ''.join(kind(p, pointers=pointers) for p in params))
-            name = m.group(1)
+            name = ''.join(re.findall(r'"([^"]*)"', m.group(1)))   # "a" "b": one string
             if ret == 'x' and name in STRUCT_RETURNS: ret = 'X'
             if name in seen and seen[name] != (ret, ps): seen[name] = ('?', '?')
             else: seen.setdefault(name, (ret, ps))

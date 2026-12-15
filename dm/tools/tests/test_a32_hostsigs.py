@@ -42,6 +42,30 @@ class Kinds(unittest.TestCase):
         self.assertEqual(self.s['_Z1iv'], ('w', 'qwww'))
         self.assertEqual(self.s['_Z1jPFPvmS_ES_'], ('v', 'Fp'))   # a function pointer (by typedef) is F, another pointer typedef p
 
+    def test_declared_by_macro(self):   # a name from a macro's number (#N), or given to it as a string (hle_hid.c TOUCH, hle_codec_video.c CV_FAMILY)
+        src = r'''
+#define TOUCH(N) \
+    HLE_FORCE("_Z5touchILm" #N "EEvPv", "one", void, h_t1_##N, void *s) { f(s, N); } \
+    HLE_FORCE("_Z6touchsILm" #N "EEiPvi", "several, newest", int, h_tn_##N, void *s, int n) { return g(s, N, n); }   /* a comment */
+TOUCH(1) TOUCH(16)
+#define FAM(tag, s_a, s_b) \
+    HLE_FORCE(s_a, "why (a)", Result, h_##tag##a, uint64_t *size, uint16_t w) { return 0; } \
+    HLE_FORCE(s_b, "b", void, h_##tag##b, void *t) { }
+FAM(vp9, "_Z3vp9Pmt",
+    "_Z4vp9bPv")
+#undef FAM
+#define SK(m, cname, ...) HLE_FORCE(m, "why", int, cname, __VA_ARGS__)
+SK("_Z5Closei", h_close, int s) { return 0; }
+SK("_Z4Sendi", h_send, int s, const void *p, size_t n) { return 0; }
+'''
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'hle_y.c').write_text(src)
+            self.assertEqual(hostsigs.scan([d]), [('_Z3vp9Pmt', 'w', 'Qw'), ('_Z4Sendi', 'w', 'wpz'), ('_Z4vp9bPv', 'v', 'p'), ('_Z5Closei', 'w', 'w'), ('_Z5touchILm16EEvPv', 'v', 'p'), ('_Z5touchILm1EEvPv', 'v', 'p'),
+                                                  ('_Z6touchsILm16EEiPvi', 'w', 'pw'), ('_Z6touchsILm1EEiPvi', 'w', 'pw')])
+        real = {n for n, _, _ in hostsigs.scan(REPO / x for x in hostsigs.HOST_DIRS)}
+        self.assertIn('_ZN2nn3hid20GetTouchScreenStatesILm16EEEiPNS0_16TouchScreenStateIXT_EEEi', real)
+        self.assertIn('_ZN2nn5codec16StartH264DecoderEPNS0_15H264DecoderTypeE', real)
+
     def test_narrow_returns(self):   # AAPCS32 has the callee extend a return narrower than a word; AAPCS64 leaves the rest undefined
         self.assertEqual(hostsigs.kind('bool', ret=True), 'b')
         self.assertEqual(hostsigs.kind('uint8_t', ret=True), 'b')

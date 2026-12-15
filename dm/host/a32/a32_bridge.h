@@ -49,5 +49,7 @@ void a32_bridge_set_fn_hook(void *(*hook)(uint32_t guest_fn));
 #define A32_THUNKS 256
 void *a32_thunk(int i);   /* NULL past the last */
 uint64_t a32_thunk_call(uint64_t i, const uint64_t *x);
+/* the guest function thunk i runs (the app's), so that a thunk the host hands back to the game is that function again; without the hook it gets a stand-in, as any host pointer */
+void a32_bridge_set_thunk_guest(uint32_t (*hook)(int i));
 
 void a32_hostcall(void *fn, const uint64_t *x, const uint64_t *v, const uint64_t *stack, uint64_t n, uint64_t *out);

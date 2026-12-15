@@ -46,6 +46,7 @@ static uint64_t hb(void) { return 0xFFFFFF01u; }   /* a bool whose upper bits AA
 static void hA(void *self, int n, void *const *p) { got[0] = (uint64_t)(uintptr_t)self; got[1] = (uint64_t)n; got[2] = 0; if (p) for (int i = 0; i < n && i < 4; i++) got[2 + i] = (uint64_t)(uintptr_t)p[i]; }
 static void hF(void (*cb)(void), void *p) { got[0] = (uint64_t)(uintptr_t)cb; got[1] = (uint64_t)(uintptr_t)p; }
 static void *fn_hook(uint32_t guest_fn) { return (void *)(uintptr_t)(0x900000000ull + guest_fn); }   /* the app gives a thunk */
+static uint32_t thunk_guest(int i) { return 0x55000u + (uint32_t)i; }   /* the app's: the guest function thunk i runs */
 static uint64_t thunk_seen[9];
 uint64_t a32_thunk_call(uint64_t i, const uint64_t *x) {   /* the thunks' C side: here a record of what arrived */
     thunk_seen[0] = i; memcpy(thunk_seen + 1, x, 8 * sizeof *x); return 0xABCD0000u + i;
@@ -169,6 +170,11 @@ int main(void) {
         int np = a32_narrow_positions(upd, pos, 8);
         CHECK(np == 3 && upd[pos[0]] == 'm' && upd[pos[1]] == 'm' && upd[pos[2]] == 'm' && pos[1] == 52, "Update's longs: %d at %d %d %d", np, pos[0], pos[1], np > 2 ? pos[2] : -1);
         CHECK(a32_narrow_positions("_ZN2nn2os9LockMutexEPNS0_9MutexTypeE", pos, 8) == 0, "no long in LockMutex");
+        const char *tn = "_Z1fILm16EEvPvm"; np = a32_narrow_positions(tn, pos, 8);
+        CHECK(np == 2 && pos[0] == 6 && pos[1] == 14, "a template's number is no identifier's length: %d", np);
+        a32_bridge b;   /* a variadic game function the host declares with its one possible argument (fcntl) */
+        const char *why = a32_bridge_plan(&b, "_ZN2nn6socket5FcntlEiNS0_12FcntlCommandEz", "w", "wwz", (void *)h5);
+        CHECK(!why && b.guest[2] == 'W', "Fcntl(int, FcntlCommand, ...): %s", why ? why : b.guest);
         CHECK(a32_narrow_positions("_Z1fT_m", pos, 8) == 1, "a long after a template parameter");
         CHECK(a32_narrow_positions("_Z1fSt3maxml", pos, 8) == 2, "St is no substitution: the identifier max, then two longs");
     }
@@ -178,6 +184,15 @@ int main(void) {
         CHECK(!a32_thunk_args("_Z2t1PvjS_", x, a), "thunk args of t1");
         CHECK(a[0] == tok && a[1] == 5 && a[2] == g + 0x20, "thunk args %#x %#x %#x, want %#x 5 %#x", a[0], a[1], a[2], tok, g + 0x20);
         CHECK(!a32_thunk_args("unmangled", x, a) && a[0] == 0x12345678u, "an unmangled name's words as they are");
+    }
+    {   /* a thunk the host hands back (a game's callback it was given) is the game's own function again, not a stand-in (nn::os::SetMemoryAllocatorForThreadLocal) */
+        a32_bridge_set_thunk_guest(thunk_guest);
+        const uint64_t x[8] = {(uint64_t)(uintptr_t)a32_thunk(0), (uint64_t)(uintptr_t)a32_thunk(A32_THUNKS - 1), (uint64_t)(uintptr_t)a32_thunk(0) + 4, 0, 0, 0, 0, 0};
+        uint32_t a[8];
+        CHECK(!a32_thunk_args("_Z2t2PvS_S_", x, a), "thunk args of t2");
+        CHECK(a[0] == 0x55000 && a[1] == 0x55000 + A32_THUNKS - 1, "the thunks' own functions: %#x %#x", a[0], a[1]);
+        CHECK(a32_proxy_host(a[2]) == x[2], "an address inside a thunk is a host pointer like any other: %#x", a[2]);
+        a32_bridge_set_thunk_guest(NULL);
     }
     CHECK(!a32_bridge_plan(&b, "_Z2h9Pv", "v", "p", (void *)h9), "plan h9");
     memset(&c, 0, sizeof c); c.r[0] = tok; c.r[13] = g + 0x1000;
@@ -237,6 +252,9 @@ int main(void) {
     params("_ZN2nn5audio17OpenAudioRendererEPNS0_19AudioRendererHandleERKNS0_22AudioRendererParameterEPvj", 4, "pppw");   // handed on to the SDK's own
     params("_ZN2nn5audio18CloseAudioRendererENS0_19AudioRendererHandleE", 2, "hh");
     params("_ZN2nn5audio26RequestUpdateAudioRendererENS0_19AudioRendererHandleEPKNS0_19AudioRendererConfigE", 3, "hhp");
+    params("_ZN2nn3hid20GetTouchScreenStatesILj16EEEiPNS0_16TouchScreenStateIXT_EEEi", 2, "pW");   /* a template of a number, its parameter in the argument */
+    params("_ZN2nn3hid19GetTouchScreenStateILj1EEEvPNS0_16TouchScreenStateIXT_EEE", 1, "p");
+    params("_ZN2nn7account12AsyncContextaSEOS1_", 1, "p");                                           /* operator= (a lower and an upper case letter) */
     CHECK(!a32_bridge_plan(&b, "_ZN2nn5audio18CloseAudioRendererENS0_19AudioRendererHandleE", "v", "pp", (void *)hCloseAR), "plan CloseAudioRenderer");
     memset(&c, 0, sizeof c); c.r[0] = 0x7a6b0010u; c.r[1] = 0x7a6b0400u; c.r[13] = g + 0x1000;
     CHECK(!a32_bridge_call(&b, &c) && got[2] == 0x7a6b0010u && got[3] == 0x7a6b0400u, "CloseAudioRenderer %#llx %#llx", (unsigned long long)got[2], (unsigned long long)got[3]);
