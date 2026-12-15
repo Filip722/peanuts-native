@@ -43,6 +43,17 @@ class Nesting(unittest.TestCase):
         with mock.patch.object(ss, 'scan_blob', wraps=ss.scan_blob) as calls: ss.scan_blob(d, '/UI/EUde/race.sarc', out)
         return out, calls.call_count
 
+    def test_empty_member_past_the_end(self):
+        # Pikmin 3 Deluxe's CMCmn/plant/clover.szs: the last member is empty, and its start, rounded up to its alignment, lies past the data's end
+        d = bytearray(fz.sarc([(b'shader.bnsh', fz.bnsh()), (b'empty.bin', b'')]))
+        hl, doff = struct.unpack_from('<H', d, 4)[0], struct.unpack_from('<I', d, 12)[0]
+        at = hl + 12 + 16 + 8   # the second entry's start and end
+        past = len(d) - doff + 0x10
+        struct.pack_into('<II', d, at, past, past)
+        self.assertEqual([(n, len(b)) for n, b in ss.sarc_members(bytes(d))], [('shader.bnsh', len(fz.bnsh())), ('empty.bin', 0)])
+        struct.pack_into('<II', d, at, past, past + 4)   # one with data there is still a damaged archive
+        with self.assertRaisesRegex(SystemExit, 'lies outside'): list(ss.sarc_members(bytes(d)))
+
     def test_compressed_member_is_not_overlap(self):
         # race.sarc's shape: one Yaz0 layout archive that expands about 9 times the file, its members as large as it; they added up to about 18 times the file
         inner = fz.sarc([(b'shader.bnsh', fz.bnsh())] + [(b'lyt%d.bflyt' % i, bytes(0x4000)) for i in range(8)])

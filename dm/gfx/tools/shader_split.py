@@ -3656,7 +3656,8 @@ def sarc_members(d, label='SARC'):
     if not names <= doff <= len(d): red(f'{label}: SARC data at {doff:#x}, its {n} entries and the names end at {names:#x}, the archive at {len(d):#x}')
     for i in range(n):
         h, attr, s, e = struct.unpack_from('<IIII', d, hl + 12 + 16 * i)
-        if not s <= e <= len(d) - doff: red(f'{label}: SARC member {i} at {s:#x}..{e:#x} of the data lies outside its {len(d) - doff:#x} bytes')
+        # an empty member holds nothing, wherever its start was rounded up to (Pikmin 3 Deluxe's last members lie a few bytes past the end)
+        if s != e and not s <= e <= len(d) - doff: red(f'{label}: SARC member {i} at {s:#x}..{e:#x} of the data lies outside its {len(d) - doff:#x} bytes')
         if attr >> 24:   # up to the name's own NUL: splitting the rest of the archive per member was quadratic (Fire Emblem Fortune's Weave's Layout/Common.arc.zst: 6 minutes)
             o = names + (attr & 0xffffff) * 4; z = d.find(b'\0', o)
             nm = d[o:z if z >= 0 else len(d)].decode('utf-8', 'replace')
