@@ -174,10 +174,8 @@ static uint32_t sym_narrowed(const char *n64) {
     return found;
 }
 
-static void *sym_fallback(const char *name) {
-    if (!strncmp(name, "_ZTV", 4) || !strncmp(name, "_ZTI", 4) || !strncmp(name, "_ZTS", 4)) return NULL;   /* data, not a function */
-    uint32_t fn = sym_narrowed(name);
-    if (!fn) return NULL;
+/* the thunk of guest function fn (made at its first request) */
+static void *thunk_for(uint32_t fn, const char *name) {
     pthread_mutex_lock(&g_thunk_mu);
     int i = 0;
     while (i < g_nthunks && g_thunk_fn[i] != fn) i++;
@@ -188,6 +186,65 @@ static void *sym_fallback(const char *name) {
     }
     pthread_mutex_unlock(&g_thunk_mu);
     return a32_thunk(i);
+}
+
+static void *sym_fallback(const char *name) {
+    if (!strncmp(name, "_ZTV", 4) || !strncmp(name, "_ZTI", 4) || !strncmp(name, "_ZTS", 4)) return NULL;   /* data, not a function */
+    uint32_t fn = sym_narrowed(name);
+    return fn ? thunk_for(fn, name) : NULL;
+}
+
+static void *callback_thunk(uint32_t fn) {   /* a guest function handed to the host as a callback (a parameter of kind F) */
+    a32_module *m = a32_module_of(&g_rt, fn);
+    char name[64]; snprintf(name, sizeof name, "callback %s+%#x", m ? m->name : "?", m ? fn - m->base : fn);
+    return thunk_for(fn, name);
+}
+
+/* ---- the game calling a host function it got as a pointer (a stand-in): NVN's, from nvnBootstrapLoader / nvnDeviceGetProcAddress ---- */
+typedef struct { uint64_t host; const char *name; a32_bridge plan; const char *why; _Atomic int called; } far_t;
+static far_t *g_far; static uint32_t g_far_mask;
+static pthread_once_t g_far_once = PTHREAD_ONCE_INIT;
+
+static void far_index(void) {   /* every NVN function the host gives by name, by its host address */
+    const hle_force_ent *boot = force_ent("nvnBootstrapLoader");
+    size_t n = sizeof a32_nvnsigs / sizeof *a32_nvnsigs, cap = 1;
+    while (cap < 2 * n) cap <<= 1;
+    g_far = calloc(cap, sizeof *g_far); g_far_mask = (uint32_t)cap - 1;
+    if (!g_far) die("a32: out of memory");
+    int planned = 0, refused = 0;
+    for (size_t i = 0; boot && i < n; i++) {
+        const a32_hostsig *s = &a32_nvnsigs[i];
+        if (!s->name[0]) continue;
+        void *fn = ((void *(*)(const char *))boot->fn)(s->name);
+        if (!fn) continue;
+        uint64_t h = (uint64_t)(uintptr_t)fn;
+        uint32_t j = (uint32_t)(h >> 2) & g_far_mask;
+        while (g_far[j].host && g_far[j].host != h) j = (j + 1) & g_far_mask;
+        if (g_far[j].host) continue;   /* two names, one function (a shared stub): the first name's plan */
+        g_far[j].host = h; g_far[j].name = s->name;
+        g_far[j].why = a32_bridge_plan(&g_far[j].plan, s->name, s->ret, s->params, fn);
+        if (g_far[j].why) refused++; else planned++;
+    }
+    LOG("a32: %d NVN functions callable by a 32-bit game, %d not (%s)", planned, refused, boot ? "nvnBootstrapLoader's" : "no nvnBootstrapLoader");
+}
+
+int a32_host_miss(a32_ctx *c, uint32_t pc) {
+    uint64_t h = a32_proxy_host(pc);
+    if (h == pc) return 0;
+    pthread_once(&g_far_once, far_index);
+    uint32_t j = (uint32_t)(h >> 2) & g_far_mask;
+    while (g_far[j].host && g_far[j].host != h) j = (j + 1) & g_far_mask;
+    far_t *f = &g_far[j];
+    if (!f->host) { LOG("a32: the game called host address %#llx (its stand-in %#x), a function the bridge does not know", (unsigned long long)h, pc); return 0; }
+    if (f->why) { LOG("a32: host call %s refused: %s", f->name, f->why); return 0; }
+    if (!atomic_exchange(&f->called, 1)) LOG("a32: host call %s (%s → %c)", f->name, f->plan.guest, f->plan.ret);
+    static _Atomic int traced;   /* the first calls with their arguments: a 32-bit game's graphics bring-up, readable from the log */
+    if (strcmp(f->name, "nvnDeviceGetProcAddress") && atomic_fetch_add(&traced, 1) < 400) LOG("a32:   %s(%#x, %#x, %#x, %#x)", f->name, c->r[0], c->r[1], c->r[2], c->r[3]);
+    a32_ctx *prev = t_cur; t_cur = c;
+    const char *why = a32_bridge_call(&f->plan, c);
+    t_cur = prev;
+    if (why) { LOG("a32: host call %s stopped: %s", f->name, why); return 0; }
+    return 1;
 }
 
 /* thunk i: the guest function on the calling guest thread's stack (below its frame) and TLS; 8 word arguments (the extra are ignored), r0 back */
@@ -211,6 +268,20 @@ uint64_t a32_thunk_call(uint64_t i, const uint64_t *x) {
     }
     free(c);
     return r;
+}
+
+/* ---- the game's other threads (svc CreateThread / StartThread): their entries run through the a32 runtime ---- */
+static pthread_mutex_t g_tlr_mu = PTHREAD_MUTEX_INITIALIZER;
+static void thread_enter(uint64_t entry, uint64_t arg, uint64_t sp) {
+    a32_ctx *c = calloc(1, sizeof *c);
+    if (!c) die("a32: out of memory");
+    pthread_mutex_lock(&g_tlr_mu); c->tpidruro = a32_os_tlr_new(&g_os); pthread_mutex_unlock(&g_tlr_mu);
+    if (!c->tpidruro) die("a32: no thread local region left for a new thread");
+    c->r[0] = (uint32_t)arg; c->r[13] = (uint32_t)sp & ~7u;
+    c->fpscr = g_main.fpscr;
+    int stop = a32_run(&g_rt, c, (uint32_t)entry);   /* ExitThread ends the thread inside its svc: a return is a stop */
+    a32_module *m = a32_module_of(&g_rt, c->next_pc);
+    die("a32: a game thread (entry %#x) stopped %s at %s+%#x", (uint32_t)entry, a32_stop_name(stop), m ? m->name : "?", m ? c->next_pc - m->base : c->next_pc);
 }
 
 int a32_host_bridge(a32_ctx *c, uint32_t i) {
@@ -248,7 +319,11 @@ void a32_app_preload(const char *dir, const char **names, int n) {
     if (unresolved < 0) die("a32: the modules could not be loaded (above)");
     LOG("a32: %d modules loaded, %d host-replaced or missing names on the bridge page, %d unresolved", g_rt.n_mods, g_slots, unresolved);
     dm_fault_hook_register(fault_where);
+    for (int i = 0; i < g_rt.n_mods; i++)   /* the SDK version (NVN's API version follows it) from the 32-bit sdk module */
+        if (!strcmp(g_rt.mods[i].name, "sdk")) dm_sdk_image((const void *)(uintptr_t)g_rt.mods[i].base, g_rt.mods[i].size);
     guest_sym_fallback = sym_fallback;
+    a32_bridge_set_fn_hook(callback_thunk);
+    guest_thread_enter_hook = thread_enter;
     /* the largest that fits first: a game sizes its heaps by what GetInfo says it has (Pikmin 3 Deluxe asks 0x60900000 + 0x3400000) */
     static const uint32_t heaps[] = {0x80000000u, 0x70000000u, 0x68000000u, 0x50000000u, 0x38000000u, 0x28000000u, 0x18000000u};
     for (size_t i = 0; i < sizeof heaps / sizeof *heaps; i++)

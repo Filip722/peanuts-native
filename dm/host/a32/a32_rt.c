@@ -94,7 +94,10 @@ int a32_run(a32_rt *rt, a32_ctx *c, uint32_t pc) {
         }
         if (pc & 1) return A32_STOP_THUMB;
         const void *host = lookup(rt, pc);
-        if (!host) return A32_STOP_MISS;
+        if (!host) {
+            if (!a32_host_miss(c, pc)) return A32_STOP_MISS;
+            pc = c->next_pc; continue;
+        }
         a32_enter(c, host);
         switch (c->exit_reason) {
         case A32_EXIT_LOOKUP: pc = c->next_pc; break;

@@ -16,6 +16,8 @@ static int svc_seen;
 int a32_host_svc(a32_ctx *c, uint32_t num) { if (num != 0x27) return 0; svc_seen++; c->r[0] = c->r[0] * 2; return 1; }
 int a32_host_undef(a32_ctx *c, uint32_t word) { (void)c; (void)word; return 0; }
 int a32_host_bridge(a32_ctx *c, uint32_t slot) { (void)c; (void)slot; return 0; }   // no host functions here: a bridge call stops the run
+#define FAR 0x7000000u   // an address in no module that the host serves (as it serves a host function's stand-in)
+int a32_host_miss(a32_ctx *c, uint32_t pc) { if (pc != FAR) return 0; c->r[0] = 77; c->next_pc = c->r[14]; return 1; }
 void a32_host_log(const char *fmt, ...) { va_list a; va_start(a, fmt); vprintf(fmt, a); va_end(a); printf("\n"); }
 
 // calls fn(arg) with x19-x28 and d8-d15 set to known values; returns a bit mask of those that came back changed
@@ -122,6 +124,11 @@ int main(int argc, char **argv) {
     // an address with no translation stops MISS, an odd one THUMB
     memset(&c, 0, sizeof c);
     CHECK(a32_run(&rt, &c, GBASE + 0x800000) == A32_STOP_MISS, "miss");
+    {   // an address the host serves: a call there returns what the host gave
+        int st; uint32_t a[1] = {0};
+        uint32_t r = a32_call(&rt, &c, FAR, 1, a, &st);
+        CHECK(st == A32_STOP_RETURN && r == 77, "a host-served address: stop %d r0 %u", st, r);
+    }
     CHECK(a32_run(&rt, &c, GBASE + off_main + 1) == A32_STOP_THUMB, "thumb");
 
     printf(fails ? "FAIL (%d)\n" : "PASS\n", fails);

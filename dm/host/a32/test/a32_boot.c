@@ -25,6 +25,7 @@ int a32_host_svc(a32_ctx *c, uint32_t num) {
     return a32_os_svc(&os, c, num);
 }
 int a32_host_undef(a32_ctx *c, uint32_t word) { return a32_os_undef(&os, c, word); }
+int a32_host_miss(a32_ctx *c, uint32_t pc) { (void)c; (void)pc; return 0; }
 int a32_host_bridge(a32_ctx *c, uint32_t slot) { (void)c; (void)slot; return 0; }   // no host functions here: a bridge call stops the run
 
 static uint64_t ticks(void) { uint64_t v; __asm__ volatile("isb; mrs %0, cntvct_el0" : "=r"(v)); return v; }

@@ -122,12 +122,22 @@ int dm_game_imports(const char *prefix) {
 // SDK major version, from the version string the SDK's libraries keep in the sdk module's read-only data ("NintendoSDK_nnSdk-10_4_0"; SDK 12 spells it NintendoSdk_;
 // Switch 2 SDKs name a variant first: "NintendoSdk_nnSdk-Generic_20_5_19", Donkey Kong Bananza).
 // Behaviour that follows the SDK version is decided by it (the NVN API version, the shared-font layout), not by the game profile. 0 = no sdk module or no version string
+static const char *g_sdk_lo; static size_t g_sdk_size;
+void dm_sdk_image(const void *lo, size_t size) { g_sdk_lo = lo; g_sdk_size = size; }
+// the sdk module's read-only data, data and bss: the 64-bit module's, else the image dm_sdk_image named. 0 = none
+static int sdk_range(const char **b, const char **e) {
+    for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "sdk")) {
+        *b = (const char *)g_mod[i].base + g_mod[i].ro_off; *e = (const char *)g_mod[i].base + g_mod[i].key_page_off; return 1;
+    }
+    if (g_sdk_lo) { *b = g_sdk_lo; *e = g_sdk_lo + g_sdk_size; return 1; }
+    return 0;
+}
 int dm_sdk_major(void) {
     static int major = -1;
     if (major >= 0) return major;
     major = 0;
-    for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "sdk")) {
-        const char *b = (const char *)g_mod[i].base + g_mod[i].ro_off, *e = (const char *)g_mod[i].base + g_mod[i].key_page_off;   // read-only data, data and bss
+    const char *b, *e;
+    if (sdk_range(&b, &e)) {
         for (const char *p = b; (p = memmem(p, (size_t)(e - p), "_nnSdk-", 7)); p += 7) {
             if (p - b < 11 || strncasecmp(p - 11, "NintendoSDK", 11)) continue;
             const char *v = p + 7;
@@ -146,10 +156,8 @@ int dm_sdk_ounce(void) {
     static int ounce = -1;
     if (ounce >= 0) return ounce;
     ounce = 0;
-    for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "sdk")) {
-        const char *b = (const char *)g_mod[i].base + g_mod[i].ro_off, *e = (const char *)g_mod[i].base + g_mod[i].key_page_off;
-        if (memmem(b, (size_t)(e - b), "spec: Ounce", 11)) ounce = 1;
-    }
+    const char *b, *e;
+    if (sdk_range(&b, &e) && memmem(b, (size_t)(e - b), "spec: Ounce", 11)) ounce = 1;
     if (ounce) LOG("sdk: built for the Switch 2 (spec: Ounce)");
     return ounce;
 }
