@@ -42,6 +42,7 @@ typedef struct {
     uint64_t serial, fence, frame; int origin_ll;   // J_SUB: the queue, its window origin, the fence reserved for it, the game's frame when it submitted; J_WAIT: the queue, the fence it waits for
     uint64_t prog_serial;                        // J_PROG_FORGET: the serial the finalize retires, or 0 (mtl_prog_forget)
     const uint8_t **h; int nh;                   // J_SUB: the command handles, in order
+    int nwait;                                   // J_SUB: the GPU waits among its records (qs_merges)
     qs_wsnap *ws; int nws;                       // J_SUB: what the syncs of its WAIT_SYNC records held when it was submitted
     int w0done, w0kind; volatile uint32_t *w0word; uint32_t w0mode, w0value; uint64_t w0fence;   // J_SUB: its first wait, when no event signal comes before it (qs_sub.w0kind)
     uint64_t ticket; tex_t t; double period; int has_crop, crop[4]; vka_img *pin;   // J_PRESENT (pin: PEANUTS(upstream-candidate), vka_present_fill)
@@ -194,7 +195,7 @@ static int qs_run_cb(void *c, qs_sub *s) {
         if (r) { s->resumed = 1; parked = 1; break; }
         s->resumed = 0; s->hi++;
     }
-    uint64_t sig = qs_commit(&g_qs, s->fence, !parked);
+    uint64_t sig = qs_commit_range(&g_qs, s->fence0 ? s->fence0 : s->fence, s->fence, !parked);
     vka_rp_sub_commit_sig(s->fence, sig);
     vka_qtrace(QT_COMMIT, s->serial, s->fence, sig, !parked, (uint32_t)vka_done(), (uint32_t)vka_fence_queued(), 0, NULL);
     qs_publish();
@@ -289,6 +290,33 @@ static void qs_stats(uint64_t ticket) {
     p0 = g_qs.n_park; w0 = g_qs.n_whole; r0 = g_qs.n_release; memcpy(f0, g_qs.n_force, sizeof f0);
     pq0 = g_qs.n_pass_queued; po0 = g_qs.n_pass_old; pm0 = g_qs.n_pass_mem;
 }
+// The submissions queued right behind j that replay as one with it (qs_merges): their handles go behind j's and j's fence becomes the last one's. Returns how many joined; the
+// caller gives their places in g_q back with j's. Only what is already queued: nothing is held back for more to come. *f0: the first fence
+static uint64_t g_merged;   // joined so far (the worker's line)
+static int sub_join(job_t *j, uint64_t *f0) {
+    extern int dm_guest_ptr4;
+    *f0 = j->fence;
+    int on = VKA_ENV("DM_VK_SUB_MERGE", -1);
+    if (on < 0) on = dm_guest_ptr4;   // 64-bit games replay each submission on its own, as they were checked
+    if (!on || qs_parked(&g_qs)) return 0;
+    pthread_mutex_lock(&g_mu); uint64_t at = g_qout + 1, in = g_qin; pthread_mutex_unlock(&g_mu);   // the places up to g_qin stay as they are until g_qout passes them
+    int n = 0, cap = 0;
+    for (; at < in; at++, n++) {
+        job_t *b = &g_q[at % NJOB];
+        if (b->kind != J_SUB) break;
+        qs_merge ka = {j->serial, j->fence, j->frame, j->origin_ll, j->nwait, j->nh}, kb = {b->serial, b->fence, b->frame, b->origin_ll, b->nwait, b->nh};
+        if (!qs_merges(&ka, &kb, j->nh)) break;
+        if (j->nh + b->nh > cap) {
+            int c = j->nh + b->nh < 256 ? 256 : 2 * (j->nh + b->nh); const uint8_t **h = realloc(j->h, (size_t)c * sizeof *h);
+            if (!h) break;
+            j->h = h; cap = c;
+        }
+        memcpy(j->h + j->nh, b->h, (size_t)b->nh * sizeof *b->h); j->nh += b->nh; j->fence = b->fence;
+        free(b->h); free(b->ws); b->h = NULL; b->ws = NULL;
+    }
+    g_merged += (uint64_t)n;
+    return n;
+}
 static void *worker_main(void *arg) {
     (void)arg; pthread_setname_np(pthread_self(), "vk-replay"); vka_fp_host("vk-replay");
     t_worker = 1; int qon = qs_on();
@@ -312,8 +340,10 @@ static void *worker_main(void *arg) {
         if (qon) qs_step(have);
         if (!have) continue;
         aff_check();
+        int joined = 0;
         if (j.kind == J_SUB && qon) {
-            qs_sub *q = calloc(1, sizeof *q);
+            uint64_t f0; joined = sub_join(&j, &f0);
+            qs_sub *q = calloc(1, sizeof *q); q->fence0 = f0;
             q->serial = j.serial; q->fence = j.fence; q->frame = j.frame; q->origin_ll = j.origin_ll; q->h = j.h; q->nh = j.nh; q->ws = j.ws; q->nws = j.nws;
             q->w0kind = j.w0kind; q->w0word = j.w0word; q->w0mode = j.w0mode; q->w0value = j.w0value; q->w0fence = j.w0fence;
             vka_qtrace(QT_SUB, j.serial, j.fence, j.frame, (uint32_t)j.w0kind, j.w0mode, j.w0value, 0, j.w0word);
@@ -343,10 +373,11 @@ static void *worker_main(void *arg) {
         if (j.kind == J_PRESENT && j.ticket % 300 == 0) {
             VLOG("replay worker up to present %llu: busy %.1f ms a frame (submissions %.1f), idle %.1f; the game waited %.1f ms a frame for the worker",
                  (unsigned long long)j.ticket, g_busy_ns / 300e6, g_sub_ns / 300e6, g_idle_ns / 300e6, g_room_ns / 300e6);
-            g_busy_ns = g_idle_ns = g_room_ns = g_sub_ns = 0;
+            if (g_merged) VLOG("replay worker: %.1f submissions a frame joined the one before them (DM_VK_SUB_MERGE)", g_merged / 300.0);
+            g_busy_ns = g_idle_ns = g_room_ns = g_sub_ns = g_merged = 0;
             if (qon) qs_stats(j.ticket); }
         pthread_mutex_lock(&g_mu);
-        g_qout++; if (j.kind == J_PRESENT) g_pres_out++;
+        g_qout += 1 + (uint64_t)joined; if (j.kind == J_PRESENT) g_pres_out++;
         pthread_cond_broadcast(&g_cv);
         pthread_mutex_unlock(&g_mu);
     }
@@ -383,6 +414,7 @@ static void fence_syncs(const uint8_t *p, uint64_t fence, int depth, job_t *j, i
             if (vka_cmd_bad((const void *)(uintptr_t)t)) VRED_ONCE("submit: a CALL to %p, which names no record: not followed", (const void *)(uintptr_t)t);
             else if (depth < 16) fence_syncs((const uint8_t *)(uintptr_t)t, fence, depth + 1, j, cap); }
         if (h.op == OP_FENCE_SYNC) { sync_t *s; memcpy(&s, a, 8); s->fence = fence; s->fenced = 1; }
+        if ((h.op == OP_WAIT_SYNC || h.op == OP_WAIT_EVENT) && j) j->nwait++;
         if (h.op == OP_WAIT_SYNC && j) {
             const sync_t *s; memcpy(&s, a, 8);
             if (j->nws == *cap) { *cap = *cap ? 2 * *cap : 8; j->ws = realloc(j->ws, (size_t)*cap * sizeof *j->ws); }

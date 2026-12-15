@@ -45,6 +45,7 @@ typedef struct qs_sub {
     uint64_t serial, fence, frame, seq; int origin_ll;   // fence 0: a queue-level wait (wait_fence), no commands
     const uint8_t **h; int nh;                            // the command handles (owned: freed with the submission)
     qs_wsnap *ws; int nws, wsi;                           // its WAIT_SYNC snapshots in replay order (owned), the next one
+    uint64_t fence0;                                      // submissions replayed as one (qs_merges): the first one's fence, or 0
     uint64_t wait_fence;                                  // nvnQueueWaitSync: the fence its queue's later work waits for
     int hi, resumed; qs_cont cont;                        // replay goes on at handle hi (at cont when resumed)
     int wkind; volatile uint32_t *word; uint32_t mode, value; uint64_t wfence, t_park; int wsig;   // the wait it is parked at: 1 event, 2 fence; wsig: the replay signalled the word while it was parked
@@ -107,6 +108,20 @@ static inline uint64_t qs_commit(qs *sc, uint64_t f, int final) {
     }
     if (sc->ndef < QS_NDEF) sc->def[sc->ndef++] = f;
     return 0;
+}
+// Submissions the worker replays as one (DM_VK_SUB_MERGE). Pikmin 3 Deluxe hands over each of about 1,850 command lists a frame on its own, and one vkQueueSubmit each with the work
+// around it took 120 ms a frame. b, queued right behind a, joins it: the same queue, window origin and frame, the next fence, and no GPU wait in either (a wait cuts or parks
+// its submission, and the fences before it must not wait with it). nh: the handles taken so far. The commit is of the last fence and hands over every one before it
+enum { QS_MERGE_MAX = 4096 };
+typedef struct { uint64_t serial, fence, frame; int origin_ll, nwait, nh; } qs_merge;
+static inline int qs_merges(const qs_merge *a, const qs_merge *b, int nh) {
+    return b->serial == a->serial && b->frame == a->frame && b->origin_ll == a->origin_ll && b->fence == a->fence + 1 && !a->nwait && !b->nwait && nh + b->nh <= QS_MERGE_MAX;
+}
+static inline uint64_t qs_commit_range(qs *sc, uint64_t f0, uint64_t f, int final) {
+    for (uint64_t g = f0; final && g < f; g++) {   // as qs_commit marks f
+        if (g == sc->lo + 1) sc->lo = g; else if (g > sc->lo && !qs_whole(sc, g) && sc->nmark < QS_NMARK) sc->mark[sc->nmark++] = g;
+    }
+    return qs_commit(sc, f, final);
 }
 static inline uint64_t qs_park_min(const qs *sc) {   // the lowest fence a park holds back (UINT64_MAX: none)
     uint64_t m = UINT64_MAX;

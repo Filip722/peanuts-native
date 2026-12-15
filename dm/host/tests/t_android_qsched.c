@@ -426,7 +426,25 @@ static void test_pass_sources(void) {
     CHECK(sc.n_park == 1 && sc.n_release == 1 && sc.n_pass_old + sc.n_pass_queued + sc.n_pass_mem == n0, "a park and its release are not a wait held at once");
     reset();
 }
+// Submissions replayed as one (vka_worker.c, DM_VK_SUB_MERGE): which join, and the fences of those before the last one, which no commit of their own would mark
+static void test_merge(void) {
+    qs_merge a = {.serial = 1, .fence = 5, .frame = 3, .origin_ll = 0, .nwait = 0, .nh = 1}, b = a; b.fence = 6;
+    CHECK(qs_merges(&a, &b, 1), "two plain submissions in a row");
+    qs_merge c = b; c.serial = 2; CHECK(!qs_merges(&a, &c, 1), "another queue's joined");
+    c = b; c.frame = 4; CHECK(!qs_merges(&a, &c, 1), "the next frame's joined");
+    c = b; c.origin_ll = 1; CHECK(!qs_merges(&a, &c, 1), "another window origin joined");
+    c = b; c.nwait = 1; CHECK(!qs_merges(&a, &c, 1) && !qs_merges(&c, &(qs_merge){.serial = 1, .fence = 7, .frame = 3, .nh = 1}, 1), "one with a GPU wait joined");
+    c = b; c.fence = 7; CHECK(!qs_merges(&a, &c, 1), "a fence between them left out");
+    CHECK(!qs_merges(&a, &b, QS_MERGE_MAX), "more handles than one submission takes");
+    reset(); g_fence = 0;
+    CHECK(qs_commit_range(&sc, 1, 4, 1) == 4, "fences 1 to 4 in one commit: 4 is signalled");
+    CHECK(qs_commit(&sc, 5, 1) == 5, "the next submission's fence is signalled: none before it is missing");
+    CHECK(qs_commit_range(&sc, 7, 9, 1) == 0, "6 not handed over yet: no signal");
+    CHECK(qs_commit(&sc, 6, 1) == 9, "6 handed over: all up to 9 signalled");
+    reset();
+}
 int main(void) {
+    test_merge();
     test_many_words(); test_pred(); test_wait_event(); test_whole(); test_queued_values(); test_backlog(); test_nested(); test_wait_sync(); test_valves(); test_pingpong(); test_gate(); test_gate_landed(); test_pass_sources();
     if (g_fail) { printf("t_android_qsched: %d FAILED\n", g_fail); return 1; }
     printf("PASS: GPU waits across NVN queues (vka_qsched.h): parks, producers, predicates, syncs, signals, valves, gates\n");
