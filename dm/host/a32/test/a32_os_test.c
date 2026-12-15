@@ -2,6 +2,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/mman.h>
 #include "../a32_os.h"
 
 static int fails;
@@ -63,6 +64,22 @@ int main(void) {
           (unsigned long long)mi[0], (unsigned long long)mi[1], mi32[0], mi32[2]);
     memset(&c, 0, sizeof c); c.r[0] = info; c.r[2] = os.heap_lo + os.heap_size + 0x10000;
     CHECK(a32_os_svc(&os, &c, 0x06) == 1 && mi32[0] == 0, "past the heap: state %u, want Free", mi32[0]);
+
+    // MapMemory of a heap range the kernel holds as two mappings (memory that was a stack before: Pikmin 3 Deluxe's movie thread): mremap takes one mapping only, and has
+    // unmapped the destination by the time it says so. UnmapMemory brings the contents back
+    {
+        uint32_t src = os.heap_lo + 0x40000, dst = os.stack_lo + 0x100000;
+        madvise((void *)(uintptr_t)(src + 0x10000), 0x10000, MADV_DONTFORK);   // the second half: a mapping of its own
+        *(volatile uint32_t *)(uintptr_t)src = 11; *(volatile uint32_t *)(uintptr_t)(src + 0x1FFFC) = 22;
+        memset(&c, 0, sizeof c); c.r[0] = dst; c.r[1] = src; c.r[2] = 0x20000;
+        CHECK(a32_os_svc(&os, &c, 0x04) == 1 && c.r[0] == 0, "MapMemory over two mappings: %#x", c.r[0]);
+        if (!c.r[0]) {
+            CHECK(*(volatile uint32_t *)(uintptr_t)dst == 11 && *(volatile uint32_t *)(uintptr_t)(dst + 0x1FFFC) == 22, "the contents at the destination");
+            *(volatile uint32_t *)(uintptr_t)dst = 33;
+            c.r[0] = dst; c.r[1] = src; c.r[2] = 0x20000;
+            CHECK(a32_os_svc(&os, &c, 0x05) == 1 && c.r[0] == 0 && *(volatile uint32_t *)(uintptr_t)src == 33 && *(volatile uint32_t *)(uintptr_t)(src + 0x1FFFC) == 22, "UnmapMemory: %#x", c.r[0]);
+        }
+    }
 
     // mrrc p15, #0, r2, r3, c14 (CNTPCT): a 19.2 MHz count in r2:r3, rising; the guest resumes after it
     memset(&c, 0, sizeof c); c.next_pc = 0x1000;

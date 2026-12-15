@@ -1,5 +1,6 @@
 /* See a32_os.h. */
 #define _GNU_SOURCE
+#include <pthread.h>
 #include <stdatomic.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -90,8 +91,8 @@ static int memory_svc(a32_os *os, a32_ctx *c, uint32_t num) {
         if (dst - os->stack_lo >= os->stack_size || size > os->stack_lo + os->stack_size - dst) { r[0] = R_INVALID_ADDRESS; return 1; }
         if (os->mapped_n == sizeof os->mapped / sizeof *os->mapped) { r[0] = R_OUT_OF_MEMORY; return 1; }
         void *p = mremap((void *)(uintptr_t)src, size, size, MREMAP_MAYMOVE | MREMAP_FIXED | MREMAP_DONTUNMAP, (void *)(uintptr_t)dst);
-        if (p != (void *)(uintptr_t)dst) {   /* no DONTUNMAP: copy into a committed range */
-            if (a32_mem_commit(dst, size, PROT_READ | PROT_WRITE)) { r[0] = R_OUT_OF_MEMORY; return 1; }
+        if (p != (void *)(uintptr_t)dst) {   /* no DONTUNMAP, or a source of several mappings (heap that was a stack before): copied into fresh memory. A failed mremap has unmapped dst already */
+            if (mmap((void *)(uintptr_t)dst, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED) { r[0] = R_OUT_OF_MEMORY; return 1; }
             memcpy((void *)(uintptr_t)dst, (void *)(uintptr_t)src, size);
         }
         mprotect((void *)(uintptr_t)src, size, PROT_NONE);
@@ -142,13 +143,15 @@ int a32_os_svc(a32_os *os, a32_ctx *c, uint32_t num) {
     if (done && num == 0x29 && atomic_fetch_add(&infos, 1) < 32)
         a32_host_log("a32: GetInfo(%#x, %#x, %#x) = %#x, %#x:%#x", in[1], in[2], in[3], c->r[0], c->r[2], c->r[1]);
     if (done && num == 0x01) a32_host_log("a32: SetHeapSize(%#x) = %#x, heap %#x", in[1], c->r[0], c->r[1]);
-    else if (done && c->r[0] && num && !strchr("\x07\x0A\x0B\x18\x1C\x1E\x26", (int)num) && atomic_fetch_add(&failed, 1) < 64)   /* waits time out routinely; sleep, the tick, the exits and Break give no result in r0 */
+    else if (done && c->r[0] && num && !strchr("\x07\x0A\x0B\x17\x18\x1C\x1E\x26", (int)num) && atomic_fetch_add(&failed, 1) < 64)   /* waits time out and a reset finds nothing signalled routinely; sleep, the tick, the exits and Break give no result in r0 */
         a32_host_log("a32: svc %#x(%#x, %#x, %#x, %#x) = %#x", num, in[0], in[1], in[2], in[3], c->r[0]);
     return done;
 }
 
 static int svc_inner(a32_os *os, a32_ctx *c, uint32_t num) {
-    if (memory_svc(os, c, num)) return 1;
+    static pthread_mutex_t mem = PTHREAD_MUTEX_INITIALIZER;   /* the list of stacks and the heap's size: threads make and end threads at once */
+    pthread_mutex_lock(&mem); int served = memory_svc(os, c, num); pthread_mutex_unlock(&mem);
+    if (served) return 1;
     const a32_svc_abi *a = abi_of(num);
     if (!a) return 0;
     uint64_t regs[8] = {0};

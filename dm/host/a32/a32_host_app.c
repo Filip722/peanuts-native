@@ -46,6 +46,16 @@ static void where_sig(int sig, siginfo_t *si, void *uc) {
     g_where[t_where].spc = a32_guest_pc_of(&g_rt, (const void *)(uintptr_t)PLAT_UC_PC(u), &m);
     g_where[t_where].slr = (uint32_t)PLAT_UC_X(u, 14);
 }
+/* the game's code addresses on a guest stack: a backtrace to read with the disassembly */
+static void guest_stack(uint32_t sp, char *bt, size_t n) {
+    size_t o = 0; uint32_t seen = 0;
+    for (uint32_t a = sp, w; a - sp < 0x400 && seen < 12 && o < n - 40; a += 4) {
+        if (plat_mem_read(a, &w, sizeof w)) break;
+        a32_module *m = a32_module_of(&g_rt, w);
+        if (m && w - m->base < m->code_lo + 4 * m->table_n) { o += (size_t)snprintf(bt + o, n - o, " %s+%#x", m->name, w - m->base); seen++; }
+    }
+    bt[o] = 0;
+}
 static void *where_watch(void *p) {
     unsigned s = (unsigned)(uintptr_t)p;
     for (;;) {
@@ -63,13 +73,7 @@ static void *where_watch(void *p) {
         for (int i = 0; i < n; i++) {
             uint32_t lr = g_where[i].lr; a32_module *m = a32_module_of(&g_rt, lr);
             if (g_where[i].in) {
-                char bt[512]; int o = 0; uint32_t sp = g_where[i].sp, seen = 0;
-                for (uint32_t a = sp, w; a - sp < 0x400 && seen < 12 && o < (int)sizeof bt - 40; a += 4) {   /* code addresses on its stack: a backtrace to read with the disassembly */
-                    if (plat_mem_read(a, &w, sizeof w)) break;
-                    a32_module *wm = a32_module_of(&g_rt, w);
-                    if (wm && w - wm->base < wm->code_lo + 4 * wm->table_n) { o += snprintf(bt + o, sizeof bt - (size_t)o, " %s+%#x", wm->name, w - wm->base); seen++; }
-                }
-                bt[o] = 0;
+                char bt[512]; guest_stack(g_where[i].sp, bt, sizeof bt);
                 LOG("a32: where: thread %d in %s %#x, from %s+%#x; stack%s", g_where[i].tid, g_where[i].what, g_where[i].num, m ? m->name : "?", m ? lr - m->base : lr, bt);
             }
             else LOG("a32: where: thread %d running the game's code (last %s %#x from %s+%#x)", g_where[i].tid, g_where[i].what, g_where[i].num, m ? m->name : "?", m ? lr - m->base : lr);
@@ -86,7 +90,12 @@ static void where_start(void) {
     if (!pthread_create(&t, NULL, where_watch, (void *)(uintptr_t)s)) pthread_detach(t);
 }
 
-int a32_host_svc(a32_ctx *c, uint32_t num) { where_enter("svc", num, c->r[14], c->r[13]); int r = a32_os_svc(&g_os, c, num); where_leave(); return r; }
+int a32_host_svc(a32_ctx *c, uint32_t num) {
+    if (num == 0x26) {   /* Break: where the game gives up */
+        char bt[512]; guest_stack(c->r[13], bt, sizeof bt); a32_module *m = a32_module_of(&g_rt, c->r[14]);
+        LOG("a32: Break(%#x, %#x, %#x) from %s+%#x; stack%s", c->r[0], c->r[1], c->r[2], m ? m->name : "?", m ? c->r[14] - m->base : c->r[14], bt);
+    }
+    where_enter("svc", num, c->r[14], c->r[13]); int r = a32_os_svc(&g_os, c, num); where_leave(); return r; }
 int a32_host_undef(a32_ctx *c, uint32_t word) { return a32_os_undef(&g_os, c, word); }
 int a32_host_svc64(uint32_t num, uint64_t *x) {
     uint64_t svc_dispatch(int, uint64_t *, uint64_t); void thr_svc_enter(uint64_t *, uint64_t), thr_svc_leave(void);
@@ -431,8 +440,8 @@ void a32_app_preload(const char *dir, const char **names, int n) {
     guest_thread_enter_hook = thread_enter;
     guest_thread_stack_hook = low_stack;
     dm_guest_ptr4 = 1; dm_guest_code = guest_code;
-    extern void *(*dm_guest_low_alloc)(size_t); extern void (*dm_guest_low_free)(void *); extern void *(*dm_guest_entry_hook)(void (*)(void *));
-    dm_guest_low_alloc = guest_malloc; dm_guest_low_free = guest_free; dm_guest_entry_hook = guest_entry;
+    extern void *(*dm_guest_low_alloc)(size_t), *(*dm_guest_low_map)(size_t); extern void (*dm_guest_low_free)(void *); extern void *(*dm_guest_entry_hook)(void (*)(void *));
+    dm_guest_low_alloc = guest_malloc; dm_guest_low_map = low_stack; dm_guest_low_free = guest_free; dm_guest_entry_hook = guest_entry;
     /* the largest that fits first: a game sizes its heaps by what GetInfo says it has (Pikmin 3 Deluxe asks 0x60900000 + 0x3400000) */
     static const uint32_t heaps[] = {0x80000000u, 0x70000000u, 0x68000000u, 0x50000000u, 0x38000000u, 0x28000000u, 0x18000000u};
     for (size_t i = 0; i < sizeof heaps / sizeof *heaps; i++)
