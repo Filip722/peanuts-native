@@ -12,6 +12,8 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
 
 /** Private per-build cache. Only the packer writes here. Publish the slot and pin together. */
@@ -22,6 +24,21 @@ final class Arm32Store {
         final File dir;
         final byte[] pin;
         Selection(Path dir, byte[] pin) { this.dir = dir.toFile(); this.pin = pin; }
+
+        // A comparison token only. The launch process still obtains its pin
+        // exclusively from the private record and verifies the entire file.
+        byte[] token() throws IOException {
+            try {
+                return MessageDigest.getInstance("SHA-256").digest(pin);
+            } catch (NoSuchAlgorithmException e) {
+                throw new IOException("SHA-256 unavailable", e);
+            }
+        }
+
+        void requireMatch(byte[] checked) throws IOException {
+            if (checked == null || !MessageDigest.isEqual(token(), checked))
+                throw new IOException("ARM32 code changed. Reopen the game to check it again.");
+        }
     }
 
     private final Path root;
@@ -73,7 +90,7 @@ final class Arm32Store {
         return new Selection(code, pin);
     }
 
-    void prepare(long title, long version, Writer writer) throws IOException {
+    Selection prepare(long title, long version, Writer writer) throws IOException {
         Path base = build(title, version);
         directory(root, true);
         directory(base, true);
@@ -98,6 +115,7 @@ final class Arm32Store {
                 record[76] = (byte)next;
                 Files.write(pending, record, StandardOpenOption.CREATE_NEW, StandardOpenOption.SYNC);
                 Files.move(pending, active, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                return new Selection(code, pin);
             } finally {
                 Files.deleteIfExists(receipt);
                 Files.deleteIfExists(pending);

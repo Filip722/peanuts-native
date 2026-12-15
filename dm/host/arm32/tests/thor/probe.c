@@ -24,6 +24,8 @@ static uint64_t reference_tick(void) {
 
 #ifndef __ANDROID__
 // Only the preflight uses a substitute. Android links PN's guest clock.
+// Synthetic fixtures only. The PN host supplies its own entropy source.
+uint64_t a32_entropy64(void) { return UINT64_C(0xabcdef0123456789); }
 uint64_t a32_system_tick(void) { return reference_tick(); }
 #endif
 

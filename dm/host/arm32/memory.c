@@ -7,15 +7,15 @@
 
 enum {
     FREE, TEXT, RODATA, DATA, STACK_PAGE, TLS_PAGE, HEAP_NONE, HEAP_R, HEAP_RW,
-    BORROWED, MOVED
+    BORROWED, MOVED, PIN_NONE, PIN_R, PIN_RW
 };
 enum {
     BAD_SIZE = 0xca01, BAD_ADDRESS = 0xcc01, NO_RESOURCES = 0xce01,
     NO_MEMORY = 0xd001, BAD_RANGE = 0xd401, BAD_PERMISSION = 0xd801,
     BAD_DEST = 0xdc01, LIMIT = 0x10801
 };
-static const uint8_t permissions[] = {0, 5, 1, 3, 3, 3, 0, 1, 3, 0, 3};
-static const uint8_t types[] = {0, 3, 3, 4, 0x0b, 0x0c, 5, 5, 5, 5, 0x0b};
+static const uint8_t permissions[] = {0, 5, 1, 3, 3, 3, 0, 1, 3, 0, 3, 0, 1, 3};
+static const uint8_t types[] = {0, 3, 3, 4, 0x0b, 0x0c, 5, 5, 5, 5, 0x0b, 5, 5, 5};
 
 static int within(uint32_t start, uint32_t length, uint32_t addr, uint32_t bytes) {
     return addr >= start && bytes <= length && addr - start <= length - bytes;
@@ -60,9 +60,16 @@ int a32_mem_access(const A32Memory *m, uint32_t addr, uint32_t bytes, int write)
     uint32_t last = (addr + (bytes - 1)) / A32_PAGE;
     for (uint32_t i = addr / A32_PAGE; i <= last; ++i) {
         uint8_t k = m->kind[i];
-        if (k != HEAP_RW && k != MOVED && (write || k != HEAP_R)) return 0;
+        if (k != HEAP_RW && k != PIN_RW && k != MOVED && (write || (k != HEAP_R && k != PIN_R))) return 0;
     }
     return 1;
+}
+
+static int pinned(const A32Memory *m, uint32_t addr, uint32_t bytes) {
+    const uint8_t *k = m->kind + addr / A32_PAGE;
+    for (uint32_t i = 0; i < bytes / A32_PAGE; ++i)
+        if (k[i] == BORROWED || k[i] >= PIN_NONE) return 1;
+    return 0;
 }
 
 static uint32_t resize(A32Memory *m, uint32_t size) {
@@ -76,7 +83,7 @@ static uint32_t resize(A32Memory *m, uint32_t size) {
         mark(m, base, bytes, HEAP_RW);
     } else {
         uint32_t base = ARM32_HEAP_START + size, bytes = m->heap - size;
-        if (memchr(m->kind + base / A32_PAGE, BORROWED, bytes / A32_PAGE)) return BAD_RANGE;
+        if (pinned(m, base, bytes)) return BAD_RANGE;
         // Replace only the discarded tail inside our own reservation. Later
         // growth must see zero pages even if the tail had mixed permissions.
         if (mmap(m->window + base, bytes, PROT_NONE, MAP_ANON | MAP_PRIVATE | MAP_FIXED,
@@ -96,7 +103,7 @@ static uint32_t protect_heap(A32Memory *m, uint32_t addr, uint32_t bytes, uint32
     if (perm != 0 && perm != 1 && perm != 3) return BAD_PERMISSION;
     if (!within(ARM32_HEAP_START, m->heap, addr, bytes) ||
         (addr | bytes) % m->host_page ||
-        memchr(m->kind + addr / A32_PAGE, BORROWED, bytes / A32_PAGE)) return BAD_RANGE;
+        pinned(m, addr, bytes)) return BAD_RANGE;
     int flags = perm == 3 ? PROT_READ | PROT_WRITE : perm == 1 ? PROT_READ : PROT_NONE;
     if (mprotect(m->window + addr, bytes, flags)) {
         // A failed multi-page protection change may leave a partial result.
@@ -104,6 +111,34 @@ static uint32_t protect_heap(A32Memory *m, uint32_t addr, uint32_t bytes, uint32
         return NO_MEMORY;
     }
     mark(m, addr, bytes, perm == 3 ? HEAP_RW : perm == 1 ? HEAP_R : HEAP_NONE);
+    return 0;
+}
+
+uint32_t a32_mem_pin(A32Memory *m, uint32_t addr, uint32_t bytes, uint32_t perm) {
+    if (addr % A32_PAGE) return BAD_ADDRESS;
+    if (!bytes || bytes % A32_PAGE) return BAD_SIZE;
+    if (perm != 0 && perm != 1 && perm != 3) return BAD_PERMISSION;
+    if (!within(ARM32_HEAP_START, m->heap, addr, bytes)) return BAD_RANGE;
+    for (uint32_t i = 0; i < bytes / A32_PAGE; ++i)
+        if (m->kind[addr / A32_PAGE + i] != HEAP_RW) return BAD_RANGE;
+    if (perm != 3) {
+        uint32_t rc = protect_heap(m, addr, bytes, perm);
+        if (rc) return rc;
+    }
+    mark(m, addr, bytes, perm == 3 ? PIN_RW : perm == 1 ? PIN_R : PIN_NONE);
+    return 0;
+}
+
+uint32_t a32_mem_unpin(A32Memory *m, uint32_t addr, uint32_t bytes) {
+    // Only the live handle supplies these bounds. Restore the original pages.
+    if (!within(ARM32_HEAP_START, m->heap, addr, bytes) || !bytes ||
+        (addr | bytes) % A32_PAGE || m->kind[addr / A32_PAGE] < PIN_NONE) return BAD_RANGE;
+    if (m->kind[addr / A32_PAGE] != PIN_RW &&
+        mprotect(m->window + addr, bytes, PROT_READ | PROT_WRITE)) {
+        m->failed = 1;
+        return NO_MEMORY;
+    }
+    mark(m, addr, bytes, HEAP_RW);
     return 0;
 }
 
@@ -130,7 +165,7 @@ static uint32_t move_pages(A32Memory *m, uint32_t dst, uint32_t src, uint32_t si
     if (undo) {
         if (!slot || slot->in_use) return BAD_RANGE;
     } else {
-        if (!a32_mem_free(m, dst, size) || !a32_mem_access(m, src, size, 1)) return BAD_RANGE;
+        if (!a32_mem_free(m, dst, size) || !a32_mem_access(m, src, size, 1) || pinned(m, src, size)) return BAD_RANGE;
         if (!slot) return NO_RESOURCES;
     }
     if (!transfer(m, undo ? src : dst, undo ? dst : src, size)) {
@@ -161,6 +196,6 @@ void a32_mem_query(const A32Memory *m, uint32_t addr, void *out) {
     // Both address fields in Horizon MemoryInfo are 64-bit even for A32.
     uint64_t size = (uint64_t)(hi - lo) * A32_PAGE;
     uint32_t info[10] = {lo * A32_PAGE, 0, (uint32_t)size, (uint32_t)(size >> 32),
-                         types[k], k == BORROWED, permissions[k], 0, 0, 0};
+                         types[k], k == BORROWED || k >= PIN_NONE, permissions[k], 0, 0, 0};
     memcpy(out, info, sizeof info);
 }

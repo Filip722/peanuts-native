@@ -1,0 +1,52 @@
+// ARM32 kernel stubs at main + 0xd00. Verify the output registers through
+// the guest rather than calling host helpers directly.
+.syntax unified
+.arm
+.text
+    svc #0x15
+    cmp r0,#0
+    moveq r0,r1
+    orrne r0,r0,r1
+    bx lr
+.org 0x20
+    svc #0x45
+    str r1,[r3]
+    str r2,[r3,#4]
+    bx lr
+.org 0x30
+    svc #0x11
+    bx lr
+.org 0x40
+    svc #0x12
+    bx lr
+.org 0x50
+    svc #0x17
+    bx lr
+.org 0x60
+    push {r4,lr}
+    mov r4,#0
+    svc #0x34
+    pop {r4,pc}
+.org 0x70
+    svc #0x35
+    bx lr
+.org 0x80
+    mov r5,r0
+    ldr r0,[r5,#4]
+    mov r1,#2
+    mov r2,#7
+    mov r3,#0
+    mov r4,#1
+    svc #0x34
+    str r0,[r5,#8]
+    svc #10
+    udf #0
+.org 0xb0
+    svc #0x115
+    bx lr
+.org 0xc0
+    svc #0x134
+    bx lr
+.org 0xd0
+    svc #0x145
+    bx lr

@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #ifdef __APPLE__
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
@@ -30,6 +31,11 @@ static unsigned tick_reads;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
 static int rendezvous, arrivals;
+
+static unsigned entropy_reads;
+uint64_t a32_entropy64(void) {
+    return UINT64_C(0xfedcba9800000000) | ++entropy_reads;
+}
 
 uint64_t a32_system_tick(void) {
     if (rendezvous) {
@@ -212,6 +218,609 @@ static void test_slot_reuse(const char *path) {
 }
 
 #ifdef NX_A32_SYNC_TEST
+// A registration barrier makes wake order independent of pthread scheduling.
+enum {
+    ARB_LOCK = MAIN + 0x900, ARB_UNLOCK = MAIN + 0x910,
+    CV_WAIT = MAIN + 0x920, CV_SIGNAL = MAIN + 0x930,
+    CV_WORKER = MAIN + 0x940, LOCK_WORKER = MAIN + 0x960, CV_FOREVER = MAIN + 0x9a0,
+    MUTEX = OUTPUT + 384, KEY = MUTEX + 4, OTHER = MUTEX + 8, CONTENDED = 0x40000000
+};
+static uint32_t parked;
+
+void a32_test_lock_registered(uint32_t handle) {
+    assert(!pthread_mutex_lock(&lock));
+    parked = handle;
+    assert(!pthread_cond_broadcast(&changed));
+    assert(!pthread_mutex_unlock(&lock));
+}
+
+static void store_word(uint32_t addr, uint32_t value) {
+    assert(!worker_call(host, STORE, addr, value, 0, 0, value));
+}
+
+static void expect_word(uint32_t addr, uint32_t value) {
+    assert(!worker_call(host, LOAD, addr, 0, 0, 0, value));
+}
+
+enum { PORT = MAIN + 0xb00, SEND = PORT + 16, NAME = MAIN + DATA + 480 };
+
+static uint32_t port_call(uint32_t addr, uint32_t expected) {
+    assert(!worker_call(host, PORT, 0xaaaa, addr, NAME + 16, 0xcafe, expected));
+    const uint8_t *out = nxhost_arm32_module(host, 0)->image + DATA + 496;
+    assert(word(out + 4) == 0xcafe);
+    assert(expected ? !word(out) : word(out) > 0x30000000);
+    return word(out);
+}
+
+static int unsupported_sm(void *user, NxArm32Event event, uint32_t id, uint32_t pc, uint32_t r[4]) {
+    assert(event == NX_A32_SVC && id == 0x21 && pc == SEND);
+    assert(!memcmp(user, r, 4 * sizeof *r));
+    r[0] = 0x1234;
+    return 1;
+}
+
+static void check_rejected(uint32_t tls, uint32_t handle, const uint32_t packet[16]) {
+    for (unsigned i = 0; i < 16; ++i) store_word(tls + i * 4, packet[i]);
+    uint32_t in[] = {handle, 1, 2, 3}, result;
+    assert(!nxhost_arm32_call(host, SEND, in, unsupported_sm, in, &result));
+    assert(result == 0x1234);
+    for (unsigned i = 0; i < 16; ++i) expect_word(tls + i * 4, packet[i]);
+}
+
+static void lm_send(uint32_t tls, uint32_t handle, const uint32_t req[16], uint32_t status) {
+    for (unsigned i = 0; i < 16; ++i) store_word(tls + i * 4, req[i]);
+    assert(!worker_call(host, SEND, handle, 0, 0, 0, status));
+    if (status) for (unsigned i = 0; i < 16; ++i) expect_word(tls + i * 4, req[i]);
+}
+
+static uint32_t lm_move(uint32_t tls, uint32_t parent, const uint32_t req[16]) {
+    lm_send(tls, parent, req, 0);
+    const uint32_t expected[] = {0, 0x80000008, 32, 0, 0x4f434653, 0, 0, 0, 0, 0, 0, 0};
+    for (unsigned i = 0; i < 12; ++i)
+        if (i != 3) expect_word(tls + i * 4, expected[i]);
+    expect_word(tls + 48, req[12]);
+    uint32_t in[] = {tls + 12, 0, 0, 0}, child;
+    assert(!nxhost_arm32_call(host, LOAD, in, NULL, NULL, &child));
+    assert(child && child != parent);
+    return child;
+}
+
+static void test_lm(const char *path) {
+    open_fixture(path, NX_A32_EXECUTE);
+    uint32_t tls;
+    assert(!nxhost_arm32_call(host, PORT + 32, args, NULL, NULL, &tls));
+    store_word(NAME, 0x003a6d73);
+    uint32_t sm = port_call(NAME, 0);
+    const uint32_t pid[16] = {4, 0x8000000a, 1, 0, 0, 0, 0, 0, 0x49434653};
+    uint32_t get[16] = {4, 10, 0, 0, 0x49434653, 0, 1, 0, 0x6d6c, 0, 0, 0, 0x1234};
+    check_rejected(tls, sm, get);
+    lm_send(tls, sm, pid, 0);
+    get[9] = 1;
+    check_rejected(tls, sm, get);
+    get[9] = 0;
+    uint32_t lm = lm_move(tls, sm, get);
+    check_rejected(tls, lm, get);
+    assert(!worker_call(host, CLOSE_HANDLE, sm, 0, 0, 0, 0));
+    lm_send(tls, sm, get, 0xe401);
+    uint32_t logger = lm_move(tls, lm, pid);
+    assert(logger != sm);
+    check_rejected(tls, logger, pid);
+    assert(!worker_call(host, CLOSE_HANDLE, lm, 0, 0, 0, 0));
+    lm_send(tls, lm, pid, 0xe401);
+    const uint32_t query[16] = {5, 8, 0, 0, 0x49434653, 0, 3};
+    lm_send(tls, logger, query, 0);
+    assert(!worker_call(host, CLOSE_HANDLE, logger, 0, 0, 0, 0));
+    lm_send(tls, logger, query, 0xe401);
+    sm = port_call(NAME, 0);
+    lm_send(tls, sm, pid, 0);
+    for (int i = 0; i < 7; ++i) lm_move(tls, sm, get);
+    lm_send(tls, sm, get, 0xce01);
+    nxhost_arm32_close(host);
+    puts("PASS lm acquisition, OpenLogger, reply bounds, session isolation, stale handles and exhaustion");
+}
+
+static void test_fsp(const char *path) {
+    open_fixture(path, NX_A32_EXECUTE);
+    uint32_t tls;
+    assert(!nxhost_arm32_call(host, PORT + 32, args, NULL, NULL, &tls));
+    store_word(NAME, 0x003a6d73);
+    uint32_t sm = port_call(NAME, 0);
+    uint32_t pid[16] = {4, 0x8000000a, 1, 0, 0, 0, 0, 0, 0x49434653};
+    uint32_t get[16] = {4, 10, 0, 0, 0x49434653, 0, 1, 0, 0x2d707366, 0x00767273};
+    check_rejected(tls, sm, get);
+    lm_send(tls, sm, pid, 0);
+    get[9] |= 0x01000000;
+    check_rejected(tls, sm, get);
+    get[9] &= 0x00ffffff;
+    uint32_t fs = lm_move(tls, sm, get);
+    uint32_t other = lm_move(tls, sm, get);
+    const uint32_t convert[16] = {5, 8, 0, 0, 0x49434653};
+    const uint32_t clone[16] = {5, 8, 0, 0, 0x49434653, 0, 2};
+    const uint32_t tagged[16] = {5, 9, 0, 0, 0x49434653, 0, 4, 0, 123};
+    const uint32_t mode[16] = {4, 8, 0, 0, 0x49434653, 0, 1005};
+    uint32_t domain[16] = {4, 12, 0, 0, 0x00100001, 1, 0, 0, 0x49434653, 0, 1005};
+    uint32_t init[16] = {4, 0x8000000e, 1, 7, 0, 0, 0, 0, 0x00180001, 1, 0, 0,
+                         0x49434653, 0, 1};
+    store_word(tls + 64, 0);
+    store_word(tls + 68, 0);
+    store_word(tls + 72, 0xabc);
+    check_rejected(tls, sm, convert);
+    lm_send(tls, fs, convert, 0);
+    expect_word(tls + 4, 9);
+    expect_word(tls + 32, 1);
+    check_rejected(tls, fs, convert);
+    check_rejected(tls, fs, domain);
+    check_rejected(tls, fs, mode);
+    check_rejected(tls, other, init);
+    init[9] = 2;
+    check_rejected(tls, fs, init);
+    init[9] = 1;
+    init[8] = 0x00140001;
+    check_rejected(tls, fs, init);
+    init[8] = 0x00180001;
+    init[2] = 3;
+    check_rejected(tls, fs, init);
+    init[2] = 1;
+    lm_send(tls, fs, init, 0);
+    expect_word(tls + 4, 12);
+    expect_word(tls + 32, 0x4f434653);
+    expect_word(tls + 72, 0xabc);
+    check_rejected(tls, fs, init);
+    uint32_t child = lm_move(tls, fs, clone);
+    uint32_t copy = lm_move(tls, child, tagged);
+    assert(!worker_call(host, CLOSE_HANDLE, fs, 0, 0, 0, 0));
+    lm_send(tls, fs, domain, 0xe401);
+    domain[15] = 0x5678;
+    lm_send(tls, child, domain, 0);
+    for (unsigned i = 0; i < 16; ++i)
+        expect_word(tls + 4*i, i == 1 ? 13 : i == 8 ? 0x4f434653 : i == 15 ? 0x5678 : 0);
+    domain[10] = 200; // No mounted RomFS. Never report a fabricated storage object.
+    check_rejected(tls, copy, domain);
+    domain[10] = 1005;
+    check_rejected(tls, other, mode);
+    pid[10] = 1;
+    lm_send(tls, other, pid, 0);
+    lm_send(tls, other, mode, 0);
+    expect_word(tls + 4, 9);
+    expect_word(tls + 32, 0);
+    const uint32_t release[16] = {4, 8, 0, 0, 2, 1};
+    lm_send(tls, copy, release, 0);
+    check_rejected(tls, child, domain);
+    check_rejected(tls, copy, clone);
+    for (unsigned i = 0; i < 2; ++i)
+        assert(!worker_call(host, CLOSE_HANDLE, i ? copy : child, 0, 0, 0, 0));
+    for (unsigned i = 0; i < 12; ++i) {
+        fs = lm_move(tls, sm, get);
+        check_rejected(tls, fs, mode);
+        assert(!worker_call(host, CLOSE_HANDLE, fs, 0, 0, 0, 0));
+    }
+    lm_send(tls, other, mode, 0);
+    for (int i = 0; i < 6; ++i) lm_move(tls, other, clone);
+    lm_send(tls, other, clone, 0xce01);
+    nxhost_arm32_close(host);
+    puts("PASS fsp-srv, domain and plain PID, clones, isolation, close, exhaustion and rejected storage");
+}
+
+static void storage_request(uint32_t tls, uint32_t fs, const uint32_t packet[20], int reject) {
+    for (unsigned i = 16; i < 20; ++i) store_word(tls + i*4, packet[i]);
+    if (reject) check_rejected(tls, fs, packet);
+    else {
+        lm_send(tls, fs, packet, 0);
+        expect_word(tls + 4, 12);
+        expect_word(tls + 32, 0x4f434653);
+        expect_word(tls + 40, 0);
+    }
+    for (unsigned i = 16; i < 20; ++i) expect_word(tls + i*4, packet[i]);
+}
+
+static void test_storage(void) {
+    // A sparse synthetic image spans 4 GiB without allocating it.
+    const char *file = "romfs/arm32.romfs";
+    assert(!symlink("code", "romfs"));
+    assert(a32_open_prepared("code", &trusted, &host) && !host);
+    assert(!unlink("romfs") && !mkdir("romfs", 0700));
+    const uint64_t size = UINT64_C(0x100000104), header = 80;
+    uint8_t prefix[96] = "PNROMFS1";
+    memcpy(prefix + 8, &trusted.title, 8);
+    memcpy(prefix + 16, &trusted.version, 4);
+    memcpy(prefix + 20, trusted.revision, 32);
+    memcpy(prefix + 52, trusted.digest, 32);
+    memcpy(prefix + 88, &size, 8);
+    FILE *fp = fopen(file, "wbx");
+    assert(fp && fwrite(prefix, 1, sizeof prefix, fp) == sizeof prefix);
+    assert(fwrite(&header, 8, 1, fp) == 1 && !fflush(fp));
+    assert(a32_open_prepared("code", &trusted, &host) && !host);
+    assert(!fseeko(fp, (off_t)(96 + size - 4), SEEK_SET));
+    uint32_t last = 0x78563412;
+    assert(fwrite(&last, 4, 1, fp) == 1 && !fflush(fp));
+    prefix[52] ^= 1;
+    rewind(fp);
+    assert(fwrite(prefix, 1, sizeof prefix, fp) == sizeof prefix && !fflush(fp));
+    assert(a32_open_prepared("code", &trusted, &host) && !host);
+    prefix[52] ^= 1;
+    rewind(fp);
+    assert(fwrite(prefix, 1, sizeof prefix, fp) == sizeof prefix && !fclose(fp));
+    assert(!a32_open_prepared("code", &trusted, &host));
+    uint32_t tls;
+    assert(!nxhost_arm32_call(host, PORT + 32, args, NULL, NULL, &tls));
+    store_word(NAME, 0x003a6d73);
+    uint32_t sm = port_call(NAME, 0);
+    const uint32_t pid[16] = {4, 0x8000000a, 1, 0, 0, 0, 0, 0, 0x49434653};
+    const uint32_t get[16] = {4, 10, 0, 0, 0x49434653, 0, 1, 0, 0x2d707366, 0x00767273};
+    lm_send(tls, sm, pid, 0);
+    uint32_t fs = lm_move(tls, sm, get);
+    const uint32_t convert[16] = {5, 8, 0, 0, 0x49434653};
+    const uint32_t init[16] = {4, 0x8000000e, 1, 0, 0, 0, 0, 0, 0x00180001, 1, 0, 0, 0x49434653, 0, 1};
+    const uint32_t open[16] = {4, 12, 0, 0, 0x00100001, 1, 0, 0, 0x49434653, 0, 200};
+    lm_send(tls, fs, convert, 0);
+    check_rejected(tls, fs, open);
+    lm_send(tls, fs, init, 0);
+    lm_send(tls, fs, open, 0);
+    expect_word(tls + 4, 13);
+    expect_word(tls + 16, 1);
+    expect_word(tls + 32, 0x4f434653);
+    expect_word(tls + 48, 2);
+    const uint32_t clone[16] = {5, 8, 0, 0, 0x49434653, 0, 2};
+    uint32_t child = lm_move(tls, fs, clone);
+    uint32_t query[16] = {4, 12, 0, 0, 0x00100001, 2, 0, 0, 0x49434653, 0, 4};
+    lm_send(tls, child, query, 0);
+    expect_word(tls + 4, 14);
+    expect_word(tls + 48, (uint32_t)size);
+    expect_word(tls + 52, 1);
+    const uint32_t dst = NAME + 48;
+    uint32_t packet[20] = {0x01000004, 16, 4, dst, 1, 0, 0, 0, 0x00200001, 2, 0, 0,
+                           0x49434653, 0, 0, 0, 0x100, 1, 4, 0};
+    store_word(dst + 4, 0x5555);
+    storage_request(tls, child, packet, 0);
+    expect_word(dst, last);
+    expect_word(dst + 4, 0x5555);
+    const uint32_t bad[][2] = {{0, 0x00100004}, {1, 15}, {2, 3}, {3, MAIN}, {3, UINT32_MAX-1},
+        {3, tls}, {4, 2}, {4, 0x10000000}, {4, 0x01000000}, {9, 1}, {9, 3},
+        {14, 1}, {16, 0x101}, {17, UINT32_MAX}, {19, 1}};
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        uint32_t field = bad[i][0], saved = packet[field];
+        packet[field] = bad[i][1];
+        storage_request(tls, fs, packet, 1);
+        packet[field] = saved;
+        expect_word(dst, last);
+    }
+    packet[16] = packet[17] = packet[4] = 0;
+    storage_request(tls, fs, packet, 0);
+    expect_word(dst, 80);
+    assert(!truncate(file, 96 + 2));
+    storage_request(tls, fs, packet, 1);
+    expect_word(dst, 80);
+    const uint32_t release[16] = {4, 8, 0, 0, 2, 2};
+    lm_send(tls, fs, release, 0);
+    check_rejected(tls, child, query);
+    lm_send(tls, fs, open, 0);
+    expect_word(tls + 48, 3);
+    check_rejected(tls, fs, query);
+    nxhost_arm32_close(host);
+    assert(!unlink(file) && !rmdir("romfs"));
+    puts("PASS read-only RomFS, pinned slot, domain IDs, clones, >4 GiB, bounds, short reads and close");
+}
+
+static void test_sm(const char *path) {
+    open_fixture(path, NX_A32_EXECUTE);
+    uint32_t tls;
+    assert(!nxhost_arm32_call(host, PORT + 32, args, NULL, NULL, &tls));
+    port_call(0, 0xe601);
+    port_call(UINT32_MAX, 0xe601);
+    for (unsigned i = 0; i < 12; i += 4) store_word(NAME + i, 0x41414141);
+    port_call(NAME, 0xee01);
+    store_word(NAME, 0x783a6d73); // "sm:x"
+    store_word(NAME + 4, 0);
+    port_call(NAME, 0xf201);
+    assert(!worker_call(host, HEAP_SIZE, 0, UNIT, 0, 0, HEAP));
+    store_word(HEAP + UNIT - 4, 0x3a6d7300);
+    port_call(HEAP + UNIT - 3, 0xe601); // missing terminator across guard
+    store_word(HEAP + UNIT - 4, 0x003a6d73);
+    uint32_t handles[8] = {port_call(HEAP + UNIT - 4, 0)};
+    store_word(NAME, 0x3a6d7300); // deliberately unaligned
+    for (unsigned i = 1; i < 8; ++i) {
+        handles[i] = port_call(NAME + 1, 0);
+        assert(handles[i] != handles[i-1]);
+    }
+    port_call(NAME + 1, 0xce01);
+    assert(!worker_call(host, CLOSE_HANDLE, handles[0], 0, 0, 0, 0));
+    assert(!worker_call(host, CLOSE_HANDLE, handles[0], 0, 0, 0, 0xe401));
+    uint32_t handle = port_call(NAME + 1, 0);
+    assert(handle != handles[0]);
+    assert(!worker_call(host, SEND, handles[0], 0, 0, 0, 0xe401));
+    assert(!worker_call(host, SEND, 0x1001, 0, 0, 0, 0xe401));
+    assert(!worker_call(host, START, handle, 0, 0, 0, 0xe401));
+    uint32_t req[16] = {4, 0x8000000a, 1, 0, 0, 0, 0, 0, 0x49434653};
+    const uint32_t invalid[][2] = {
+        {0, 0x10004}, {1, 0x800003ff}, {1, 0x80000009}, {1, 0x8000040a},
+        {2, 3}, {2, 0}, {8, 0}, {9, 2}, {10, 1}
+    };
+    for (unsigned i = 0; i < sizeof invalid / sizeof *invalid; ++i) {
+        uint32_t *field = req + invalid[i][0], old = *field;
+        *field = invalid[i][1];
+        check_rejected(tls, handle, req);
+        *field = old;
+    }
+    store_word(tls + 0xfc, 123);
+    store_word(tls + 0x100, 456);
+    for (unsigned i = 0; i < 16; ++i) store_word(tls + i * 4, req[i]);
+    assert(!worker_call(host, SEND, handle, 0, 0, 0, 0));
+    const uint32_t response[] = {0, 8, 0, 0, 0x4f434653, 0, 0, 0, 0, 0};
+    for (unsigned i = 0; i < 10; ++i) expect_word(tls + i * 4, response[i]);
+    expect_word(tls + 0xfc, 123);
+    expect_word(tls + 0x100, 456);
+    check_rejected(tls, handle, req); // duplicate registration
+    uint32_t get[16] = {4, 10, 0, 0, 0x49434653, 0, 1, 0, 0x65726f63};
+    check_rejected(tls, handle, get); // no fabricated service
+    store_word(tls, 5);
+    store_word(tls + 4, 8);
+    store_word(tls + 24, 3);
+    assert(!worker_call(host, SEND, handle, 0, 0, 0, 0));
+    expect_word(tls + 4, 9);
+    expect_word(tls + 16, 0x4f434653);
+    expect_word(tls + 32, 0);
+    store_word(tls, 2);
+    store_word(tls + 4, 0);
+    assert(!worker_call(host, SEND, handle, 0, 0, 0, 0xf601));
+    assert(!worker_call(host, SEND, handle, 0, 0, 0, 0xf601));
+    assert(!worker_call(host, CLOSE_HANDLE, handle, 0, 0, 0, 0));
+    assert(!worker_call(host, SEND, handle, 0, 0, 0, 0xe401));
+    nxhost_arm32_close(host);
+    for (unsigned i = 0; i < 2; ++i) {
+        open_fixture(path, NX_A32_EXECUTE);
+        assert(!worker_call(host, SEND, handles[1], 0, 0, 0, 0xe401));
+        const char *err = worker_call(host, PORT + 48 + 16*i, 0, 0, 0, 0, 0);
+        assert(err && !strcmp(err, "unhandled ARM32 SVC"));
+        nxhost_arm32_close(host);
+    }
+    puts("PASS named port bounds, session lifetime, TLS registration, pointer buffer and unsupported IPC");
+}
+
+static uint64_t info(uint32_t type, uint32_t handle, uint64_t sub, uint32_t expected) {
+    uint32_t in[4] = {(uint32_t)sub, type, handle, (uint32_t)(sub >> 32)}, result;
+    assert(!nxhost_arm32_call(host, MAIN + 0xa00, in, NULL, NULL, &result));
+    const uint8_t *out = nxhost_arm32_module(host, 0)->image + DATA + 448;
+    assert(result == expected && word(out) == expected && word(out + 12) == in[3]);
+    if (expected) assert(word(out + 4) == type && word(out + 8) == handle);
+    return word(out + 4) | ((uint64_t)word(out + 8) << 32);
+}
+
+static void test_info(const char *path) {
+    const uint32_t process = 0xffff8001u;
+    const uint64_t pool = UINT64_C(0xcd500000);
+    open_fixture(path, NX_A32_EXECUTE);
+    info(11, process, 0, 0xe401);
+    info(11, 0, 4, 0xee01);
+    info(11, 0, UINT64_C(1) << 32, 0xee01);
+    assert(!entropy_reads);
+    for (unsigned i = 0; i < 4; ++i)
+        assert(info(11, 0, i, 0) == UINT64_C(0xfedcba9800000001) + i);
+    for (unsigned i = 4; i; --i)
+        assert(info(11, 0, i - 1, 0) == UINT64_C(0xfedcba9800000000) + i);
+    assert(entropy_reads == 4);
+    info(18, 0xffff8000u, 0, 0xe401);
+    info(18, process, UINT64_C(1) << 32, 0xe801);
+    assert(!info(8, 0, 0, 0));
+    uint64_t used = (1u << 20) + nxhost_arm32_module(host, 0)->image_bytes +
+                    nxhost_arm32_module(host, 1)->image_bytes;
+    const uint64_t expected[] = {
+        15, UINT64_MAX, 0x20000000, 0x10000000, HEAP, 0xce000000, pool, used,
+        0, 0, 0, 0, MAIN, 0xfe000000u - MAIN, 0x10000000, 0x10000000,
+        0, 0, UINT64_C(0x0100000000010000), 0, 0x0b004000, pool, used, 1, 8
+    };
+    info(20, 0, 0, 0xe401);
+    for (unsigned i = 0; i < sizeof expected / sizeof *expected; ++i) {
+        if ((i >= 8 && i <= 11) || i == 19) continue;
+        assert(info(i, process, 0, 0) == expected[i]);
+    }
+    uint32_t ctx = (uint32_t)info(20, process, 0, 0);
+    expect_word(ctx + 0x1c0, 0);
+    store_word(ctx + 0x1c0, 123);
+    expect_word((uint32_t)info(20, process, 0, 0) + 0x1c0, 123);
+    assert(!worker_call(host, HEAP_SIZE, 0, UNIT, 0, 0, HEAP));
+    assert(info(7, process, 0, 0) == used + UNIT && info(22, process, 0, 0) == used + UNIT);
+    assert(!worker_call(host, HEAP_SIZE, 0, 0, 0, 0, HEAP));
+    assert(info(7, process, 0, 0) == used);
+    assert(!worker_call(host, CREATE, 32, WORKER, OUTPUT, TOP, 0));
+    assert(info(24, process, 0, 0) == 7);
+    assert(!worker_call(host, CLOSE_HANDLE, 0x1002, 0, 0, 0, 0));
+    assert(info(24, process, 0, 0) == 8);
+    uint32_t in[4] = {0, 9, process, 0}, result;
+    const char *err = nxhost_arm32_call(host, MAIN + 0xa00, in, NULL, NULL, &result);
+    assert(err && !strcmp(err, "unhandled ARM32 SVC"));
+    nxhost_arm32_close(host);
+    open_fixture(path, NX_A32_EXECUTE);
+    assert(info(11, 0, 0, 0) == UINT64_C(0xfedcba9800000005));
+    expect_word((uint32_t)info(20, process, 0, 0) + 0x1c0, 0);
+    in[1] = 11;
+    in[2] = 0;
+    err = nxhost_arm32_call(host, MAIN + 0xa30, in, NULL, NULL, &result);
+    assert(err && !strcmp(err, "unhandled ARM32 SVC") && entropy_reads == 5);
+    nxhost_arm32_close(host);
+    puts("PASS GetInfo ARM32 pairs, per-process entropy, memory, context, thread slots and errors");
+}
+
+static void await_registration(uint32_t handle) {
+    struct timespec until;
+    assert(!clock_gettime(CLOCK_REALTIME, &until));
+    until.tv_sec += 2;
+    assert(!pthread_mutex_lock(&lock));
+    while (parked != handle) assert(!pthread_cond_timedwait(&changed, &lock, &until));
+    parked = 0;
+    assert(!pthread_mutex_unlock(&lock));
+}
+
+static void park(unsigned i, uint32_t entry, uint32_t priority, uint32_t key) {
+    uint32_t block = OUTPUT + 32*i, handle = 0x1002 + i;
+    assert(!worker_call(host, CREATE, priority, entry, block, TOP + i*STEP_BYTES, 0));
+    store_word(block + 4, MUTEX);
+    store_word(block + 8, key);
+    if (entry != LOCK_WORKER) store_word(MUTEX, handle);
+    assert(!worker_call(host, START, handle, 0, 0, 0, 0));
+    await_registration(handle);
+    if (entry != LOCK_WORKER) {
+        expect_word(key, 1);
+        expect_word(MUTEX, 0);
+    }
+}
+
+static void verify_owner(unsigned i, int more) {
+    uint32_t block = OUTPUT + 32*i;
+    assert(!wait_one(host, block));
+    expect_word(block + 12, 0);
+    expect_word(block + 16, (0x1002 + i) | (more ? CONTENDED : 0));
+    assert(!worker_call(host, ARB_UNLOCK, MUTEX, 0, 0, 0, 0));
+}
+
+enum { SET_PRIO = MAIN + 0xc00, SET_CORE = SET_PRIO + 16, QUERY_OUT = MAIN + DATA + 96 };
+
+static void change_priority(uint32_t handle, uint32_t priority, uint32_t result) {
+    assert(!worker_call(host, SET_PRIO, handle, priority, QUERY_OUT, 0x55aa, result));
+    expect_word(QUERY_OUT, priority);
+    expect_word(QUERY_OUT + 4, 0x55aa);
+}
+
+static void check_priority(uint32_t handle, uint32_t priority) {
+    assert(!worker_call(host, MAIN + 0x320, QUERY_OUT, handle, 0, 0, 0));
+    expect_word(QUERY_OUT + 4, priority);
+}
+
+static void check_affinity(uint32_t handle, uint32_t core, uint32_t mask) {
+    assert(!worker_call(host, MAIN + 0x340, QUERY_OUT, 0, handle, 0, 0));
+    expect_word(QUERY_OUT + 4, core);
+    expect_word(QUERY_OUT + 8, mask);
+    expect_word(QUERY_OUT + 12, 0);
+}
+
+static void test_scheduling(const char *path) {
+    const uint32_t self = 0xffff8000u;
+    open_fixture(path, NX_A32_EXECUTE);
+    change_priority(self, 0, 0);
+    check_priority(0x1001, 0);
+    change_priority(0x1001, 63, 0);
+    change_priority(self, 64, 0xe001);
+    change_priority(self, UINT32_MAX, 0xe001);
+    change_priority(0xffff8001u, 1, 0xe401);
+    check_priority(self, 63);
+    assert(!worker_call(host, SET_CORE, self, 3, 10, 0, 0));
+    check_affinity(0x1001, 3, 10);
+    assert(!worker_call(host, MAIN + 0x360, QUERY_OUT, 0, 0, 0, 3));
+    const uint32_t bad[][3] = {{3, 0, 0}, {1, 1, 0}, {4, 16, 0}, {0, 1, 1}, {-4u, 1, 0}};
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        assert(!worker_call(host, SET_CORE, self, bad[i][0], bad[i][1], bad[i][2], 0xe201));
+        check_affinity(self, 3, 10);
+    }
+    assert(!worker_call(host, SET_CORE, self, -3u, 9, 0, 0));
+    check_affinity(self, 3, 9);
+    assert(!worker_call(host, SET_CORE, self, -1u, 6, 0, 0));
+    check_affinity(self, 1, 6);
+    // Changing the main thread cannot change the process default CPU.
+    assert(!worker_call(host, CREATE, 0xfffe0020u, WORKER, OUTPUT, TOP, 0));
+    check_affinity(0x1002, 2, 4);
+    assert(!worker_call(host, SET_CORE, 0x1002, 0, 3, 0, 0));
+    check_affinity(0x1002, 0, 3);
+    check_affinity(self, 1, 6);
+    assert(!worker_call(host, SET_CORE, self, -2u, 0, 0, 0));
+    check_affinity(self, 2, 4);
+    assert(!worker_call(host, CLOSE_HANDLE, 0x1002, 0, 0, 0, 0));
+    change_priority(0x1002, 12, 0xe401);
+    assert(!worker_call(host, SET_CORE, 0x1002, 1, 2, 0, 0xe401));
+    nxhost_arm32_close(host);
+
+    open_fixture(path, NX_A32_EXECUTE);
+    check_priority(self, 37);
+    // Promote the last waiter before signaling. It must acquire first.
+    park(0, CV_FOREVER, 22, KEY);
+    park(1, CV_FOREVER, 31, KEY);
+    park(2, CV_FOREVER, 40, KEY);
+    change_priority(0x1004, 12, 0);
+    check_priority(0x1004, 12);
+    assert(!worker_call(host, CV_SIGNAL, KEY, 1, 0, 0, 0));
+    verify_owner(2, 0);
+    // Reprioritize contenders already queued for the mutex. A tie
+    // preserves arrival order, even if priorities change more than once.
+    store_word(MUTEX, 0x1001);
+    assert(!worker_call(host, CV_SIGNAL, KEY, UINT32_MAX, 0, 0, 0));
+    change_priority(0x1003, 14, 0);
+    change_priority(0x1002, 14, 0);
+    assert(!worker_call(host, ARB_UNLOCK, MUTEX, 0, 0, 0, 0));
+    verify_owner(0, 1);
+    verify_owner(1, 0);
+    nxhost_arm32_close(host);
+    for (unsigned i = 0; i < 2; ++i) {
+        open_fixture(path, NX_A32_EXECUTE);
+        const char *err = worker_call(host, SET_PRIO + 32 + 16*i, self, 1, 2, 0, 0);
+        assert(err && !strcmp(err, "unhandled ARM32 SVC"));
+        nxhost_arm32_close(host);
+    }
+    puts("PASS priority, live wait ordering, FIFO ties, affinity masks, NPDM default, invalid arguments and exact IDs");
+}
+
+static void test_condition(const char *path) {
+    open_fixture(path, NX_A32_EXECUTE);
+    store_word(MUTEX, 0x1001);
+    store_word(KEY, 7);
+    const uint32_t bad[] = {0, KEY+1, MAIN, UINT32_MAX-3, HEAP};
+    for (unsigned i = 0; i < sizeof bad / sizeof *bad; ++i) {
+        assert(!worker_call(host, CV_SIGNAL, bad[i], 1, 0, 0, 0xe601));
+        assert(!worker_call(host, CV_WAIT, MUTEX, bad[i], 0x1001, 0, 0xe601));
+        assert(!worker_call(host, ARB_UNLOCK, bad[i], 0, 0, 0, 0xe601));
+    }
+    assert(!worker_call(host, CV_WAIT, MUTEX, MUTEX, 0x1001, 0, 0xe601));
+    expect_word(MUTEX, 0x1001);
+    expect_word(KEY, 7);
+    assert(!worker_call(host, CV_SIGNAL, KEY, 1, 0, 0, 0));
+    expect_word(KEY, 0);
+    assert(!worker_call(host, CV_WAIT, MUTEX, KEY, 0x1001, 0, 0xea01));
+    expect_word(MUTEX, 0);
+    store_word(MUTEX, 0x1001);
+    uint64_t start = test_ns();
+    assert(!worker_call(host, CV_WAIT, MUTEX, KEY, 0x1001, 1000000, 0xea01));
+    assert(test_ns() - start >= 1000000);
+    expect_word(MUTEX, 0);
+    expect_word(KEY, 0);
+    assert(!worker_call(host, ARB_LOCK, 0x1002, MUTEX, 0x1001, 0, 0));
+    store_word(MUTEX, CONTENDED | 0x1234);
+    assert(!worker_call(host, ARB_LOCK, 0x1234, MUTEX, 0x1001, 0, 0xe401));
+
+    park(0, CV_WORKER, 33, KEY);
+    park(1, CV_WORKER, 24, KEY);
+    park(2, CV_WORKER, 24, KEY);
+    park(3, CV_FOREVER, 20, OTHER);
+    // Already queued mutex waiter wins a tie against a signaled peer.
+    store_word(MUTEX, CONTENDED | 0x1001);
+    park(4, LOCK_WORKER, 24, 0);
+    assert(!worker_call(host, CV_SIGNAL, KEY, 1, 0, 0, 0));
+    expect_word(KEY, 1);
+    expect_word(OTHER, 1);
+    assert(!worker_call(host, ARB_UNLOCK, MUTEX, 0, 0, 0, 0));
+    verify_owner(4, 1);
+    verify_owner(1, 0);
+    expect_word(MUTEX, 0);
+    // Hold the lock until both remaining waiters have been requeued.
+    store_word(MUTEX, 0x1001);
+    assert(!worker_call(host, CV_SIGNAL, KEY, UINT32_MAX, 0, 0, 0));
+    expect_word(KEY, 0);
+    expect_word(MUTEX, CONTENDED | 0x1001);
+    assert(!worker_call(host, ARB_UNLOCK, MUTEX, 0, 0, 0, 0));
+    verify_owner(2, 1);
+    verify_owner(0, 0);
+    expect_word(OTHER, 1);
+    assert(!worker_call(host, CV_SIGNAL, OTHER, 0, 0, 0, 0));
+    verify_owner(3, 0);
+    expect_word(OTHER, 0);
+    nxhost_arm32_close(host);
+
+    open_fixture(path, NX_A32_EXECUTE);
+    park(0, CV_FOREVER, 31, KEY);
+    store_word(MUTEX, CONTENDED | 0x1001);
+    park(1, LOCK_WORKER, 30, 0);
+    start = test_ns();
+    nxhost_arm32_close(host);
+    assert(test_ns() - start < 2000000000);
+    puts("PASS process-wide keys, timeout, priority, FIFO, contended handoff and shutdown");
+}
+
 static int registered;
 
 void a32_test_wait_registered(uint32_t caller, uint32_t count) {
@@ -220,6 +829,141 @@ void a32_test_wait_registered(uint32_t caller, uint32_t count) {
     registered = 1;
     assert(!pthread_cond_broadcast(&changed));
     assert(!pthread_mutex_unlock(&lock));
+}
+
+enum {
+    XFER = MAIN + 0xd00, MAKE_EVENT = XFER + 0x20, SIGNAL_EVENT = XFER + 0x30,
+    CLEAR_EVENT = XFER + 0x40, RESET_EVENT = XFER + 0x50, ADDRESS_WAIT = XFER + 0x60,
+    ADDRESS_SIGNAL = XFER + 0x70, ADDRESS_WORKER = XFER + 0x80
+};
+
+static uint32_t kernel_result(uint32_t pc, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    uint32_t args[] = {a, b, c, d}, value;
+    assert(!nxhost_arm32_call(host, pc, args, NULL, NULL, &value));
+    return value;
+}
+
+static void test_transfer(const char *path) {
+    open_fixture(path, NX_A32_EXECUTE);
+    assert(kernel_result(HEAP_SIZE, 0, UNIT, 0, 0) == HEAP);
+    store_word(HEAP, 73);
+    assert(kernel_result(XFER, 0, HEAP+1, BLOCK_BYTES, 0) == 0xcc01);
+    assert(kernel_result(XFER, 0, HEAP, 0, 0) == 0xca01);
+    assert(kernel_result(XFER, 0, HEAP, BLOCK_BYTES, 2) == 0xd801);
+    assert(kernel_result(XFER, 0, MAIN, BLOCK_BYTES, 0) == 0xd401);
+    assert(kernel_result(XFER, 0, HEAP, 0xfffff000u, 0) == 0xd401);
+    uint32_t previous = 0;
+    for (unsigned perm = 0; perm <= 3; ++perm) {
+        if (perm == 2) continue;
+        uint32_t h = kernel_result(XFER, 0, HEAP, BLOCK_BYTES, perm);
+        assert(h > 0x38000000 && h != previous);
+        assert(region(host, HEAP, HEAP, BLOCK_BYTES, 5, 1, perm));
+        assert(kernel_result(PERMISSION, HEAP, BLOCK_BYTES, 3, 0) == 0xd401);
+        assert(kernel_result(MOVE, DEST, HEAP, BLOCK_BYTES, 0) == 0xd401);
+        assert(kernel_result(XFER, 0, HEAP, BLOCK_BYTES*2, 3) == 0xd401);
+        assert(kernel_result(HEAP_SIZE, 0, 0, 0, 0) == 0xd401);
+        assert(kernel_result(QUERY, HEAP, 0, HEAP, 0) == (perm == 3 ? 0 : 0xe601));
+        assert(!kernel_result(CLOSE_HANDLE, h, 0, 0, 0));
+        assert(kernel_result(CLOSE_HANDLE, h, 0, 0, 0) == 0xe401);
+        assert(region(host, HEAP, HEAP, UNIT, 5, 0, 3));
+        if (perm != 3) expect_word(HEAP, 73);
+        previous = h;
+    }
+    uint32_t handles[32];
+    for (unsigned i = 0; i < 32; ++i) {
+        handles[i] = kernel_result(XFER, 0, HEAP + BLOCK_BYTES*i, BLOCK_BYTES, 3);
+        assert(handles[i] > previous);
+    }
+    assert(kernel_result(XFER, 0, HEAP + BLOCK_BYTES*32, BLOCK_BYTES, 3) == 0xce01);
+    for (unsigned i = 0; i < 32; ++i) assert(!kernel_result(CLOSE_HANDLE, handles[i], 0, 0, 0));
+    assert(kernel_result(HEAP_SIZE, 0, 0, 0, 0) == HEAP);
+    nxhost_arm32_close(host);
+    puts("PASS transfer permissions, range validation, overlap, exhaustion, close and heap restoration");
+}
+
+static void test_events(const char *path) {
+    open_fixture(path, NX_A32_EXECUTE);
+    assert(!kernel_result(MAKE_EVENT, 0, 0, 0, OUTPUT));
+    uint32_t w = kernel_result(LOAD, OUTPUT, 0, 0, 0);
+    uint32_t r = kernel_result(LOAD, OUTPUT+4, 0, 0, 0);
+    assert(w != r && r && w);
+    assert(kernel_result(SIGNAL_EVENT, r, 0, 0, 0) == 0xe401);
+    assert(kernel_result(RESET_EVENT, w, 0, 0, 0) == 0xe401);
+    assert(kernel_result(RESET_EVENT, r, 0, 0, 0) == 0xfa01);
+    assert(kernel_result(WAIT, 0, OUTPUT, 1, 0) == 0xe401);
+    assert(kernel_result(WAIT, 0, OUTPUT+4, 1, 0) == 0xea01);
+    assert(!kernel_result(SIGNAL_EVENT, w, 0, 0, 0));
+    assert(kernel_result(WAIT_PAIR, 0, 0x1001, r, 0) == 0x10000);
+    assert(!kernel_result(WAIT, 0, OUTPUT+4, 1, 0));
+    assert(!kernel_result(RESET_EVENT, r, 0, 0, 0));
+    assert(!kernel_result(SIGNAL_EVENT, w, 0, 0, 0));
+    assert(!kernel_result(CLEAR_EVENT, w, 0, 0, 0));
+    // A registered waiter retains a read reference after its handle closes.
+    assert(!kernel_result(CREATE, 31, WORKER, OUTPUT+128, TOP));
+    store_word(OUTPUT, r);
+    assert(!kernel_result(CREATE, 31, WAIT_PEER, OUTPUT+64, TOP+STEP_BYTES));
+    registered = 0;
+    assert(!kernel_result(START, 0x1003, 0, 0, 0));
+    struct timespec until;
+    assert(!clock_gettime(CLOCK_REALTIME, &until));
+    until.tv_sec += 2;
+    assert(!pthread_mutex_lock(&lock));
+    while (!registered) assert(!pthread_cond_timedwait(&changed, &lock, &until));
+    assert(!pthread_mutex_unlock(&lock));
+    assert(!kernel_result(CLOSE_HANDLE, r, 0, 0, 0));
+    assert(!kernel_result(SIGNAL_EVENT, w, 0, 0, 0));
+    assert(!kernel_result(CLEAR_EVENT, w, 0, 0, 0));
+    assert(!kernel_result(CLOSE_HANDLE, w, 0, 0, 0));
+    assert(!wait_one(host, OUTPUT+64));
+    expect_word(OUTPUT+68, 0);
+    assert(kernel_result(WAIT, 0, OUTPUT, 1, 0) == 0xe401);
+    for (unsigned i = 0; i < 32; ++i) assert(!kernel_result(MAKE_EVENT, 0, 0, 0, OUTPUT));
+    assert(kernel_result(MAKE_EVENT, 0, 0, 0, OUTPUT) == 0xce01);
+    expect_word(OUTPUT, 0);
+    expect_word(OUTPUT+4, 0);
+    nxhost_arm32_close(host);
+    puts("PASS event endpoint rights, mixed waits, reset, clear, retained references and limits");
+}
+
+static void test_addresses(const char *path) {
+    open_fixture(path, NX_A32_EXECUTE);
+    store_word(KEY, 7);
+    assert(kernel_result(ADDRESS_WAIT, KEY, 2, 6, 0) == 0xfa01);
+    assert(kernel_result(ADDRESS_WAIT, KEY, 1, 8, 0) == 0xea01);
+    expect_word(KEY, 6);
+    assert(kernel_result(ADDRESS_WAIT, KEY, 0, 7, 100000) == 0xea01);
+    assert(kernel_result(ADDRESS_SIGNAL, KEY, 1, 5, 1) == 0xfa01);
+    assert(!kernel_result(ADDRESS_SIGNAL, KEY, 2, 6, 1));
+    expect_word(KEY, 7);
+    assert(kernel_result(ADDRESS_WAIT, KEY+1, 2, 0, 0) == 0xcc01);
+    assert(kernel_result(ADDRESS_SIGNAL, MAIN, 1, 0, 0) == 0xe601);
+    assert(kernel_result(ADDRESS_WAIT, KEY, 9, 0, 0) == 0xf001);
+    for (unsigned i = 0; i < 3; ++i) {
+        uint32_t block = OUTPUT + i*32;
+        assert(!kernel_result(CREATE, i ? 14 : 31, ADDRESS_WORKER, block, TOP + i*STEP_BYTES));
+        store_word(block+4, KEY);
+        assert(!kernel_result(START, 0x1002+i, 0, 0, 0));
+        await_registration(0x1002+i);
+    }
+    assert(!kernel_result(ADDRESS_SIGNAL, KEY, 2, 7, 1));
+    expect_word(KEY, 7);
+    assert(!wait_one(host, OUTPUT+32));
+    expect_word(OUTPUT+40, 0);
+    assert(kernel_result(WAIT, 0, OUTPUT, 1, 0) == 0xea01);
+    assert(!kernel_result(ADDRESS_SIGNAL, KEY, 2, 7, 0));
+    expect_word(KEY, 5);
+    assert(!wait_one(host, OUTPUT));
+    assert(!wait_one(host, OUTPUT+64));
+    expect_word(OUTPUT+8, 0);
+    expect_word(OUTPUT+72, 0);
+    nxhost_arm32_close(host);
+    for (unsigned i = 0; i < 3; ++i) {
+        open_fixture(path, NX_A32_EXECUTE);
+        const char *err = worker_call(host, XFER+0xb0+16*i, 0, 0, 0, 0, 0);
+        assert(err && !strcmp(err, "unhandled ARM32 SVC"));
+        nxhost_arm32_close(host);
+    }
+    puts("PASS address compare, decrement, timeout, priority, FIFO, wake counts and exact SVC IDs");
 }
 
 static void test_close_during_wait(const char *path) {
@@ -292,16 +1036,50 @@ static void test_host_pages(const char *path) {
 }
 #endif
 
+#ifdef NX_ARM32_LAUNCH_FIXTURE
+static void test_startup(void) {
+    const struct { const char *dir; const NxArm32Pin *pin; unsigned steps; const char *error; } cases[] = {
+        {"boot", &boot, 11, NULL},
+        {"misplaced", &misplaced, 0, "missing or invalid ARM32 startup function"},
+        {"object", &object, 0, "missing or invalid ARM32 startup function"},
+        {"noentry", &noentry, 0, "missing ARM32 startup exports"},
+        {"badinit", &badinit, 0, "invalid ARM32 module initializer"},
+        {"early", &early, 3, "ARM32 thread exited during initialization"}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        NxArm32 *h = NULL;
+        assert(!a32_open_package(cases[i].dir, cases[i].pin, &h));
+        const char *err = a32_run_main(h);
+        assert(cases[i].error ? err && !strcmp(err, cases[i].error) : !err);
+        assert(a32_run_main(h));
+        assert(word(nxhost_arm32_module(h, 0)->image + 0x8080) == cases[i].steps);
+        nxhost_arm32_close(h);
+    }
+    puts("PASS SDK order, TLS, main handle, arguments, constructors, missing or invalid exports and early exit");
+}
+#endif
+
 int main(void) {
     alarm(30);
 #ifdef __APPLE__
     test_host_pages("code/arm32.pack");
 #endif
 #ifdef NX_A32_SYNC_TEST
+    test_sm("code/arm32.pack");
+    test_lm("code/arm32.pack");
+    test_fsp("code/arm32.pack");
+    test_storage();
+    test_transfer("code/arm32.pack");
+    test_events("code/arm32.pack");
+    test_addresses("code/arm32.pack");
+    test_info("code/arm32.pack");
+    test_scheduling("code/arm32.pack");
+    test_condition("code/arm32.pack");
     test_close_during_wait("code/arm32.pack");
 #endif
     const char *path = "code/arm32.pack";
 #ifdef NX_ARM32_LAUNCH_FIXTURE
+    test_startup();
     char *argv[] = {"nxhost", "--arm32-fixture", "code", NULL};
     assert(a32_launch_fixture(2, argv) == 2);
     assert(a32_launch_fixture(4, argv) == 2);

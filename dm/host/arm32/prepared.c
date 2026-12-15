@@ -1,6 +1,8 @@
 // The private Java store selects the build. Neither argv nor the game folder
 // can supply an expected digest. Like nxlaunch, this binding is single-use.
 #include "launch.h"
+#include "../hle.h"
+#include "bridges.h"
 #include <jni.h>
 #include <limits.h>
 #include <pthread.h>
@@ -44,7 +46,7 @@ int a32_launch_prepared(int argc) {
     pthread_mutex_unlock(&lock);
     if (!ready) return 2;
     NxArm32 *host = NULL;
-    const char *err = a32_open_package(directory, &selected, &host);
+    const char *err = a32_open_prepared(directory, &selected, &host);
     if (!err) err = a32_run_main(host);
     nxhost_arm32_close(host);
     if (err) {
@@ -53,4 +55,15 @@ int a32_launch_prepared(int argc) {
     }
     fprintf(stderr, "[a32] prepared package verified | guest exited\n");
     return 0;
+}
+
+// Look up PN's existing overrides. Only signature-checked names in the
+// generated force table are eligible for ARM32 dispatch.
+void *a32_find_host(const char *name) {
+    unsigned long bytes = 0;
+    const hle_force_ent *entries = plat_table("swforce", &bytes);
+    if (!entries || bytes % sizeof *entries) return NULL;
+    for (size_t i = 0; i < bytes / sizeof *entries; ++i)
+        if (!strcmp(entries[i].name, name)) return entries[i].fn;
+    return NULL;
 }

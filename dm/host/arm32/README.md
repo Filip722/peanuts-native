@@ -139,12 +139,30 @@ The ARM32 test has no game profile dependency.
 
 The isolated build's single-folder Add game and on-device Prepare flows
 check the newest version's process flags and program ID. A matching 32-bit
-folder opens a separate code-only screen with Prepare and Test startup
-actions. The experiment supports unpacked folders only. It does not create
-a library card, shaders, a save or an ARM64 manifest. Unsupported or failed
-preparation never authorizes a launch. A successful preparation must precede
-Test startup on that screen. Both activities are internal and disabled in
+folder opens a separate code-only screen. The experiment supports
+unpacked folders only. It does not create a library card, shaders, a save
+or an ARM64 manifest. Both activities are internal and disabled in
 standard builds. This path is for trusted local test inputs only.
+
+On entry the screen checks the private selection off the UI thread.
+The packer's read-only `--keep-code` path compares the selected dump,
+program metadata and encoder with the verified package. A match enables
+Test startup without translation or a slot change. A missing or invalid
+selection leaves Test startup disabled. Prepare ARM32 code builds a
+fresh package only on request. Rebuild ARM32 code remains available
+after verification. Returning from the driver picker refreshes the
+preference without rerunning the packer.
+
+The two processes compare a SHA-256 token of the private record's pin.
+The token cannot authorize a launch. The start process verifies the
+private selection again and rejects a changed identity before JNI.
+Identical content in another slot remains valid.
+
+The screen opens PN's per-game GPU driver picker under the isolated app ID.
+It refreshes the selected preference on return. No setting is copied from
+another installation. This screen prepares only CPU code. The launcher
+does not pass driver settings to a renderer or initialize Vulkan. Driver
+selection alone cannot verify a custom driver is active.
 
 The pack process runs `scripts/prepare_arm32.py` in PN's embedded Python.
 It writes a temporary identity record outside the code directory. The
@@ -268,6 +286,127 @@ test in `tests/counter.S`. It exercises nonadjacent register pairs, condition
 flags and a skipped read. A separate unsupported MRRC must trap without
 reading the clock.
 
+### Host SDK overrides
+
+The prepared Android build adapts the forced symbol lookup and typed
+bridges from [nxnative](https://github.com/seedds/nxnative/commit/d52cce2c380506c83a76253458c83146afdce4b7)
+(see LICENSE-nxnative). The build generates the allowlist from PN's own
+HLE_FORCE declarations. A missing or changed signature stops generation.
+The reviewed signatures include no-argument initializers and scalar
+queries, plus the filesystem priority and access-log functions in
+hle_fs.c. The latter use either no argument or one signed or unsigned
+32-bit value in r0. A void function preserves the guest registers.
+Callbacks, guest pointers, structures and floating-point arguments need
+separate ARM32 ABI handling.
+
+After the NSO linker validates and resolves symbols, the prepared host
+replaces matching default-visible function slots in writable linked data
+with guest trampoline addresses. This gives PN's swforce implementations
+priority for those indirect calls even when the SDK defines the symbol.
+The table of native function pointers belongs to one instance. Unbound
+slots retain normal dispatch. Direct branches and the on-disk code cache
+are unchanged. The initialization hooks use PN's existing host defaults.
+Their execution does not demonstrate that later service calls work.
+
+Run the dedicated synthetic bridge test with a pinned source tree.
+
+```sh
+sh dm/host/arm32/tests/bridges.sh "$NXNATIVE_ROOT"
+```
+
+### Service manager startup
+
+The experimental host supports ConnectToNamedPort (0x1f) for the service
+manager (`sm:`). It reads the name byte by byte from a validated guest
+range, with a 12-byte limit including NUL. The instance owns eight
+session slots. Monotonic session handles are disjoint from thread
+handles. CloseHandle releases a slot and invalidates its old handle.
+
+SendSyncRequest (0x21) snapshots the calling thread's 256-byte TLS
+message area. It handles RegisterClient with a PID descriptor, a
+zero-capacity QueryPointerBufferSize reply, and HIPC Close. A closed
+session remains allocated until CloseHandle. A registered manager
+can return the logging service (`lm`) through GetService. OpenLogger
+takes a PID descriptor and returns a separate logger. Each response
+moves one guest handle to the client. Closing the parent has no effect
+on the child. No guest log data is sent to host services.
+
+A registered manager can also return a filesystem proxy (`fsp-srv`).
+It accepts SetCurrentProcess with a PID descriptor, in either plain or
+domain mode. The PID is guest metadata and confers no host privileges.
+Clones share the proxy, including initialization and domain object lifetime.
+Each session has a distinct guest handle. GetGlobalAccessLogMode returns
+the host default of zero. Unsupported operations leave TLS untouched.
+
+### Read-only data storage
+
+An initialized domain proxy can open the current program's data storage
+(command 200) when the private build directory contains
+`romfs/arm32.romfs` beside the code slots. The code directory remains
+reserved for the packer. The optional file is opened read-only without following
+symlinks. A mismatched or truncated header stops launch. A missing file
+allows earlier code-only checks to run but leaves command 200 unsupported.
+The experimental data image is staged separately from the executable.
+The normal game build does not yet create it.
+
+| Byte offset | Length | Little-endian contents |
+| --- | --- | --- |
+| 0 | 8 | PNROMFS1 in ASCII |
+| 8 | 76 | Independent active code identity copied from the private record, excluding the slot byte |
+| 84 | 4 | Zero |
+| 88 | 8 | RomFS payload length |
+| 96 | Remaining bytes | Updated RomFS data level, starting at the RomFS header |
+
+Use the combined base and update through PN's direct reader. Keep the
+section's integrity layers outside the payload. Verify source integrity
+and the transfer digest before publishing to the private data directory. The
+launch-time identity check binds the image to the code selection. It
+does not hash the entire payload on each launch. The image is never
+executable and contains private game data. Keep it outside the repository.
+
+Each proxy supports eight live storage objects shared by its clones.
+Object IDs are monotonic until the proxy is destroyed. IStorage GetSize
+(command 4) returns the 64-bit length. Read (command 0) accepts a 64-bit
+offset and length with one normal or nonsecure B descriptor, up to
+16 MiB per request. Both the source extent and the full writable guest
+span must be valid. The descriptor cannot overlap the active IPC buffer.
+A temporary buffer prevents partial writes if the source changes or
+a read fails. Domain close invalidates the ID in all clones. The host
+exposes no path, writable storage or save directory through this interface.
+
+Other services and logger payload commands remain unsupported. They
+reach the existing dispatch path without a fabricated reply. The
+prepared launcher reports the endpoint and command when available,
+without dumping the message or arbitrary strings.
+
+Synthetic tests cover unaligned names, a string ending immediately
+before an inaccessible page, slot exhaustion and reuse, stale handles,
+malformed IPC, handle transfer and reply bounds, unsupported requests
+and instance teardown. The ARM64 service tables are unchanged.
+
+### Process information
+
+GetInfo (SVC 0x29) takes the type in r1, handle in r2 and subtype in
+r0 (low) and r3 (high). Success writes the value in r1 and r2. Errors
+update only r0. The prepared host logs the first result per handled type,
+without values. Unimplemented selectors still reach the normal unsupported
+service path.
+
+The instance lock protects four lazy RandomEntropy slots, populated from
+the PN host source. Entropy and debugger queries take handle zero.
+Current-process queries use the guest pseudo-handle and report guest
+addresses, the host's supported cores and priorities, the application
+pool, the validated program ID and available worker slots. The exception
+context has a separate writable block after argv. Non-system totals are
+available only when the program declares no system resource reservation.
+Memory usage follows the experimental heap budget plus the current heap.
+It does not model all Horizon kernel allocations.
+
+The standalone test uses deterministic synthetic values. It checks both
+halves of the subtype and output, repeat reads, isolation on reopen,
+heap and thread changes, invalid handles, an unknown selector and the
+distinct SVC 0x129.
+
 ### Guest memory services
 
 For execution, the instance tracks the state of every 4 KiB guest page
@@ -286,7 +425,7 @@ as running.
 | 0x06 QueryMemory | r0 output, r2 query address | Writes 40 bytes of MemoryInfo to a checked guest span and returns zero PageInfo in r1. |
 
 The experimental heap budget uses PN's default application pool minus
-module image sizes. Released pages read as zero on regrowth. Up to 64
+module image sizes and the 1 MiB main stack. Released pages read as zero on regrowth. Up to 64
 moves may coexist. A live move prevents shrinking through the source or
 changing its permissions. The runtime checks ranges before computing host
 pointers. A host protection failure that might leave a partial change
@@ -298,9 +437,12 @@ synthetic runtime currently supports heap-to-stack moves and heap
 permissions only. Memory attributes, general fault recovery, and full
 process resource accounting remain outside this test.
 
-### Guest thread queries
+### Guest thread queries and scheduling
 
 Each guest thread owns a register context, a guarded stack and a TLS block.
+The last 32-bit word of the 512-byte thread-local region initially points
+to a zeroed current-thread object in that same guest TLS block. A guest
+replacement of this pointer survives subsequent calls on the same thread.
 Main calls start with fresh registers. Live workers retain their register
 state, stack and TLS across calls. The initial handle (0x1001) and ID (0x51) follow PN's first
 allocation in a private handle namespace. The current-thread alias
@@ -308,17 +450,27 @@ allocation in a private handle namespace. The current-thread alias
 private to each instance. Execution requires a priority from 0 to 63 and default core from
 0 to 3 in NPDM META bytes 0x0e and 0x0f.
 
-| SVC | Query | Handle | Output |
+| SVC | Call | Input | Output |
 | --- | --- | --- | --- |
-| 0x0c | GetThreadPriority | r1 | Result in r0, priority in r1 |
-| 0x0e | GetThreadCoreMask | r2 | Result in r0, ideal core in r1, affinity in r2 and r3 |
-| 0x10 | GetCurrentProcessorNumber | none | Guest core in r0 |
-| 0x25 | GetThreadId | r1 | Result in r0, ID in r1 and r2 |
+| 0x0c | GetThreadPriority | Handle in r1 | Result in r0, priority in r1 |
+| 0x0d | SetThreadPriority | Handle in r0, priority in r1 | Result in r0 |
+| 0x0e | GetThreadCoreMask | Handle in r2 | Result in r0, ideal core in r1, affinity in r2 and r3 |
+| 0x0f | SetThreadCoreMask | Handle in r0, ideal core in r1, affinity in r2 and r3 | Result in r0 |
+| 0x10 | GetCurrentProcessorNumber | None | Guest core in r0 |
+| 0x25 | GetThreadId | Handle in r1 | Result in r0, ID in r1 and r2 |
 
-For paired registers the low word comes first. Invalid handles return 0xe401
-and zero the corresponding outputs. The caller can continue. The guest core
-is a logical assignment with one affinity bit. The test host does not pin a
-physical CPU or register with the ARM64 scheduler.
+Paired registers hold the low word first. Invalid handles return 0xe401.
+Queries clear their output values on error. Failed setters leave the target
+unchanged. Priorities outside 0 to 63 return 0xe001. At wake or mutex handoff
+the lowest numerical priority wins, with ties resolved in arrival order.
+This includes changes made while a thread is waiting.
+
+Each guest thread starts with one affinity bit. An explicit core must
+belong to a nonempty mask of guest cores 0 to 3. Values -1 and -3 keep
+the current core when eligible and otherwise select the lowest allowed core.
+Value -2 resets both core and mask to the NPDM default. Invalid combinations
+return 0xe201. These assignments are logical. The test host leaves Android
+thread priorities and CPU affinity unchanged.
 
 ### Worker lifecycle in synthetic calls
 
@@ -351,11 +503,11 @@ failures at call boundaries and during blocking waits.
 | SVC | Input | Behavior |
 | --- | --- | --- |
 | 0x0b SleepThread | Signed nanoseconds in r0 and r1 | Sleeps for a positive interval. Nonpositive values yield the host thread. |
-| 0x16 CloseHandle | Thread handle in r0 | Invalidates the public handle. A running thread continues. |
+| 0x16 CloseHandle | Handle in r0 | Releases a thread, session, event endpoint or transfer handle. A running thread continues. |
 | 0x18 WaitSynchronization | Timeout in r0 and r3, array address in r1, count in r2 | Returns Result in r0 and the first completed index in r1 on success. |
 | 0x19 CancelSynchronization | Thread handle in r0 | Interrupts the current or next wait once. Sleep is independent. |
 
-Wait accepts zero to 64 thread handles. The runtime checks the full guest
+Wait accepts zero to 64 thread or readable event handles. The runtime checks the full guest
 array against a module segment, the caller's stack or TLS, or accessible
 heap and mapped pages before reading it. It retains the resolved targets while blocked. A zero timeout
 polls and a negative timeout waits indefinitely. A zero count waits only
@@ -363,9 +515,56 @@ for cancellation or timeout. A slot can be reused after handle closure,
 worker termination and release by the last waiter. Reuse clears private stacks and TLS and assigns a new handle and ID.
 Mapped stacks retain their data for copy-back.
 
+### Transfer memory and synchronization objects
+
+The optional host adapts the ARM32 argument layouts from
+[nxnative](https://github.com/seedds/nxnative/blob/main/dm/host/hle_arm32.c)
+and PN's address arbitration and event semantics from hle_thread.c.
+Handles and wait queues belong to a single guest instance.
+
+| SVC | Guest arguments | Result |
+| --- | --- | --- |
+| 0x15 CreateTransferMemory | r1 page-aligned address, r2 length, r3 owner permission | r0 status, r1 handle |
+| 0x34 WaitForAddress | r0 address, r1 mode, r2 value, r3 and r4 signed timeout in ns | Compare a 32-bit word and park if the condition holds. |
+| 0x35 SignalToAddress | r0 address, r1 mode, r2 value, r3 signed wake count | Wake in priority order, then arrival order. Nonpositive counts wake all. |
+| 0x45 CreateEvent | None | r0 status, r1 write handle, r2 read handle |
+| 0x11 SignalEvent | r0 write handle | Set the signal and wake registered waiters. |
+| 0x12 ClearEvent | r0 either endpoint | Clear the signal. |
+| 0x17 ResetSignal | r0 read handle | Clear a set signal or report bad state. |
+
+At most 32 transfer handles can pin disjoint writable heap spans. The
+owner may retain read/write, read-only or no access. A change that revokes
+access requires host page alignment and a main thread with no live workers.
+Pinned pages cannot be relocated, reprotected or discarded by shrinking
+the heap. Close restores the original read/write access. This covers
+creation and lifetime only. Device-specific IPC consumers and mapping into
+another process are separate work.
+
+Up to 32 events can be live at once. A generation counter preserves a
+wake when a signal is immediately cleared. Existing wait references
+survive endpoint closure. Address waiting supports the SDK 8 less-than,
+decrement-if-less-than and equal modes. Signals can wake directly or
+conditionally update the word based on the registered waiter count.
+
+### ARM32 mutexes and condition variables
+
+| SVC | Guest registers | Behavior |
+| --- | --- | --- |
+| 0x1a ArbitrateLock | r0 owner, r1 mutex, r2 tag | Wait only if the word still contains that owner and the waiters bit. |
+| 0x1b ArbitrateUnlock | r0 mutex | Transfer ownership to the next waiter or clear the word. |
+| 0x1c WaitProcessWideKeyAtomic | r0 mutex, r1 condition key, r2 tag, r3 and r4 timeout in ns, low word first | Publish the key before releasing the mutex. A timeout leaves reacquisition to the caller. |
+| 0x1d SignalProcessWideKey | r0 condition key, r1 signed count | Wake up to the count, or all for a nonpositive count. |
+
+The runtime validates aligned writable guest words before changing either
+word. Each instance orders waiters by guest priority and then arrival.
+A signaled waiter takes a free mutex or joins its queue behind existing
+waiters of the same priority. The owner tag uses bit 30 to indicate more
+waiters. The implementation does not emulate kernel priority inheritance.
+The standalone tests use a registration barrier to exercise an older lock
+waiter, competing condition waiters, independent keys and teardown.
+
 The standalone host uses monotonic time for waits and sleeps. It does not
-model guest pause, deterministic timing or yield priority. Events and
-other kernel objects are outside this thread-only implementation. Shutdown,
+model guest pause, deterministic timing or yield priority. Shutdown,
 main exit and terminal traps wake sleeping or waiting workers and join them
 before unmapping memory. Shutdown is cooperative. A guest loop which never
 exits, sleeps or waits can still block teardown.
@@ -426,6 +625,35 @@ while the other must accept a fresh callback, cancel its workers, verify
 their TLS and stack values and recover every mapped stack through unmap.
 The standalone Mac test runs five rounds and checks that both 4 GiB windows
 are released after each round.
+
+### SDK startup on the experimental ARM32 host
+
+For a linked SDK title the start of the main module can contain metadata.
+The host resolves functions by name and module while the linker tables are
+available. It checks every required function and each nonzero DT_INIT
+before invoking any of them. Each call starts with fresh registers on
+the same guest main thread, retaining its TLS and the linked data.
+
+The sequence follows the ARM64 host in `dm/host/main.c`.
+
+1. Call the SDK's `_init_libc0`, `nnosInitialize` with the main handle and
+   a null process argument area, then `_init_libc1` and `nninitInitializeSdkModule`.
+2. Set argc and argv in the SDK using one guest string and a terminated
+   32-bit pointer array in the auxiliary region.
+3. Call the application's `nninitStartup`, then the SDK's `_init_libc2`.
+4. Call DT_INIT in module order and enter the application's `nnMain`.
+
+An unsupported service, a trap or a thread exit during initialization
+stops startup. The prepared launcher logs each stage before entering it.
+A stage label alone does not prove that it returned. The standalone
+fixture without SDK exports uses an explicit A32 branch over MOD0.
+Its launch transcript includes `[a32] startup direct`.
+
+The standalone tests exercise the SDK sequence with synthetic NSOs,
+including wrong-module and wrong-type symbols, missing entry points,
+an initializer inside MOD0, early thread exit and repeated launch.
+The test uses no application binaries. Rebuild the host and Android
+packer libraries together after changing the shared linker.
 
 ### Synthetic Android process entry
 

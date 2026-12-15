@@ -54,7 +54,7 @@ public class Arm32StoreTest {
                 Files.write(r.toPath(), pin);
             }), "body mismatch");
 
-            s.prepare(title, ver, (d, r) -> {
+            Arm32Store.Selection published = s.prepare(title, ver, (d, r) -> {
                 Files.write(d.toPath().resolve("arm32.pack"), bin);
                 Files.write(r.toPath(), pin);
             });
@@ -62,6 +62,15 @@ public class Arm32StoreTest {
             Arm32Store.Selection sel = s2.resolve(title, ver);
             if (!Arrays.equals(sel.pin, pin) || !Files.isRegularFile(sel.dir.toPath().resolve("arm32.pack")))
                 throw new AssertionError("reopen mismatch");
+
+            byte[] checked = published.token();
+            sel.requireMatch(checked);
+            expectFail(() -> sel.requireMatch(null), "missing check");
+            expectFail(() -> sel.requireMatch(pin), "raw pin in place of check");
+            byte[] different = pin.clone();
+            different[different.length - 1] ^= 1;
+            Arm32Store.Selection changed = new Arm32Store.Selection(sel.dir.toPath(), different);
+            expectFail(() -> changed.requireMatch(checked), "changed code under same title and version");
 
             expectFail(() -> s2.resolve(title + 1, ver), "wrong title");
             expectFail(() -> s2.resolve(title, ver + 1), "wrong version");
@@ -89,6 +98,7 @@ public class Arm32StoreTest {
                 Files.write(r.toPath(), pin);
             });
             Arm32Store.Selection replacement = s.resolve(title, ver);
+            replacement.requireMatch(checked); // same verified content in a different slot
             if (replacement.dir.equals(sel.dir)) throw new AssertionError("did not switch slots");
             Files.write(replacement.dir.toPath().resolve("arm32.pack"), alt);
             expectFail(() -> s2.resolve(title, ver), "tampering");

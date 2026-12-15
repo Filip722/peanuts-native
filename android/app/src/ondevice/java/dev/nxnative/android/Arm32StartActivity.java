@@ -21,7 +21,7 @@ public final class Arm32StartActivity extends Activity {
                 File exit = new File(getFilesDir(), "arm32-exit");
                 Files.write(exit.toPath(), new byte[0]);
                 Arm32Workflow.start(this, title, version, new File(getFilesDir(), "arm32-start.log"),
-                                    exit, BuildConfig.VERSION_NAME);
+                                    exit, BuildConfig.VERSION_NAME, getIntent().getByteArrayExtra("checked"));
                 runOnUiThread(() -> status.setText("ARM32 startup test running"));
             } catch (IOException | RuntimeException | UnsatisfiedLinkError e) {
                 runOnUiThread(() -> status.setText(e.toString()));

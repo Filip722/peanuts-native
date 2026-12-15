@@ -18,7 +18,7 @@ public final class LaunchService extends Service {
         throw new IllegalStateException("unsafe package accepted");
     }
 
-    private void checkPackage() throws IOException {
+    private byte[] checkPackage() throws IOException {
         Arm32Store store = new Arm32Store(getNoBackupFilesDir());
         Arm32Store.Selection s = store.resolve(PrepareService.TITLE, 0);
         reject(s.dir, null);
@@ -33,6 +33,7 @@ public final class LaunchService extends Service {
             Files.delete(manifest.toPath());
         }
         Log.i("A32Proof", "Probe15 reopened private pin and rejected missing pin, wrong digest and mixed packs");
+        return s.token();
     }
 
     @Override public IBinder onBind(Intent intent) { return null; }
@@ -42,9 +43,9 @@ public final class LaunchService extends Service {
             String name = intent.getStringExtra("run");
             if (name == null || !name.matches("launch-[0-9]+")) throw new IllegalArgumentException();
             File dir = new File(getCacheDir(), name);
-            checkPackage();
+            byte[] checked = checkPackage();
             Arm32Workflow.start(this, PrepareService.TITLE, 0, new File(dir, "host.log"),
-                                new File(dir, "exit"), "Probe15");
+                                new File(dir, "exit"), "Probe15", checked);
         } catch (Throwable e) {
             Log.e("A32Proof", "Launcher process failed", e);
             stopSelf(id);

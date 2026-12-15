@@ -54,3 +54,10 @@ typedef const char *(*A32Map)(Module *, const A32Input *, uint32_t *budget);
 const char *a32_link(const A32Input *files, size_t count, const A32Import *imports, size_t nimports,
                      A32Map map, A32Set **out);
 const char *a32_tables(Module *m);
+
+// NSO launch targets must stay in the module's A32 text, outside the header.
+static inline int a32_text_entry(const Module *m, uint32_t off) {
+    return !(off & 3) && off >= 8 && fits(m->seg[0].bytes, off, 4) &&
+           !overlaps(off, 4, rd(m->data + 4), 28);
+}
+int a32_entry(const A32Set *set, size_t module, const char *name, uint32_t *guest);

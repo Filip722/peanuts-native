@@ -39,6 +39,11 @@ def executable(provider):
     else:
         struct.pack_into('<I', text, 0, 0xea0001fe)  # b main+0x800
         text[0x800:0x800+len(launch)] = launch
+        text[0x900:0x900+len(condition)] = condition
+        text[0xa00:0xa00+len(getinfo)] = getinfo
+        text[0xb00:0xb00+len(port)] = port
+        text[0xc00:0xc00+len(scheduling)] = scheduling
+        text[0xd00:0xd00+len(kernel)] = kernel
         # push {r4,lr}, blx r1 (sdk), add r0,r0,#1, str r0,[r3,#4], pop {r4,pc}
         struct.pack_into('<5I', text, 0x40, 0xe92d4010, 0xe12fff31, 0xe2800001, 0xe5830004, 0xe8bd8010)
         struct.pack_into('<I', text, 0x60, 0xe7f000f0)  # UDF
@@ -64,6 +69,48 @@ def executable(provider):
     return header + text + ro + data
 
 
+def startup_module(name, variant, stubs):
+    # Construct small, independent NSOs. Offset zero must never be executed.
+    main = name == 'main'
+    entries = {'nninitStartup': 6, 'nnMain': 10} if main else {
+        '_init_libc0': 0, 'nnosInitialize': 1, '_init_libc1': 2,
+        'nninitInitializeSdkModule': 3, '_ZN2nn2os11SetHostArgcEi': 4,
+        '_ZN2nn2os11SetHostArgvEPPc': 5, '_init_libc2': 7}
+    if variant == 'misplaced':
+        if main:
+            del entries['nninitStartup']
+        else:
+            entries['nninitStartup'] = 6
+    if variant == 'noentry':
+        entries.clear()
+    r, d = 0x4000, 0x8000
+    text = bytearray(64) + stubs
+    struct.pack_into('<II4sIII', text, 0, 0, 8, b'MOD0', d-8, d+48, d+144)
+    if variant == 'early' and not main:
+        struct.pack_into('<I', text, 64+3*8, 0xef00000a)  # ExitThread
+    strings, symbols = bytearray(1), bytearray(16)
+    for key, index in entries.items():
+        kind = 0x11 if variant == 'object' and key == 'nnMain' else 0x12
+        symbols += struct.pack('<IIIBBH', len(strings), 64+8*index, 8, kind, 0, 1)
+        strings += key.encode() + b'\0'
+    count = len(entries) + 1
+    chains = [0] + list(range(2, count)) + ([0] if entries else [])
+    table = struct.pack('<' + 'I'*(3+count), 1, count, int(bool(entries)), *chains)
+    sym, string = len(table), len(table)+len(symbols)
+    ro = table + symbols + strings
+    init = 64 + 8*(8 if main else 9)
+    if variant == 'badinit' and not main:
+        init = 8  # MOD0, inside text but not executable
+    data = struct.pack('<14I', 4,r, 5,r+string, 6,r+sym, 10,len(strings), 11,16, 12,init, 0,0)
+    header = bytearray(256)
+    header[:4] = b'NSO0'
+    struct.pack_into('<12I', header, 16, 256,0,len(text),0, 256+len(text),r,len(ro),0,
+                     256+len(text)+len(ro),d,len(data),96)
+    struct.pack_into('<3I', header, 96, len(text), len(ro), len(data))
+    struct.pack_into('<4I', header, 144, string, len(strings), sym, len(symbols))
+    return header + text + ro + data
+
+
 test_invalid = sys.argv[2:] == ['--invalid-threads']
 tools = Path(sys.argv[1])
 counters = assemble(tools, 'counter')
@@ -73,6 +120,11 @@ sync = assemble(tools, 'sync')
 memory = assemble(tools, 'memory')
 integration = assemble(tools, 'integration')
 launch = assemble(tools, 'launch')
+condition = assemble(tools, 'condition')
+getinfo = assemble(tools, 'getinfo')
+port = assemble(tools, 'port')
+scheduling = assemble(tools, 'scheduling')
+kernel = assemble(tools, 'kernel')
 dump = Path.cwd() / 'dump'
 exe = dump / 'base/exefs'
 exe.mkdir(parents=True)
@@ -120,4 +172,11 @@ if test_invalid:
         meta[14:16] = bytes([priority, core])
         (exe / 'main.npdm').write_bytes(meta)
         pins += pack(name, name)
+    meta[14:16] = bytes([37, 2])
+    (exe / 'main.npdm').write_bytes(meta)
+    stubs = assemble(tools, 'startup')
+    for variant in ('boot', 'misplaced', 'badinit', 'object', 'noentry', 'early'):
+        for name in ('main', 'sdk'):
+            (exe / name).write_bytes(startup_module(name, variant, stubs))
+        pins += pack(variant, variant)
 Path('fixture.h').write_text(pins)

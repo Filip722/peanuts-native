@@ -148,7 +148,7 @@ static const char *map_elf(Module *m, const A32Input *in, uint32_t *budget) {
     return a32_tables(m);
 }
 
-int a32_symbol(const A32Set *set, size_t module, const char *name, uint32_t *guest) {
+static int find_symbol(const A32Set *set, size_t module, const char *name, uint32_t *guest, int entry) {
     if (!set || module >= set->count || !name || !*name || !guest) return 0;
     const Module *m = &set->modules[module];
     const uint8_t *b = m->data + m->tag[HASH] + 8;
@@ -157,12 +157,21 @@ int a32_symbol(const A32Set *set, size_t module, const char *name, uint32_t *gue
         const uint8_t *s = symbol(m, i);
         unsigned vis = s[13] & 3;
         if ((s[14] || s[15]) && (s[12] >> 4) && (vis == 0 || vis == 3) && !strcmp(name, name_of(m, s))) {
+            if (entry && ((s[12] & 15) != 2 || !a32_text_entry(m, rd(s + 4)))) return 0;
             *guest = m->base + rd(s + 4);
             return 1;
         }
         i = rd(b + 4 * (m->buckets + i));
     }
     return 0;
+}
+
+int a32_symbol(const A32Set *set, size_t module, const char *name, uint32_t *guest) {
+    return find_symbol(set, module, name, guest, 0);
+}
+
+int a32_entry(const A32Set *set, size_t module, const char *name, uint32_t *guest) {
+    return find_symbol(set, module, name, guest, 1);
 }
 
 static int resolve(const A32Set *set, const Module *m, const uint8_t *s, const A32Import *imports,

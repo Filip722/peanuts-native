@@ -6,6 +6,7 @@ final class LaunchResult {
     private static final String[] EXPECTED = {
         "[nxlaunch] build Probe15",
         "[nxlaunch] nxhost_main starts on its own thread (8 MiB stack)",
+        "[a32] startup direct",
         "[a32] prepared package verified | guest exited",
         "[nxlaunch] nxhost_main returned 0: the game ended"
     };
