@@ -155,6 +155,8 @@ const char *a32_force_name64(const char *n32) {
 
 /* a bridge slot: the guest's name, the host function's, and the call's plan (a32_bridge.h), made when it is bound; why: why it cannot be made */
 typedef struct { char *name32; const char *name64; a32_bridge plan; const char *why; _Atomic int called; } slot_t;
+/* 1 at the first call only; a later one reads (a game's thread makes thousands of host calls a frame, several threads the same one) */
+static int first_call(_Atomic int *called) { return !atomic_load_explicit(called, memory_order_relaxed) && !atomic_exchange(called, 1); }
 static slot_t *g_slot; static int g_slots, g_slot_cap;
 
 static const a32_hostsig *hostsig(const char *name64) {   /* the generated table is sorted by name */
@@ -305,17 +307,17 @@ static void far_index(void) {   /* every NVN function the host gives by name, by
 /* ---- host functions the game's code calls as void fn(void *): a host-started guest thread's entry (hle_guestthread.c) ---- */
 enum { ENTRIES = 16 };
 static struct { uint64_t host; a32_bridge plan; } g_entry[ENTRIES];
-static int g_nentry;
+static _Atomic int g_nentry;   /* entries are added under g_entry_mu, the count after the entry; a32_host_miss reads without it */
 static pthread_mutex_t g_entry_mu = PTHREAD_MUTEX_INITIALIZER;
 static void *guest_entry(void (*fn)(void *)) {
     uint64_t h = (uint64_t)(uintptr_t)fn; uint32_t tok;
     if (!a32_proxy_guest(h, &tok)) die("a32: no stand-in for a host thread entry");
     pthread_mutex_lock(&g_entry_mu);
-    int i = 0; while (i < g_nentry && g_entry[i].host != h) i++;
-    if (i == g_nentry) {
-        if (g_nentry == ENTRIES) die("a32: more host thread entries than %d", ENTRIES);
+    int i = 0, n = g_nentry; while (i < n && g_entry[i].host != h) i++;
+    if (i == n) {
+        if (n == ENTRIES) die("a32: more host thread entries than %d", ENTRIES);
         if (a32_bridge_plan(&g_entry[i].plan, "host entry", "v", "p", fn)) die("a32: no plan for a host thread entry");
-        g_entry[i].host = h; g_nentry++;
+        g_entry[i].host = h; atomic_store_explicit(&g_nentry, n + 1, memory_order_release);
     }
     pthread_mutex_unlock(&g_entry_mu);
     return (void *)(uintptr_t)tok;
@@ -326,10 +328,8 @@ static void guest_free(void *p) { static void (*f)(void *); if (!f) f = guest_sy
 int a32_host_miss(a32_ctx *c, uint32_t pc) {
     uint64_t h = a32_proxy_host(pc);
     if (h == pc) return 0;
-    pthread_mutex_lock(&g_entry_mu);
     const a32_bridge *ep = NULL;
-    for (int i = 0; i < g_nentry; i++) if (g_entry[i].host == h) ep = &g_entry[i].plan;
-    pthread_mutex_unlock(&g_entry_mu);
+    for (int i = 0, n = atomic_load_explicit(&g_nentry, memory_order_acquire); i < n; i++) if (g_entry[i].host == h) ep = &g_entry[i].plan;
     if (ep) {
         a32_ctx *prev = t_cur; t_cur = c;
         const char *why = a32_bridge_call(ep, c);
@@ -343,9 +343,9 @@ int a32_host_miss(a32_ctx *c, uint32_t pc) {
     far_t *f = &g_far[j];
     if (!f->host) { LOG("a32: the game called host address %#llx (its stand-in %#x), a function the bridge does not know", (unsigned long long)h, pc); return 0; }
     if (f->why) { LOG("a32: host call %s refused: %s", f->name, f->why); return 0; }
-    if (!atomic_exchange(&f->called, 1)) LOG("a32: host call %s (%s → %c)", f->name, f->plan.guest, f->plan.ret);
+    if (first_call(&f->called)) LOG("a32: host call %s (%s → %c)", f->name, f->plan.guest, f->plan.ret);
     static _Atomic int traced;   /* the first calls with their arguments: a 32-bit game's graphics bring-up, readable from the log */
-    if (strcmp(f->name, "nvnDeviceGetProcAddress") && atomic_fetch_add(&traced, 1) < 400) LOG("a32:   %s(%#x, %#x, %#x, %#x)", f->name, c->r[0], c->r[1], c->r[2], c->r[3]);
+    if (atomic_load_explicit(&traced, memory_order_relaxed) < 400 && strcmp(f->name, "nvnDeviceGetProcAddress") && atomic_fetch_add(&traced, 1) < 400) LOG("a32:   %s(%#x, %#x, %#x, %#x)", f->name, c->r[0], c->r[1], c->r[2], c->r[3]);
     a32_ctx *prev = t_cur; t_cur = c;
     const char *why = a32_bridge_call(&f->plan, c);
     t_cur = prev;
@@ -398,7 +398,7 @@ int a32_host_bridge(a32_ctx *c, uint32_t i) {
     if (i >= (uint32_t)g_slots) return 0;
     slot_t *s = &g_slot[i];
     if (s->why) { LOG("a32: host call %s [%s] refused: %s", s->name32, s->name64, s->why); return 0; }
-    if (!atomic_exchange(&s->called, 1)) LOG("a32: host call %s [%s] (%s → %c)", s->name32, s->name64, s->plan.guest, s->plan.ret);
+    if (first_call(&s->called)) LOG("a32: host call %s [%s] (%s → %c)", s->name32, s->name64, s->plan.guest, s->plan.ret);
     a32_ctx *prev = t_cur; t_cur = c;
     where_enter(s->name32, i, c->r[14], c->r[13]);
     const char *why = a32_bridge_call(&s->plan, c);

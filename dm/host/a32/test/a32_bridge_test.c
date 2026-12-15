@@ -1,5 +1,6 @@
 // Device test of the 32-bit bridge (a32_bridge.c): the guest's parameters read from its 32-bit names, and calls of 64-bit host functions with the guest's
 // registers and stack placed as AAPCS64 wants them (dm/host/a32/test/build.sh).
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -53,6 +54,15 @@ uint64_t a32_thunk_call(uint64_t i, const uint64_t *x) {   /* the thunks' C side
 static float sf(const a32_ctx *c, int i) { uint32_t b = (uint32_t)(c->d[i / 2] >> (32 * (i & 1))); float f; memcpy(&f, &b, 4); return f; }
 static void set_sf(a32_ctx *c, int i, float f) { uint32_t b; memcpy(&b, &f, 4); int s = 32 * (i & 1); c->d[i / 2] = (c->d[i / 2] & ~(0xFFFFFFFFull << s)) | (uint64_t)b << s; }
 static void set_df(a32_ctx *c, int i, double f) { memcpy(&c->d[i], &f, 8); }
+
+static void *proxy_thread(void *out) {
+    uint32_t *got = out; intptr_t bad = 0;
+    for (int r = 0; r < 20; r++) for (uint32_t i = 0; i < 1000; i++) {
+        uint64_t h = 0x5500000000ull + 0x40ull * i;
+        if (!a32_proxy_guest(h, &got[i]) || a32_proxy_host(got[i]) != h) bad++;
+    }
+    return (void *)bad;
+}
 
 int main(void) {
     // ---- the guest's parameters, read from its 32-bit names ----
@@ -147,6 +157,12 @@ int main(void) {
     uint32_t pw = 0;
     CHECK(a32_proxy_guest(0x712345678ull, &pw) && pw == tok, "a32_proxy_guest %#x, want %#x", pw, tok);
     CHECK(a32_proxy_guest(g + 0x10, &pw) && pw == g + 0x10, "a32_proxy_guest of a low address %#x", pw);
+    {   /* stand-ins made and read by four threads at once: one for each pointer, the same in every thread, and back to it */
+        pthread_t t[4]; static uint32_t got[4][1000];
+        for (int i = 0; i < 4; i++) CHECK(!pthread_create(&t[i], NULL, proxy_thread, got[i]), "thread %d", i);
+        for (int i = 0; i < 4; i++) { void *bad; pthread_join(t[i], &bad); CHECK(!bad, "thread %d: %ld tokens wrong", i, (long)(intptr_t)bad); }
+        CHECK(!memcmp(got[0], got[1], sizeof got[0]) && !memcmp(got[0], got[2], sizeof got[0]) && !memcmp(got[0], got[3], sizeof got[0]), "threads' tokens differ");
+    }
     {   /* the longs of a 64-bit name that a 32-bit one may spell as int: never inside an identifier, a substitution S<id>_ or a template parameter T<id>_ */
         int pos[8];
         const char *upd = "_ZN2nn5audio6server17AudioRenderSystem6UpdateEPvmS3_mPKvm";

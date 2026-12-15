@@ -1,19 +1,22 @@
 /* See a32_bridge.h. */
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include "a32_bridge.h"
 
-/* ---- stand-ins for host pointers above 4 GB ---- */
+/* ---- stand-ins for host pointers above 4 GB ----
+   A slot and its hash entry are written once, under g_plock, the host pointer before the entry that names it; the readers take no lock (every call of the game
+   into the host looks up several) */
 static pthread_mutex_t g_plock = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t g_plo, g_pn, g_pused;   /* the range, its slots (16 bytes each), those given */
-static uint64_t *g_phost;               /* slot → host pointer */
-static uint32_t *g_phash, g_pmask;      /* host pointer → slot + 1, open addressing */
+static _Atomic uint64_t *g_phost;       /* slot → host pointer, 0 = not given */
+static _Atomic uint32_t *g_phash; static uint32_t g_pmask;   /* host pointer → slot + 1, open addressing */
 
 int a32_proxy_init(uint32_t lo, uint32_t size) {
     uint32_t n = size / 16, hn = 1;
     while (hn < 2 * n) hn <<= 1;
-    uint64_t *host = calloc(n, sizeof *host); uint32_t *hash = calloc(hn, sizeof *hash);
+    _Atomic uint64_t *host = calloc(n, sizeof *host); _Atomic uint32_t *hash = calloc(hn, sizeof *hash);
     if (!lo || !n || !host || !hash) { free(host); free(hash); return -1; }
     pthread_mutex_lock(&g_plock);
     free(g_phost); free(g_phash);
@@ -26,13 +29,18 @@ int a32_proxy_init(uint32_t lo, uint32_t size) {
 /* a host pointer as the guest sees it: itself below 4 GB, else its token; 0 = no room for it */
 static int to_guest(uint64_t v, uint32_t *out) {
     if (!(v >> 32)) { *out = (uint32_t)v; return 1; }
+    if (!g_pn) return 0;
+    uint32_t j = (uint32_t)((v >> 4) * 0x9E3779B97F4A7C15ull >> 40) & g_pmask, e;
+    while ((e = atomic_load_explicit(&g_phash[j], memory_order_acquire)) && g_phost[e - 1] != v) j = (j + 1) & g_pmask;
+    if (e) { *out = g_plo + 16 * (e - 1); return 1; }
     int ok = 0;
     pthread_mutex_lock(&g_plock);
-    if (g_pn) {
-        uint32_t j = (uint32_t)((v >> 4) * 0x9E3779B97F4A7C15ull >> 40) & g_pmask;
-        while (g_phash[j] && g_phost[g_phash[j] - 1] != v) j = (j + 1) & g_pmask;
-        if (g_phash[j]) { *out = g_plo + 16 * (g_phash[j] - 1); ok = 1; }
-        else if (g_pused < g_pn) { g_phost[g_pused] = v; g_phash[j] = g_pused + 1; *out = g_plo + 16 * g_pused++; ok = 1; }
+    while ((e = g_phash[j]) && g_phost[e - 1] != v) j = (j + 1) & g_pmask;   /* on from the free entry: another thread may have taken it */
+    if (e) { *out = g_plo + 16 * (e - 1); ok = 1; }
+    else if (g_pused < g_pn) {
+        atomic_store_explicit(&g_phost[g_pused], v, memory_order_release);
+        atomic_store_explicit(&g_phash[j], g_pused + 1, memory_order_release);
+        *out = g_plo + 16 * g_pused++; ok = 1;
     }
     pthread_mutex_unlock(&g_plock);
     return ok;
@@ -41,11 +49,9 @@ static int to_guest(uint64_t v, uint32_t *out) {
 /* a guest pointer as the host takes it: a token's host pointer, anything else itself */
 static uint64_t to_host(uint32_t w) {
     if (w - g_plo >= 16 * g_pn) return w;
-    pthread_mutex_lock(&g_plock);
-    uint32_t k = (w - g_plo) / 16;
-    uint64_t v = k < g_pused && k && !((w - g_plo) & 15) ? g_phost[k] : w;
-    pthread_mutex_unlock(&g_plock);
-    return v;
+    if ((w - g_plo) & 15) return w;
+    uint64_t v = atomic_load_explicit(&g_phost[(w - g_plo) / 16], memory_order_acquire);
+    return v ? v : w;
 }
 
 /* ---- the guest's parameters from its mangled name (Itanium C++ ABI, as far as SDK function names need) ----
@@ -401,7 +407,7 @@ const char *a32_bridge_call(const a32_bridge *b, a32_ctx *c) {
                 for (uint32_t k = 0; k < count; k++) apool[napool + k] = to_host(*(volatile uint32_t *)(uintptr_t)(w + 4 * k));
                 val = (uint64_t)(uintptr_t)&apool[napool]; napool += count;
             }
-            if (strchr("SME", h) && w) {
+            if ((h == 'S' || h == 'M' || h == 'E') && w) {
                 unsigned si = 0; while (g_structs[si].kind != h) si++;
                 uint32_t gs = g_structs[si].gsize, hs = g_structs[si].hsize, po = g_structs[si].ptr;
                 if (count > 0x10000) return "a struct array longer than the bridge takes";
