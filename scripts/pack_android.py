@@ -886,7 +886,7 @@ def pn_reuse():   # PEANUTS: dm/peanuts/reuse/rewrite_reuse.py (issue #120)
 
 def is_32bit(npdm):
     """a 32-bit (AArch32) program: main.npdm's flags (META +0xC) without bit 0"""
-    b = Path(npdm).read_bytes()
+    b = npdm.read_bytes()   # its own: a file inside a .nup is a path of its own kind, as in nso_build_id
     return b[:4] == b'META' and not b[0xC] & 1
 
 

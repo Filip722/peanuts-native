@@ -29,6 +29,13 @@ class A32Pack(unittest.TestCase):
             p.write_bytes(fx.npdm(0x04)); self.assertTrue(pack_android.is_32bit(p))
             p.write_bytes(fx.npdm(0x05)); self.assertFalse(pack_android.is_32bit(p))
 
+    def test_is_32bit_inside_a_nup(self):   # a file in a .nup is a path of its own kind (dm/tools/nup.py): only its own read_bytes finds it
+        class InNup:
+            def __init__(self, b): self.b = b
+            def __fspath__(self): return 'game.nup:update/1/exefs/main.npdm'
+            def read_bytes(self): return self.b
+        self.assertTrue(pack_android.is_32bit(InNup(fx.npdm(0x04)))); self.assertFalse(pack_android.is_32bit(InNup(fx.npdm(0x05))))
+
     def test_rewrite_a32_writes_the_module_files_and_its_key(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d); src = d / 'main'; src.write_bytes(synthetic_module()); out = d / 'pack'; out.mkdir()
