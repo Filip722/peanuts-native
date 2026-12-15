@@ -28,6 +28,13 @@ The replay on Metal (`engine/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layer
 - **Fix:** keep the pool-local handles during recording; add each executing pool's base after extracting its field. Store direct texture registrations in sparse pages and capture their host IDs, not their page ordinals. GPU bindless array sizes do not change.
 - **Found on:** [Trails through Daybreak II](../../games/0100F6701FED4000/README.md).
 
+### Depth of field blurs the whole scene
+
+- **Symptom:** the farm and characters stay blurry even at higher resolution. The dialogue and HUD stay sharp.
+- **Cause:** the game registers a depth texture at pool slot zero and a separate stencil view of the same image. The replay discarded the first registration and treated a combined handle with texture zero and a live sampler as empty. The focus shader then mixed in the blurred image everywhere.
+- **Fix:** keep an explicit registration at host ID zero and give it a distinct CPU-only lookup ID. For a directly bound combined handle with a nonzero sampler, look up slot zero in the executing texture pool. Empty handles, missing registrations and reserved slots of small pools still resolve to no texture.
+- **Found on:** [Story of Seasons: Friends of Mineral Town](../../games/0100ED400EEC2000/README.md) 1.0.5 on AYN Thor with Turnip 27.0.0-R2 and Qualcomm system Vulkan 1.3.128 ([#2611](https://github.com/igawa6/peanuts-native/issues/2611)). On the first visit to the farm, the player and Thomas are in focus with shadows and the background softens with distance.
+
 ### Many small descriptor pools read another pool's textures
 
 - **Symptom:** the title screen draws button icons over its logo, a dialogue box is filled with scene art, and the HUD is drawn from the font page; the log repeats `[RED] texture pools exceed 16` / `sampler pools exceed 16` (about 290,000 lines in 90 s).

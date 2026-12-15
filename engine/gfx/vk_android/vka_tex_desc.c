@@ -28,7 +28,7 @@ unsigned redirty_ids(vka_img *im) {   // the texture IDs registered with im's te
     unsigned nid = 0;
     for (int i = 0; i < g_ntreg; i++) {
         const treg_ent *t = treg_at(i); int id = treg_id(i);
-        if (!t->t.serial || id >= TREG_GPU) continue;
+        if (!t->t.serial || !id || id >= TREG_GPU) continue;
         smap_ent *e = map_get(t->t.serial);
         if (e && e->im == im) { dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, TREG_GPU, id); nid++; }
     }
@@ -266,7 +266,7 @@ static void dirty(int **list, int *n, int *cap, uint8_t **flag, int nslots, int 
     (*list)[(*n)++] = id;
 }
 static void treg(int id, const tex_t *t, const view_t *v, int img) {
-    if (id <= 0) return;
+    if ((unsigned)id >= NVN_DPOOL_TEX_IDS) return;
     pthread_mutex_lock(&g_tmu);
     treg_ent *e = treg_add(id);
     if (!e) { pthread_mutex_unlock(&g_tmu); VRED_ONCE("cannot allocate texture registration %d", id); return; }
@@ -277,7 +277,7 @@ static void treg(int id, const tex_t *t, const view_t *v, int img) {
         static _Atomic int n; if (!atomic_exchange(&n, 1)) VLOG("texture ID %d registered with no texture (a %s registration of NULL): the ID is cleared, its slot the null view", id, img ? "RegisterImage" : "RegisterTexture");
         memset(e, 0, sizeof *e);
     } else { e->t = *t; e->has_v = v != NULL; if (v) e->v = *v; e->img = (uint8_t)img; e->pgen = nvn_pool_live(t->pool, NULL, NULL); }
-    if (id >= TREG_GPU) { pthread_mutex_unlock(&g_tmu); return; }   // directly bound; not addressable in Vulkan set 1
+    if (!id || id >= TREG_GPU) { pthread_mutex_unlock(&g_tmu); return; }   // directly bound; not addressable in Vulkan set 1
     if (g_gpu_end <= id) g_gpu_end = id + 1;
     dirty(&g_tdirty, &g_ntd, &g_tdcap, &g_tdflag, 1 << 20, id);
     if (!g_tver) g_tver = calloc(1 << 20, sizeof *g_tver);
@@ -285,6 +285,15 @@ static void treg(int id, const tex_t *t, const view_t *v, int img) {
     if (!g_tisbuf) g_tisbuf = calloc(1 << 20, 1);
     if (g_tisbuf) atomic_store_explicit(&g_tisbuf[id], t && (v && v->set_target ? v->target : t->d.target) == NVN_TEXTURE_TARGET_BUFFER, memory_order_release);
     pthread_mutex_unlock(&g_tmu);
+}
+int vka_tex_zero(int base) {
+    if ((unsigned)base >= NVN_DPOOL_TEX_IDS) return 0;
+    int id = base ? base : TREG_ZERO;
+    pthread_mutex_lock(&g_tmu);
+    const treg_ent *e = treg_lookup(id);
+    int registered = e->t.serial && !e->img;
+    pthread_mutex_unlock(&g_tmu);
+    return registered ? id : 0;
 }
 int vka_tex_id_is_buffer(int id) {   // The lock-free flag table covers the GPU-addressable range.
     if (id >= TREG_GPU) {

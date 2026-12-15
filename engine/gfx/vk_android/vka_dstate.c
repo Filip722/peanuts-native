@@ -42,7 +42,11 @@ int vka_state_op(vka_dstate *d, uint32_t op, const void *a) {
     switch (op) {
     case OP_SET_TEX_POOL: case OP_SET_SAMP_POOL: { int tex = op == OP_SET_TEX_POOL, lo = 0, b = nvn_dpool_base_first(((const p_set_pool *)a)->pool, tex, &lo);   // with its first ID
         if (b != (tex ? d->b.tex_base : d->b.samp_base) && VKA_ENV("DM_VK_SAMP_LOG", 0)) { static _Atomic int n_; if (atomic_fetch_add(&n_, 1) < 40) VLOG("%s pool bound at replay: base %d (was %d)", tex ? "texture" : "sampler", b, tex ? d->b.tex_base : d->b.samp_base); }   // DM_VK_SAMP_LOG: the first 40 changes of the bound pools
-        if (tex) d->b.tex_base = b, d->b.tex_first = lo; else d->b.samp_base = b, d->b.samp_first = lo; break; }
+        if (tex) {
+            d->b.tex_base = b; d->b.tex_first = lo;
+            d->b.tex_zero = lo ? NULL : vka_tex_zero;   // small pools have no host entries below their first ID
+        } else { d->b.samp_base = b; d->b.samp_first = lo; }
+        break; }
     case OP_BIND_PROGRAM: { const p_bind_program *b = a;
         const prog_t *bp = own_prog(d, b->prog);   // the queue's own copy: the record's is in the game's command memory, the binding lasts into later submissions
         if (b->stages & 0x20) d->cprog = bp;

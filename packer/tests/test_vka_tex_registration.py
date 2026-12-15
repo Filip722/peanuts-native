@@ -14,6 +14,7 @@ PRELUDE = r'''
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "vka_bind.h"
 #define NVN_TEXTURE_TARGET_BUFFER 11
 #define VLOG(...) ((void)0)
 #define VRED_ONCE(...) ((void)0)   /* PEANUTS(upstream-candidate): treg_add can fail */
@@ -67,6 +68,34 @@ int main(void) {
     assert(g_ntd == 2 && g_gpu_end == id + 2);
     treg(TREG_PAGES * TREG_PAGE, &texture, NULL, 0);
     assert(!treg_lookup(TREG_PAGES * TREG_PAGE)->t.serial);
+    // Friends of Mineral Town: a combined handle with texture 0 and a nonzero sampler.
+    vka_bstate state = {.tex_zero = vka_tex_zero};
+    dmsh_vk_entry entry = {.bind_count = 1};
+    dmsh_vk_bind binding = {.kind = DMSH_VK_KIND_TEX, .reg = 3, .skind = DMSH_VK_KIND_SAMP_TEX, .sreg = 3, .desc = 1};
+    vka_res res;
+    state.tex[1][3] = 881u << 20;
+    assert(vka_walk(&state, 1, &entry, &binding, 0, 64, NULL, NULL, &res, 1, NULL, NULL, 0) == 1 && res.what == VKA_R_NULL);
+    texture.d.target = 1;
+    int ordinal = g_ntreg;
+    treg(0, &texture, NULL, 0);
+    assert(vka_walk(&state, 1, &entry, &binding, 0, 64, NULL, NULL, &res, 1, NULL, NULL, 0) == 1);
+    assert(res.what == VKA_R_TEX && res.sid == 881 && res.tid == TREG_ZERO && treg_lookup(res.tid)->t.serial == 43);
+    assert(treg_at(ordinal) == treg_lookup(TREG_ZERO) && treg_id(ordinal) == 0);
+    assert(!treg_lookup(0)->t.serial && g_ntd == 2 && g_gpu_end == id + 2);
+    assert(!treg_lookup(NVN_DPOOL_TEX_IDS)->t.serial && !vka_tex_zero(NVN_DPOOL_TEX_IDS));
+    state.tex[1][3] = 0;
+    assert(vka_walk(&state, 1, &entry, &binding, 0, 64, NULL, NULL, &res, 1, NULL, NULL, 0) == 1 && res.what == VKA_R_NULL);
+    binding.sreg = 4;
+    state.tex[1][4] = 881u << 20;
+    assert(vka_walk(&state, 1, &entry, &binding, 0, 64, NULL, NULL, &res, 1, NULL, NULL, 0) == 1 && res.what == VKA_R_NULL);
+    assert(vka_tex_zero(1 << 20) == 0);
+    treg(1 << 20, &texture, NULL, 0);
+    assert(vka_tex_zero(1 << 20) == 1 << 20);
+    treg(0, &texture, NULL, 1);
+    assert(!vka_tex_zero(0));   // image registration, not a sampled texture
+    treg(0, &texture, NULL, 0);
+    treg(0, NULL, NULL, 0);
+    assert(!vka_tex_zero(0));
     for (int i = 0; i < TREG_PAGES; i++) free(g_tpage[i]);
     free(g_tdirty); free(g_tdflag); free(g_tver); free(g_tisbuf);
     return 0;
@@ -87,7 +116,7 @@ class TextureRegistration(unittest.TestCase):
             (path / 'registration.c').write_text(PRELUDE + functions + MAIN)
             build = subprocess.run([cc, '-std=c11', '-O1', '-fsanitize=undefined', '-fno-sanitize-recover=all',
                                     '-pthread', '-I', str(SOURCE.parent),  # vka_treg.h
-                                    str(path / 'registration.c'), '-o', str(path / 'registration')],
+                                    str(path / 'registration.c'), str(SOURCE.parent / 'vka_bind.c'), '-o', str(path / 'registration')],
                                    capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             run = subprocess.run([str(path / 'registration')], capture_output=True, text=True)
