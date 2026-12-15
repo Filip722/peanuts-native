@@ -262,6 +262,32 @@ int a32_guest_params(const char *name, char *out, int max) {
 uint64_t a32_proxy_host(uint32_t w) { return to_host(w); }
 int a32_proxy_guest(uint64_t h, uint32_t *w) { return to_guest(h, w); }
 
+int a32_narrow_positions(const char *n64, int *pos, int max) {
+    size_t len = strlen(n64); int np = 0;
+    if (strncmp(n64, "_Z", 2)) return 0;
+    for (size_t i = 2; i < len;) {
+        char ch = n64[i];
+        if (ch >= '0' && ch <= '9') { size_t k = 0; while (i < len && n64[i] >= '0' && n64[i] <= '9') k = 10 * k + (size_t)(n64[i++] - '0'); i += k; continue; }   /* an identifier */
+        if ((ch == 'S' || ch == 'T') && i + 1 < len && (n64[i + 1] == '_' || (n64[i + 1] >= '0' && n64[i + 1] <= '9') || (n64[i + 1] >= 'A' && n64[i + 1] <= 'Z'))) {
+            i++; while (i < len && n64[i] != '_') i++;   /* S<id>_ / T<id>_: a reference, its digits no length */
+            i++; continue;
+        }
+        if ((ch == 'm' || ch == 'l') && np < max) pos[np++] = (int)i;
+        i++;
+    }
+    return np;
+}
+
+const char *a32_thunk_args(const char *name, const uint64_t *x, uint32_t a[8]) {
+    char g[A32_BRIDGE_MAX + 2];
+    int gn = a32_guest_params(name, g, (int)sizeof g);
+    for (int k = 0; k < 8; k++) {
+        a[k] = (uint32_t)x[k];
+        if (k < gn && strchr("pnoH", g[k]) && (x[k] >> 32) && !to_guest(x[k], &a[k])) return "a pointer above 4 GB, with no stand-in left for it";
+    }
+    return NULL;
+}
+
 static void *(*g_fn_hook)(uint32_t);
 void a32_bridge_set_fn_hook(void *(*hook)(uint32_t guest_fn)) { g_fn_hook = hook; }
 

@@ -8,6 +8,7 @@
 #include <assert.h>
 #include <sys/wait.h>
 #include "../hle_audren.c"
+int dm_guest_ptr4; void *(*dm_guest_low_alloc)(size_t); void *(*dm_guest_code)(const char *);   // a 64-bit game
 int dm_audren_served(void) { return 0; }   // the host's audio renderer service (hle_audren_svc.c), not served here
 
 // The SDK, as far as an open, an update and a catch-up render reach it. The renderers' objects and systems are slots of these arrays

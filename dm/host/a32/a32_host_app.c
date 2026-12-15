@@ -158,12 +158,8 @@ static uint32_t sym_narrowed(const char *n64) {
     uint32_t a = a32_sym(&g_rt, n64);
     if (a || strncmp(n64, "_Z", 2)) return a;
     size_t len = strlen(n64);
-    int pos[8], np = 0;
-    for (size_t i = 2; i < len;) {
-        if (n64[i] >= '0' && n64[i] <= '9') { size_t k = 0; while (i < len && n64[i] >= '0' && n64[i] <= '9') k = 10 * k + (size_t)(n64[i++] - '0'); i += k; continue; }
-        if (n64[i] == 'm' || n64[i] == 'l') { if (np == 8) return 0; pos[np++] = (int)i; }
-        i++;
-    }
+    int pos[9], np = a32_narrow_positions(n64, pos, 9);
+    if (np > 8) return 0;
     char buf[1024];
     if (!np || len >= sizeof buf) return 0;
     uint32_t found = 0; int n = 1;
@@ -191,6 +187,8 @@ static void *thunk_for(uint32_t fn, const char *name) {
     pthread_mutex_unlock(&g_thunk_mu);
     return a32_thunk(i);
 }
+
+static void *guest_code(const char *name) { uint32_t a = sym_narrowed(name); return a ? (void *)(uintptr_t)a : NULL; }   /* dm_guest_code */
 
 static void *sym_fallback(const char *name) {
     if (!strncmp(name, "_ZTV", 4) || !strncmp(name, "_ZTI", 4) || !strncmp(name, "_ZTS", 4)) return NULL;   /* data, not a function */
@@ -292,7 +290,8 @@ uint64_t a32_thunk_call(uint64_t i, const uint64_t *x) {
     *c = *cur;
     c->r[13] = (cur->r[13] - 0x100) & ~7u;
     uint32_t a[8];
-    for (int k = 0; k < 8; k++) a[k] = (uint32_t)x[k];
+    const char *why = a32_thunk_args(g_thunk_name[i], x, a);   /* a host pointer above 4 GB: its stand-in, never its low half */
+    if (why) die("a32: the host called the game's %s with %s", g_thunk_name[i], why);
     a32_ctx *prev = t_cur; t_cur = c;
     int stop;
     uint32_t r = a32_call(&g_rt, c, g_thunk_fn[i], 8, a, &stop);
@@ -365,7 +364,7 @@ void a32_app_preload(const char *dir, const char **names, int n) {
     a32_bridge_set_fn_hook(callback_thunk);
     guest_thread_enter_hook = thread_enter;
     guest_thread_stack_hook = low_stack;
-    dm_guest_ptr4 = 1;
+    dm_guest_ptr4 = 1; dm_guest_code = guest_code;
     extern void *(*dm_guest_low_alloc)(size_t); extern void (*dm_guest_low_free)(void *); extern void *(*dm_guest_entry_hook)(void (*)(void *));
     dm_guest_low_alloc = guest_malloc; dm_guest_low_free = guest_free; dm_guest_entry_hook = guest_entry;
     /* the largest that fits first: a game sizes its heaps by what GetInfo says it has (Pikmin 3 Deluxe asks 0x60900000 + 0x3400000) */

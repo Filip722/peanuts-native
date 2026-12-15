@@ -6,6 +6,7 @@
 #include <assert.h>
 #include <sys/wait.h>
 #include "../hle_audren.c"
+int dm_guest_ptr4; void *(*dm_guest_low_alloc)(size_t); void *(*dm_guest_code)(const char *);   // a 64-bit game
 int dm_audren_served(void) { return 0; }   // PEANUTS: the host's audio renderer service (hle_audren_svc.c), not served here
 
 // PEANUTS(upstream-candidate): nxnative 18b435ac38 / a334797d12, more than one audio renderer (the stubs and tests of the two commits; capture and up_3_2 take the renderer)
@@ -223,7 +224,27 @@ static void test_renderer_blocks(void) {
     memset(g_ar, 0, sizeof g_ar);
 }
 
+// A 32-bit SDK (Pikmin 3 Deluxe, dm/host/a32): the AudioRenderSystem's offset in AudioRendererImpl and Update's lock are read off ARM32 code, as the AArch64 forms are read off
+// AArch64 code. The instructions here are written by hand in the shape the decoders look for (an add of r0 and the offset, then a bl; for Update, a bl to a PLT stub); the SDK 16 offsets (+0x60, an SdkMutexType at +0x1f0) taken for it made every render fail with 0x40299, nothing signaled the renderer
+// event, and the game's sound thread waited for it while the boot loading screen stayed up
+static void test_a32_decoders(void) {
+    static const uint32_t impl[] = {0xE92D4070, 0xE24DD010, 0xE1A06001, 0xE2804030, 0xE1A00004, 0xE3A01000, 0xEB000000};
+    size_t off = 0; int os = -1;
+    assert(impl_off_a32(impl, 7, &off) && off == 0x30);
+    static const uint32_t nothing[] = {0xE92D4070, 0xEB000000, 0xE2804030};   // a branch first: no offset
+    assert(!impl_off_a32(nothing, 3, &off));
+    // Update: push, sub sp, four moves, add r8, r0, #0x124 (a rotated immediate), mov r9, r0, mov r0, r8, two nops, bl the stub (word 12).
+    // The stub: add ip, pc, #0; add ip, ip, #0; ldr pc, [ip, #8]! → the GOT word 4 words after it, LockMutex's guest address
+    uint32_t upd[24] = {0xE92D47F0, 0xE24DD008, 0xE1A04001, 0xE1A05002, 0xE1A06003, 0xE1A07001, 0xE2808F49, 0xE1A09000, 0xE1A00008, 0xE320F000, 0xE320F000,
+                        0xEB000000 | ((16 - 11 - 2) & 0xffffff), 0, 0, 0, 0, 0xE28FC000, 0xE28CC000, 0xE5BCF008, 0, 0x1234};
+    assert(update_lock_a32(upd, 0x1234, 0x5678, &off, &os) && off == 0x124 && os == 1);
+    upd[20] = 0x5678; assert(update_lock_a32(upd, 0x1234, 0x5678, &off, &os) && off == 0x124 && os == 0);   // SdkMutexType::Lock
+    upd[20] = 0x9abc; assert(!update_lock_a32(upd, 0x1234, 0x5678, &off, &os));   // another function: no lock found
+    printf("a32 decoders: ok\n");
+}
+
 int main(int argc, char **argv) {
+    test_a32_decoders();
     test_two_renderers();   // PEANUTS
     test_renderer_blocks();
     if (argc == 2 && !strcmp(argv[1], "--histogram")) { test_histogram(); return 0; }

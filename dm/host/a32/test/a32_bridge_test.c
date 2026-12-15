@@ -147,6 +147,22 @@ int main(void) {
     uint32_t pw = 0;
     CHECK(a32_proxy_guest(0x712345678ull, &pw) && pw == tok, "a32_proxy_guest %#x, want %#x", pw, tok);
     CHECK(a32_proxy_guest(g + 0x10, &pw) && pw == g + 0x10, "a32_proxy_guest of a low address %#x", pw);
+    {   /* the longs of a 64-bit name that a 32-bit one may spell as int: never inside an identifier, a substitution S<id>_ or a template parameter T<id>_ */
+        int pos[8];
+        const char *upd = "_ZN2nn5audio6server17AudioRenderSystem6UpdateEPvmS3_mPKvm";
+        int np = a32_narrow_positions(upd, pos, 8);
+        CHECK(np == 3 && upd[pos[0]] == 'm' && upd[pos[1]] == 'm' && upd[pos[2]] == 'm' && pos[1] == 52, "Update's longs: %d at %d %d %d", np, pos[0], pos[1], np > 2 ? pos[2] : -1);
+        CHECK(a32_narrow_positions("_ZN2nn2os9LockMutexEPNS0_9MutexTypeE", pos, 8) == 0, "no long in LockMutex");
+        CHECK(a32_narrow_positions("_Z1fT_m", pos, 8) == 1, "a long after a template parameter");
+        CHECK(a32_narrow_positions("_Z1fSt3maxml", pos, 8) == 2, "St is no substitution: the identifier max, then two longs");
+    }
+    {   /* the host calling a game's function (a32_thunk_call): a pointer parameter above 4 GB becomes its stand-in, not its low half (hle_audren's renderer event) */
+        const uint64_t x[8] = {0x712345678ull, 0x5ull | 0x900000000ull, g + 0x20, 0, 0, 0, 0, 0};
+        uint32_t a[8];
+        CHECK(!a32_thunk_args("_Z2t1PvjS_", x, a), "thunk args of t1");
+        CHECK(a[0] == tok && a[1] == 5 && a[2] == g + 0x20, "thunk args %#x %#x %#x, want %#x 5 %#x", a[0], a[1], a[2], tok, g + 0x20);
+        CHECK(!a32_thunk_args("unmangled", x, a) && a[0] == 0x12345678u, "an unmangled name's words as they are");
+    }
     CHECK(!a32_bridge_plan(&b, "_Z2h9Pv", "v", "p", (void *)h9), "plan h9");
     memset(&c, 0, sizeof c); c.r[0] = tok; c.r[13] = g + 0x1000;
     CHECK(!a32_bridge_call(&b, &c) && got[0] == 0x712345678ull, "h9 got %#llx", (unsigned long long)got[0]);

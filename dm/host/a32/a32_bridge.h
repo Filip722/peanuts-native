@@ -36,6 +36,11 @@ int a32_proxy_init(uint32_t lo, uint32_t size);
 uint64_t a32_proxy_host(uint32_t w);
 /* a host pointer as the guest holds it: itself below 4 GB, else its stand-in (made the first time); 0 when there is no room for one */
 int a32_proxy_guest(uint64_t h, uint32_t *w);
+/* The host calling a game's function (name: its mangled name): the host's argument registers x as the game's words a. A pointer parameter above 4 GB becomes its
+   stand-in (a32_proxy_guest); any other value, and every one of a name the bridge does not read, keeps its low word. 0, or why it cannot be passed */
+/* where a 64-bit mangled name has a long (m, l) that a 32-bit spelling may narrow: never inside an identifier, a substitution S<id>_ or a template parameter T<id>_; the count (at most max) */
+int a32_narrow_positions(const char *n64, int *pos, int max);
+const char *a32_thunk_args(const char *name, const uint64_t *x, uint32_t a[8]);
 /* a guest function the host will call (a parameter of kind F) → a host-callable function (the app's thunk), NULL if none can be made */
 void a32_bridge_set_fn_hook(void *(*hook)(uint32_t guest_fn));
 

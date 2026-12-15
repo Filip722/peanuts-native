@@ -20,6 +20,7 @@ static void work_free(void *p) {
 #define posix_memalign work_alloc
 #define free work_free
 #include "../hle_audren.c"
+int dm_guest_ptr4; void *(*dm_guest_low_alloc)(size_t); void *(*dm_guest_code)(const char *);   // a 64-bit game
 int dm_audren_served(void) { return 0; }   // PEANUTS: the host's audio renderer service (hle_audren_svc.c), not served here
 #undef posix_memalign
 #undef free

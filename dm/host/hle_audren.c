@@ -257,16 +257,24 @@ static __thread int t_in_open;
 // substitutes stores the object in that slot instead (SDK 3 sdk+0x17dffc, SDK 12 sdk+0x4d274), and ExecuteAudioRendererRendering signals it after every render, so the game's
 // object had to outlive the renderer, which Horizon never asks of it. LEGO Star Wars: The Skywalker Saga (SDK 12) passes one on its stack, Little Nightmares (SDK 3) reuses its
 // memory, and the render thread's first SignalSystemEvent aborted on a state byte (+0x28) that was no longer the event's. The SDK now gets one of these, alive until Close
-static struct { void *obj; uint8_t ev[0x80] __attribute__((aligned(16))); } g_rev[4];   // obj: the renderer (handle[0]) it belongs to, NULL when free
+// ev: the SystemEventType's bytes, the slot's own (buf), or for a 32-bit game one the game can address (dm_guest_low_alloc: buf is above 4 GB), made once and kept
+static struct { void *obj; uint8_t *ev; uint8_t buf[0x80] __attribute__((aligned(16))); } g_rev[4];   // obj: the renderer (handle[0]) it belongs to, NULL when free
 static pthread_mutex_t g_rev_mu = PTHREAD_MUTEX_INITIALIZER;
+extern void *(*dm_guest_low_alloc)(size_t);
 static void *rev_take(void) {
     pthread_mutex_lock(&g_rev_mu); void *ev = NULL;
-    for (int i = 0; i < 4 && !ev; i++) if (!g_rev[i].obj) { g_rev[i].obj = (void *)1; memset(g_rev[i].ev, 0, sizeof g_rev[i].ev); ev = g_rev[i].ev; }
+    for (int i = 0; i < 4 && !ev; i++) if (!g_rev[i].obj) {
+        if (!g_rev[i].ev) {
+            uint8_t *low = dm_guest_low_alloc ? dm_guest_low_alloc(0x80 + 16) : NULL;
+            g_rev[i].ev = low ? (uint8_t *)(((uintptr_t)low + 15) & ~(uintptr_t)15) : g_rev[i].buf;
+        }
+        g_rev[i].obj = (void *)1; memset(g_rev[i].ev, 0, 0x80); ev = g_rev[i].ev;
+    }
     pthread_mutex_unlock(&g_rev_mu); return ev;
 }
 static void rev_set(void *ev, void *obj) {   // obj NULL frees the slot
     pthread_mutex_lock(&g_rev_mu);
-    for (int i = 0; i < 4; i++) if (g_rev[i].ev == ev) g_rev[i].obj = obj;
+    for (int i = 0; i < 4; i++) if (ev && g_rev[i].ev == ev) g_rev[i].obj = obj;
     pthread_mutex_unlock(&g_rev_mu);
 }
 static void *rev_find(void *obj) {
@@ -537,7 +545,46 @@ static void *plt_target(const uint32_t *pc) {   // adrp x16, page; ldr x17, [x16
     uint64_t page = ((uint64_t)pc & ~0xfffull) + (uint64_t)imm;
     return *(void **)(page + ((l >> 10) & 0xfff) * 8);
 }
+// A 32-bit SDK's (dm/host/a32, dm_guest_ptr4), read off its ARM32 code the same way. An ARM immediate: 8 bits rotated right by twice the 4 above them
+static uint32_t arm_imm(uint32_t w) { uint32_t v = w & 0xff, r = (w >> 8 & 15) * 2; return r ? v >> r | v << (32 - r) : v; }
+static int impl_off_a32(const uint32_t *f, int n, size_t *off) {   // add rd, r0, #imm before the first branch
+    for (int i = 0; i < n; i++) {
+        uint32_t w = f[i];
+        if ((w & 0x0fef0000u) == 0x02800000u) { *off = arm_imm(w); return 1; }   // add rd, r0, #imm (S clear or set)
+        if ((w & 0x0e000000u) == 0x0a000000u) return 0;   // b / bl
+    }
+    return 0;
+}
+static uint32_t plt32_target(const uint32_t *pc) {   // add ip, pc, #a; add ip, ip, #b; ldr pc, [ip, #c]! → the GOT word; else the address itself
+    if ((pc[0] & 0x0ffff000u) != 0x028fc000u || (pc[1] & 0x0ffff000u) != 0x028cc000u || (pc[2] & 0x0ffff000u) != 0x05bcf000u) return (uint32_t)(uintptr_t)pc;
+    uintptr_t slot = (uintptr_t)pc + 8 + arm_imm(pc[0]) + arm_imm(pc[1]) + (pc[2] & 0xfff);
+    return *(const uint32_t *)slot;
+}
+static int update_lock_a32(const uint32_t *f, uint32_t lock_mutex, uint32_t sdk_lock, size_t *off, int *os_mutex) {
+    int64_t add[16]; for (int r = 0; r < 16; r++) add[r] = -1;
+    uint32_t self = 1u << 0; int64_t r0 = -1;
+    for (int i = 0; i < 24; i++) {
+        uint32_t w = f[i]; int rd = w >> 12 & 15, rn = w >> 16 & 15, rm = w & 15;
+        if ((w & 0x0fef0ff0u) == 0x01a00000u) {   // mov rd, rm
+            if (self >> rm & 1) self |= 1u << rd;
+            if (rd == 0) r0 = add[rm]; else add[rd] = add[rm];
+        } else if ((w & 0x0fe00000u) == 0x02800000u && (self >> rn & 1)) {   // add rd, r<this>, #imm
+            add[rd] = arm_imm(w); if (rd == 0) r0 = add[rd];
+        } else if ((w & 0x0f000000u) == 0x0b000000u) {   // the first bl
+            uint32_t t = plt32_target(f + i + 2 + ((int32_t)(w << 8) >> 8));
+            if (r0 < 0 || (t != lock_mutex && t != sdk_lock)) return 0;
+            *off = (size_t)r0; *os_mutex = t == lock_mutex; return 1;
+        }
+    }
+    return 0;
+}
 static int update_lock(const char *fn, size_t *off, int *os_mutex) {   // fn: the function that takes the lock (Update before SDK 20; UpdateImpl from SDK 20, whose Update reads the tick and calls it)
+    if (dm_guest_ptr4) {   // the game's code and the functions its GOT holds, not thunks to call them
+        const uint32_t *f32 = dm_guest_code ? dm_guest_code(fn) : NULL;
+        if (!f32) return 0;
+        return update_lock_a32(f32, (uint32_t)(uintptr_t)dm_guest_code("_ZN2nn2os9LockMutexEPNS0_9MutexTypeE"),
+                               (uint32_t)(uintptr_t)dm_guest_code("_ZN2nn2os12SdkMutexType4LockEv"), off, os_mutex);
+    }
     const uint32_t *f = guest_sym(fn);
     void *lock_mutex = guest_sym("_ZN2nn2os9LockMutexEPNS0_9MutexTypeE"), *sdk_lock = guest_sym("_ZN2nn2os12SdkMutexType4LockEv");
     if (!f) return 0;
@@ -611,8 +658,10 @@ static size_t impl_sys_off(void) {
     size_t k = atomic_load(&found);
     if (k) return k - 1;
     size_t off = 0x60;
-    const uint32_t *f = guest_sym("_ZN2nn5audio6server24AudioRendererManagerImpl17AudioRendererImpl29ExecuteAudioRendererRenderingEv");
-    for (int i = 0; f && i < 16; i++) {
+    static const char exec[] = "_ZN2nn5audio6server24AudioRendererManagerImpl17AudioRendererImpl29ExecuteAudioRendererRenderingEv";
+    const uint32_t *f = dm_guest_ptr4 ? (dm_guest_code ? dm_guest_code(exec) : NULL) : guest_sym(exec);
+    if (f && dm_guest_ptr4) impl_off_a32(f, 16, &off);   // a 32-bit SDK: add rd, r0, #imm (+0x30 in Pikmin 3 Deluxe's)
+    for (int i = 0; f && !dm_guest_ptr4 && i < 16; i++) {
         uint32_t w = f[i];
         if ((w & 0xffc003e0u) == 0x91000000u) { off = (w >> 10) & 0xfff; break; }   // add xd, x0, #imm12
         if ((w & 0x7c000000u) == 0x14000000u) break;   // b / bl: no offset before the first branch
