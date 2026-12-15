@@ -386,7 +386,11 @@ HLE_FORCE("_ZN2nn5audio18CloseAudioRendererENS0_19AudioRendererHandleE", "close 
 // SDK 5.4.0 (Bastion, GenerateDeviceSinkCommand at sdk+0x233890) has the SDK 6 header and SDK 4's DeviceSink (ID 0xf, the same offsets), but 0x138 bytes with the input indices as s16
 //   (g_sink5). Its first list holds two commands, the first of ID 0x14 and 0x14 bytes, so it walks in the SDK 8–20 layout too (ID read as size): a list that walks in more than one
 //   layout decides nothing either
+// A 32-bit SDK (Pikmin 3 Deluxe, dm_guest_ptr4) has the SDK 8-20 command header, and pointers of 4 bytes: the list's header is 0x18 bytes (+0x08 mix buffers, +0x10 samples, +0x14 rate,
+//   CommandListProcessor::Setup at sdk+0x1a1c6c), DeviceSink is ID 0x10 and 0x130 bytes with +0x118 upsample buffer, +0x11c input count, +0x120 input indices as s16 (sdk+0x1924ac)
 static int g_sink_id = 0x13, g_hdr6, g_hdr21, g_sink4, g_sink5;
+extern int dm_guest_ptr4;
+static size_t list_hdr(void) { return dm_guest_ptr4 ? 0x18 : 0x20; }
 // Probing the wrong layout can advance by an unaligned size: decode wire fields without typed loads.
 static int cmd_size(const uint8_t *q) { int16_t n; memcpy(&n, q + (g_hdr21 ? 2 : g_hdr6 ? 4 : 6), sizeof n); return n; }
 static int cmd_id(const uint8_t *q) { int16_t id; if (g_hdr21) return q[1]; if (g_hdr6) { memcpy(&id, q + 6, sizeof id); return id; } return q[5]; }
@@ -400,7 +404,7 @@ static int cmd_ok(const uint8_t *q, const uint8_t *end) {
 }
 static int sink_body(void) { return g_hdr21 ? -8 : 0; }   // where DeviceSink's fields sit relative to SDK 8–20
 static int cmd_walks(const uint8_t *cl, uint32_t ncmd, const uint8_t *end) {
-    const uint8_t *q = cl + 0x20;
+    const uint8_t *q = cl + list_hdr();
     for (uint32_t i = 0; i < ncmd; i++) { if (!cmd_ok(q, end)) return 0; q += cmd_size(q); }
     return 1;
 }
@@ -441,8 +445,10 @@ static uint32_t up_3_2(ar_t *a, const int32_t *in, uint32_t n, int32_t *out) {  
 }
 static int capture(ar_t *a, const uint8_t *cl, size_t len, int16_t *dst) {   // PEANUTS: a
     if (len < 0x20) return 0;
-    uint32_t ncmd = *(const uint32_t *)(cl + 4), samples = *(const uint32_t *)(cl + 0x14), rate = *(const uint32_t *)(cl + 0x18);
-    const int32_t *mix = *(const int32_t *const *)(cl + 8); const uint8_t *cend = cl + len;
+    const int a32 = dm_guest_ptr4; const size_t hdr = list_hdr();
+    uint32_t ncmd = *(const uint32_t *)(cl + 4), samples = *(const uint32_t *)(cl + (a32 ? 0x10 : 0x14)), rate = *(const uint32_t *)(cl + (a32 ? 0x14 : 0x18));
+    const int32_t *mix = a32 ? (const int32_t *)(uintptr_t)*(const uint32_t *)(cl + 8) : *(const int32_t *const *)(cl + 8); const uint8_t *cend = cl + len;
+    if (a32) g_sink_id = 0x10;
     static int logged, hist_logged, layout_done;
     if (!layout_done && ncmd) {   // the header layout, from the first list that walks in exactly one (SDK 21's first lists have 4 commands or fewer, which the old layout would report as malformed)
         // A list generated before the game's first update need not walk in any layout: Mario Kart 8 Deluxe's (SDK 4.4.0) first list, made by the render thread before the first
@@ -462,14 +468,14 @@ static int capture(ar_t *a, const uint8_t *cl, size_t len, int16_t *dst) {   // 
     if (!layout_done) return 0;
     // A later list can be incomplete too. Validate every command before consuming the
     // one-time sink scan or returning PCM from a sink that precedes a malformed tail.
-    const uint8_t *c = cl + 0x20;
+    const uint8_t *c = cl + hdr;
     for (uint32_t i = 0; i < ncmd; i++) {
         if (!cmd_ok(c, cend)) { if (!logged++) LOG("[RED] audren: command %u in the command list is malformed (offset %#zx, list %#zx bytes)", i, (size_t)(c - cl), len); return 0; }
         c += cmd_size(c);
     }
     if (!hist_logged && ncmd > 4) {   // first full command list: command ID histogram and the sink ID check
         hist_logged = 1;
-        int hist[64] = {0}, cand = -1, ncand = 0, cand4 = -1, ncand4 = 0, sink_sz = 0x148 + sink_body(); const uint8_t *q = cl + 0x20; char line[512] = {0}; size_t o = 0;
+        int hist[64] = {0}, cand = -1, ncand = 0, cand4 = -1, ncand4 = 0, sink_sz = 0x148 + sink_body(); const uint8_t *q = cl + hdr; char line[512] = {0}; size_t o = 0;
         for (uint32_t i = 0; i < ncmd; i++) {
             int sz = cmd_size(q); hist[cmd_id(q) & 63]++;
             if (sz == sink_sz && *(const uint32_t *)(q + 0x130 + sink_body()) - 1 < 6) { cand = cmd_id(q); ncand++; }
@@ -488,14 +494,14 @@ static int capture(ar_t *a, const uint8_t *cl, size_t len, int16_t *dst) {   // 
         else if (!hist[g_sink_id & 63] && !ncand && ncand4 == 1) { LOG("audren: no command with ID %#x in the command list; the only %#x-byte command is ID %#x, taking it as the SDK %d DeviceSink", g_sink_id, g_sink5 ? 0x138 : 0x130, cand4, g_sink5 ? 5 : 4); g_sink_id = cand4; g_sink4 = 1; }
         else if (!hist[g_sink_id & 63]) LOG("[RED] audren: no DeviceSink (ID %#x) in the command list, %d commands of %#x bytes: the game will have no sound", g_sink_id, ncand, sink_sz);
     }
-    c = cl + 0x20;
+    c = cl + hdr;
     for (uint32_t i = 0; i < ncmd; i++) {
         int size = cmd_size(c);
         if (cmd_id(c) == g_sink_id && cmd_on(c)) {
             const uint8_t *b = c + sink_body();
-            uint32_t nin = *(const uint32_t *)(b + (g_sink4 ? 0x120 : 0x130)); int16_t in[6];
-            for (uint32_t j = 0; j < 6; j++) in[j] = g_sink4 && !g_sink5 ? ((const int8_t *)(b + 0x124))[j] : ((const int16_t *)(b + (g_sink4 ? 0x124 : 0x134)))[j];
-            const int32_t *up = *(const int32_t *const *)(b + (g_sink4 ? 0x118 : 0x128));
+            uint32_t nin = *(const uint32_t *)(b + (a32 ? 0x11c : g_sink4 ? 0x120 : 0x130)); int16_t in[6];
+            for (uint32_t j = 0; j < 6; j++) in[j] = g_sink4 && !g_sink5 ? ((const int8_t *)(b + 0x124))[j] : ((const int16_t *)(b + (a32 ? 0x120 : g_sink4 ? 0x124 : 0x134)))[j];
+            const int32_t *up = a32 ? (const int32_t *)(uintptr_t)*(const uint32_t *)(b + 0x118) : *(const int32_t *const *)(b + (g_sink4 ? 0x118 : 0x128));
             if (!a->sink_logged++) LOG("audren: DeviceSink inputs %u (%d %d …) rate %u samples per frame %u mix buffer %p upsample buffer %p%s", nin, nin ? in[0] : -1, nin > 1 ? in[1] : -1, rate, samples, (void *)mix, (void *)up,
                                rate == 32000 ? " (32 kHz: resampled to 48 kHz on the host)" : "");   // PEANUTS: logged once per renderer (a->sink_logged)
             if (!nin || samples > (rate == 48000 ? FRAME_MAX : FRAME_MAX * 2 / 3 - 1)) return 0;

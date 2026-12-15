@@ -4,6 +4,7 @@
 // Bastion (SDK 5.4.0): its first list, two commands with the SDK 6 header whose first has ID 0x14 and 0x14 bytes, walks in the SDK 8–20 layout too and must decide nothing.
 #include "../hle.h"
 #include <assert.h>
+#include <sys/mman.h>
 #include <sys/wait.h>
 #include "../hle_audren.c"
 int dm_guest_ptr4; void *(*dm_guest_low_alloc)(size_t); void *(*dm_guest_code)(const char *);   // a 64-bit game
@@ -243,7 +244,27 @@ static void test_a32_decoders(void) {
     printf("a32 decoders: ok\n");
 }
 
+// A 32-bit SDK's command list (Pikmin 3 Deluxe): pointers of 4 bytes in the list's header (0x18 bytes, sdk+0x1a1c6c CommandListProcessor::Setup) and in DeviceSink (ID 0x10,
+// 0x130 bytes: input count +0x11c, input indices +0x120 as s16, sdk+0x1924ac GenerateDeviceSinkCommand). Read at the 64-bit offsets, no list walked and the game was silent
+static void test_a32_list(void) {
+    dm_guest_ptr4 = 1;
+    int32_t *m = mmap((void *)0x20000000, sizeof mix, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0); assert(m != MAP_FAILED && (uintptr_t)m < 0x100000000ull);
+    for (int s = 0; s < SAMPLES; s++) { m[2 * SAMPLES + s] = 100 + s; m[5 * SAMPLES + s] = -100 - s; }
+    memset(list, 0, sizeof list);
+    *(uint32_t *)(list + 4) = NCMD; *(uint32_t *)(list + 8) = (uint32_t)(uintptr_t)m; *(uint32_t *)(list + 0xc) = NMIX; *(uint32_t *)(list + 0x10) = SAMPLES; *(uint32_t *)(list + 0x14) = 48000;
+    uint8_t *q = list + 0x18;
+    for (int i = 0; i < NCMD - 1; i++) q = put(q, 16, 6, 0x34);
+    uint8_t *sink = q; q = put(q, 16, 0x10, 0x130);
+    *(uint32_t *)(sink + 0x11c) = 2; *(int16_t *)(sink + 0x120) = 2; *(int16_t *)(sink + 0x122) = 5;
+    int16_t out[FRAME_MAX * 2] = {0};
+    assert(capture(&g_ar[0], list, (size_t)(q - list), out) == SAMPLES);
+    for (int s = 0; s < SAMPLES; s++) assert(out[2 * s] == 100 + s && out[2 * s + 1] == -100 - s);
+    printf("a32 command list: ok\n");
+}
+
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--a32")) { test_a32_list(); return 0; }
+    { pid_t pid = fork(); assert(pid >= 0); if (!pid) { test_a32_list(); fflush(stdout); _exit(0); } int st; assert(waitpid(pid, &st, 0) == pid && WIFEXITED(st) && !WEXITSTATUS(st)); }
     test_a32_decoders();
     test_two_renderers();   // PEANUTS
     test_renderer_blocks();
