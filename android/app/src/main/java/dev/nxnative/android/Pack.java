@@ -284,7 +284,6 @@ final class Pack {
 
     /** Why the game (titleId) would draw nothing with this pack folder, in one sentence; null when it has this APK's shader library built from that game's profile */
     static String libraryProblem(File dir, String titleId) {
-        if (a32(dir)) return null;   // a 32-bit game (dm/host/a32): no shader library yet, its graphics come later
         Profile prof = Profile.of(titleId);
         if (guestVulkan(titleId)) return embeddedShaders(dir, prof);  // PEANUTS: do not accept an unrelated shader library.
         String kit = keptInputs(dir), inputs = kit != null ? kit : prof == null ? "unknown" : prof.shaderInputs;   // PEANUTS: those of the build kit the pack was built with

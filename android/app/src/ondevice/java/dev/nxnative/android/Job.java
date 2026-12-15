@@ -535,7 +535,7 @@ final class Job {
         boolean[] done = new boolean[n], present = new boolean[n];
         for (int i = 0; i < n; i++) { done[i] = "done".equals(stepState(STEPS[i])); present[i] = true; }
         present[REWRITE] = Outputs.codeComplete(pack(), codeModules());
-        present[SHADERS] = Pack.guestVulkan(titleId()) || Pack.a32(pack()) || Outputs.libraryComplete(shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN);   // a guest Vulkan game has no library (PackService.step), nor a 32-bit one yet
+        present[SHADERS] = Pack.guestVulkan(titleId()) || Outputs.libraryComplete(shaderCache(), BuildConfig.NX_DMSH_VK_CHAIN);   // a guest Vulkan game has no library (PackService.step)
         boolean[] r = Outputs.redo(done, present, USES);
         java.util.List<String> out = new java.util.ArrayList<>();
         try {

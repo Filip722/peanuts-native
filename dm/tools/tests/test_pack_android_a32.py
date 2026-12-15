@@ -58,9 +58,9 @@ class A32Pack(unittest.TestCase):
             with self.assertRaises(pack_android.Error): pack_android.rewrite_a32({'x.nro': src}, out, in_process=True)
 
 
-    def test_the_pack_step_makes_no_shader_library_for_a_32_bit_game(self):
+    def test_the_pack_step_makes_a_shader_library_for_a_32_bit_game(self):   # its NVN shaders are the same as a 64-bit game's
         src = inspect.getsource(pack_android.main)
-        self.assertIn('if guest_vk or a.no_shaders or a32 else pack_shaders(', src)
+        self.assertIn('shaders = None if guest_vk or a.no_shaders else pack_shaders(', src)
 
     def test_the_phone_packer_has_the_translator(self):
         gradle = (REPO / 'android/app/build.gradle').read_text()

@@ -61,15 +61,16 @@ public final class PackCheckJvmTest {
         System.out.println("ok " + n);
     }
 
-    // ---- A 32-bit game's pack (pack.tsv arch a32): no shader library yet ----
+    // ---- A 32-bit game's pack (pack.tsv arch a32): its shader library is asked for as a 64-bit game's is ----
 
     static void a32(File dir) throws IOException {
         dir.mkdirs();
         String rows = "format\t1\ntitle_id\t0100F4C009322000\ntarget\tandroid\nmodules\tmain\n";
         Files.write(new File(dir, "pack.tsv").toPath(), rows.getBytes(StandardCharsets.UTF_8));
         check(Pack.libraryProblem(dir, "0100F4C009322000") != null, "a 64-bit pack without a shader library is refused");
+        check(!Pack.a32(dir), "no arch row: a 64-bit pack");
         Files.write(new File(dir, "pack.tsv").toPath(), (rows + "arch\ta32\n").getBytes(StandardCharsets.UTF_8));
-        check(Pack.libraryProblem(dir, "0100F4C009322000") == null, "a 32-bit pack needs no shader library");
+        check(Pack.libraryProblem(dir, "0100F4C009322000") != null, "a 32-bit pack without a shader library is refused too");
         check(Pack.a32(dir), "Pack.a32 reads the arch row");
     }
 
