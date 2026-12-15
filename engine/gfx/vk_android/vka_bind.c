@@ -101,6 +101,11 @@ int vka_walk(const vka_bstate *s, int st, const dmsh_vk_entry *e, const dmsh_vk_
                         : b->kind == DMSH_VK_KIND_TEX_C2A ? ubo_tex_id(s, (uint32_t)vka_c2_handle(s, st, b->off + 8u * k))
                         : noslot ? 0 : ubo_tex_id(s, (uint32_t)vka_tex_slot(s, st, (unsigned)reg));
                 int sid = orh ? ubo_samp_id(s, oh) : b->skind ? samp_of(s, st, b, k, rd, ctx) : 0;
+                // Friends of Mineral Town registers depth at slot 0. Only a nonzero combined handle can name it:
+                // an empty slot, a separate sampler or one half of a split handle still binds no texture.
+                if (!tid && sid && !noslot && b->kind == DMSH_VK_KIND_TEX && b->skind == DMSH_VK_KIND_SAMP_TEX &&
+                    reg == b->sreg && reg < DMSH_SEPTEX_SLOT0 && s->tex_zero)
+                    tid = s->tex_zero(s->tex_base);
                 if (tid) { r.what = VKA_R_TEX; r.tid = tid; r.sid = sid; }
                 break; }
             case DMSH_VK_KIND_TBUF: {
