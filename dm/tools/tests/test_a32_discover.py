@@ -81,6 +81,8 @@ class Discover(unittest.TestCase):
                 [0xE3500003, 0xE58D4000, 0xE58D4004, 0xE58D4008, b(8, 4), 0xE28F1004, 0xE7910100, 0xE081F000],
             'the index copied after the bound':                                         # cmp r0; bhi; mov r2, r0; adr r1; ldr r0, [r1, r2, lsl #2]; add pc
                 [0xE3500003, b(8, 1), 0xE1A02000, 0xE28F1004, 0xE7910102, 0xE081F000],
+            'the index stored between the cmp and the table code (main of Pikmin 3 Deluxe)':   # cmp r0; strb r0, [sp, #0x59]; str r1, [r2, #0x200]!; bhi; adr; ldr; add pc
+                [0xE3500003, 0xE5CD0059, 0xE5A21200, b(8, 3), 0xE28F1004, 0xE7910100, 0xE081F000],
             'bxhi lr: a conditional return for the default':                            # cmp; bxhi lr; adr; ldr; add pc
                 [0xE3500003, 0x812FFF1E, 0xE28F1004, 0xE7910100, 0xE081F000],
         }
@@ -97,6 +99,19 @@ class Discover(unittest.TestCase):
         got = discover(read_module32(img), img, m.segments[0])
         for i in (12, 15, 102, 105): self.assertIn(fx.CODE + 4 * i, got, i)
         self.assertNotIn(fx.CODE + 4 * 8, got)
+
+    def test_pc_relative_literal(self):   # ldr r1, [pc, #4]; add r1, pc, r1: a function's address made position-independent (main of Pikmin 3 Deluxe)
+        def found(add, between):
+            w = [0xE59F1004 if not between else 0xE59F1008] + between + [add, BX_LR, 0, BX_LR, BX_LR, BX_LR, BX_LR]
+            lit = 3 + len(between); add_at = 1 + len(between)
+            w[lit] = (4 * 7 + 4 * len(between)) - (4 * add_at + 8)   # the function at word 7 (+ the instructions between)
+            raw, _ = fx.module(w, symbols=[('f', fx.CODE, True)])
+            m = nso.load(raw, 'lit'); img = bytes(m.image)
+            return fx.CODE + 4 * (7 + len(between)) in discover(read_module32(img), img, m.segments[0])
+        self.assertTrue(found(0xE08F1001, []))             # add r1, pc, r1
+        self.assertTrue(found(0xE081100F, []))             # add r1, r1, pc
+        self.assertTrue(found(0xE08F1001, [0xE3A02000]))   # mov r2, #0 between: r1 kept
+        self.assertFalse(found(0xE08F1001, [0xE3A01000]))  # mov r1, #0 between: no longer the literal
 
     def test_entry_word(self):
         img, mod, text, L = build_prog()

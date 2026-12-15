@@ -80,13 +80,15 @@ def _table_count(img, lo, pc, index, cond, lookback=BOUND_LOOKBACK):
         if insn.name == 'arm_MOV_reg' and f['d'] == index and not f['S'] and f['v'] == 0 and f['r'] == 0 and f['m'] != 15 \
                 and (_u32(img, at) >> 28) == COND_AL:
             index = f['m']; continue   # the index copied from the bounded register
-        if f.get('d') == index or f.get('t') == index: return None   # the index register changed after any cmp
+        if _writes(insn, index): return None   # the index register changed after any cmp
     return None
 
 
 def _writes(insn, r):
-    """whether a decoded instruction may write register r (its d or t field; a load or pop with r in its list)"""
+    """whether a decoded instruction may write register r: its d or t field (a store's t is read), its base on writeback, a load or pop with r in its list"""
     f = insn.fields
+    if f.get('n') == r and (f.get('w') or f.get('p') == 0): return True   # writeback: pre-indexed with !, or post-indexed
+    if insn.name.startswith('arm_ST') or insn.name.startswith('arm_PUSH'): return False
     if f.get('d') == r or f.get('t') == r: return True
     if insn.name.startswith('arm_LDM') or insn.name.startswith('arm_POP'): return bool(f.get('x', 0) >> r & 1)
     return False
@@ -117,6 +119,21 @@ def _relative_table(img, lo, pc, t, v):
             count = _table_count(img, lo, ld_at, i, COND_AL, RELATIVE_LOOKBACK)
             return None if count is None else (at + 8 + _rot_imm(h), count)
         if _writes(insn, t) or _writes(insn, i): return None
+    return None
+
+
+def _pc_literal(img, lo, hi, pc, r):
+    """the value of ldr r<r>, [pc, #imm] within 8 instructions before pc, nothing between writing r<r>; else None"""
+    for k in range(1, 9):
+        at = pc - 4 * k
+        if at < lo: return None
+        insn = decode_any(_u32(img, at))
+        if insn is None: return None
+        f = insn.fields
+        if insn.name == 'arm_LDR_lit' and f['t'] == r and (_u32(img, at) >> 28) == COND_AL:
+            lit = at + 8 + (f['v'] if f['u'] else -f['v'])
+            return _u32(img, lit) if lo <= lit and lit + 4 <= hi else None
+        if _writes(insn, r): return None
     return None
 
 
@@ -178,6 +195,9 @@ def discover_report(mod, img, text) -> Report:
             name, f = insn.name, insn.fields
             cond = f.get('c', COND_AL) if word >> 28 != 0xF else COND_AL
             falls = True
+            if name == 'arm_ADD_reg' and f['d'] != 15 and 15 in (f['n'], f['m']) and f['v'] == 0 and f['r'] == 0:   # ldr rX, [pc, #lit]; add rd, pc, rX
+                lit = _pc_literal(img, lo, hi, pc, f['m'] if f['n'] == 15 else f['n'])   # a pc-relative address: code (a function) when it lands in text
+                if lit is not None: target((lit + pc + 8) & 0xFFFFFFFF)
             if name in ('arm_B', 'arm_BL'):
                 target(pc + 8 + _sext(f['v'] << 2, 26))
                 falls = name == 'arm_BL' or cond != COND_AL
