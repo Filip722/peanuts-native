@@ -274,6 +274,13 @@ The game may also write into an NVN object directly, without an NVN call, throug
 - **Fix:** `cmd_t` records the size of the last `AddControlMemory` block and returns it from both `GetControlMemoryFree` and `GetControlMemorySize`; `GetControlMemoryUsed` stays 0. `t_nvn` checks the values before any block, after one, after a recording and after a smaller block replaces it.
 - **Found on:** South Park: The Fractured But Whole 1.05, whose port is [PR #662](https://github.com/seedds/nxnative/pull/662) (not yet in the games table). With the getters implemented it reached the title, menu, a save and character customization on the Mac; with them returning 0 it also progressed, but submitted commands at a different rate.
 
+### A 32-bit game's lists are never submitted
+
+- **Symptom:** the game records a full frame and submits one small command buffer: a black screen with about one draw a frame.
+- **Cause:** the game skips a list whose recording used no control memory, and `GetControlMemoryUsed` was always 0.
+- **Fix:** in a 32-bit game a list with a command in it reports 8 bytes used, and the free bytes are that much fewer (`nvn_ctlmem.h`). 64-bit games still get 0. `t_nvn_ctlmem` checks both.
+- **Found on:** Pikmin 3 Deluxe 1.2.0 (main+0x894a8c).
+
 ### Host-lent command memory segments
 
 - **Symptom:** `FATAL NVN command memory: the game's pool is empty…`.
