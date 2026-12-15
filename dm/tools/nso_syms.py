@@ -17,12 +17,28 @@ def dynsyms(img):
         t, v = struct.unpack_from('<qQ', img, dyn + i * 16)
         if t == 0: break
         tags.setdefault(t, v)
+    if 6 not in tags: return dynsyms32(img, dyn)
     symtab, strtab = tags[6], tags[5]
     n = struct.unpack_from('<I', img, tags[4] + 4)[0] if 4 in tags else (strtab - symtab) // 24
     out = []
     for i in range(1, n):
         name, info, other, shndx, value, size = struct.unpack_from('<IBBHQQ', img, symtab + i * 24)
         s = img[strtab + name:img.index(b'\0', strtab + name)].decode('latin1')
+        if s: out.append((s, shndx != 0, info >> 4))
+    return out
+
+def dynsyms32(img, dyn):   # dynsyms of a 32-bit (AArch32) module: Elf32's dynamic table (8-byte entries) and symbols (16 bytes, the binding at +12)
+    tags = {}
+    for i in range(4096):
+        t, v = struct.unpack_from('<II', img, dyn + i * 8)
+        if t == 0: break
+        tags.setdefault(t, v)
+    symtab, strtab = tags[6], tags[5]
+    n = struct.unpack_from('<I', img, tags[4] + 4)[0] if 4 in tags else (strtab - symtab) // 16
+    out = []
+    for i in range(1, n):
+        name, value, size, info, other, shndx = struct.unpack_from('<IIIBBH', img, symtab + i * 16)
+        s = bytes(img[strtab + name:img.index(b'\0', strtab + name)]).decode('latin1')
         if s: out.append((s, shndx != 0, info >> 4))
     return out
 
