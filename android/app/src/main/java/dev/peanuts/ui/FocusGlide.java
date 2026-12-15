@@ -59,6 +59,17 @@ public final class FocusGlide extends Drawable {
         root.getViewTreeObserver().addOnTouchModeChangeListener(touch -> { if (touch) follow(null); });
     }
 
+    /** Hide immediately with no fade (LaunchLift: the overlay draws above the lift layer) */
+    static void hideNow(View root) {
+        FocusGlide g = RINGS.get(root);
+        if (g == null) return;
+        g.target = new WeakReference<>(null);
+        if (g.move != null) g.move.cancel();
+        if (g.fade != null) g.fade.cancel();
+        g.alpha = 0f;
+        g.invalidateSelf();
+    }
+
     /** PadFocus.watch: the focus moved in the window whose decor is root (now: the view that has it, or null) */
     public static void follow(View root, View now) {
         FocusGlide g = RINGS.get(root);
@@ -79,7 +90,7 @@ public final class FocusGlide extends Drawable {
 
     private void follow(View v) {
         View was = target.get();
-        if (v == null || v.isInTouchMode() || v instanceof EditText || v instanceof ListView || !v.isShown() || !rect(v, to)) {
+        if (v == null || v.isInTouchMode() || v instanceof EditText || v instanceof ListView || !v.isShown() || v.getAlpha() < 0.05f || LaunchLift.activeDecor(root) || !rect(v, to)) {
             target = new WeakReference<>(null);
             show(false);
             return;
@@ -123,7 +134,7 @@ public final class FocusGlide extends Drawable {
         if (getBounds().width() != root.getWidth() || getBounds().height() != root.getHeight()) setBounds(0, 0, root.getWidth(), root.getHeight());
         View v = target.get();
         if (v == null) return;
-        if (!v.isAttachedToWindow() || !v.isShown()) { target = new WeakReference<>(null); show(false); return; }
+        if (!v.isAttachedToWindow() || !v.isShown() || v.getAlpha() < 0.05f || LaunchLift.activeDecor(root)) { target = new WeakReference<>(null); show(false); return; }
         if (!rect(v, seen) || seen.equals(to)) return;
         float dx = seen.left - to.left, dy = seen.top - to.top;
         boolean resized = Math.abs(seen.width() - to.width()) > 0.5f || Math.abs(seen.height() - to.height()) > 0.5f;

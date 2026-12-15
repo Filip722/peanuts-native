@@ -79,6 +79,11 @@ final class HomeShelf extends ViewGroup implements FocusGlide.Part {
 
     /** The covers (one per game, in the order shown) and the game chosen; sizes in px */
     void set(List<View> views, int chosen, int bigPx, int smallPx, int gapPx) {
+        if (settle != null) { settle.cancel(); settle = null; }
+        dragging = false;
+        pressed = false;
+        removeCallbacks(longPress);
+        if (tracker != null) { tracker.recycle(); tracker = null; }
         removeAllViews();
         covers.clear();
         covers.addAll(views);
@@ -302,18 +307,21 @@ final class HomeShelf extends ViewGroup implements FocusGlide.Part {
                 }
                 if (pressed && e.getEventTime() - e.getDownTime() < ViewConfiguration.getLongPressTimeout()) {
                     pressed = false;
+                    if (tracker != null) { tracker.recycle(); tracker = null; }
                     int i = under(e.getX(), e.getY());
                     if (i == sel) { pressCover(); listener.tap(i); }   // its haptic is the tap's own (Play is the weighty one)
                     else if (i >= 0) { Haptics.play(this, Haptics.Word.CLICK); choose(i, true, true); }
                     return true;
                 }
                 pressed = false;
+                if (tracker != null) { tracker.recycle(); tracker = null; }
                 return false;
             }
             case MotionEvent.ACTION_CANCEL:
                 removeCallbacks(longPress);
                 pressed = false;
                 if (dragging) finishDrag(Math.round(Math.max(0, Math.min(covers.size() - 1, pos))));
+                else if (tracker != null) { tracker.recycle(); tracker = null; }
                 return false;
             default:
                 return dragging;
@@ -391,7 +399,8 @@ final class HomeShelf extends ViewGroup implements FocusGlide.Part {
     @Override public CharSequence getAccessibilityClassName() { return android.widget.HorizontalScrollView.class.getName(); }
 
     @Override protected void onDetachedFromWindow() {
-        if (settle != null) settle.cancel();
+        if (settle != null) { settle.cancel(); settle = null; }
+        if (tracker != null) { tracker.recycle(); tracker = null; }
         removeCallbacks(longPress);
         super.onDetachedFromWindow();
     }

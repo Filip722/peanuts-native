@@ -239,7 +239,7 @@ final class Winter {
 
     // ---- A tap shakes a puff of snow loose ----
 
-    private static final ArrayList<float[]> PUFFS = new ArrayList<>();   // field x, y (dp), the time it started (s)
+    private static final ArrayList<double[]> PUFFS = new ArrayList<>();   // field x, y (dp), the time it started (s)
     private static final float PUFF_S = 1.4f;
 
     /** Backdrop.taps: a puff where the tap was, in the field, so it may fall over the hinge too */
@@ -249,7 +249,7 @@ final class Winter {
         float fx = x / d + (f != null ? f[0] : 0), fy = y / d + (f != null ? f[1] : 0);
         synchronized (PUFFS) {
             if (PUFFS.size() > 12) PUFFS.remove(0);
-            PUFFS.add(new float[] {fx, fy, (float) (AnimationUtils.currentAnimationTimeMillis() / 1000.0)});
+            PUFFS.add(new double[] {fx, fy, BackgroundFlow.ms(v) / 1000.0});
         }
         v.invalidate();
     }
@@ -259,15 +259,16 @@ final class Winter {
             if (PUFFS.isEmpty()) return;
             Bitmap sprite = dot();
             for (int i = PUFFS.size() - 1; i >= 0; i--) {
-                float[] p = PUFFS.get(i);
+                double[] p = PUFFS.get(i);
                 float age = (float) (t - p[2]);
                 if (age > PUFF_S || age < -1) { PUFFS.remove(i); continue; }
                 if (age < 0) continue;
-                Random r = new Random(Float.floatToIntBits(p[0]) * 31L + Float.floatToIntBits(p[1]));
+                float px = (float) p[0], py = (float) p[1];
+                Random r = new Random(Float.floatToIntBits(px) * 31L + Float.floatToIntBits(py));
                 for (int k = 0; k < 16; k++) {
                     double a = -Math.PI / 2 + (r.nextFloat() - 0.5) * 2.6;
                     float speed = 35 + r.nextFloat() * 55, size = 1.4f + r.nextFloat() * 1.8f;
-                    float x = p[0] + (float) (Math.cos(a) * speed * age), y = p[1] + (float) (Math.sin(a) * speed * age) + 60 * age * age;
+                    float x = px + (float) (Math.cos(a) * speed * age), y = py + (float) (Math.sin(a) * speed * age) + 60 * age * age;
                     BITMAP.setAlpha((int) (235 * (1 - age / PUFF_S)));
                     R.set(x - size, y - size, x + size, y + size);
                     c.drawBitmap(sprite, null, R, BITMAP);
@@ -543,7 +544,14 @@ final class Winter {
                 tip.setAlpha(110);
                 c.drawCircle(r.right - rad, top + rad, rad * 1.3f, tip);
             }
-            if (moving) scheduleSelf(this, SystemClock.uptimeMillis() + 40);
+            unscheduleSelf(this);
+            if (moving && isVisible() && w < b.width()) scheduleSelf(this, SystemClock.uptimeMillis() + 40);
+        }
+
+        @Override public boolean setVisible(boolean visible, boolean restart) {
+            boolean changed = super.setVisible(visible, restart);
+            if (!visible) unscheduleSelf(this);
+            return changed;
         }
 
         @Override public void run() { invalidateSelf(); }

@@ -151,7 +151,7 @@ class Wiring(unittest.TestCase):
         """The stop's notification opens the Builds page: a missing kit offers the yes there too, not a Retry that stops again (#1377)"""
         ui = APP / 'src/main/java/dev/peanuts/ui'
         lib, page = read(ui / 'Library.java'), read(ui / 'BuildsPage.java')
-        self.assertIn('View[] k = kitButtons(a, () -> resumeBuild(t), t.titleId);', lib, 'the build card')
+        self.assertIn('View[] k = kitButtons(a, () -> resumeBuild(t), b.titleId);', lib, 'the build card')
         case = page[page.index('case BuildListener.NO_KIT:'):]
         self.assertIn('Library.kitButtons(a, () -> lib.resumeBuild(t), t.titleId)', case[:case.index('break;')], "the Builds page and the game's Build area")
         helper = lib[lib.index('static View[] kitButtons('):]

@@ -29,6 +29,7 @@
     <style name="PeanutsParts.Glass" parent="PeanutsParts.Frost" />
 
     <style name="PeanutsParts.Switch" parent="android:Widget.Material.CompoundButton.Switch">
+        <item name="android:textColor">@color/bn_text</item>
         <item name="android:track">@drawable/pn_parts_switch_track</item>
         <item name="android:thumb">@drawable/pn_parts_switch_thumb</item>
         <item name="android:trackTint">@null</item>
@@ -47,18 +48,24 @@
         <item name="android:maxHeight">22dp</item>
     </style>
     <style name="PeanutsParts.CheckBox" parent="android:Widget.Material.CompoundButton.CheckBox">
+        <item name="android:textColor">@color/bn_text</item>
         <item name="android:button">@drawable/pn_parts_check</item>
         <item name="android:buttonTint">@null</item>
     </style>
     <style name="PeanutsParts.RadioButton" parent="android:Widget.Material.CompoundButton.RadioButton">
+        <item name="android:textColor">@color/bn_text</item>
         <item name="android:button">@drawable/pn_parts_radio</item>
         <item name="android:buttonTint">@null</item>
     </style>
     <style name="PeanutsParts.EditText" parent="android:Widget.Material.EditText">
+        <item name="android:textColor">@color/bn_text</item>
+        <item name="android:textColorHint">@color/bn_text_2</item>
         <item name="android:background">@drawable/pn_parts_field</item>
     </style>
     <!-- A dialog of glass: what is behind it blurred where the device blurs behind windows, a little more of the page blurred under its dim -->
     <style name="PeanutsParts.Dialog" parent="@style/Theme.Banana.Dialog">
+        <item name="android:textColor">@color/bn_text</item>
+        <item name="android:textColorAlertDialogListItem">@color/bn_text</item>
         <item name="android:windowBackground">@drawable/pn_parts_dialog</item>
         <item name="android:windowBackgroundBlurRadius">28dp</item>
         <item name="android:windowBlurBehindEnabled">true</item>
@@ -85,7 +92,7 @@
     </style>
     <style name="PeanutsParts.PagesStill" parent="@android:style/Animation.Activity">
         <item name="android:activityOpenEnterAnimation">@anim/peanuts_fade_in</item>
-        <item name="android:activityOpenExitAnimation">@anim/peanuts_hold</item>
+        <item name="android:activityOpenExitAnimation">@anim/peanuts_hold_in</item>
         <item name="android:activityCloseEnterAnimation">@anim/peanuts_hold</item>
         <item name="android:activityCloseExitAnimation">@anim/peanuts_fade_out</item>
     </style>

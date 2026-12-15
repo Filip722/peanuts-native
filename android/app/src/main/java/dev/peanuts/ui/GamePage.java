@@ -530,7 +530,7 @@ public final class GamePage {
             View next = super.focusSearch(focused, dir);
             if (focused == null || !isIn(focused, this)) return next;
             if (next != null && isIn(next, this)) return next;
-            if (dir == FOCUS_LEFT) {
+            if (dir == FOCUS_LEFT && wide(getContext())) {
                 if (play != null && play.isShown()) return play;
                 return next;
             }

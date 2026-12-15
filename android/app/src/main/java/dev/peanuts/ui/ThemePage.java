@@ -43,6 +43,7 @@ public final class ThemePage extends Activity {
     private static final String TAG = "PeanutsThemes", CHANGED = "changed", MODE = "mode", MODE_CUSTOM = "custom", OPEN_CUSTOM = "open_custom";
     /** This page shows Custom's own settings (opened from its card), not the cards */
     private boolean customPage;
+    private View focusGlassView;
 
     public static void open(Activity a) { a.startActivityForResult(new Intent(a, ThemePage.class), REQUEST); }
 
@@ -67,7 +68,8 @@ public final class ThemePage extends Activity {
             return;
         }
         content.addView(PUi.header(this, PUi.back(this, v -> finish()), "Theme", "The background, the colours and the look of every part. Games never change.", files(false)));
-        PUi.add(content, glassRow(now), 12);
+        View glassCard = glassRow(now);
+        PUi.add(content, glassCard, 12);
         boolean wide = getResources().getConfiguration().screenWidthDp >= 600;
         GridLayout grid = new GridLayout(this);
         grid.setColumnCount(wide ? 4 : 1);   // a phone held upright: one theme a row, its picture beside its words; more themes are more rows
@@ -84,11 +86,29 @@ public final class ThemePage extends Activity {
         PUi.add(content, grid, 12);
         TextView hint = PUi.small(this, "A tap uses the theme at once; Custom opens its own page. Classic is the app's own look.");
         PUi.add(content, hint, 12);
-        if (first != null) first.setFocusedByDefault(true);
+        View glassRowView = glassCard instanceof ViewGroup && ((ViewGroup) glassCard).getChildCount() > 0 ? ((ViewGroup) glassCard).getChildAt(0) : glassCard;
+        if (getIntent().getBooleanExtra("focus_glass", false)) {
+            getIntent().removeExtra("focus_glass");
+            glassRowView.setFocusedByDefault(true);
+            focusGlassView = glassRowView;
+        } else if (first != null && getIntent().getBooleanExtra(CHANGED, false)) {
+            first.setFocusedByDefault(true);
+        } else {
+            glassRowView.setFocusedByDefault(true);
+        }
         watchFocus();
         if (getIntent().getBooleanExtra(OPEN_CUSTOM, false)) {   // Custom was just chosen: its page comes up over this one, in its look
             getIntent().removeExtra(OPEN_CUSTOM);
             openCustom();
+        }
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && focusGlassView != null) {
+            View v = focusGlassView;
+            focusGlassView = null;
+            if (!v.isInTouchMode()) v.requestFocus();
         }
     }
 
@@ -187,9 +207,14 @@ public final class ThemePage extends Activity {
         Context c = this;
         LinearLayout card = PUi.listCard(c);
         boolean can = Themes.bends(now);
-        PUi.Setting row = new PUi.Setting(c, "", "Glass", null).toggle(c, can && PeanutsPrefs.glassPanels(c), (b, on) -> {
+        boolean glassOn = can && (PeanutsPrefs.glassPanels(c) || (Themes.CUSTOM.equals(now) && "glass".equals(CustomTheme.panels(c))));
+        PUi.Setting row = new PUi.Setting(c, "", "Glass", null).toggle(c, glassOn, (b, on) -> {
             PeanutsPrefs.glassPanels(c, on);
-            again(Themes.current(c));
+            if (Themes.CUSTOM.equals(Themes.current(c))) {
+                if (on) CustomTheme.panels(c, "glass");
+                else if ("glass".equals(CustomTheme.panels(c))) CustomTheme.panels(c, "solid");
+            }
+            again(Themes.current(c), false, true);
         });
         row.value(!can ? Themes.name(now) + " has no background for glass to bend."
                 : "Panels of clear glass that bend your theme's background, a gliding focus ring and soft springs.");
@@ -203,13 +228,15 @@ public final class ThemePage extends Activity {
     }
 
     /** The theme put on again (a new one, or Custom's ground or accent changed) and this page made again in it */
-    private void again(String k) { again(k, false); }
+    private void again(String k) { again(k, false, false); }
 
     /** The same; openCustom: Custom's page comes up over the new page */
-    private void again(String k, boolean openCustom) {
+    private void again(String k, boolean openCustom) { again(k, openCustom, false); }
+
+    private void again(String k, boolean openCustom, boolean focusGlass) {
         Themes.choose(this, k);
         BottomScreen.restyle();
-        Intent again = new Intent(getIntent()).putExtra(CHANGED, true).putExtra(OPEN_CUSTOM, openCustom).addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT);
+        Intent again = new Intent(getIntent()).putExtra(CHANGED, true).putExtra(OPEN_CUSTOM, openCustom).putExtra("focus_glass", focusGlass).addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT);
         startActivity(again);
         finish();
         int in = Themes.id(this, "peanuts_fade_in", "anim"), out = Themes.id(this, "peanuts_fade_out", "anim");
@@ -273,8 +300,11 @@ public final class ThemePage extends Activity {
             PUi.add(card, PUi.small(c, state), 8);
             PUi.add(card, PUi.button(c, CustomTheme.picture(c) != null ? "Choose another picture" : "Choose a picture", PUi.Kind.TONAL, v -> choosePicture()), 10, PUi.wrap());
             if (CustomTheme.picture(c) != null) {
-                PUi.Setting both = new PUi.Setting(c, "", "Over both screens", null)
-                        .toggle(c, CustomTheme.both(c), (b, on) -> CustomTheme.both(c, on));
+                PUi.Setting both = new PUi.Setting(c, "", "Over both screens", null);
+                both.toggle(c, CustomTheme.both(c), (b, on) -> {
+                    CustomTheme.both(c, on);
+                    both.value(on ? "One picture, its top above and the rest below" : "The whole picture on each screen");
+                });
                 both.value(CustomTheme.both(c) ? "One picture, its top above and the rest below" : "The whole picture on each screen");
                 Icons.tile((TextView) both.view.getChildAt(0), "screens_cover");
                 PUi.add(card, both.view, 8);
@@ -325,8 +355,14 @@ public final class ThemePage extends Activity {
         // its parts (ThemeParts): what the panels are made of, their corners, and how the controller's place shows
         card.addView(label(c, "Panels"), topGap(c, 16));
         PUi.add(card, PUi.small(c, "Frosted and glass panels also round the buttons and move with a soft spring. Glass shows your background through them; the Theme page's Glass switch gives it to Custom too."), 4);
-        PUi.add(card, new PUi.Segmented(c, new String[] {"Solid", "Frosted", "Glass"}, java.util.Arrays.asList(CustomTheme.PANELS).indexOf(CustomTheme.panels(c)),
-                i -> { CustomTheme.panels(c, CustomTheme.PANELS[i]); again(Themes.CUSTOM); }), 8);
+        String effectivePanels = PeanutsPrefs.glassPanels(c) ? "glass" : CustomTheme.panels(c);
+        PUi.add(card, new PUi.Segmented(c, new String[] {"Solid", "Frosted", "Glass"}, java.util.Arrays.asList(CustomTheme.PANELS).indexOf(effectivePanels),
+                i -> {
+                    String panel = CustomTheme.PANELS[i];
+                    CustomTheme.panels(c, panel);
+                    PeanutsPrefs.glassPanels(c, "glass".equals(panel));
+                    again(Themes.CUSTOM);
+                }), 8);
         card.addView(label(c, "Corners"), topGap(c, 16));
         PUi.add(card, new PUi.Segmented(c, new String[] {"Standard", "Round", "Square"}, java.util.Arrays.asList(CustomTheme.CORNERS).indexOf(CustomTheme.corners(c)),
                 i -> { CustomTheme.corners(c, CustomTheme.CORNERS[i]); again(Themes.CUSTOM); }), 8);

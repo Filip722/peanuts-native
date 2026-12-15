@@ -99,6 +99,8 @@ public final class Rail {
             // (the nearer one by the default search)
             @Override public View focusSearch(View focused, int direction) {
                 if (direction == View.FOCUS_LEFT && focused != null && !inside(focused, head)) {
+                    View sibling = android.view.FocusFinder.getInstance().findNextFocus(this, focused, View.FOCUS_LEFT);
+                    if (sibling != null && sibling != focused && !inside(sibling, head)) return sibling;
                     if (onGame && gameItem != null) return gameItem;
                     if (selected >= 0 && selected < items.size()) return items.get(selected);
                 }
@@ -304,7 +306,7 @@ public final class Rail {
         if (to < -1) to = n - 1;
         if (to >= n) to = -1;
         View f = tabs.getRootView().findFocus();
-        boolean inRows = f != null && !inside(f, tabs) && !inside(f, head);   // the controller was in the rows: it stays in the rows of the next tab
+        boolean inRows = f != null && f != gameItem && !inside(f, tabs) && !inside(f, head);   // the controller was in the rows: it stays in the rows of the next tab
         if (to == -1) game(); else pick(to);
         if (inRows) tabs.post(() -> { View r = firstRow(); if (r != null) r.requestFocus(); });
     }

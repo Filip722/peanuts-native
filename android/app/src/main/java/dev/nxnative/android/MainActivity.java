@@ -187,9 +187,12 @@ public final class MainActivity extends Activity {
             return true;
         }
         // PEANUTS end
-        if (PadFocus.isBack(k) && (settingsPage || settingsGame != null || advancedOpen)) {
-            if (e.getAction() == KeyEvent.ACTION_UP) onBackPressed();
-            return true;
+        if (PadFocus.isBack(k)) {
+            if (e.getAction() == KeyEvent.ACTION_UP) {
+                backFromPad = true;
+                try { onBackPressed(); } finally { backFromPad = false; }
+            }
+            return true;   // on plain Home, consume B so Android does not trigger predictive back / half-close
         }
         int step = PadFocus.tabStep(k);
         if (step != 0 && settingsGame != null) {
@@ -215,13 +218,15 @@ public final class MainActivity extends Activity {
     private int scrollY() { android.widget.ScrollView s = pageScroll(); return s == null ? 0 : s.getScrollY(); }
     private void scrollTo(int y) { android.widget.ScrollView s = pageScroll(); if (s != null && y > 0) s.post(() -> s.scrollTo(0, y)); }
 
+    private boolean backFromPad;
+
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
         if (ReleasePage.back(this)) return;   // the release page over Home
         if (dev.peanuts.ui.SettingsPage.onBack(this)) return;   // PEANUTS: a tablet's Settings: from a section's page back to the tiles of the sections (dev.peanuts.ui.SettingsPage)
         if (advancedOpen) closeAdvanced();
         else if (settingsPage || settingsGame != null) page(false);
-        else super.onBackPressed();
+        else if (!backFromPad) super.onBackPressed();
     }
 
     /** (Re)builds the current page above the bananas (Ui.page: the same gutter, width and header spacing as every screen; a game's settings page wider on a wide window, for its rail) */

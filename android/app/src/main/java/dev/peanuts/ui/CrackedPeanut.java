@@ -23,8 +23,14 @@ public final class CrackedPeanut extends View {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
-    @Override protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
+    private void sync() {
+        boolean run = isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE;
+        if (!run) {
+            if (anim != null) { anim.cancel(); anim = null; }
+            return;
+        }
+        if (anim != null) return;
+        Motion.refresh(getContext());
         if (!Motion.on() || !ValueAnimator.areAnimatorsEnabled()) return;
         anim = ValueAnimator.ofFloat(0f, (float) (2 * Math.PI));
         anim.setDuration(BREATH_MS);
@@ -32,6 +38,21 @@ public final class CrackedPeanut extends View {
         anim.setInterpolator(new LinearInterpolator());
         anim.addUpdateListener(v -> { deg = 24.5f - 2.5f * (float) Math.cos((float) v.getAnimatedValue()); invalidate(); });
         anim.start();
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        sync();
+    }
+
+    @Override protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        sync();
+    }
+
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        sync();
     }
 
     @Override protected void onDetachedFromWindow() {

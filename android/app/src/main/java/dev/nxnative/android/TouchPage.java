@@ -190,6 +190,13 @@ public final class TouchPage extends Activity {
     @Override protected void onResume() {
         super.onResume();
         refresh();
+        String msg = getIntent().getStringExtra("import_toast");
+        if (msg != null) {
+            getIntent().removeExtra("import_toast");
+            getWindow().getDecorView().post(() -> {
+                if (!isDestroyed() && !isFinishing()) dev.peanuts.ui.Toasts.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show();
+            });
+        }
     }
 
     /** What may have changed since the rows were built (the editor, Colors, a game's quick menu, Import): read again */
@@ -551,10 +558,10 @@ public final class TouchPage extends Activity {
             }
             String w = why;
             runOnUiThread(() -> {
-                if (isDestroyed()) return;
+                if (isDestroyed() || isFinishing()) return;
                 if (w != null) { failed("The file was not imported", "It could not be kept on this device (" + w + ")."); return; }
-                refresh();
-                dev.peanuts.ui.Toasts.makeText(this, b.layout == null ? "Skin imported and in use" : "Layout imported", android.widget.Toast.LENGTH_SHORT).show();
+                getIntent().putExtra("import_toast", b.layout == null ? "Skin imported and in use" : "Layout imported");
+                recreate();
             });
         }, "controls-import").start();
     }

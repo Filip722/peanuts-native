@@ -301,6 +301,8 @@ public final class Library {
                 String id = played;
                 if (l == null || l.a != x || id == null) return;
                 played = null;
+                restoreCover(x, id);
+                if (l.box != null && l.box.isAttachedToWindow()) l.refresh.run();
                 l.showCover(id);
                 View cover = l.keyed.get("cover:" + id);
                 TextView tile = l.tiles.get(id);
@@ -1605,9 +1607,11 @@ public final class Library {
                 .append('|').append(dev.peanuts.build.Kits.unsignedState(a));   // the covers' Unsigned kit mark (a pack's own record changes only with a build, which draws again)
         if (b != null) s.append('|').append(b.id).append(',').append(b.step).append(',').append(b.failed).append(',').append(b.code).append(',').append(b.error.hashCode());
         for (Row r : show) {
+            dev.peanuts.launch.PlayLedger.Entry pe = play(r.id());
             s.append('\n').append(r.id()).append('\t').append(r.name()).append('\t').append(r.status()).append('\t').append(isBuilding(r) ? 1 : 0)
                     .append(r.game != null && shows.test(r.game) ? 1 : 0).append(companionInstalled(r) ? 1 : 0)
-                    .append(r.title == null ? "-" : String.valueOf(r.title.versionState)).append(isNew(r) ? 'N' : '-');
+                    .append(r.title == null ? "-" : String.valueOf(r.title.versionState)).append(isNew(r) ? 'N' : '-')
+                    .append(':').append(r.used()).append(':').append(pe == null ? 0L : pe.ms);
         }
         return s.toString();
     }
@@ -1655,7 +1659,12 @@ public final class Library {
         View f = firstCover;
         if (f == null) for (int i = 0; i < chipRow.getChildCount(); i++) if (chipRow.getChildAt(i).isSelected()) f = chipRow.getChildAt(i);
         if (f == null && chipRow.getChildCount() > 0) f = chipRow.getChildAt(0);
-        if (f != null) { View v = f; v.post(() -> { Haptics.quiet(200); restoring = true; v.requestFocus(); restoring = false; }); }
+        if (f != null) {
+            Haptics.quiet(200);
+            restoring = true;
+            f.requestFocus();
+            restoring = false;
+        }
     }
 
     /**
@@ -1891,7 +1900,8 @@ public final class Library {
                 PUi.round(fill, r - w - gap, 0, 0)});
         focused.setLayerInset(1, w + gap, w + gap, w + gap, w + gap);   // layer insets, not an InsetDrawable: those would become the button's padding
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[] {android.R.attr.state_focused}, focused);
+        if (!ThemeParts.glides(a)) s.addState(new int[] {android.R.attr.state_focused}, focused);
+        else s.addState(new int[] {android.R.attr.state_focused}, v.getBackground());
         s.addState(new int[] {android.R.attr.state_activated}, focused);   // split: the pane's game (chips are never activated)
         s.addState(new int[0], v.getBackground());
         v.setBackground(s);
@@ -1958,7 +1968,7 @@ public final class Library {
         android.graphics.Rect rect = new android.graphics.Rect();
         c.getDrawingRect(rect);
         pg.offsetDescendantRectToMyCoords(c, rect);
-        int y = Math.max(0, rect.top + pg.getScrollY() - PUi.dp(a, docked() ? 150 : 120));
+        int y = Math.max(0, rect.top - PUi.dp(a, docked() ? 150 : 120));
         if (Motion.on()) pg.smoothScrollTo(0, y); else pg.scrollTo(0, y);
     }
 
@@ -2114,6 +2124,11 @@ public final class Library {
         if (paneBox == null || show.isEmpty()) return;
         showCover(chosenId);
         Cover k = chosenId != null && coverOf.containsKey(chosenId) ? coverOf.get(chosenId) : coverOf.get(show.get(0).id());
+        if (k != null && !k.r.id().equals(chosenId)) {
+            chosenId = k.r.id();
+            chosenCell = keyed.get("cover:" + chosenId);
+            if (chosenCell != null) chosenCell.setActivated(true);
+        }
         fillPane(k, false);
         android.widget.ScrollView pg = page();
         LinearLayout pane = paneBox;
@@ -2122,7 +2137,7 @@ public final class Library {
             android.graphics.Rect r = new android.graphics.Rect();
             ((View) pane.getParent()).getDrawingRect(r);
             pg.offsetDescendantRectToMyCoords((View) pane.getParent(), r);
-            int top = r.top + pg.getScrollY(), room = ((View) pane.getParent()).getHeight() - pane.getHeight() - PUi.dp(a, 10);
+            int top = r.top, room = ((View) pane.getParent()).getHeight() - pane.getHeight() - PUi.dp(a, 10);
             pane.setTranslationY(Math.max(0, Math.min(Math.max(0, room), y - top + PUi.dp(a, 12))));
         });
     }
@@ -2190,8 +2205,16 @@ public final class Library {
 
     /** The bottom screen's card shows the focused game's total, read again after a game (playTimesAgain) */
     private void playTimesAgain() {
-        playTimes = dev.peanuts.launch.PlayTime.all(a);
+        Map<String, dev.peanuts.launch.PlayLedger.Entry> prev = playTimes;
+        Map<String, dev.peanuts.launch.PlayLedger.Entry> next = dev.peanuts.launch.PlayTime.all(a);
+        boolean changed = next.size() != prev.size();
+        if (!changed) for (Map.Entry<String, dev.peanuts.launch.PlayLedger.Entry> e : next.entrySet()) {
+            dev.peanuts.launch.PlayLedger.Entry old = prev.get(e.getKey());
+            if (old == null || old.ms != e.getValue().ms || old.last != e.getValue().last) { changed = true; break; }
+        }
+        playTimes = next;
         for (Map.Entry<String, dev.peanuts.launch.PlayLedger.Entry> e : playTimes.entrySet()) BottomScreen.playTime(e.getKey(), e.getValue());
+        if (changed && played == null && box != null && box.isAttachedToWindow()) render();   // when played != null, onActivityResumed runs refresh immediately after
     }
 
     /** The title's play time for the bottom screen's card, null when the game was never played with this app */
@@ -2201,6 +2224,21 @@ public final class Library {
     }
 
     // ---- One game's cover, as every view draws it ----
+
+    /** A cover container whose gliding focus ring hugs its inner scaled tile instead of the padded outer frame */
+    private static final class CoverFrame extends FrameLayout implements FocusGlide.Part {
+        TextView tile;
+        CoverFrame(Context c) { super(c); }
+        @Override public boolean focusRect(android.graphics.RectF out) {
+            if (tile == null || tile.getWidth() == 0) return false;
+            float sx = tile.getScaleX(), sy = tile.getScaleY();
+            float x = tile.getLeft() + tile.getTranslationX() + tile.getPivotX() * (1f - sx);
+            float y = tile.getTop() + tile.getTranslationY() + tile.getPivotY() * (1f - sy);
+            out.set(x, y, x + tile.getWidth() * sx, y + tile.getHeight() * sy);
+            return true;
+        }
+        @Override public float focusRadius() { return ThemeParts.radius(getContext(), ThemeParts.Part.COVER, PUi.dp(getContext(), 16)); }
+    }
 
     /** One game's cover: its tile at a size with its mark, its state in words, and what a tap, a long press and Y do */
     private final class Cover {
@@ -2289,12 +2327,13 @@ public final class Library {
         String unsignedMark = k.building ? null : dev.peanuts.build.Kits.mark(a, r.id(), markPack(r));
         if (unsignedMark != null) k.state = PUi.joined(k.state, unsignedMark);
 
-        FrameLayout cover = new FrameLayout(a);
+        CoverFrame cover = new CoverFrame(a);
         int pad = PUi.dp(a, padDp);
         cover.setPadding(pad, pad, pad, pad);
         cover.setClipToPadding(false);   // the focused tile grows into the room around it (Motion.focus)
         TextView tile = PUi.tile(a, k.name, coverDp);
         tile.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, PUi.dp(a, coverDp)));
+        cover.tile = tile;
         Bitmap bm = icons.get(r.id());
         if (bm != null) PUi.tileIcon(tile, bm);
         k.letter = bm == null;
@@ -2486,6 +2525,8 @@ public final class Library {
         float ringR = ThemeParts.radius(a, ThemeParts.Part.COVER, PUi.dp(a, 20));
         if (!ThemeParts.glides(a))   // a gliding ring (a theme's parts) shows the controller's place itself
             ring.addState(new int[] {android.R.attr.state_focused}, PUi.round(Color.TRANSPARENT, ringR, PUi.col(a, R.color.bn_banana), PUi.dp(a, 3)));
+        else
+            ring.addState(new int[] {android.R.attr.state_focused}, new ColorDrawable(Color.TRANSPARENT));
         ring.addState(new int[] {android.R.attr.state_activated}, PUi.round(Color.TRANSPARENT, ringR, PUi.col(a, R.color.bn_banana), PUi.dp(a, 3)));   // split: the pane's game
         ring.addState(new int[0], new ColorDrawable(Color.TRANSPARENT));
         RippleDrawable ripple = new RippleDrawable(ColorStateList.valueOf(ThemeParts.press(a)), null, new InsetDrawable(PUi.round(Color.BLACK, ThemeParts.radius(a, ThemeParts.Part.COVER, PUi.dp(a, 16)), 0, 0), p4));
@@ -2507,7 +2548,10 @@ public final class Library {
             if (nameView != null) nameView.setTextColor(PUi.col(a, f ? R.color.bn_banana : nameColor));   // at once: a colour animation would redraw the text every frame
             noteFocus(key, f);
             Motion.focus(tile, f, restoring);
-            if (f) { chosenId = r.id(); bottom(r, k.tap, k.hold); if (split) fillPane(k, true); }
+            if (f) {
+                if (chosenCell != null && chosenCell != v) { chosenCell.setActivated(false); chosenCell = null; }
+                chosenId = r.id(); bottom(r, k.tap, k.hold); if (split) fillPane(k, true);
+            }
             nameBar(k, f);
         });
         track(cover, key, tile);
@@ -2618,7 +2662,10 @@ public final class Library {
         String key = "cover:" + r.id();
         row.setOnFocusChangeListener((v, f) -> {
             noteFocus(key, f);
-            if (f) { chosenId = r.id(); bottom(r, k.tap, k.hold); if (split) fillPane(k, true); }
+            if (f) {
+                if (chosenCell != null && chosenCell != v) { chosenCell.setActivated(false); chosenCell = null; }
+                chosenId = r.id(); bottom(r, k.tap, k.hold); if (split) fillPane(k, true);
+            }
         });
         track(row, key, k.tile);
         bind(row, k, k.tile);
@@ -3606,7 +3653,7 @@ public final class Library {
                     right = PUi.button(a, "Retry", PUi.Kind.SOFT, Haptics.on(Haptics.Word.CLICK, v -> openSheet.run()));
                     break;
                 case BuildListener.NO_KIT: {   // the build kit was not there and not downloaded: nothing was started
-                    View[] k = kitButtons(a, () -> resumeBuild(t), t.titleId);
+                    View[] k = kitButtons(a, () -> resumeBuild(t), b.titleId);
                     left = k[0];
                     right = k[1];
                     break;

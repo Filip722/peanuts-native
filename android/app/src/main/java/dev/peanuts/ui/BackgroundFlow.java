@@ -44,7 +44,7 @@ public final class BackgroundFlow {
         boolean onTop = d.getDisplayId() == t.getDisplayId();
         if (!onTop && d.getDisplayId() != b.getDisplayId()) return clocked(v, speedX, speedY);
         if (t.getDisplayId() != topId || b.getDisplayId() != bottomId) measure(t, b);
-        if (ValueAnimator.areAnimatorsEnabled()) phase = ms(v) / 1000.0;   // still while animations are off
+        if (ValueAnimator.areAnimatorsEnabled() && Backdrop.moves(v)) phase = ms(v) / 1000.0;   // still while animations are off or reduced
         float density = v.getResources().getDisplayMetrics().density;
         v.getLocationOnScreen(AT);
         // this view's centre in the field (dp)
@@ -89,7 +89,7 @@ public final class BackgroundFlow {
 
     private static double[] clocked(View v, float speedX, float speedY) {
         if (!CLOCK.contains(v)) return null;
-        if (ValueAnimator.areAnimatorsEnabled()) phase = AnimationUtils.currentAnimationTimeMillis() / 1000.0;
+        if (ValueAnimator.areAnimatorsEnabled() && Backdrop.moves(v)) phase = AnimationUtils.currentAnimationTimeMillis() / 1000.0;
         float density = v.getResources().getDisplayMetrics().density;
         return new double[] {phase * speedX * density, phase * speedY * density};
     }

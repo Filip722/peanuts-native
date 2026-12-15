@@ -130,6 +130,7 @@ public final class BottomScreen {
         GamePage.left();   // and a game's page opens on its tiles again
         watch(a);
         openSettings = settings;
+        if (pendingExplain != null) { UI.removeCallbacks(pendingExplain); pendingExplain = null; }
         explain = null;
         watchFocus(a);
         UI.post(BottomScreen::show);   // back from Settings or a game's page: the Settings hint again
@@ -177,6 +178,8 @@ public final class BottomScreen {
     public static void page(Activity a) {
         if (a != owner) return;
         openSettings = null;
+        if (pendingExplain != null) { UI.removeCallbacks(pendingExplain); pendingExplain = null; }
+        if (pendingCard != null) { UI.removeCallbacks(pendingCard); pendingCard = null; }
         card = null; focused = null; building = null; explain = null;
         show();
     }
@@ -279,6 +282,7 @@ public final class BottomScreen {
     static void setup(Activity a, Explain e) {
         if (a != owner) return;
         if (pendingCard != null) { UI.removeCallbacks(pendingCard); pendingCard = null; }
+        if (pendingExplain != null) { UI.removeCallbacks(pendingExplain); pendingExplain = null; }
         card = null; building = null;
         setup = e != null;
         if (e == null && explain != null && explain.key instanceof String && ((String) explain.key).startsWith("setup:")) explain = null;
@@ -300,6 +304,10 @@ public final class BottomScreen {
 
     /** The grid changed (a filter, Find): a game no longer in it leaves the bottom screen too */
     static void only(Set<String> ids) {
+        if (focused != null && !ids.contains(focused)) {
+            if (pendingCard != null) { UI.removeCallbacks(pendingCard); pendingCard = null; }
+            focused = null;
+        }
         Card c = card;
         if (c != null && !ids.contains(c.titleId)) idle(setup);
     }
@@ -524,6 +532,8 @@ public final class BottomScreen {
                 if (x == popsOf) { popsOf = null; pops = null; }
                 if (x != owner) return;
                 launch = null; UI.removeCallbacks(launchEnd); UI.removeCallbacks(launchStuck); UI.removeCallbacks(launchDialog);
+                if (pendingCard != null) { UI.removeCallbacks(pendingCard); pendingCard = null; }
+                if (pendingExplain != null) { UI.removeCallbacks(pendingExplain); pendingExplain = null; }
                 dismiss();
                 if (dm != null && displays != null) { try { dm.unregisterDisplayListener(displays); } catch (RuntimeException ignored) { } }
                 dm = null; displays = null; owner = null; openSettings = null; card = null; focused = null; building = null; explain = null; started = resumed = false;

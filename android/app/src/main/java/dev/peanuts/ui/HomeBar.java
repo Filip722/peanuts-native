@@ -79,6 +79,7 @@ public final class HomeBar extends LinearLayout {
         public final TextView word;
         /** What it is called, said under it for a moment when a controller reaches it or a finger holds it */
         public CharSequence name;
+        private Runnable pendingSay;
 
         Item(Context c, View content, CharSequence name, CharSequence description, View.OnClickListener l) {
             super(c);
@@ -94,8 +95,8 @@ public final class HomeBar extends LinearLayout {
             setClickable(true);
             setContentDescription(description);
             setOnClickListener(l);
-            setOnLongClickListener(v -> { say(v); return true; });   // View's own long press (choose a view) replaces this
-            setOnFocusChangeListener((v, has) -> { if (has && !v.isInTouchMode()) say(v); });
+            setOnLongClickListener(v -> { showName(v); return true; });   // View's own long press (choose a view) replaces this
+            setOnFocusChangeListener((v, has) -> { if (has && !v.isInTouchMode()) say(v); else cancelSay(v); });
             put(content);
             word = PUi.text(c, "", 13, R.color.bn_accent, 700);
             word.setSingleLine(true);
@@ -145,8 +146,23 @@ public final class HomeBar extends LinearLayout {
         return d;
     }
 
-    /** The button's name under it for a moment, over Home's page (HomeDock.toast, which the View button's view name uses too) */
+    /** Focus-triggered name tooltip: wait briefly and cancel on blur so transient focus bounces during Home rebuilds never flash a pill */
     private static void say(View v) {
+        if (!(v instanceof Item)) return;
+        Item it = (Item) v;
+        cancelSay(v);
+        it.pendingSay = () -> { it.pendingSay = null; if (v.isFocused() && !v.isInTouchMode()) showName(v); };
+        v.postDelayed(it.pendingSay, 150);
+    }
+
+    private static void cancelSay(View v) {
+        if (!(v instanceof Item)) return;
+        Item it = (Item) v;
+        if (it.pendingSay != null) { v.removeCallbacks(it.pendingSay); it.pendingSay = null; }
+    }
+
+    /** The button's name under it for a moment, over Home's page (HomeDock.toast, which the View button's view name uses too) */
+    private static void showName(View v) {
         if (!(v instanceof Item)) return;
         for (ViewParent p = v.getParent(); p != null; p = p.getParent()) {
             if (!(p instanceof ScrollView)) continue;

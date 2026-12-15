@@ -110,13 +110,19 @@ public final class InGamePanel {
         // would stop this device's game while the others play on
         controllersRow = new GameMenu.Item("controller", "Controllers", true, () -> {
             if (dev.peanuts.local.LocalStart.active()) { controllersRow.value("Not in a local room", false); return; }
+            SidePanel open = one();
+            if (open != null) open.close();
             menu.close(() -> {
                 if (a instanceof GameActivity) ((GameActivity) a).controllersOpened();
                 dev.peanuts.controllers.ControllersActivity.open(a, a instanceof GameActivity ? ((GameActivity) a).playerDevices() : null, game(a) == null ? null : game(a).titleId);
             });
         });
         rows.add(controllersRow);
-        rows.add(new GameMenu.Item("log", "Share log", false, () -> menu.close(() -> shareLog(a, id, name))));
+        rows.add(new GameMenu.Item("log", "Share log", false, () -> {
+            SidePanel open = one();
+            if (open != null) open.close();
+            menu.close(() -> shareLog(a, id, name));
+        }));
         GameMenu.Item stop = new GameMenu.Item("stop", "Stop the game", false, () -> {
             Native.note("stopped by the user");
             ExitWatch.stopped();

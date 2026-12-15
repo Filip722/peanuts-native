@@ -118,6 +118,7 @@ public class Sheet extends AlertDialog.Builder {
         if (hasTitle) d.setTitle(title);   // the window's title, for TalkBack; Android's own title view stays hidden under the custom one
         PARTS.put(d, laid);
         d.create();
+        if (content != null) fixContrast(content, attr(d.getContext(), android.R.attr.colorBackground), attr(d.getContext(), android.R.attr.textColorPrimary), attr(d.getContext(), android.R.attr.textColorSecondary));
         buttonRow(d);
         Feel.dialog(d);   // a choice picked in the list clicks
         DialogInterface.OnKeyListener own = keys;
@@ -349,6 +350,34 @@ public class Sheet extends AlertDialog.Builder {
     // ---- Helpers
 
     static int dp(Context c, float v) { return PUi.dp(c, v); }
+
+    /** Plain TextViews / CompoundButtons built with a Material.Light Activity context can carry black text onto a dark Peanuts theme card */
+    private static void fixContrast(View v, int bg, int fg, int fg2) {
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) fixContrast(g.getChildAt(i), bg, fg, fg2);
+            return;
+        }
+        if (!(v instanceof TextView)) return;
+        boolean compound = v instanceof android.widget.CompoundButton;
+        boolean edit = v instanceof android.widget.EditText;
+        if (v instanceof Button && !compound) return;
+        if (!compound && !edit && v.getBackground() != null) return;
+        TextView tv = (TextView) v;
+        if (contrast(tv.getCurrentTextColor(), bg) < 3.0) tv.setTextColor(fg);
+        if (edit && contrast(tv.getCurrentHintTextColor(), bg) < 2.2) tv.setHintTextColor(fg2);
+    }
+
+    private static double contrast(int a, int b) {
+        double la = lum(a), lb = lum(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    }
+
+    private static double lum(int c) {
+        return 0.2126 * lin(((c >> 16) & 0xFF) / 255.0) + 0.7152 * lin(((c >> 8) & 0xFF) / 255.0) + 0.0722 * lin((c & 0xFF) / 255.0);
+    }
+
+    private static double lin(double x) { return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }
 
     /** A colour of the dialog's theme (its text colours, its accent) */
     static int attr(Context c, int attr) {

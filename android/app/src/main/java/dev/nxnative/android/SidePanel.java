@@ -64,7 +64,7 @@ final class SidePanel extends FrameLayout {
     }
 
     // The ids of the choices a rebuild gives the focus back to (restyle)
-    private static final int ID_SIZE = 5000, ID_TEXT = 5100, ID_FIT = 5200, ID_MAP = 5300, ID_ONE = 5400, ID_RES = 5500, ID_RES_PRESET = 5590, ID_CONSOLE = 5600 /* PEANUTS: the two buttons of Console mode */, ID_OPT_GROUP = 6000 /* PEANUTS: option groups, 16 ids each, 16 groups at most (6000-6255; 5700 is #715's ID_WORDS) */;
+    private static final int ID_SIZE = 5000, ID_TEXT = 5100, ID_FIT = 5200, ID_MAP = 5300, ID_ONE = 5400, ID_RES = 5500, ID_RES_PRESET = 5590, ID_CONSOLE = 5600 /* PEANUTS: the two buttons of Console mode */, ID_OPT_GROUP = 6000 /* PEANUTS: option groups, 16 ids each, 16 groups at most (6000-6255; 5700 is #715's ID_WORDS) */, ID_OPT = 6300 /* PEANUTS: the non-live options' boxes, by place (6300-6399), so a rebuild keeps the controller on the one it changed */;
 
     SidePanel(Activity a, Rows rows) {
         super(a);
@@ -810,10 +810,13 @@ final class SidePanel extends FrameLayout {
         head("Next start");
         Profile prof = Profile.of(game());
         if (prof != null && !prof.options.isEmpty()) {
+            int place = 0;
             for (Profile.Option opt : prof.options) {
                 if (opt.live) continue;
                 if (!opt.group.isEmpty()) continue;   // PEANUTS: option groups show in Performance (optionGroupRows)
                 android.widget.CheckBox cb = new android.widget.CheckBox(act);
+                if (place < 100) cb.setId(ID_OPT + place);
+                place++;
                 cb.setText(opt.label);
                 Profile.Option source = Profile.findImpliedBy(prof.options, opt, env -> Prefs.gameOption(act, game(), env));
                 if (source != null) {
@@ -823,7 +826,7 @@ final class SidePanel extends FrameLayout {
                     cb.setChecked(Prefs.gameOption(act, game(), opt.env));
                     cb.setOnCheckedChangeListener((b, on) -> {
                         Prefs.gameOption(act, game(), opt.env, on);
-                        if (opt.hasImplies()) build();
+                        if (opt.hasImplies()) restyle(b.getId() != View.NO_ID ? b.getId() : 0);   // the rows again, the controller on this box
                     });
                 }
                 box.addView(cb);

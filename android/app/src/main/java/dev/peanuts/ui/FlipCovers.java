@@ -48,7 +48,9 @@ final class FlipCovers {
         ViewTreeObserver vto = frame.getViewTreeObserver();
         vto.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override public boolean onPreDraw() {
-                if (vto.isAlive()) vto.removeOnPreDrawListener(this);
+                ViewTreeObserver cur = frame.getViewTreeObserver();
+                if (cur.isAlive()) cur.removeOnPreDrawListener(this);
+                else if (vto.isAlive()) vto.removeOnPreDrawListener(this);
                 Rect sight = new Rect(0, 0, frame.getWidth(), frame.getHeight());
                 int n = 0;
                 for (Map.Entry<String, ? extends View> e : tiles.entrySet()) {
@@ -72,19 +74,23 @@ final class FlipCovers {
         ValueAnimator x = ValueAnimator.ofFloat(0f, 1f);
         x.setDuration(MS);
         x.setInterpolator(Motion.OUT);
+        Rect goal = new Rect(now);
         x.addUpdateListener(v -> {
             float f = (float) v.getAnimatedValue();
-            d.setBounds(Math.round(old.left + (now.left - old.left) * f), Math.round(old.top + (now.top - old.top) * f),
-                    Math.round(old.right + (now.right - old.right) * f), Math.round(old.bottom + (now.bottom - old.bottom) * f));
+            Rect cur = in(frame, tile);
+            if (cur != null) goal.set(cur);   // follow HomeShelf's post-layout fit() resize so covers never snap at the end
+            d.setBounds(Math.round(old.left + (goal.left - old.left) * f), Math.round(old.top + (goal.top - old.top) * f),
+                    Math.round(old.right + (goal.right - old.right) * f), Math.round(old.bottom + (goal.bottom - old.bottom) * f));
         });
-        x.addListener(new android.animation.AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(android.animation.Animator an) { frame.getOverlay().remove(d); tile.setAlpha(1f); }
-            @Override public void onAnimationCancel(android.animation.Animator an) { frame.getOverlay().remove(d); tile.setAlpha(1f); }
-        });
-        tile.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {   // drawn again meanwhile: the copy goes with it
+        View.OnAttachStateChangeListener detach = new View.OnAttachStateChangeListener() {   // drawn again meanwhile: the copy goes with it
             @Override public void onViewAttachedToWindow(View v) { }
             @Override public void onViewDetachedFromWindow(View v) { x.cancel(); }
+        };
+        x.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator an) { tile.removeOnAttachStateChangeListener(detach); frame.getOverlay().remove(d); tile.setAlpha(1f); }
+            @Override public void onAnimationCancel(android.animation.Animator an) { tile.removeOnAttachStateChangeListener(detach); frame.getOverlay().remove(d); tile.setAlpha(1f); }
         });
+        tile.addOnAttachStateChangeListener(detach);
         x.start();
     }
 
@@ -98,12 +104,19 @@ final class FlipCovers {
         if (target == null) return;
         target.setAlpha(0f);
         boolean[] flew = {false};
-        target.postDelayed(() -> { if (!flew[0]) target.setAlpha(1f); }, 700);   // a cover that never lays out (an area opened straight away) still shows
         ViewTreeObserver vto = target.getViewTreeObserver();
-        vto.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+        ViewTreeObserver.OnPreDrawListener pre = new ViewTreeObserver.OnPreDrawListener() {
             @Override public boolean onPreDraw() {
+                if (flew[0]) {
+                    ViewTreeObserver cur = target.getViewTreeObserver();
+                    if (cur.isAlive()) cur.removeOnPreDrawListener(this);
+                    else if (vto.isAlive()) vto.removeOnPreDrawListener(this);
+                    return true;
+                }
                 if (target.getWidth() == 0) return true;
-                if (vto.isAlive()) vto.removeOnPreDrawListener(this);
+                ViewTreeObserver cur = target.getViewTreeObserver();
+                if (cur.isAlive()) cur.removeOnPreDrawListener(this);
+                else if (vto.isAlive()) vto.removeOnPreDrawListener(this);
                 Rect now = in(decor, target);
                 int[] d = new int[2];
                 decor.getLocationInWindow(d);
@@ -114,25 +127,50 @@ final class FlipCovers {
                 fly(decor, target, bm, old, now, radiusPx);
                 return true;
             }
-        });
+        };
+        vto.addOnPreDrawListener(pre);
+        target.postDelayed(() -> {
+            if (!flew[0]) {
+                flew[0] = true;
+                ViewTreeObserver cur = target.getViewTreeObserver();
+                if (cur.isAlive()) cur.removeOnPreDrawListener(pre);
+                else if (vto.isAlive()) vto.removeOnPreDrawListener(pre);
+                target.setAlpha(1f);
+            }
+        }, 700);   // a cover that never lays out (an area opened straight away) still shows
+    }
+
+    /** Cumulative scale of v up to stop (exclusive): HomeShelf scales the cover parent, not its inner tile */
+    private static void scale(View v, View stop, float[] out) {
+        float sx = 1f, sy = 1f;
+        for (View p = v; p != null && p != stop; p = p.getParent() instanceof View ? (View) p.getParent() : null) {
+            sx *= p.getScaleX();
+            sy *= p.getScaleY();
+        }
+        out[0] = sx;
+        out[1] = sy;
     }
 
     /** Where a view is in the window, null when it is not laid out */
     static Rect inWindow(View v) {
         if (v == null || !v.isAttachedToWindow() || v.getWidth() == 0) return null;
         int[] p = new int[2];
+        float[] sc = new float[2];
         v.getLocationInWindow(p);
-        return new Rect(p[0], p[1], p[0] + v.getWidth(), p[1] + v.getHeight());
+        scale(v, null, sc);
+        return new Rect(p[0], p[1], p[0] + Math.round(v.getWidth() * sc[0]), p[1] + Math.round(v.getHeight() * sc[1]));
     }
 
     /** A view's rectangle in the frame, null when it is not laid out or not in the frame */
     private static Rect in(android.view.ViewGroup frame, View v) {
         if (v == null || !v.isAttachedToWindow() || v.getWidth() == 0) return null;
         int[] f = new int[2], p = new int[2];
+        float[] sc = new float[2];
         frame.getLocationInWindow(f);
         v.getLocationInWindow(p);
+        scale(v, frame, sc);
         int l = p[0] - f[0], t = p[1] - f[1];
-        return new Rect(l, t, l + v.getWidth(), t + v.getHeight());
+        return new Rect(l, t, l + Math.round(v.getWidth() * sc[0]), t + Math.round(v.getHeight() * sc[1]));
     }
 
     /** A cover's picture with its round corners, drawn at whatever bounds it has */

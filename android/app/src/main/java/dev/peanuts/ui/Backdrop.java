@@ -47,9 +47,10 @@ public final class Backdrop {
         float[] f = BackgroundFlow.place(v);
         float ox = 0, oy = 0, fw = w / d, fh = h / d, hz = fh * 0.56f;
         if (f != null) { ox = f[0]; oy = f[1]; fw = f[2]; fh = f[3]; hz = f[4] * HORIZON_ON_TOP; }
-        double t = BackgroundFlow.ms(v) / 1000.0;   // Home's backgrounds stand still while idle (Ambient)
+        double t = BackgroundFlow.ms(v) / 1000.0;   // Home's backgrounds stand still while idle (Ambient) or under reduced motion
         double[] at = DRAWN.get(v);
         if (at == null) { at = new double[2]; DRAWN.put(v, at); }
+        if (!moves(v) || !android.animation.ValueAnimator.areAnimatorsEnabled()) t = at[0];
         at[0] = t;
         at[1] = SystemClock.uptimeMillis();
         paint(c, v.getContext(), k, ox, oy, fw, fh, hz, w / d, h / d, d, t);
@@ -124,7 +125,7 @@ public final class Backdrop {
 
     /** The shapes made for a field's size (the bands, the rings, the ridges, the gradients), kept for the last few sizes: the page and its previews */
     private static final java.util.LinkedHashMap<String, Object> MADE = new java.util.LinkedHashMap<String, Object>(16, 0.75f, true) {
-        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Object> e) { return size() > 24; }
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, Object> e) { return size() > 64; }
     };
 
     @SuppressWarnings("unchecked")

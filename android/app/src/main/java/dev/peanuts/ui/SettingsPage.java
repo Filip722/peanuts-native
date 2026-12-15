@@ -172,6 +172,7 @@ public final class SettingsPage {
         if (dev.peanuts.mods.CheatsPage.onBack(a)) return true;   // a game's Mods & Cheats: back to the game's page
         if (GamePage.onBack(a)) return true;   // a game's page in areas: an area back to its tiles
         if (BuildsPage.onBack(a)) return true;   // the Builds page: back to Home
+        if (HomeDock.onBack(a)) return true;     // portrait Home search bar: closes instead of exiting Home
         if (AboutPage.onBack(a)) return true;   // About's game search: out of the field first
         if (wide || atHub || (direct && !tablet) || a != owner || pane == null || !pane.isAttachedToWindow()) return false;
         toHub();
@@ -1122,19 +1123,29 @@ public final class SettingsPage {
         e.text = s.line;
         e.rows = new ArrayList<>();
         LinearLayout page = pages.get(key);
-        if (page != null) for (int i = 0; i < page.getChildCount(); i++) {
-            if (!(page.getChildAt(i) instanceof LinearLayout)) continue;
-            LinearLayout card = (LinearLayout) page.getChildAt(i);
-            for (int k = 0; k < card.getChildCount(); k++) {
-                View r = card.getChildAt(k);
+        if (page != null) {
+            List<View> found = new ArrayList<>();
+            collectExplained(page, found);
+            for (View r : found) {
                 Explained x = places.get(r);
-                if (x == null || r.getVisibility() != View.VISIBLE) continue;
                 CharSequence shown = shown(r);
                 e.rows.add(new CharSequence[] {x.title, shown != null ? shown : ""});
             }
         }
         explained = null;
         BottomScreen.explain(a, e);
+    }
+
+    private static void collectExplained(ViewGroup group, List<View> out) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child.getVisibility() != View.VISIBLE) continue;
+            if (places.containsKey(child)) {
+                out.add(child);
+            } else if (child instanceof ViewGroup) {
+                collectExplained((ViewGroup) child, out);
+            }
+        }
     }
 
     // ---- One search over every setting ----
@@ -1199,18 +1210,14 @@ public final class SettingsPage {
         for (SettingsSections.Section s : SettingsSections.ALL) {   // in the order Settings shows them
             LinearLayout page = pages.get(s.key);
             if (page == null) continue;
-            for (int i = 0; i < page.getChildCount(); i++) {
-                if (!(page.getChildAt(i) instanceof LinearLayout)) continue;
-                LinearLayout card = (LinearLayout) page.getChildAt(i);
-                for (int k = 0; k < card.getChildCount(); k++) {
-                    View r = card.getChildAt(k);
-                    Explained x = places.get(r);
-                    if (x == null || r.getVisibility() != View.VISIBLE) continue;
-                    TextView v = value(r);
-                    rows.add(r);
-                    titles.add(x.title);
-                    texts.add(SettingsSearch.text(x.title, s.label, SettingsSections.MORE.equals(x.place.group) ? null : x.place.group, v == null ? null : v.getText()));
-                }
+            List<View> found = new ArrayList<>();
+            collectExplained(page, found);
+            for (View r : found) {
+                Explained x = places.get(r);
+                TextView v = value(r);
+                rows.add(r);
+                titles.add(x.title);
+                texts.add(SettingsSearch.text(x.title, s.label, SettingsSections.MORE.equals(x.place.group) ? null : x.place.group, v == null ? null : v.getText()));
             }
         }
         List<Integer> hits = SettingsSearch.find(titles, texts, query);

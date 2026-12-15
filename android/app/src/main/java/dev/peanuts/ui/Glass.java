@@ -384,7 +384,7 @@ public final class Glass {
             fallback = alpha(card, READ_FALLBACK);
             color(fallback);
             tintPaint.setColor(tint);
-            frost = new Frost(c, fallback, radius);
+            frost = new Frost(c, fallback, radius, 0, 0, true);
         }
 
         @Override void shaped(Rect b) { frost.setBounds(b); }

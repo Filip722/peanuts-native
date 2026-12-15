@@ -57,6 +57,7 @@ final class Motion {
 
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static final Rect RECT = new Rect();
+    private static final java.util.Map<TextView, ObjectAnimator> COVER_FADES = new java.util.WeakHashMap<>();
     private static boolean enabled = true, reduced, spring;
     private static long lastFocusAt;
     private static boolean held;
@@ -265,6 +266,8 @@ final class Motion {
      * asked first.
      */
     static void cover(TextView tile, Bitmap b) {
+        ObjectAnimator prev = COVER_FADES.remove(tile);
+        if (prev != null) prev.cancel();
         int ink = tile.getCurrentTextColor();
         Drawable letter = tile.getBackground();
         boolean fade = b != null && enabled && coverFades < MAX_COVER_FADES && letter != null && Color.alpha(ink) != 0 && tile.isShown() && tile.getGlobalVisibleRect(RECT);
@@ -278,9 +281,20 @@ final class Motion {
         ObjectAnimator a = ObjectAnimator.ofArgb(tile, "textColor", ink, ink & 0x00FFFFFF);
         a.setDuration(ms);
         a.setInterpolator(LINEAR);
+        boolean[] cancelled = {false};
         a.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator x) { coverFades--; running.remove(x); tile.setTextColor(Color.TRANSPARENT); }
+            @Override public void onAnimationCancel(Animator x) { cancelled[0] = true; tile.setTextColor(ink); }   // the tile is bound again: its letter as it was, not half faded
+            @Override public void onAnimationEnd(Animator x) {
+                coverFades--;
+                running.remove(x);
+                if (COVER_FADES.get(tile) == x) COVER_FADES.remove(tile);
+                if (!cancelled[0]) {
+                    tile.setTextColor(Color.TRANSPARENT);
+                    if (tile.getBackground() == t) tile.setBackground(art);
+                }
+            }
         });
+        COVER_FADES.put(tile, a);
         coverFades++;
         running.add(a);
         a.start();

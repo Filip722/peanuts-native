@@ -61,8 +61,11 @@ final class LazyGrid implements ViewTreeObserver.OnPreDrawListener {
         }
         int screen = c.getResources().getDisplayMetrics().heightPixels / Math.max(1, rowPx) + 2;
         for (int k = 0; k < Math.min(screen, lines.size()); k++) build(lines.get(k));
-        if (page != null) page.getViewTreeObserver().addOnPreDrawListener(this);
+        vto = page != null ? page.getViewTreeObserver() : null;
+        if (vto != null) vto.addOnPreDrawListener(this);
     }
+
+    private final ViewTreeObserver vto;
 
     /** The rows, in order, for the caller to add to the column */
     List<? extends View> rows() { return lines; }
@@ -78,7 +81,9 @@ final class LazyGrid implements ViewTreeObserver.OnPreDrawListener {
     /** Home was drawn again: this grid's rows are gone */
     void stop() {
         stopped = true;
-        if (page != null && page.getViewTreeObserver().isAlive()) page.getViewTreeObserver().removeOnPreDrawListener(this);
+        ViewTreeObserver cur = page != null ? page.getViewTreeObserver() : null;
+        if (cur != null && cur.isAlive()) cur.removeOnPreDrawListener(this);
+        if (vto != null && vto != cur && vto.isAlive()) vto.removeOnPreDrawListener(this);
     }
 
     @Override public boolean onPreDraw() {

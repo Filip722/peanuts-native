@@ -1776,13 +1776,6 @@ Finding, keying and translating shaders (`dm/gfx/tools/shader_split.py`, `dmsh_b
 - **Also** (PEANUTS(upstream-candidate)): the texture half of such a handle was decoded wrong (`dmsh_build.py decode_tex` tries both words of a typed handle against c2's tables, and the second word, the sampler ID's word in the game's uniform buffer, lands on a combined texture row whenever its byte offset is 0x20 + 8 r): `fp_t_cb720898_2002807C` (separate texture 17 = slot 145, sampler word at c[10] byte 40) was bound to combined slot 1. The Witcher 3 4.04d: 2,127 bindings in 1,148 shaders (1,816 vertex, 307 pixel, 4 compute), among them the deferred light pass `7e064573d2f24090` (its screen-space shadow mask) and the sun shadow pass `095c5da84264dd65`. `vk_android_build.py type2_texture` takes the texture from the first word alone; a Vulkan chain change. The Metal reflection (`decode_tex`) is left as it is (DMSH_CHAIN). Not yet checked on the phone.
 - **Found on:** The Witcher 3: Wild Hunt — Complete Edition (EU, `01003D100E9C6000`).
 
-### SeparateSamplerId with texture and raw sampler both in game uniform buffers (Vulkan)
-
-- **Symptom:** (Android) UI text, fonts, and material textures draw blank or wrong while the shader library builds with no `[RED]` line; variables named `<stage>_t_cb<slots>_2xxxxxxx` where both `slots & 0xffff` and `(slots >> 16) - 1` are in `3..16` (for example `fp_t_cb393221_2165C594`) fall through `classify()` to `decode_tex` with bogus `c2` slots.
-- **Cause:** `type2_sampler` only handled `SeparateSamplerId` (handle type 2) when the texture word sat in `c2` (`slots & 0xffff == 2`), and `decode_ubo_tex` did not handle handle type 2. id Tech 7 stores both the texture handle and the raw 12-bit sampler ID in game uniform buffers (`c[3..16]`).
-- **Fix:** `vk_android_build.py ubo_type2_tex` decodes both uniform slots and byte offsets (`(tb - 3, (h & 0x3fff) * 4)` and `(sb - 3, ((h >> 14) & 0x3fff) * 4)`), classifying the texture half as `KIND_TEX_UBO` and the sampler half as `KIND_SAMP_UBO` with `DMSH_VK_BF_SAMP_RAW`. A Vulkan chain change (`DMSH_VK_CHAIN`). Tested on DOOM Eternal 1.15 (`0100B1A00D8CE000`, 16,789 bindings across 3,980 shaders): UI text, menus, and Level 1 materials render cleanly on AYN Odin 2 and AYN Thor (Turnip 27.0.0-R2). `test_vk_android_type2_sampler.py`.
-- **Found on:** DOOM Eternal (`0100B1A00D8CE000`, 1.15).
-
 ### A domain shader built in the translator's default tessellation mode (Vulkan)
 
 <!-- PEANUTS: an entry of this fork; nxnative 48dca7a4 reads the same fields for its Metal replay. -->

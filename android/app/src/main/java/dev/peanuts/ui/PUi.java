@@ -594,6 +594,13 @@ public final class PUi {
             toggle = new Switch(c);
             toggle.setChecked(on);
             toggle.setOnCheckedChangeListener(l);
+            toggle.setFocusable(false);
+            toggle.setClickable(false);
+            if (!view.hasOnClickListeners()) {
+                view.setClickable(true);
+                view.setFocusable(true);
+                view.setOnClickListener(v -> { if (toggle.isEnabled()) toggle.toggle(); });
+            }
             view.addView(toggle);
             return this;
         }

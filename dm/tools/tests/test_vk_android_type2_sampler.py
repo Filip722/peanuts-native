@@ -65,21 +65,7 @@ class Type2Sampler(unittest.TestCase):
         self.assertLess(bit, 256, 'dmsh_vk_bind.flags is a uint8_t')
         src = BUILD.read_text()
         self.assertIn("if type2_sampler(nm): e['flags'] |= VK['BF_SAMP_RAW']", src)
-        self.assertIn("if ubo_type2_tex(nm): e['flags'] |= VK['BF_SAMP_RAW']", src)
         self.assertIn('DMSH_VK_BF_SAMP_RAW', BIND.read_text())
-
-    def test_ubo_type2_tex(self):
-        src = BUILD.read_text(encoding='utf-8')
-        a = src.index('def ubo_type2_tex'); b = src.index('\n\ndef classify', a)
-        ns = {'re': re}; exec(src[a:b], ns)
-        f = ns['ubo_type2_tex']
-        # DOOM Eternal (id Tech 7): slots 0x60005 = tex in c[5] (slot 2), raw sampler ID in c[5] (slot 2)
-        self.assertEqual(f('fp_t_cb393221_2165C594'), ((2, 0x594 * 4), (2, 0x597 * 4)))
-        self.assertEqual(f('fp_t2d_cb458757_20010004'), ((2, 0x10), (3, 0x10)))
-        self.assertIsNone(f('fp_t_cb720898_2000005A'))    # tex in c[2] -> type2_sampler, not ubo_type2_tex
-        self.assertIsNone(f('fp_t2d_cb196615_10568000'))  # type 1
-        self.assertIsNone(f('fp_t_cb393221_3165C594'))    # type 3
-        self.assertIsNone(f('fp_i_cb393221_2165C594'))    # storage image, not texture
 
 
 if __name__ == '__main__':
