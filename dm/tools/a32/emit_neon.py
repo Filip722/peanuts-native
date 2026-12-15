@@ -621,3 +621,190 @@ def int3_more(t):
     if name == 'asimd_VMLA': vload(t, Q, V0, d)
     t.emit(A.v3same(op, Q, z, V0, V1, V2))
     vstore(t, Q, V0, d)
+
+
+# --- the rest of the three-same, long and two-register families
+
+SIGNED3 = {'asimd_VHADD': 'hadd', 'asimd_VRHADD': 'rhadd', 'asimd_VHSUB': 'hsub', 'asimd_VABD': 'abd', 'asimd_VABA': 'aba',
+           'asimd_VRSHL': 'rshl', 'asimd_VQSHL_reg': 'qshl', 'asimd_VPMAX_int': None}
+
+
+@emitter(*SIGNED3)
+def signed3(t):
+    rr = regs3(t)
+    if rr is None: return
+    d, n, m = rr
+    f, name = t.f, t.insn.name
+    Q, z = f['Q'], f['z']
+    by_reg, pairwise = name in ('asimd_VRSHL', 'asimd_VQSHL_reg'), name == 'asimd_VPMAX_int'
+    if (z == 3 and not by_reg) or (pairwise and Q): return t.undef()
+    op = ('u' if f['U'] else 's') + (('minp' if f['o'] else 'maxp') if pairwise else SIGNED3[name])
+    if by_reg: n, m = m, n   # Vd = Vm shifted by Vn's elements
+    vload(t, Q, V1, n); vload(t, Q, V2, m)
+    if name == 'asimd_VABA': vload(t, Q, V0, d)
+    if name == 'asimd_VQSHL_reg': _qc_begin(t)
+    t.emit(A.v3same(op, 1 if z == 3 else Q, z, V0, V1, V2))
+    if name == 'asimd_VQSHL_reg': _qc_end(t)
+    vstore(t, Q, V0, d)
+
+
+@emitter('asimd_VTST')
+def vtst(t):
+    rr = regs3(t)
+    if rr is None: return
+    d, n, m = rr
+    Q, z = t.f['Q'], t.f['z']
+    if z == 3: return t.undef()
+    vload(t, Q, V1, n); vload(t, Q, V2, m)
+    t.emit(A.v3same('cmtst', Q, z, V0, V1, V2))
+    vstore(t, Q, V0, d)
+
+
+@emitter('asimd_VFMA', 'asimd_VFMS', 'asimd_VACGE', 'asimd_VPMAX_float', 'asimd_VPMIN_float')
+def float3_more(t):
+    rr = regs3(t)
+    if rr is None: return
+    d, n, m = rr
+    f, name = t.f, t.insn.name
+    Q = f['Q']
+    if f['z'] or (Q and name.startswith('asimd_VPM')): return t.undef()   # z: half precision (not ARMv8.0)
+    op = {'asimd_VFMA': 'fmla', 'asimd_VFMS': 'fmls', 'asimd_VPMAX_float': 'fmaxp', 'asimd_VPMIN_float': 'fminp'}.get(name) \
+        or ('facgt' if f['o'] else 'facge')
+    vload(t, Q, V1, n); vload(t, Q, V2, m)
+    if op in ('fmla', 'fmls'): vload(t, Q, V0, d)
+    _standard_fpcr(t)
+    t.emit(A.v3same(op, Q, 0, V0, V1, V2))
+    _guest_fpcr(t)
+    vstore(t, Q, V0, d)
+
+
+@emitter('asimd_VADDL', 'asimd_VSUBL', 'asimd_VABDL', 'asimd_VABAL')
+def long3(t):
+    f, name = t.f, t.insn.name[6:]
+    d, n, m, z = dreg(f, 'd', 'D'), dreg(f, 'n', 'N'), dreg(f, 'm', 'M'), f['z']
+    wide = f.get('o', 0)   # VADDW/VSUBW: the first operand is a Q register
+    if d & 1 or z == 3 or (wide and n & 1): return t.undef()
+    op = ('u' if f['U'] else 's') + {'VADDL': 'addl', 'VSUBL': 'subl', 'VABDL': 'abdl', 'VABAL': 'abal'}[name]
+    if wide: op = op[:-1] + 'w'
+    vload(t, wide, V1, n); vload(t, 0, V2, m)
+    if name == 'VABAL': vload(t, 1, V0, d)
+    t.emit(A.v3diff(op, 0, z, V0, V1, V2))
+    vstore(t, 1, V0, d)
+
+
+def _scalar(t, z):
+    """Dm[x] of a by-scalar form into every element of V2"""
+    f = t.f
+    m, index = (f['m'] & 7, f['M'] << 1 | f['m'] >> 3) if z == 1 else (f['m'], f['M'])
+    vload(t, 0, V2, m)
+    t.emit(A.dup_elem(1, z, V2, V2, index))
+
+
+@emitter('asimd_VQDMULH_scalar', 'asimd_VQRDMULH_scalar', 'asimd_VQRDMULH')
+def high_mul(t):
+    f, name = t.f, t.insn.name
+    Q, z, d, n = f['Q'], f['z'], dreg(f, 'd', 'D'), dreg(f, 'n', 'N')
+    if z not in (1, 2) or (Q and (d | n) & 1): return t.undef()
+    if name.endswith('_scalar'): _scalar(t, z)
+    else:
+        m = dreg(f, 'm', 'M')
+        if Q and m & 1: return t.undef()
+        vload(t, Q, V2, m)
+    vload(t, Q, V1, n)
+    _qc_begin(t)
+    t.emit(A.v3same('sqdmulh' if name == 'asimd_VQDMULH_scalar' else 'sqrdmulh', Q, z, V0, V1, V2))
+    _qc_end(t)
+    vstore(t, Q, V0, d)
+
+
+@emitter('asimd_VMULL_scalar', 'asimd_VMLAL_scalar')
+def long_mul_scalar(t):
+    f, mla = t.f, t.insn.name == 'asimd_VMLAL_scalar'
+    z, n = f['z'], dreg(f, 'n', 'N')
+    d = f['d'] if mla else dreg(f, 'd', 'D')   # VMLAL's pattern writes D with the letter d: one 5-bit field
+    if z not in (1, 2) or d & 1: return t.undef()
+    vload(t, 0, V1, n)
+    _scalar(t, z)
+    if mla: vload(t, 1, V0, d)
+    t.emit(A.v3diff(('u' if f['U'] else 's') + (('mlsl' if f['o'] else 'mlal') if mla else 'mull'), 0, z, V0, V1, V2))
+    vstore(t, 1, V0, d)
+
+
+@emitter('asimd_VABS', 'asimd_VQABS', 'asimd_VQNEG', 'asimd_VCLZ', 'asimd_VCLS', 'asimd_VPADDL', 'asimd_VPADAL')
+def two_reg(t):
+    rr = regs3(t, ('d', 'm'))
+    if rr is None: return
+    d, m = rr
+    f, name = t.f, t.insn.name[6:]
+    Q, z = f['Q'], f['z']
+    if z == 3 or (f.get('F') and z != 2): return t.undef()
+    if name in ('VPADDL', 'VPADAL'): op = ('u' if f['o'] else 's') + ('addlp' if name == 'VPADDL' else 'adalp')
+    else: op = {'VABS': 'fabs' if f.get('F') else 'abs', 'VQABS': 'sqabs', 'VQNEG': 'sqneg', 'VCLZ': 'clz', 'VCLS': 'cls'}[name]
+    vload(t, Q, V1, m)
+    if name == 'VPADAL': vload(t, Q, V0, d)
+    if op[:2] == 'sq': _qc_begin(t)
+    t.emit(A.v2misc(op, Q, 0 if f.get('F') else z, V0, V1))
+    if op[:2] == 'sq': _qc_end(t)
+    vstore(t, Q, V0, d)
+
+
+@emitter('asimd_VQMOVN', 'asimd_VQMOVUN')
+def saturating_narrow(t):
+    f = t.f
+    d, m, z = dreg(f, 'd', 'D'), dreg(f, 'm', 'M'), f['z']
+    if m & 1 or z == 3: return t.undef()
+    op = 'sqxtun' if t.insn.name == 'asimd_VQMOVUN' else 'uqxtn' if f['o'] else 'sqxtn'
+    vload(t, 1, V1, m)
+    _qc_begin(t)
+    t.emit(A.v2misc(op, 0, z, V0, V1))
+    _qc_end(t)
+    vstore(t, 0, V0, d)
+
+
+@emitter('asimd_VRSHR', 'asimd_VRSRA', 'asimd_VSRI', 'asimd_VSLI', 'asimd_VQSHL')
+def shift_imm_more(t):
+    rr = regs3(t, ('d', 'm'))
+    if rr is None: return
+    d, m = rr
+    f, name = t.f, t.insn.name[6:]
+    Q, e = f['Q'], _esize(f['L'], f['i'])
+    if e is None: return t.undef()
+    su = 'u' if f.get('U') else 's'
+    if name == 'VQSHL':
+        if not f['o'] and not f['U']: return t.undef()
+        op = su + 'qshl' if f['o'] else 'sqshlu'
+    else: op = {'VRSHR': su + 'rshr', 'VRSRA': su + 'rsra', 'VSRI': 'sri', 'VSLI': 'sli'}[name]
+    vload(t, Q, V1, m)
+    if name in ('VRSRA', 'VSRI', 'VSLI'): vload(t, Q, V0, d)
+    if name == 'VQSHL': _qc_begin(t)
+    t.emit(A.shift_imm(op, 1 if e == 64 else Q, f['L'] << 6 | f['i'], V0, V1))   # A32's L:imm6 is A64's immh:immb; no .1d form: .2d
+    if name == 'VQSHL': _qc_end(t)
+    vstore(t, Q, V0, d)
+
+
+@emitter('asimd_VRSHRN', 'asimd_VQSHRUN', 'asimd_VQRSHRUN')
+def narrow_shift_more(t):
+    f, name = t.f, t.insn.name
+    d, m = dreg(f, 'd', 'D'), dreg(f, 'm', 'M')
+    if m & 1 or f['i'] < 8: return t.undef()
+    sat = name != 'asimd_VRSHRN'
+    vload(t, 1, V1, m)
+    if sat: _qc_begin(t)
+    t.emit(A.shift_imm({'asimd_VRSHRN': 'rshrn', 'asimd_VQSHRUN': 'sqshrun', 'asimd_VQRSHRUN': 'sqrshrun'}[name], 0, f['i'], V0, V1))
+    if sat: _qc_end(t)
+    vstore(t, 0, V0, d)
+
+
+@emitter('asimd_VCVT_fixed')
+def vcvt_fixed(t):
+    rr = regs3(t, ('d', 'm'))
+    if rr is None: return
+    d, m = rr
+    f = t.f
+    if f['i'] < 32: return t.undef()
+    su = 'u' if f['U'] else 's'
+    vload(t, f['Q'], V1, m)
+    _standard_fpcr(t)
+    t.emit(A.shift_imm('fcvtz' + su if f['o'] else su + 'cvtf', f['Q'], f['i'], V0, V1))   # both encode 64 - fraction bits
+    _guest_fpcr(t)
+    vstore(t, f['Q'], V0, d)

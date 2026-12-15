@@ -302,3 +302,19 @@ def unprivileged(t):
     if fn is None or insn.name == t.insn.name: return t.undef()
     t.insn, t.f = insn, insn.fields
     fn(t)
+
+
+PARALLEL = {'Q': 'sq', 'UQ': 'uq', 'SH': 'sh', 'UH': 'uh'}
+
+
+@emitter(*(f'arm_{k}{op}{bits}' for k in PARALLEL for op in ('ADD', 'SUB') for bits in (8, 16)))
+def parallel(t):
+    """per-byte or per-halfword saturating and halving adds and subtracts: the vector op on the two words. They set no flags (the GE
+    forms, SADD8 and friends, are not here); _qc_begin clears the host's QC before anything reads it"""
+    f, name = t.f, t.insn.name[4:]
+    d, n, m = f['d'], f['n'], f['m']
+    if not _no_pc(t, d, n, m): return
+    bits = 8 if name.endswith('8') else 16
+    kind, op = name[:-len(str(bits))][:-3], name[:-len(str(bits))][-3:].lower()
+    t.emit(A.dup_gen(0, 2, 16, n), A.dup_gen(0, 2, 17, m), A.v3same(PARALLEL[kind] + op, 0, 0 if bits == 8 else 1, 16, 16, 17),
+           A.fmov_ws(d, 16))

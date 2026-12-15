@@ -377,3 +377,128 @@ class NeonTail(unittest.TestCase):
                 self.check(lambda rng: [q3('asimd_VMUL', Q, r(rng, Q), r(rng, Q), r(rng, Q), z=0, P=1)], runs=6)
             with self.subTest('VCNT', Q=Q):
                 self.check(lambda rng: [q3('asimd_VCNT', Q, r(rng, Q), m=r(rng, Q), z=0)], runs=6)
+
+
+@unittest.skipIf(D.U is None, 'Unicorn is not installed (PC test bench only)')
+class NeonMore(unittest.TestCase):
+    """the forms Luigi's Mansion 2 HD's code has and Pikmin 3 Deluxe's does not, with the rest of each family"""
+    setUpClass, check = Neon.__dict__['setUpClass'], Neon.check
+
+    def three(self, name, zs, Us=(None,), Qs=(0, 1), runs=8, **kw):
+        for z in zs:
+            for U in Us:
+                for Q in Qs:
+                    f = dict(kw, z=z) if U is None else dict(kw, z=z, U=U)
+                    with self.subTest(name, Q=Q, **f):
+                        self.check(lambda rng: [q3(f'asimd_{name}', Q, r(rng, Q), r(rng, Q), r(rng, Q), **f)], runs=runs)
+
+    def two(self, name, zs, Qs=(0, 1), runs=8, **kw):
+        for z in zs:
+            for Q in Qs:
+                with self.subTest(name, z=z, Q=Q, **kw):
+                    self.check(lambda rng: [q3(f'asimd_{name}', Q, r(rng, Q), m=r(rng, Q), z=z, **kw)], runs=runs)
+
+    def test_halving_rounding_difference(self):
+        for name in ('VHADD', 'VRHADD', 'VHSUB', 'VABD', 'VABA'): self.three(name, range(3), (0, 1))
+        self.three('VRSHL', range(4), (0, 1))
+        for name in ('VQSHL_reg',): self.three(name, range(4), (0, 1))
+        self.three('VTST', range(3))
+
+    def test_pairwise(self):
+        for o in (0, 1): self.three('VPMAX_int', range(3), (0, 1), (0,), o=o)
+        self.three('VPMAX_float', (0,), Qs=(0,), runs=30)
+        self.three('VPMIN_float', (0,), Qs=(0,), runs=30)
+        for o in (0, 1):
+            self.two('VPADDL', range(3), o=o)
+            self.two('VPADAL', range(3), o=o)
+
+    def test_absolute_compare_and_fused(self):
+        for o in (0, 1): self.three('VACGE', (0,), runs=30, o=o)
+        self.three('VFMA', (0,), runs=30)
+        self.three('VFMS', (0,), runs=30)
+
+    def test_wide(self):
+        for name in ('VADDL', 'VSUBL'):
+            for o in (0, 1):   # o: the first operand is a Q register (VADDW, VSUBW)
+                for z in range(3):
+                    for U in (0, 1):
+                        with self.subTest(name, o=o, z=z, U=U):
+                            self.check(lambda rng: [q3(f'asimd_{name}', 0, r(rng, 1), r(rng, o), r(rng, 0), z=z, U=U, o=o)], runs=8)
+        for name in ('VABDL', 'VABAL'):
+            for z in range(3):
+                for U in (0, 1):
+                    with self.subTest(name, z=z, U=U):
+                        self.check(lambda rng: [q3(f'asimd_{name}', 0, r(rng, 1), r(rng, 0), r(rng, 0), z=z, U=U)], runs=8)
+
+    @staticmethod
+    def scalar_m(rng, z):
+        """(m, M) fields of a scalar operand: Dm[x] with 3 + 2 bits for halfwords, 4 + 1 for words"""
+        return rng.randrange(16), rng.randrange(2)
+
+    def test_scalar_forms(self):
+        for name in ('VQDMULH_scalar', 'VQRDMULH_scalar'):
+            for z in (1, 2):
+                for Q in (0, 1):
+                    with self.subTest(name, z=z, Q=Q):
+                        def make(rng):
+                            d, n, (m, M) = r(rng, Q), r(rng, Q), self.scalar_m(rng, z)
+                            return [asm(f'asimd_{name}', Q=Q, z=z, d=d & 15, D=d >> 4, n=n & 15, N=n >> 4, m=m, M=M)]
+                        self.check(make, runs=12)
+        for z in (1, 2):
+            for U in (0, 1):
+                with self.subTest('VMULL_scalar', z=z, U=U):
+                    def mull(rng):
+                        d, n, (m, M) = r(rng, 1), r(rng, 0), self.scalar_m(rng, z)
+                        return [asm('asimd_VMULL_scalar', U=U, z=z, d=d & 15, D=d >> 4, n=n & 15, N=n >> 4, m=m, M=M)]
+                    self.check(mull, runs=12)
+                for o in (0, 1):
+                    with self.subTest('VMLAL_scalar', z=z, U=U, o=o):
+                        def mlal(rng):   # the pattern writes D with the letter d: one 5-bit field
+                            n, (m, M) = r(rng, 0), self.scalar_m(rng, z)
+                            return [asm('asimd_VMLAL_scalar', U=U, z=z, o=o, d=r(rng, 1), n=n & 15, N=n >> 4, m=m, M=M)]
+                        self.check(mlal, runs=12)
+        self.three('VQRDMULH', (1, 2))
+
+    def test_two_register(self):
+        self.two('VABS', range(3), F=0)
+        self.two('VABS', (2,), F=1, runs=30)
+        for name in ('VQABS', 'VQNEG', 'VCLZ', 'VCLS'): self.two(name, range(3))
+        for z in range(3):
+            for o in (0, 1):
+                with self.subTest('VQMOVN', z=z, o=o):
+                    self.check(lambda rng: [q3('asimd_VQMOVN', 0, r(rng, 0), m=r(rng, 1), z=z, o=o)], runs=10)
+            with self.subTest('VQMOVUN', z=z):
+                self.check(lambda rng: [q3('asimd_VQMOVUN', 0, r(rng, 0), m=r(rng, 1), z=z)], runs=10)
+
+    def test_more_shift_immediates(self):
+        for name, Us in (('VRSHR', (0, 1)), ('VRSRA', (0, 1)), ('VSRI', (None,)), ('VSLI', (None,))):
+            for e in (8, 16, 32, 64):
+                for U in Us:
+                    for Q in (0, 1):
+                        kw = {} if U is None else {'U': U}
+                        with self.subTest(name, e=e, Q=Q, **kw):
+                            lo = 0 if e == 64 else e   # imm6 with L: 64 - shift (or the shift, VSLI); else esize in the top bits
+                            self.check(lambda rng: [q3(f'asimd_{name}', Q, r(rng, Q), m=r(rng, Q), L=int(e == 64),
+                                                       i=lo + rng.randrange(e), **kw)], runs=10)
+        for o, U in ((0, 1), (1, 0), (1, 1)):   # VQSHLU, VQSHL.S, VQSHL.U
+            for e in (8, 16, 32, 64):
+                for Q in (0, 1):
+                    with self.subTest('VQSHL', o=o, U=U, e=e, Q=Q):
+                        self.check(lambda rng: [q3('asimd_VQSHL', Q, r(rng, Q), m=r(rng, Q), L=int(e == 64), o=o, U=U,
+                                                   i=(0 if e == 64 else e) + rng.randrange(e))], runs=8)
+        for name in ('VRSHRN', 'VQSHRUN', 'VQRSHRUN'):
+            for e in (8, 16, 32):
+                with self.subTest(name, e=e):
+                    self.check(lambda rng: [q3(f'asimd_{name}', 0, r(rng, 0), m=r(rng, 1), i=e + rng.randrange(e))], runs=10)
+
+    def test_vcvt_fixed(self):
+        for o in (0, 1):
+            for U in (0, 1):
+                for Q in (0, 1):
+                    with self.subTest(o=o, U=U, Q=Q):
+                        self.check(lambda rng: [q3('asimd_VCVT_fixed', Q, r(rng, Q), m=r(rng, Q), i=rng.randrange(32, 64), U=U, o=o)], runs=30)
+
+    def test_vrint(self):   # Z: to zero; R and X: FPSCR's mode
+        for name in ('VRINTZ', 'VRINTR', 'VRINTX'):
+            for z in (0, 1):
+                with self.subTest(name, z=z): self.check(lambda rng: [v3(f'vfp_{name}', z, rng.randrange(32), 0, rng.randrange(32))], runs=30)

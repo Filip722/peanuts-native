@@ -140,6 +140,13 @@ class MiscTail(unittest.TestCase):
             self.check([asm('arm_PKHBT', d=2, n=4, m=3, v=imm)])
             self.check([asm('arm_PKHTB', d=2, n=4, m=3, v=imm)])
 
+    def test_parallel_saturating_and_halving(self):
+        for kind in ('Q', 'UQ', 'SH', 'UH'):
+            for op in ('ADD8', 'ADD16', 'SUB8', 'SUB16'):
+                with self.subTest(kind + op):
+                    self.check([asm(f'arm_{kind}{op}', d=2, n=4, m=3)])
+                    self.check([asm(f'arm_{kind}{op}', d=4, n=4, m=4)])
+
     def test_crc32(self):
         for name in ('arm_CRC32', 'arm_CRC32C'):
             for z in range(3): self.check([asm(name, z=z, d=2, n=4, m=3)])

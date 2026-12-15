@@ -55,7 +55,10 @@ def arith(t):
     fstore(t, z, V0, d)
 
 
-@emitter('vfp_VMOV_reg', 'vfp_VABS', 'vfp_VNEG', 'vfp_VSQRT')
+UNARY = {'VABS': 'fabs', 'VNEG': 'fneg', 'VSQRT': 'fsqrt', 'VRINTZ': 'frintz', 'VRINTR': 'frinti', 'VRINTX': 'frintx'}
+
+
+@emitter('vfp_VMOV_reg', *(f'vfp_{k}' for k in UNARY))
 def unary(t):
     f, z, name = t.f, t.f['z'], t.insn.name
     d, m = rn(z, f['d'], f['D']), rn(z, f['m'], f['M'])
@@ -63,7 +66,7 @@ def unary(t):
         gload(t, z, W16, m); gstore(t, z, W16, d)
         return
     fload(t, z, V1, m)
-    t.emit(A.fp1({'vfp_VABS': 'fabs', 'vfp_VNEG': 'fneg', 'vfp_VSQRT': 'fsqrt'}[name], z, V0, V1))
+    t.emit(A.fp1(UNARY[name[4:]], z, V0, V1))
     fstore(t, z, V0, d)
 
 

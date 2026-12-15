@@ -349,3 +349,23 @@ def v3diff(op, Q, size, d, n, m): return V3DIFF[op] | Q << 30 | size << 22 | reg
 def msr_fpsr(t): return 0xD51B4420 | reg(t)
 def mrs_fpsr(t): return 0xD53B4420 | reg(t)
 def crc32(c, sz, d, n, m): return 0x1AC04000 | reg(m) << 16 | int(c) << 12 | sz << 10 | reg(n) << 5 | reg(d)
+
+
+def _su(name, base): return {'s' + name: base, 'u' + name: base | 1 << 29}   # the signed and unsigned (U = 1) form of one op
+
+
+for _name, _base in {'hadd': 0x0E200400, 'rhadd': 0x0E201400, 'hsub': 0x0E202400, 'rshl': 0x0E205400, 'qshl': 0x0E204C00, 'abd': 0x0E207400,
+                     'aba': 0x0E207C00, 'maxp': 0x0E20A400, 'minp': 0x0E20AC00}.items(): V3SAME.update(_su(_name, _base))
+V3SAME.update({'cmtst': 0x0E208C00, 'sqrdmulh': 0x2E20B400, 'fmaxp': 0x2E20F400, 'fminp': 0x2EA0F400, 'facge': 0x2E20EC00,
+               'facgt': 0x2EA0EC00, 'fmla': 0x0E20CC00, 'fmls': 0x0EA0CC00})
+for _name, _base in {'addl': 0x0E200000, 'addw': 0x0E201000, 'subl': 0x0E202000, 'subw': 0x0E203000, 'abal': 0x0E205000,
+                     'abdl': 0x0E207000}.items(): V3DIFF.update(_su(_name, _base))
+for _name, _base in {'addlp': 0x0E202800, 'adalp': 0x0E206800, 'qxtn': 0x0E214800}.items(): V2MISC.update(_su(_name, _base))
+V2MISC.update({'abs': 0x0E20B800, 'fabs': 0x0EA0F800, 'sqabs': 0x0E207800, 'sqneg': 0x2E207800, 'clz': 0x2E204800, 'cls': 0x0E204800,
+               'sqxtun': 0x2E212800})
+for _name, _base in {'rshr': 0x0F002400, 'rsra': 0x0F003400, 'qshl': 0x0F007400, 'cvtf': 0x0F00E400}.items(): SHIFT_IMM.update(_su(_name, _base))
+SHIFT_IMM.update({'sri': 0x2F004400, 'sli': 0x2F005400, 'sqshlu': 0x2F006400, 'rshrn': 0x0F008C00, 'sqshrun': 0x2F008400,
+                  'sqrshrun': 0x2F008C00, 'fcvtzs': 0x0F00FC00, 'fcvtzu': 0x2F00FC00})
+
+
+def fmov_ws(d, n): return 0x1E260000 | reg(n) << 5 | reg(d)   # w<d> = s<n>
