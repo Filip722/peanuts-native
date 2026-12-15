@@ -64,7 +64,7 @@ typedef struct {
     pthread_mutex_t mu;                          // guards the queues and slots below
     int type, fmt, mode, nout;                   // nout: output slots, MD_NOUT_VIDEO for video, MD_NOUT_AAC for AAC, MD_NOUT for Vorbis (see the constructor)
     int out_align;                               // SDK 3's GetOutputBufferSize puts an alignment in its second output where later SDKs put the mode; 0 = the mode (h_movie_Decoder3)
-    void **evc;                                  // the client's DecoderEvents: {input, output, format, error} EventType*, read at signal time as the SDK does (md_event)
+    void *evc;                                   // the client's DecoderEvents: {input, output, format, error} EventType*, read at signal time as the SDK does (md_event)
     void *ev[4];                                 // the entries that were events at registration: used when the client's entry no longer is one (by Metroid Dread's second movie its struct had been overwritten and Start crashed signalling)
     int w, h, fmt_sent, started, in_eos;          // in_eos: an end-of-stream packet was sent; no input until Flush / Stop (h_movie_AcqIn)
     uint8_t *in[MD_NIN]; int infree[MD_NIN], ninfree;                     // queue of free input indices
@@ -117,6 +117,53 @@ static void *msym(const char *n) { void *p = guest_sym(n); if (!p) die("movie: m
 // PEANUTS: SDK 1.3.1's movie module (LEGO CITY UNDERCOVER, subsdk4 ad84f543…) declares movie::Buffer's getters without const (_ZN5movie6Buffer4DataEv, not _ZNK…): the same
 // functions and calling convention, another mangled name. The const name first, then the older one; neither stops the game as before
 static void *msym2(const char *n, const char *old) { void *p = guest_sym(n); if (!p) p = guest_sym(old); if (!p) die("movie: missing SDK symbol %s (nor %s)", n, old); return p; }
+// A 32-bit game (dm_guest_ptr4, dm/host/a32): movie::Decoder is two 4-byte words, the vtable and the implementation (subsdk0+0x14a074 in Pikmin 3 Deluxe), so it holds a number of g_md32
+// in place of the host object's address. What the game's functions are given lies below 4 GB: locals do (a guest thread's stack), literals and malloc's memory do not (md_low_key, md_in_new)
+extern int dm_guest_ptr4; extern void *(*dm_guest_low_alloc)(size_t), *(*dm_guest_low_map)(size_t), *(*dm_guest_code)(const char *);
+#define MD_N32 32
+static mdec_t *_Atomic g_md32[MD_N32];
+static mdec_t *md_of(void *self) {
+    if (!self) return NULL;
+    if (!dm_guest_ptr4) return ((mdec_t **)self)[1];
+    uint32_t i = ((uint32_t *)self)[1]; return i && i <= MD_N32 ? atomic_load(&g_md32[i - 1]) : NULL;
+}
+static void md_put(void *self, mdec_t *d) {   // d NULL: no host object (any longer)
+    if (!dm_guest_ptr4) { ((mdec_t **)self)[1] = d; return; }
+    uint32_t *w = (uint32_t *)self + 1;
+    if (!d) { if (*w && *w <= MD_N32) atomic_store(&g_md32[*w - 1], NULL); *w = 0; return; }
+    for (uint32_t i = 0; i < MD_N32; i++) { mdec_t *none = NULL; if (atomic_compare_exchange_strong(&g_md32[i], &none, d)) { *w = i + 1; return; } }
+    die("movie: more than %d decoders at once", MD_N32);
+}
+static void *md_entry(void *evc, int i) { return dm_guest_ptr4 ? (void *)(uintptr_t)((uint32_t *)evc)[i] : ((void **)evc)[i]; }   // a pointer of the client's DecoderEvents
+// the MediaData keys, each copied below 4 GB once (a decoder uses about 20)
+static const char *md_low_key(const char *k) {
+    static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; static struct { char *low; } t[64]; static int n;
+    if ((uintptr_t)k < 0x100000000ull) return k;
+    pthread_mutex_lock(&mu);
+    int i = 0; while (i < n && strcmp(t[i].low, k)) i++;
+    if (i == n) {
+        if (n == 64) die("movie: more MediaData keys than expected");
+        char *c = dm_guest_low_alloc(strlen(k) + 1); strcpy(c, k); t[n++].low = c;
+    }
+    const char *c = t[i].low; pthread_mutex_unlock(&mu); return c;
+}
+static __typeof__(G) G32;   // the game's own functions behind the md32_ ones
+static void md32_set_i32(void *md, const char *k, int v) { G32.set_i32(md, md_low_key(k), v); }
+static void md32_set_rect(void *md, const char *k, int l, int t, int r, int b) { G32.set_rect(md, md_low_key(k), l, t, r, b); }
+static int md32_find_i32(const void *md, const char *k, int *v) { return G32.find_i32(md, md_low_key(k), v); }
+static int md32_find_buf(const void *md, const char *k, void **buf) { return G32.find_buf(md, md_low_key(k), buf); }   // 4 bytes written: the callers' *buf is NULL before
+// the input buffers, which the game fills: for a 32-bit game one mapping below 4 GB for all of a decoder's, kept for the next decoder
+static pthread_mutex_t g_in32mu = PTHREAD_MUTEX_INITIALIZER; static uint8_t *g_in32[MD_N32]; static int g_nin32;
+static void md_in_new(mdec_t *d) {
+    if (!dm_guest_ptr4) { for (int i = 0; i < MD_NIN; i++) d->in[i] = malloc(MD_INCAP); return; }
+    pthread_mutex_lock(&g_in32mu); uint8_t *p = g_nin32 ? g_in32[--g_nin32] : NULL; pthread_mutex_unlock(&g_in32mu);
+    if (!p && !(p = dm_guest_low_map((size_t)MD_NIN * MD_INCAP))) die("movie: no room below 4 GB for the input buffers");
+    for (int i = 0; i < MD_NIN; i++) d->in[i] = p + (size_t)i * MD_INCAP;
+}
+static void md_in_free(mdec_t *d) {
+    if (!dm_guest_ptr4) { for (int i = 0; i < MD_NIN; i++) free(d->in[i]); return; }
+    pthread_mutex_lock(&g_in32mu); g_in32[g_nin32++] = d->in[0]; pthread_mutex_unlock(&g_in32mu);   // as many as decoders, MD_N32 at most
+}
 static void md_syms(void) {
     if (G.signal) return;
     G.set_data = msym("_ZN5movie6Buffer18SetDataAndCapacityEPvm");
@@ -128,12 +175,13 @@ static void md_syms(void) {
     G.find_i32 = msym("_ZNK5movie9MediaData9FindInt32EPKcPi");
     G.find_buf = msym("_ZNK5movie9MediaData10FindBufferEPKcPPNS_6BufferE");
     G.size = msym2("_ZNK5movie6Buffer4SizeEv", "_ZN5movie6Buffer4SizeEv");   // PEANUTS: SDK 1.3.1 movie::Buffer getters (0.1.8)
+    if (dm_guest_ptr4) { G32 = G; G.set_i32 = md32_set_i32; G.set_rect = md32_set_rect; G.find_i32 = md32_find_i32; G.find_buf = md32_find_buf; }
     G.signal = msym("_ZN2nn2os11SignalEventEPNS0_9EventTypeE");
 }
-static mdec_t *md_of(void **self) { return self ? (mdec_t *)self[1] : NULL; }
 // An EventType pointer that can be signalled: 8-byte aligned and readable (vm_read_overwrite fails instead of faulting)
 static int ev_ok(const void *p) {
     uint64_t w; uintptr_t a = (uintptr_t)p;
+    if (dm_guest_ptr4) return a >= 0x10000 && a < 0x100000000ull && !(a & 3) && !plat_mem_read(a, &w, sizeof w);
     return a >= 0x100000000ull && !(a & 7) && !plat_mem_read(a, &w, sizeof w);
 }
 // The SDK keeps only the pointer to the client's struct (DecoderImpl::RegisterClientEvents: str x1, [x0, #0xd0]) and reads the entry each time it signals, skipping a null one
@@ -142,7 +190,8 @@ static int ev_ok(const void *p) {
 // at registration is used, if any
 static void md_event(mdec_t *d, int i) {   // 0 input 1 output 2 format 3 error
     void *p = NULL;
-    if (d->evc && plat_mem_read((uint64_t)(uintptr_t)&d->evc[i], &p, sizeof p)) p = NULL;
+    size_t pn = dm_guest_ptr4 ? 4 : sizeof p;
+    if (d->evc && plat_mem_read((uint64_t)(uintptr_t)d->evc + (size_t)i * pn, &p, pn)) p = NULL;
     void *live = p;
     if (!p || !ev_ok(p)) p = d->ev[i];
     if (p) G.signal(p);
@@ -587,10 +636,11 @@ static void md_pump(mdec_t *d) {
 }
 
 HLE_FORCE("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11DecoderModeEi", "movie decoder: host implementation (no NVIDIA hardware decoder; VP8 / VP9 with libvpx, AVC with VideoToolbox)",
-          void, h_movie_Decoder, void **self, int type, int fmt, int mode, int prio) {
-    static void *vt; if (!vt) { uint8_t *t = guest_sym("_ZTVN5movie7DecoderE"); if (!t) die("movie: missing the vtable of movie::Decoder"); vt = t + 0x10; }
+          void, h_movie_Decoder, void *self, int type, int fmt, int mode, int prio) {
+    static void *vt; if (!vt) { uint8_t *t = dm_guest_ptr4 ? dm_guest_code("_ZTVN5movie7DecoderE") : guest_sym("_ZTVN5movie7DecoderE"); if (!t) die("movie: missing the vtable of movie::Decoder"); vt = t + (dm_guest_ptr4 ? 8 : 0x10); }
     md_syms();
-    self[0] = vt; self[1] = NULL;
+    if (dm_guest_ptr4) { ((uint32_t *)self)[0] = (uint32_t)(uintptr_t)vt; ((uint32_t *)self)[1] = 0; }
+    else { ((void **)self)[0] = vt; ((void **)self)[1] = NULL; }
     // Only video (AVC / VP8 / VP9 = 1..3): NV12 output (Engage's Unity, CPU buffers), or RGBA output into the client's NVN texture (mode 2: Metroid Dread's VP9, Monster Hunter Rise's AVC);
     // anything else (audio) keeps a null impl and every method returns the SDK's failure code. VP8 / VP9 use libvpx, AVC uses VideoToolbox (hle_movie_avc.c)
     // Audio: Vorbis to PCM16 (Link's Awakening's movies carry a Vorbis track; without a decoder the SDK's player plays them silent), AAC to PCM16 with AudioToolbox (Monster Hunter Rise)
@@ -614,37 +664,37 @@ HLE_FORCE("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11De
     // audio behind the next video packet, whose clock the player follows, ran dry: 86 pictures in 25 s, a black screen with a loading icon. With 16 (or 32) all 1,960 play at 30 fps.
     // A video slot is allocated when first used, so the 8 more cost a greedy player 24 MB of NV12 at 1080p (64 MB as RGBA)
     d->nout = !audio ? MD_NOUT_VIDEO : type == MD_TYPE_AAC ? MD_NOUT_AAC : MD_NOUT;
-    for (int i = 0; i < MD_NIN; i++) { d->in[i] = malloc(MD_INCAP); d->infree[i] = i; }
+    md_in_new(d); for (int i = 0; i < MD_NIN; i++) d->infree[i] = i;
     d->ninfree = MD_NIN;
     /*PEANUTS 75c1a8cf*/ pthread_mutex_init(&d->pkm, NULL); pthread_cond_init(&d->pkc, NULL);
     if (!audio) { if (pthread_create(&d->pk, NULL, md_pump_thread, d)) die("movie: failed to create the decoder's thread"); d->pk_on = 1; }
     pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 1 << 20);
     if (pthread_create(&d->wk, &a, md_worker, d)) die("movie: failed to create the decoder thread");
     pthread_attr_destroy(&a);
-    self[1] = d;
+    md_put(self, d);
     LOG("[movie] decoder %p: type %d output %d mode %d priority %d", (void *)self, type, fmt, mode, prio);
 }
 // SDK 4's constructor has no priority argument (Dark Souls Remastered, NintendoSDK_movie 4.5.0). Without this take-over the SDK built its own decoder and the host's Configure read it as a host one (a call through a null pointer)
 HLE_FORCE("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11DecoderModeE", "movie decoder (SDK 4, no priority): host implementation", void, h_movie_Decoder4,
-          void **self, int type, int fmt, int mode) { h_movie_Decoder(self, type, fmt, mode, 0); }
+          void *self, int type, int fmt, int mode) { h_movie_Decoder(self, type, fmt, mode, 0); }
 // PEANUTS(upstream-candidate): a game that constructs its decoder through the base-object constructor (C2) never reaches the C1 hook above, so the SDK built its own decoder and Configure called the host's never-initialised MediaData accessor (a call through a null pointer). Found on Mario Tennis Aces (NintendoSDK_movie 4.5.0), whose main imports Decoder::C2(Type, Format, Mode).
 HLE_FORCE("_ZN5movie7DecoderC2ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11DecoderModeE", "movie decoder (SDK 4, no priority, base-object constructor): host implementation", void, h_movie_Decoder4_c2,
-          void **self, int type, int fmt, int mode) { h_movie_Decoder(self, type, fmt, mode, 0); }
+          void *self, int type, int fmt, int mode) { h_movie_Decoder(self, type, fmt, mode, 0); }
 // The same base-object constructor with SDK 11's priority argument: a boot-stub game's NRO imports Decoder::C2(Type, Format, Mode, int) (Mario Golf: Super Rush 4.0.0, SDK 11.4.0;
 // its main loads the engine as an NRO), and without this hook the SDK built its own decoder, so Configure called the host's never-initialised MediaData accessor (a null call at
 // h_movie_Configure's FindInt32). Found on Mario Golf: Super Rush (0100C9C00E25C000).
 HLE_FORCE("_ZN5movie7DecoderC2ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11DecoderModeEi", "movie decoder (SDK 11, priority, base-object constructor): host implementation", void, h_movie_Decoder4_c2_prio,
-          void **self, int type, int fmt, int mode, int prio) { h_movie_Decoder(self, type, fmt, mode, prio); }   // prio feeds the decoder's log line only
+          void *self, int type, int fmt, int mode, int prio) { h_movie_Decoder(self, type, fmt, mode, prio); }   // prio feeds the decoder's log line only
 // SDK 3's constructor has neither a mode nor a priority (NintendoSDK_movie 3.5.1, Hyrule Warriors: Definitive Edition: Decoder(type, format) builds DecoderImpl(type, format), subsdk1+0x2de630):
 // its decoders are CPU-mode ones (mode 1), and its GetOutputBufferSize puts 0x20 in the second output (subsdk1+0x2dcde8: mov w8,#0x20; str w8,[x2]), where SDK 4 and later put the mode.
 // Its output formats are numbered one lower than later SDKs': ConvertDecoderOutputFormat (subsdk1+0x2dd16c) converts format 2 to ARGB and copies format 3 out as NV12 with stride = width
 // (the host's layout, md_nv12), and GetOutputBufferSize gives 3 width × height × 1.5 bytes; 1 is PCM16 as later
 HLE_FORCE("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatE", "movie decoder (SDK 3, no mode or priority): host implementation", void, h_movie_Decoder3,
-          void **self, int type, int fmt) {
+          void *self, int type, int fmt) {
     h_movie_Decoder(self, type, fmt == 3 ? MD_FMT_NV12 : fmt == 2 ? MD_FMT_ABGR : fmt, 1, 0);
     mdec_t *d = md_of(self); if (d) d->out_align = 0x20;
 }
-static void md_free(void **self) {
+static void md_free(void *self) {
     mdec_t *d = md_of(self); if (!d) return;
     // The pump thread first, before its pending signals are dropped, the decoder thread is told to quit and any buffer is freed: a pump still running queues signals for
     // this decoder (md_defer_at), and one queued after the drop would reach the deferred thread after free(d)
@@ -652,30 +702,30 @@ static void md_free(void **self) {
     if (d->pk_on) { pthread_mutex_lock(&d->pkm); d->pk_quit = 1; pthread_cond_signal(&d->pkc); pthread_mutex_unlock(&d->pkm); pthread_join(d->pk, NULL); }
     md_defer_drop(d);
     if (!MD_AUDIO(d)) atomic_store_explicit(&g_movie_pic_ns, 0, memory_order_relaxed);
-    self[1] = NULL;
+    md_put(self, NULL);
     LOG("[movie] decoder %p destroyed: %lu packets in, %lu frames out; decoded %llu packets, average %.2f ms per packet, longest %.2f ms", (void *)self, d->ncall[7], d->ncall[8],
         (unsigned long long)d->dec_n, d->dec_n ? d->dec_ns / 1e6 / d->dec_n : 0.0, d->dec_max / 1e6);
     if (d->avc_ahead) LOG("[movie] decoder %p: %lu H.264 pictures handed out with no packet waiting", (void *)self, d->avc_ahead);   // PEANUTS(upstream-candidate)
     dm_host_lock(&d->dmu); md_job(d, MDJ_QUIT); pthread_mutex_unlock(&d->dmu);
     pthread_join(d->wk, NULL);
-    for (int i = 0; i < MD_NIN; i++) free(d->in[i]);
+    md_in_free(d);
     for (int k = 0; k < MD_NOUT; k++) free(d->out[k].frm);
     free(d->bgra); free(d->vhdr[0]); free(d->vhdr[1]); free(d->hold);
     /*PEANUTS*/ pthread_mutex_destroy(&d->pkm); pthread_cond_destroy(&d->pkc);
     pthread_mutex_destroy(&d->mu); pthread_mutex_destroy(&d->dmu); pthread_mutex_destroy(&d->wmu); pthread_cond_destroy(&d->wcv); free(d);
 }
-HLE_FORCE("_ZN5movie7DecoderD2Ev", "movie decoder destructor: frees the host object", void, h_movie_DecD2, void **self) { md_free(self); }
+HLE_FORCE("_ZN5movie7DecoderD2Ev", "movie decoder destructor: frees the host object", void, h_movie_DecD2, void *self) { md_free(self); }
 // complete-object destructor (D1): Metroid Dread calls it directly (main+0x225a08); without the take-over the SDK destroys the host object as a DecoderImpl and crashes
-HLE_FORCE("_ZN5movie7DecoderD1Ev", "movie decoder destructor (complete object): frees the host object", void, h_movie_DecD1, void **self) { md_free(self); }
+HLE_FORCE("_ZN5movie7DecoderD1Ev", "movie decoder destructor (complete object): frees the host object", void, h_movie_DecD1, void *self) { md_free(self); }
 // deleting destructor: Unity allocates the object with its own allocator, calls D2 and frees it itself. Monster Hunter Rise deletes its decoders (new / delete), so after the host object the
 // object itself goes back through the game's operator delete (guest code, called on the calling guest thread)
-HLE_FORCE("_ZN5movie7DecoderD0Ev", "movie decoder deleting destructor: frees the host object, then the object with operator delete", void, h_movie_DecD0, void **self) {
+HLE_FORCE("_ZN5movie7DecoderD0Ev", "movie decoder deleting destructor: frees the host object, then the object with operator delete", void, h_movie_DecD0, void *self) {
     md_free(self);
     static void (*del)(void *); if (!del) del = (void (*)(void *))guest_sym("_ZdlPv");
     if (del) del(self); else LOG("[RED] movie: no operator delete in the game; the decoder object is not freed");
 }
 
-HLE_FORCE("_ZN5movie7Decoder9ConfigureEPNS_9MediaDataE", "movie decoder configure", int, h_movie_Configure, void **self, void *md) {
+HLE_FORCE("_ZN5movie7Decoder9ConfigureEPNS_9MediaDataE", "movie decoder configure", int, h_movie_Configure, void *self, void *md) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     if (MD_AUDIO(d)) {   // codec-specific data as Android's MediaCodec takes it: Vorbis csd-0 = identification header, csd-1 = setup header; AAC csd-0 = AudioSpecificConfig
         for (int k = 0; k < 2 && md; k++) { void *b = NULL; char key[8]; snprintf(key, sizeof key, "csd-%d", k);
@@ -697,15 +747,15 @@ HLE_FORCE("_ZN5movie7Decoder9ConfigureEPNS_9MediaDataE", "movie decoder configur
     MD_TRACE(d, 0, "Configure: MediaData width %d height %d", w, h);
     return 0;
 }
-HLE_FORCE("_ZN5movie7Decoder20RegisterClientEventsEPNS_13DecoderEventsE", "movie decoder: register client events", int, h_movie_RegEv, void **self, void **ev) {
+HLE_FORCE("_ZN5movie7Decoder20RegisterClientEventsEPNS_13DecoderEventsE", "movie decoder: register client events", int, h_movie_RegEv, void *self, void *ev) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     int late = 0;
-    for (int i = 0; i < 4; i++) { d->ev[i] = ev && ev_ok(ev[i]) ? ev[i] : NULL; late += !d->ev[i]; }
+    for (int i = 0; i < 4; i++) { d->ev[i] = ev && ev_ok(md_entry(ev, i)) ? md_entry(ev, i) : NULL; late += !d->ev[i]; }
     d->evc = ev;
-    MD_TRACE(d, 1, "RegisterClientEvents: %p %p %p %p%s", ev ? ev[0] : 0, ev ? ev[1] : 0, ev ? ev[2] : 0, ev ? ev[3] : 0, late ? " (not all events yet: each entry is read when it is signalled)" : "");
+    MD_TRACE(d, 1, "RegisterClientEvents: %p %p %p %p%s", ev ? md_entry(ev, 0) : 0, ev ? md_entry(ev, 1) : 0, ev ? md_entry(ev, 2) : 0, ev ? md_entry(ev, 3) : 0, late ? " (not all events yet: each entry is read when it is signalled)" : "");
     return 0;
 }
-HLE_FORCE("_ZN5movie7Decoder5StartEv", "movie decoder start: all inputs empty, notify the client", int, h_movie_Start, void **self) {
+HLE_FORCE("_ZN5movie7Decoder5StartEv", "movie decoder start: all inputs empty, notify the client", int, h_movie_Start, void *self) {
     mdec_t *d = md_of(self); if (!d) return 0x2002;
     dm_host_mutex_lock(&d->mu); d->started = 1; pthread_mutex_unlock(&d->mu);
     MD_TRACE(d, 2, "Start");
@@ -728,7 +778,7 @@ static void md_reset(mdec_t *d, int close) {
     pthread_mutex_unlock(&d->mu);
     pthread_mutex_unlock(&d->dmu);
 }
-HLE_FORCE("_ZN5movie7Decoder4StopEv", "movie decoder stop", int, h_movie_Stop, void **self) {
+HLE_FORCE("_ZN5movie7Decoder4StopEv", "movie decoder stop", int, h_movie_Stop, void *self) {
     mdec_t *d = md_of(self); if (!d) return 0x2003;
     MD_TRACE(d, 3, "Stop");
     dm_host_lock(&g_dfmu); pthread_mutex_lock(&d->mu); d->started = 0; pthread_mutex_unlock(&d->mu); pthread_mutex_unlock(&g_dfmu);   // the deferred thread signals holding g_dfmu: taking it guarantees no signal afterwards
@@ -736,13 +786,13 @@ HLE_FORCE("_ZN5movie7Decoder4StopEv", "movie decoder stop", int, h_movie_Stop, v
     if (!MD_AUDIO(d)) atomic_store_explicit(&g_movie_pic_ns, 0, memory_order_relaxed);   // the movie ended: the frame step's cap need not wait out MD_PLAYING_NS
     md_reset(d, 1); return 0;
 }
-HLE_FORCE("_ZN5movie7Decoder5ResetEv", "movie decoder reset", int, h_movie_Reset, void **self) {
+HLE_FORCE("_ZN5movie7Decoder5ResetEv", "movie decoder reset", int, h_movie_Reset, void *self) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     MD_TRACE(d, 4, "Reset"); md_reset(d, 1); d->fmt_sent = 0; return 0;
 }
 // flush: inputs and outputs all go back; libvpx is kept (the next packet after a seek is a key frame). No "input available": as with MediaCodec, nothing is announced after a flush until the next Start.
 // Metroid Dread ends a movie with Flush, Flush, Stop, destroy; a signal raised at the flush let its "input available" handler post the wrapper object to the message queue, the object was destroyed right after, and the worker thread read the freed object; when looping it calls Start after the Flush
-HLE_FORCE("_ZN5movie7Decoder5FlushEv", "movie decoder flush: all inputs and outputs returned", int, h_movie_Flush, void **self) {
+HLE_FORCE("_ZN5movie7Decoder5FlushEv", "movie decoder flush: all inputs and outputs returned", int, h_movie_Flush, void *self) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     MD_TRACE(d, 5, "Flush"); md_defer_drop(d); md_reset(d, 0);
     // A seek: start the overlap afresh. The decoder is closed and the next packet opens it again from the headers (md_vorbis_open). stb_vorbis_flush_pushdata is not used: it puts the decoder into its page search mode,
@@ -750,7 +800,7 @@ HLE_FORCE("_ZN5movie7Decoder5FlushEv", "movie decoder flush: all inputs and outp
     if (d->vb) { dm_host_lock(&d->dmu); stb_vorbis_close(d->vb); d->vb = NULL; pthread_mutex_unlock(&d->dmu); }
     return 0;
 }
-HLE_FORCE("_ZN5movie7Decoder23AcquireInputBufferIndexEPiS1_", "movie decoder: acquire a free input index", int, h_movie_AcqIn, void **self, int *idx, int *left) {
+HLE_FORCE("_ZN5movie7Decoder23AcquireInputBufferIndexEPiS1_", "movie decoder: acquire a free input index", int, h_movie_AcqIn, void *self, int *idx, int *left) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     if (!idx || !left) return 0x100b;
     // No input indices after Stop (as with MediaCodec): Metroid Dread's "input available" handler (main+0x222f14) posts the decoder wrapper object to the player manager's message queue once it gets an index;
@@ -776,14 +826,14 @@ HLE_FORCE("_ZN5movie7Decoder23AcquireInputBufferIndexEPiS1_", "movie decoder: ac
     MD_TRACE(d, 6, "AcquireInputBufferIndex → %#x index %d left %d", r, *idx, *left);
     return r;
 }
-HLE_FORCE("_ZN5movie7Decoder14GetInputBufferEiPNS_6BufferE", "movie decoder: hand out an input buffer", int, h_movie_GetIn, void **self, int i, void *buf) {
+HLE_FORCE("_ZN5movie7Decoder14GetInputBufferEiPNS_6BufferE", "movie decoder: hand out an input buffer", int, h_movie_GetIn, void *self, int i, void *buf) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     if (!buf || i < 0 || i >= MD_NIN) return 0x100b;
     G.set_data(buf, d->in[i], MD_INCAP); G.set_range(buf, 0, (int)MD_INCAP);
     return 0;
 }
 HLE_FORCE("_ZN5movie7Decoder24SendInputBufferForDecodeEiiilj", "movie decoder: send a packet for decoding (VP8 / VP9 with libvpx, AVC with VideoToolbox)", int, h_movie_SendIn,
-          void **self, int i, int off, int size, int64_t pts, uint32_t flags) {
+          void *self, int i, int off, int size, int64_t pts, uint32_t flags) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     if (i < 0 || i >= MD_NIN || off < 0 || size < 0 || (uint32_t)off + (uint32_t)size > MD_INCAP) return 0x100b;
     dm_host_mutex_lock(&d->mu);
@@ -826,7 +876,7 @@ HLE_FORCE("_ZN5movie7Decoder24SendInputBufferForDecodeEiiilj", "movie decoder: s
 }
 
 HLE_FORCE("_ZN5movie7Decoder24AcquireOutputBufferIndexEPiPlPjS1_", "movie decoder: acquire a ready output index", int, h_movie_AcqOut,
-          void **self, int *idx, int64_t *pts, uint32_t *flags, int *left) {
+          void *self, int *idx, int64_t *pts, uint32_t *flags, int *left) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     if (!idx || !pts || !flags || !left) return 0x100b;
     dm_host_mutex_lock(&d->mu);
@@ -865,19 +915,19 @@ static void md_format(mdec_t *d, void *md) {
     int cs = ov ? ov : md_colorspace(d); G.set_i32(md, "nv12-colorspace", cs);   // PEANUTS(upstream-candidate): md_colorspace
     if (cs != d->cs_said) { d->cs_said = cs; LOG("[movie] nv12-colorspace %d (%s)", cs, ov ? "from profile movie_nv12_colorspace" : d->cs_known ? "as the stream declares" : "the stream declares none: BT.601 limited"); }   // PEANUTS(upstream-candidate)
 }
-HLE_FORCE("_ZN5movie7Decoder15GetOutputFormatEPNS_9MediaDataE", "movie decoder: output format (NV12)", int, h_movie_OutFmt, void **self, void *md) {
+HLE_FORCE("_ZN5movie7Decoder15GetOutputFormatEPNS_9MediaDataE", "movie decoder: output format (NV12)", int, h_movie_OutFmt, void *self, void *md) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     if (!md) return 0x100b;
     md_format(d, md); MD_TRACE(d, 9, "GetOutputFormat");
     return 0;
 }
-HLE_FORCE("_ZN5movie7Decoder21GetOutputBufferFormatEiPNS_9MediaDataE", "movie decoder: output frame format (NV12)", int, h_movie_BufFmt, void **self, int i, void *md) {
+HLE_FORCE("_ZN5movie7Decoder21GetOutputBufferFormatEiPNS_9MediaDataE", "movie decoder: output frame format (NV12)", int, h_movie_BufFmt, void *self, int i, void *md) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     if (!md) return 0x100b;
     md_format(d, md); MD_TRACE(d, 10, "GetOutputBufferFormat index %d", i);
     return 0;
 }
-HLE_FORCE("_ZN5movie7Decoder19GetOutputBufferSizeEPiS1_", "movie decoder: output buffer size (one NV12 frame)", int, h_movie_OutSize, void **self, int *size, int *mode) {
+HLE_FORCE("_ZN5movie7Decoder19GetOutputBufferSizeEPiS1_", "movie decoder: output buffer size (one NV12 frame)", int, h_movie_OutSize, void *self, int *size, int *mode) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     if (!size || !mode) return 0x100b;
     // AAC: one frame, 1024 samples per channel (2048 with SBR, object type 5 or 29 in the AudioSpecificConfig), which is what each output holds. Mario vs. Donkey Kong's player
@@ -946,7 +996,7 @@ static int md_out_tex(mdec_t *d, int i, void *buf) {
     if (n && (queued || drain)) md_pump_async(d); // PEANUTS: nxnative 75c1a8cf (video decoder on its own thread)
     return 0;
 }
-HLE_FORCE("_ZN5movie7Decoder15GetOutputBufferEiPNS_6BufferE", "movie decoder: get a frame", int, h_movie_GetOut, void **self, int i, void *buf) {
+HLE_FORCE("_ZN5movie7Decoder15GetOutputBufferEiPNS_6BufferE", "movie decoder: get a frame", int, h_movie_GetOut, void *self, int i, void *buf) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     if (!buf || i < 0 || i >= d->nout) return 0x100b;
     if (d->mode == MD_MODE_TEX) return md_out_tex(d, i, buf);
@@ -981,7 +1031,7 @@ HLE_FORCE("_ZN5movie7Decoder15GetOutputBufferEiPNS_6BufferE", "movie decoder: ge
     MD_TRACE(d, 12, "GetOutputBuffer index %d → %zu bytes%s", i, need, d->out[i].pic ? "" : " (black frame)");
     return 0;
 }
-HLE_FORCE("_ZN5movie7Decoder15GetOutputBufferEiPNS_6BufferEPNS_9MediaDataE", "movie decoder: get a frame with its format", int, h_movie_GetOutFmt, void **self, int i, void *buf, void *md) {
+HLE_FORCE("_ZN5movie7Decoder15GetOutputBufferEiPNS_6BufferEPNS_9MediaDataE", "movie decoder: get a frame with its format", int, h_movie_GetOutFmt, void *self, int i, void *buf, void *md) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     if (md) md_format(d, md);
     return h_movie_GetOut(self, i, buf);
@@ -1002,10 +1052,10 @@ static int md_rel(mdec_t *d, int i) {
     if (held && (queued || drain)) md_pump_async(d); // PEANUTS: nxnative 75c1a8cf (video decoder on its own thread)
     return held;
 }
-HLE_FORCE("_ZN5movie7Decoder24ReleaseOutputBufferIndexEi", "movie decoder: release an output index (decodes queued packets again)", int, h_movie_RelOut, void **self, int i) {
+HLE_FORCE("_ZN5movie7Decoder24ReleaseOutputBufferIndexEi", "movie decoder: release an output index (decodes queued packets again)", int, h_movie_RelOut, void *self, int i) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
     if (i < 0 || i >= d->nout) return 0x100b;
     md_rel(d, i);
     return 0;
 }
-HLE_FORCE("_ZN5movie7Decoder12GetLastErrorEv", "movie decoder: last error (none)", int, h_movie_LastErr, void **self) { (void)self; return 0; }
+HLE_FORCE("_ZN5movie7Decoder12GetLastErrorEv", "movie decoder: last error (none)", int, h_movie_LastErr, void *self) { (void)self; return 0; }
