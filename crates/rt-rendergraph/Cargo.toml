@@ -10,3 +10,4 @@ description = "Render graph for the Vulkan replay: pass-level barriers and plann
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
+rt-ir = { path = "../rt-ir" }

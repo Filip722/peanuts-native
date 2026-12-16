@@ -6,6 +6,7 @@
 
 pub mod abi;
 pub mod graph;
+pub mod lower;
 pub mod plan;
 pub mod vk_bits;
 

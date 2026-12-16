@@ -646,6 +646,9 @@ version = "0.3.0-alpha.1"
 [[package]]
 name = "rt-rendergraph"
 version = "0.3.0-alpha.1"
+dependencies = [
+ "rt-ir",
+]
 
 [[package]]
 name = "rustc_version"
