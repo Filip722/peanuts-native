@@ -195,6 +195,10 @@ pub struct PnHalProfile {
     /// reading every page (same answers). Off on every backend until a device A/B turns it on;
     /// `DM_DIRTY_CHUNK` overrides it at run time.
     pub dirty_chunk: bool,
+    /// A done GPU write into a buffer texture's storage re-uploads only the rows it and the
+    /// pending writes cover. Off on every backend until a device A/B turns it on;
+    /// `DM_VK_GW_ROWS` overrides it at run time.
+    pub gw_rows: bool,
 }
 
 pub fn classify_backend(driver_id: i32, vendor_id: u32, _api_version: u32) -> PnGpuBackend {
@@ -444,6 +448,7 @@ pub fn evaluate_hal(input: &PnHalProbeInput) -> PnHalProfile {
         packer_mem_budget_mb,
         shadow_cached: false,
         dirty_chunk: false,
+        gw_rows: false,
     }
 }
 

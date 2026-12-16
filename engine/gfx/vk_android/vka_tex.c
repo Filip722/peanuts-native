@@ -36,6 +36,7 @@
 #include "vka_texcontent.h"   // PEANUTS: which first-sampled textures take their content from their storage, NVN2 and NVN1 (engine/host/tests/t_android_texcontent.c)
 #include "vka_texfollow.h"   // the follow rule: CPU-written textures for every game, kept off GPU-written storage (engine/host/tests/t_android_texfollow.c)
 #include "vka_wbfollow.h"
+#include "vka_gwrows.h"   // DM_VK_GW_ROWS (upload_gw_rows)
 #include "vka_raw32.h"   // PEANUTS: profile image_raw32 (id_view)
 #include "vka_cubeview.h"   // PEANUTS(upstream-candidate): a cube view's layers, NVN cubes as Vulkan faces (view_of, storage_subres)
 #include "vka_relist.h"   // a sampled view in a format the image's list lacks: the image remade with it (img_relist; engine/host/tests/t_android_relist.c)
@@ -1534,15 +1535,16 @@ static void upload_fill(vka_img *im, const tex_t *t, VkCommandBuffer cb) {   // 
 // PEANUTS: tbuf (see img_create_ above). A buffer texture's image (img_create_: 2D rows of NVN_TBUF_ROW elements, back to back in the storage as the wrapped fetch assumes): rows [r0, r1) copied from the storage through
 // scratch memory, in pieces of at most 4 MiB; the part of the last row past the storage's end is zeros (the storage holds exactly the elements, nothing past it is read).
 // *nbytes (may be NULL): the bytes copied, added. 0 = no scratch, or no command buffer after a GPU hang (vka_up_point)
-static int tbuf_rows_copy(vka_img *im, const tex_t *t, VkCommandBuffer cb, uint32_t r0, uint32_t r1, uint64_t *nbytes) {
-    size_t pitch = (size_t)im->w * im->f.bpb, size = t->L.size; uint32_t step = pitch ? (uint32_t)((4u << 20) / pitch) : 0; if (!step) step = 1;
+// tbuf_rows_from: the same from src, which holds row r0 onwards (avail bytes of it: what lies past them is zeros), so the rows can come from a copy of that part alone
+static int tbuf_rows_from(vka_img *im, VkCommandBuffer cb, const uint8_t *src, size_t avail, uint32_t r0, uint32_t r1, uint64_t *nbytes) {
+    size_t pitch = (size_t)im->w * im->f.bpb; uint32_t step = pitch ? (uint32_t)((4u << 20) / pitch) : 0; if (!step) step = 1;
     if (r1 > im->h) r1 = im->h;
     for (uint32_t y0 = r0; y0 < r1; y0 += step) {
         uint32_t y1 = y0 + step < r1 ? y0 + step : r1; size_t piece = pitch * (y1 - y0);
         vka_span s; if (!vka_scratch(piece, 16, &s)) return 0;
         for (uint32_t y = y0; y < y1; y++) {
-            size_t o = (size_t)y * pitch, n = o < size ? (size - o < pitch ? size - o : pitch) : 0;
-            if (n) memcpy(s.ptr + (size_t)(y - y0) * pitch, t->mem + o, n);
+            size_t o = (size_t)(y - r0) * pitch, n = o < avail ? (avail - o < pitch ? avail - o : pitch) : 0;
+            if (n) memcpy(s.ptr + (size_t)(y - y0) * pitch, src + o, n);
             if (n < pitch) memset(s.ptr + (size_t)(y - y0) * pitch + n, 0, pitch - n);
         }
         VkBufferImageCopy c = {s.off, im->w, y1 - y0, {im->aspect, 0, 0, 1}, {0, (int32_t)y0, 0}, {im->w, y1 - y0, 1}};
@@ -1550,6 +1552,42 @@ static int tbuf_rows_copy(vka_img *im, const tex_t *t, VkCommandBuffer cb, uint3
         if (nbytes) *nbytes += piece;
         if (!(cb = vka_up_point(cb))) return 0;
     }
+    return 1;
+}
+static int tbuf_rows_copy(vka_img *im, const tex_t *t, VkCommandBuffer cb, uint32_t r0, uint32_t r1, uint64_t *nbytes) {
+    size_t o = (size_t)r0 * im->w * im->f.bpb, size = t->L.size;
+    return tbuf_rows_from(im, cb, t->mem + (o < size ? o : size), o < size ? size - o : 0, r0, r1, nbytes);
+}
+// DM_VK_GW_ROWS: a GPU write w into a buffer texture's storage is done; only the rows it and the writes still pending over the storage cover are uploaded again,
+// as the whole storage would be (upload_tracked: the pending writes applied over a copy of it, gw_content), instead of the whole texture. Only for a tracked image the CPU
+// has not written since its last upload (else the whole upload takes those writes in with the pending GPU writes applied, as before); its stamp stays. 0 = not such a
+// texture or not here (the caller uploads all of it). Caller holds g_tmu
+static uint64_t g_gw_rows_n, g_gw_rows_up;
+static int gw_rows_on(void) { int v = TEX_LIVE_I32(gw_rows, -1); return v >= 0 ? v != 0 : vka_hal_gw_rows(); }
+static int upload_gw_rows(vka_img *im, const tex_t *t, VkCommandBuffer cb, const gw_t *w, uint64_t done) {
+    if (t->d.target != NVN_TEXTURE_TARGET_BUFFER || !im->track || im->vpool || im->rsc || im->m.z || vka_nan_on() || !gw_rows_on()) return 0;
+    if (nvn_dirty_since_span(im->span, im->mem, im->L.size, im->stamp)) return 0;
+    uint64_t a = (uint64_t)(uintptr_t)t->mem, size = t->L.size, lo = UINT64_MAX, hi = 0, off, n, cap = w->seq; uint32_t r0, r1;
+    gwr_add(&lo, &hi, a, size, w->lo, w->hi);
+    for (int j = 0; j < g_ngw; j++) {   // and every write over the storage not done yet (gw_content applies those, but for opaque ones)
+        const gw_t *x = &g_gw[j];
+        if ((x->fence && x->fence <= done) || x->hi <= a || x->lo >= a + size) continue;
+        if (x->seq - 1 < cap) cap = x->seq - 1;   // (a done raw-store log entry can be newer than a write still on the GPU: the image may not count as past that one)
+        if (x->kind != GW_OPAQUE) gwr_add(&lo, &hi, a, size, x->lo, x->hi);
+    }
+    if (!gwr_rows(lo, hi, (uint64_t)im->w * im->f.bpb, im->h, size, &r0, &r1, &off, &n)) return 0;
+    if (dm_guest_unmapped((uintptr_t)(a + off), n)) return 0;   // (unmapped_content: the whole texture)
+    uint64_t seen; uint8_t *c = gw_content(t->mem + off, n, &seen);
+    if (seen < cap) cap = seen;
+    int ok = tbuf_rows_from(im, cb, c ? c : t->mem + off, (size_t)n, r0, r1, &g_gw_rows_up);
+    free(c);
+    if (!ok) return 1;   // no scratch or no command buffer after a hang: the write is lost to this image, as when upload_tracked's copy fails
+    im->sb_ok = 0; im->edged = 0;   // (the content changed: DM_VK_REUP_SAME's page hashes and the edge hashes no longer describe it, as after upload)
+    im->tf_up = g_tf_epoch;   // (as upload_tracked)
+    im->gw_seen = cap;   // (not the larger of the two: an older upload may have applied a pending write this slice had to leave out, as upload_tracked sets gw_content's seen)
+    if (++g_gw_rows_n <= 8 || !(g_gw_rows_n & (g_gw_rows_n - 1)))
+        VLOG("buffer textures given only the rows a done GPU write covers: %llu (%llu MiB; texture serial %llu, rows %u-%u of %u)", (unsigned long long)g_gw_rows_n,
+             (unsigned long long)(g_gw_rows_up >> 20), (unsigned long long)im->serial, r0, r1, im->h);
     return 1;
 }
 // A linear 2D texture of one level and layer whose pages the CPU wrote between byte lo and hi of its storage: only those rows again (Donkey Kong Bananza's glyph cache,
@@ -5685,7 +5723,7 @@ void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image r
                 if (w->lo >= a + im->L.size || im->gw_seen >= w->seq || im->gpu_owned) continue;
                 if (keep && !GW_TAKES(im)) continue;
                 tex_t t = {0}; t.serial = im->serial; t.d = im->d; t.L = im->L; t.mem = (uint8_t *)im->mem;
-                if (im->track) upload_tracked(im, &t, cb); else upload_fill(im, &t, cb);
+                if (!upload_gw_rows(im, &t, cb, w, done)) { if (im->track) upload_tracked(im, &t, cb); else upload_fill(im, &t, cb); }
                 g_gw_late++; if (g_gw_late <= 8 || !(g_gw_late & (g_gw_late - 1))) VLOG("textures re-uploaded after a GPU write into their storage: %llu (uploads that applied pending GPU writes: %llu; pages raw global memory stores wrote: %llu)", (unsigned long long)g_gw_late, (unsigned long long)g_gw_over, (unsigned long long)g_gml_pages);
                 if (g_gw_late <= 8) VLOG("texture serial %llu %ux%u format %#x: a GPU write into its storage (%s %#llx+%#llx) is done, re-uploaded", (unsigned long long)im->serial, im->w, im->h, im->d.format,
                                           w->kind == GW_COPY ? "copy" : w->kind == GW_FILL ? "fill" : w->kind == GW_UPDATE ? "inline update" : "store", (unsigned long long)w->lo, (unsigned long long)(w->hi - w->lo));

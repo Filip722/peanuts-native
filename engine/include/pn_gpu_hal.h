@@ -504,6 +504,12 @@ typedef struct PnHalProfile {
      * `DM_DIRTY_CHUNK` overrides it at run time.
      */
     bool dirty_chunk;
+    /**
+     * A done GPU write into a buffer texture's storage re-uploads only the rows it and the
+     * pending writes cover. Off on every backend until a device A/B turns it on;
+     * `DM_VK_GW_ROWS` overrides it at run time.
+     */
+    bool gw_rows;
 } PnHalProfile;
 
 #ifdef __cplusplus

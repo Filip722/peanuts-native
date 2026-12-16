@@ -1335,6 +1335,11 @@ typedef struct PnLiveControls {
      */
     PN_ATOMIC(int32_t) dirty_chunk;
     /**
+     * `DM_VK_GW_ROWS`: a done GPU write into a buffer texture's storage re-uploads only the
+     * rows it and the pending writes cover: `-1` = HAL default, `0` = whole texture, `1` = rows.
+     */
+    PN_ATOMIC(int32_t) gw_rows;
+    /**
      * `DM_VK_GSR2_OVR` `vrej=` IEEE-754 f32 bits (`NaN` = unchanged).
      */
     PN_ATOMIC(uint32_t) gsr2_ovr_vrej_bits;
