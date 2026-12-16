@@ -24,6 +24,7 @@ public final class RuntimeShaderMapTest {
     public static void main(String[] args) throws Exception {
         try {
             if (args.length == 6 && args[0].equals("still-missing")) System.out.println(RuntimeShaderMap.stillMissing(Integer.parseInt(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]), Integer.parseInt(args[5])));   // PEANUTS
+            else if (args.length == 2 && args[1].equals("capture-ms")) System.out.println(RuntimeShaderMap.captureMs(args[0]));
             else if (args.length == 2 && args[1].equals("all-runtime")) System.out.println(RuntimeShaderMap.allRuntime(new File(args[0])));   // PEANUTS
             else if (args.length > 2 && args[2].equals("capture-keys")) System.out.println("[" + RuntimeShaderMap.captureKeys(new FileInputStream(args[0]), args[1]) + "]");
             else if (args.length > 3 && args[3].equals("runtime-files")) System.out.println(RuntimeShaderMap.missingRuntime(new File(args[0]), new File(args[2])));
@@ -95,6 +96,15 @@ public final class RuntimeShaderMapTest {
         self.assertEqual(self.capture_keys({f'dm/games/{t}/game.tsv': 'capture_keys\t\n'}, t), '[]')   # an empty row: none
         for bad in ('8:A B', '8:A=1', '8:A;rm'):
             self.assertEqual(self.capture_keys({f'dm/games/{t}/game.tsv': f'capture_keys\t{bad}\n'}, t), 'error: The app\'s list for this game is damaged. Install the app again, then tap Retry.\nInvalid capture_keys in dm/games/' + t + '/game.tsv', bad)
+
+    def test_capture_time_covers_the_key_script(self):
+        def ms(keys):
+            return int(subprocess.run(['java', '-cp', str(self.root), 'dev.peanuts.build.RuntimeShaderMapTest', keys, 'capture-ms'], check=True, capture_output=True, text=True).stdout)
+        self.assertEqual(ms(''), 150_000)
+        self.assertEqual(ms('8:A*45/3'), 170_000)                     # the last press at 140 s, and 30 s to compile in
+        self.assertEqual(ms('8:A*5/3'), 150_000)
+        self.assertEqual(ms('12:A*10/3,200:Plus~0.2,203.5:A'), 233_500)
+        self.assertEqual(ms('12:A*9999/3'), 600_000)                  # at most ten minutes
 
     def test_shipped_profiles(self):
         titles = {'010055D009F78000': 'true', '01008CF01BAAC000': 'false', '0100152000022000': 'false'}

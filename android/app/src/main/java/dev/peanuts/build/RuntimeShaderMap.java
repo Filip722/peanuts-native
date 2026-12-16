@@ -68,6 +68,24 @@ public final class RuntimeShaderMap {
         return "";
     }
 
+    private static final java.util.regex.Pattern KEY_STEP = java.util.regex.Pattern.compile("(\\d{1,4}(?:\\.\\d{1,3})?):[^*/]*(?:\\*(\\d{1,4})/(\\d{1,4}(?:\\.\\d{1,3})?))?");
+
+    /**
+     * How long the capture boot may run, in ms: 150 s, or until 30 s after the last press of capture_keys (a game whose opening cannot be skipped compiles its movie
+     * player's shaders after it: Luigi's Mansion 2 HD), ten minutes at most. Steps at a time only; one at a frame (f900:A) does not count.
+     */
+    static long captureMs(String keys) {
+        double last = 0;
+        for (String step : keys.split(",")) {
+            java.util.regex.Matcher m = KEY_STEP.matcher(step);
+            if (!m.matches()) continue;
+            double at = Double.parseDouble(m.group(1));
+            if (m.group(2) != null) at += (Integer.parseInt(m.group(2)) - 1) * Double.parseDouble(m.group(3));
+            last = Math.max(last, at);
+        }
+        return Math.min(600_000, Math.max(150_000, Math.round(last * 1000) + 30_000));
+    }
+
     // PEANUTS begin: shaders still missing after Build's capture start (issue #1764)
     /**
      * After Build's capture start and the job's second run (BuildService.stepRuntimeShaders): how many shaders to stop the build for, 0 to keep the pack. need: the count

@@ -24,7 +24,7 @@ import java.util.List;
  * phone, inside Build, after Prepare:
  * <ol>
  * <li>the non-exported GameActivity starts in internal preparation mode, with an opaque progress screen, isolated save data, no input, sound or companion;</li>
- * <li>its boot is watched until the folder holds the missing count of .glslc files (or {@link #CAPTURE_MS} pass), then the ":game" process is ended;</li>
+ * <li>its boot is watched until the folder holds the missing count of .glslc files (or the time of its capture_keys passes: RuntimeShaderMap.captureMs), then the ":game" process is ended;</li>
  * <li>&lt;work&gt;/ondevice/env.txt gets the same line for the packer's tools (PackService reads it; shader_split.py reads DM_GLSLC_CAPTURE), the job's split, shaders
  *     and pack steps are set back to pending, and Prepare resumes it: the split finds the captured outputs, the shaders step keeps the library's translated shaders
  *     (DMSH_VK_DELTA_FROM) and translates the new ones, the pack is written again.</li>
@@ -34,8 +34,6 @@ import java.util.List;
 final class RuntimeShaders {
     private static final String TAG = Prepare.TAG;
     private static final String ENV = "DM_GLSLC_CAPTURE";
-    /** How long the game may run for its boot-time compiles (they come within seconds of the first frame) */
-    private static final long CAPTURE_MS = 150_000;
     private static final long START_MS = 30_000;
 
     private final Context c;
@@ -109,7 +107,9 @@ final class RuntimeShaders {
         Files.deleteIfExists(ShaderCapture.error(dir).toPath());
         try {
             p.on(0, "Finishing graphics setup");
-            Intent i = ShaderCapture.intent(c, titleId, game, pack, dir, save, captureKeys(c, titleId));
+            String keys = captureKeys(c, titleId);
+            long limit = RuntimeShaderMap.captureMs(keys);
+            Intent i = ShaderCapture.intent(c, titleId, game, pack, dir, save, keys);
             try {
                 c.startActivity(i);
             } catch (RuntimeException e) {
@@ -126,7 +126,7 @@ final class RuntimeShaders {
                 long t = SystemClock.elapsedRealtime() - t0;
                 if (seen && !alive) { Log.w(TAG, "capture: the game ended with " + have + " of " + need); break; }
                 if (!seen && t > START_MS) throw new IOException("Finishing graphics setup could not start the game. " + Prepare.RETRY_SHARE);
-                if (t > CAPTURE_MS) { Log.w(TAG, "capture: " + have + " of " + need + " after " + t / 1000 + " s"); break; }
+                if (t > limit) { Log.w(TAG, "capture: " + have + " of " + need + " after " + t / 1000 + " s"); break; }
                 p.on((int) Math.min(95, 5 + have * 90L / Math.max(1, need)), String.format(java.util.Locale.ROOT, "Finishing graphics setup: %,d of %,d", have, need));
             }
         } finally {

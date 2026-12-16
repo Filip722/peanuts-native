@@ -598,6 +598,14 @@
 - **Check:** `peanuts/tests/test_runtime_shader_map.py` `test_still_missing_after_the_capture` (the first build, its Retry, a start cut short, shaders of another version). The app's Java compiles. Not yet run on a phone with the fix.
 - **Found on:** [ASTLIBRA Revision](../../dm/games/0100F8D01A06E000/README.md), 28 of 31 on every build from 0.1.10 to 0.2.0 on an AYN Thor, and on an iQOO Z9 Turbo with 0.1.11 ([issue #1764](https://github.com/igawa6/peanuts-native/issues/1764)). Applies to every game whose map holds run-time captures its capture start does not reach.
 
+### A capture start that ended before the game compiled its shaders (Android)
+
+- **Symptom:** the tip clips in Luigi's Mansion 2 HD's Guide stay grey, the text beside them is right. The log says the shader library lacks the two shaders of the clip.
+- **Cause:** the game compiles them at its first clip. The Build's capture start (`RuntimeShaders`) plays from an empty save and stopped after 150 s, but this game's opening cannot be skipped on an empty save and takes about 195 s, so no `capture_keys` could reach a clip in time. A longer script alone would not have helped.
+- **Fix:** the capture start runs for 150 s or until 30 s after the last press of the profile's `capture_keys`, ten minutes at most (`RuntimeShaderMap.captureMs`). It still ends as soon as all shaders are there.
+- **Check:** `peanuts/tests/test_runtime_shader_map.py` `test_capture_time_covers_the_key_script`.
+- **Found on:** Luigi's Mansion 2 HD (`010048701995E000`), Retroid Pocket Duo, 2026-12-16. Profiles whose last press is at 120 s or earlier keep the 150 s.
+
 ### A split whose files could not be read said "found no shaders ... Dump the game again" (Android)
 
 - **Symptom:** the build stops at the shaders step with "The app found no shaders in the game files of DRAGON BALL: Sparking! ZERO, so the game could not draw and was not built. Dump the game again, then tap Retry." Details: "No shader was found in …: the build would have an empty shader library." The same `.nup` gave 13,769 shaders on 0.1.9; a fresh dump stops the same way.
