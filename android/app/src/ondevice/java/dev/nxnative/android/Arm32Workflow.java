@@ -3,10 +3,16 @@ package dev.nxnative.android;
 import android.content.Context;
 import java.io.File;
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Experimental code-only preparation and process start. Call from separate worker processes. */
+/** Experimental ARM32 preparation and process start. Call from separate worker processes. */
 final class Arm32Workflow {
     private Arm32Workflow() {}
 
@@ -40,6 +46,41 @@ final class Arm32Workflow {
         }).token();
     }
 
+    private static File library(Path base, long title, byte[] token) {
+        return Arm32Shaders.library(base, title, token, BuildConfig.NX_DMSH_CHAIN,
+                BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI);
+    }
+
+    static boolean shadersReady(Context context, long title, long version, byte[] token) {
+        try {
+            Path base = new Arm32Store(context.getNoBackupFilesDir()).build(title, version);
+            return library(base, title, token) != null;
+        } catch (IOException invalid) {
+            return false;
+        }
+    }
+
+    static void prepareShaders(Context context, File dump, long title, long version, byte[] checked) throws IOException {
+        Arm32Store store = new Arm32Store(context.getNoBackupFilesDir());
+        Path base = store.build(title, version);
+        PackEngine packer = engine(context);
+        try (FileChannel guard = FileChannel.open(base.resolve("lock"), StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+             FileLock lock = guard.tryLock()) {
+            if (lock == null) throw new IOException("ARM32 preparation in progress");
+            Arm32Store.Selection selected = store.resolve(title, version);
+            selected.requireMatch(checked);
+            String[] args = {dump.getAbsolutePath(), selected.dir.getAbsolutePath(), BuildConfig.NX_DMSH_CHAIN,
+                    BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI};
+            File log = new File(context.getFilesDir(), "arm32-shaders.log");
+            int rc = packer.run("scripts/prepare_arm32_shaders.py", args, log.getPath());
+            if (rc != 0 || library(base, title, checked) == null)
+                throw new IOException("Shader preparation failed. See arm32-shaders.log.");
+        } catch (OverlappingFileLockException busy) {
+            throw new IOException("ARM32 preparation in progress", busy);
+        }
+    }
+
     private static native boolean bind(String directory, byte[] pin);
 
     static void start(Context context, long title, long version, File log, File exit, String tag,
@@ -52,6 +93,16 @@ final class Arm32Workflow {
         if (!bind(selected.dir.getAbsolutePath(), selected.pin)) throw new IOException("ARM32 launch already bound");
         String[] args = {"nxhost", "--arm32-prepared"};
         ArrayList<String> env = new ArrayList<>(driver);
+        File shaders = library(selected.dir.toPath().getParent(), title, selected.token());
+        if (shaders != null) env.add("DM_VK_SHLIB=" + shaders.getAbsolutePath());
+        File saveDir = new File(new File(context.getFilesDir(), "saves"),
+                String.format(java.util.Locale.US, "%016x", title));
+        File tempDir = new File(context.getCacheDir(), "temp");
+        saveDir.mkdirs();
+        tempDir.mkdirs();
+        env.add("DM_SAVE=" + saveDir.getAbsolutePath());
+        env.add("DM_TEMP=" + tempDir.getAbsolutePath());
+        env.add("HOME=" + context.getFilesDir().getAbsolutePath());
         env.add("NX_BUILD_TAG=" + tag);
         env.add("NX_EXIT_RECORD=" + exit.getAbsolutePath());
         int rc = Native.start(args, env.toArray(new String[0]), log.getAbsolutePath(),

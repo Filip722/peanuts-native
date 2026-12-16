@@ -75,7 +75,9 @@ done
 main="$root/android/app/src/main/java/dev/nxnative/android"
 ondevice="$root/android/app/src/ondevice/java/dev/nxnative/android"
 verifier="$main/Arm32Package.java"
-javac --release 17 -d jvm "$verifier" "$main/Arm32Store.java" "$here/Arm32StoreTest.java"
+javac --release 17 -d jvm "$verifier" "$main/Arm32Store.java" "$here/Arm32StoreTest.java" \
+    "$main/ShaderLibs.java" "$ondevice/Arm32Shaders.java" "$here/Arm32ShadersTest.java"
+java -cp jvm dev.nxnative.android.Arm32ShadersTest
 java -cp jvm dev.nxnative.android.Arm32StoreTest code/arm32.pack fixture.pin compact/arm32.pack
 echo 'PASS private store publication, reopen, concurrent writers and failure recovery'
 javac --release 17 -d jvm "$here/LaunchResult.java" "$here/LaunchResultTest.java" "$verifier" "$here/Arm32PackageTest.java"
@@ -84,6 +86,7 @@ echo 'PASS JVM package recognition, pin mismatch and modified cache checks'
 java -cp jvm dev.pnprobe.a32.LaunchResultTest
 echo 'PASS JVM launch record checks'
 javac --release 17 -cp "$jar" -d classes "$verifier" "$main/Arm32Store.java" \
+    "$main/ShaderLibs.java" "$ondevice/Arm32Shaders.java" \
     "$ondevice/PackEngine.java" "$ondevice/Arm32Workflow.java" "$here/PrepareService.java" "$here/ProbeConfig.java" \
     "$here/MainActivity.java" "$here/LaunchService.java" "$here/LaunchResult.java"
 "$bt/d8" --min-api 33 --lib "$jar" --output . classes/dev/pnprobe/a32/*.class classes/dev/nxnative/android/*.class

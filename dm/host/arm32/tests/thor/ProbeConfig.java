@@ -7,6 +7,7 @@ import java.nio.file.Files;
 // PackNative, the Python runtime, the packer and the store are the app's.
 final class BuildConfig {
     static final boolean NX_ARM32_PREPARED = true;
+    static final String NX_DMSH_CHAIN = "", NX_DMSH_VK_CHAIN = "", NX_DMSH_VK_ABI = "";
     static final String NX_PACK_ENGINE = "native";
 }
 

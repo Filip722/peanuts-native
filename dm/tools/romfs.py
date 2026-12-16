@@ -7,6 +7,7 @@ peanuts-docs/development/android/NUP.md). Ordinary paths retain their normal beh
 generated outputs.
 """
 import builtins
+import contextlib
 import errno
 import fnmatch
 import functools
@@ -119,8 +120,25 @@ def _nsp_resolve(path):
 # PEANUTS end
 
 
+_mounts = {}
+
+
+@contextlib.contextmanager
+def mount(view):
+    """Expose a verified private image to a single in-process scan."""
+    root = _os.path.abspath(view.path)
+    if root in _mounts: raise ValueError('RomFS already mounted')
+    _mounts[root] = view
+    try: yield root
+    finally: del _mounts[root]
+
+
 def _resolve(path):
     p = _os.path.abspath(_os.fsdecode(path))
+    if _mounts:
+        for root, view in _mounts.items():
+            if p == root or p.startswith(root + _os.sep):
+                return view, p[len(root) + 1:]
     if '.nup:' in p or '.nsp:' in p:
         found = _nup.resolve(p)
         if found: return _NupView(*found), ''
@@ -150,8 +168,8 @@ _fd_ranges = {}
 
 
 class _File(io.RawIOBase):
-    def __init__(self, image, k):
-        self.fd = _os.open(image.path, _nup.O_RDONLY)   # O_BINARY on Windows (nup.py)
+    def __init__(self, image, k, *, source_fd=None):
+        self.fd = _os.open(image.path, _nup.O_RDONLY) if source_fd is None else _os.dup(source_fd)
         self.start, self.length = image.entry(k)[:2]
         self.pos = 0
         _fd_ranges[self.fd] = (self.start, self.length)

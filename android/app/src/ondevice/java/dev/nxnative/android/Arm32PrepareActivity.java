@@ -12,9 +12,10 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.util.Locale;
 
-/** Explicit code-only experiment. Never add an incomplete ARM64 pack to the library. */
+/** Explicit ARM32 preparation. Never add an incomplete ARM64 pack to the library. */
 public final class Arm32PrepareActivity extends Activity {
     private TextView graphics;
+    private Button shaders;
     private String titleId;
     private byte[] checked;
 
@@ -22,8 +23,7 @@ public final class Arm32PrepareActivity extends Activity {
         super.onResume();
         if (graphics == null) return;
         GpuDriver.Info driver = GpuDriver.selected(this, titleId);
-        graphics.setText("Selected GPU driver · " + (driver == null ? "System" : driver.label())
-                + "\nStartup test · Shaders not prepared · No game surface");
+        graphics.setText("Selected GPU driver · " + (driver == null ? "System" : driver.label()));
     }
 
     static Intent offer(MainActivity owner, File dump, String id) throws IOException {
@@ -59,6 +59,10 @@ public final class Arm32PrepareActivity extends Activity {
         box.addView(heading);
         box.addView(status);
         box.addView(prepare);
+        shaders = new Button(this);
+        shaders.setText("Prepare ARM32 shaders");
+        shaders.setEnabled(false);
+        box.addView(shaders);
 
         // Use the normal per-title preference in this app's own storage.
         // A memory pool can trigger Vulkan setup before a game surface exists.
@@ -77,6 +81,7 @@ public final class Arm32PrepareActivity extends Activity {
         File log = new File(getFilesDir(), "arm32-prepare.log");
         prepare.setOnClickListener(v -> {
             checked = null;
+            shaders.setEnabled(false);
             prepare.setEnabled(false);
             launch.setEnabled(false);
             status.setText("Preparing and verifying code…");
@@ -88,6 +93,23 @@ public final class Arm32PrepareActivity extends Activity {
                     runOnUiThread(() -> { status.setText(e.toString()); prepare.setEnabled(true); });
                 }
             }, "arm32-prepare").start();
+        });
+        shaders.setOnClickListener(v -> {
+            byte[] token = checked;
+            if (token == null) return;
+            prepare.setEnabled(false);
+            shaders.setEnabled(false);
+            launch.setEnabled(false);
+            status.setKeepScreenOn(true);
+            status.setText("Scanning and translating shaders on this device… This may take several minutes.");
+            new Thread(() -> {
+                try {
+                    Arm32Workflow.prepareShaders(this, dump, title, version, token);
+                    runOnUiThread(() -> ready(token, status, prepare, launch, "Shader build complete."));
+                } catch (IOException | RuntimeException e) {
+                    runOnUiThread(() -> ready(token, status, prepare, launch, e.getMessage()));
+                }
+            }, "arm32-shaders").start();
         });
         launch.setOnClickListener(v -> {
             if (checked == null) return;
@@ -110,7 +132,12 @@ public final class Arm32PrepareActivity extends Activity {
     private void ready(byte[] token, TextView status, Button prepare, Button launch, String message) {
         if (isFinishing() || isDestroyed()) return;
         checked = token;
-        status.setText(message + " Startup may stop at an unsupported service.");
+        status.setKeepScreenOn(false);
+        boolean available = Arm32Workflow.shadersReady(this, getIntent().getLongExtra("title", 0),
+                getIntent().getLongExtra("version", -1), token);
+        status.setText(message + (available ? " Vulkan shaders ready." : " Startup without shaders may display a blank screen."));
+        shaders.setText(available ? "Rebuild ARM32 shaders" : "Prepare ARM32 shaders");
+        shaders.setEnabled(true);
         prepare.setText("Rebuild ARM32 code");
         prepare.setEnabled(true);
         launch.setEnabled(true);

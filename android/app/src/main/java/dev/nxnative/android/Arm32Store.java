@@ -47,7 +47,7 @@ final class Arm32Store {
         root = noBackupDir.toPath().resolve("arm32-v1");
     }
 
-    private Path build(long title, long version) throws IOException {
+    Path build(long title, long version) throws IOException {
         if (title == 0 || version < 0 || version > 0xffffffffL) throw new IOException("Invalid ARM32 identity");
         return root.resolve(String.format(Locale.ROOT, "%016X-%08X", title, version));
     }

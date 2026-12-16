@@ -74,8 +74,8 @@ def nxPackEngine = providers.gradleProperty('nxPackEngine').getOrElse('native')
 def nxArm32Pack = providers.gradleProperty('nxArm32Pack').getOrElse('false') == 'true'
 def nxArm32Source = providers.gradleProperty('nxArm32Source').getOrElse('')
 def nxArm32Prepared = !nxArm32Source.isEmpty()
-if (nxArm32Prepared && (!nxArm32Pack || !nxGenericHost || nxRelease || nxAppId != 'arm32test'))
-    throw new GradleException('nxArm32Source requires nxArm32Pack, nxGenericHost and the isolated arm32test development app')
+if (nxArm32Prepared && (!nxArm32Pack || !nxGenericHost || nxRelease || !(nxAppId in ['arm32test', 'arm32ag'])))
+    throw new GradleException('nxArm32Source requires nxArm32Pack, nxGenericHost and an isolated arm32 development app')
 if (nxArm32Pack && nxPackEngine != 'native') throw new GradleException('nxArm32Pack requires the native pack engine')
 // Online play on Nextendo Network: the Nextendo application this build signs players in with, its public client ID from nextendo.network/developers. A
 // public client has no secret, but the verified "Peanuts Native" ID stays out of the source, so no other build signs players in under its name (misuse
@@ -592,6 +592,25 @@ def nxFontAssets = tasks.register('nxFontAssets', Sync) {
 android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/nxfonts/assets'))
 tasks.named('preBuild') { dependsOn nxFontAssets }
 
+// The Peanuts Native launcher icon (the peanut, no badge) on a test app that is not the Peanuts app: only the icon's files of src/peanuts/res, copied at every
+// build, over the main icon as a build type's res. The app's look stays the test app's. -PnxPeanutsIcon=true|false; on by default for the ARM32 app arm32ag.
+def nxPeanutsIcon = nxApp != 'peanuts' && providers.gradleProperty('nxPeanutsIcon').getOrElse(nxAppId == 'arm32ag' ? 'true' : 'false') == 'true'
+if (nxPeanutsIcon) {
+    def iconRes = layout.buildDirectory.dir('generated/nxpeanutsicon/res')
+    def nxIcon = tasks.register('nxPeanutsIconRes', Sync) {
+        from(file('src/peanuts/res')) {
+            include 'mipmap-*/ic_launcher.png', 'mipmap-*/ic_launcher_round.png'
+            include 'drawable/ic_launcher_foreground.xml', 'drawable/ic_launcher_monochrome.xml'
+            include 'drawable/ic_launcher_badge.xml', 'drawable/ic_launcher_badge_mono.xml'
+            include 'drawable/ic_banana_happy.xml', 'drawable/ic_banana_happy_mono.xml'
+        }
+        into iconRes
+    }
+    android.sourceSets.debug.res.srcDir(iconRes)
+    android.sourceSets.release.res.srcDir(iconRes)
+    tasks.named('preBuild') { dependsOn nxIcon }
+}
+
 // The Nintendo extension shared font's stand-in (button icons in game text, e.g. "Press L + R"): dm/tools/make_ext_font.py makes assets/fonts/nintendo_ext.ttf at
 // every build where its inputs changed (no font file in the sources); GameFonts places it beside standard.ttf in DM_FONT_DIR (hle_sdk16.c, shared-font type 5).
 // Its letters come from the bundled Noto Sans above (SIL OFL, so the APK ships no system font's glyphs); -PnxLetterFont=<a .ttf> names another. It needs a python3
@@ -737,7 +756,7 @@ if (nxPackEngine == 'native') {
         from(repo) {
             include 'scripts/*.py', 'dm/tools/*.py', 'dm/games/*.py', 'dm/gfx/nvn/*.h'
             if (!nxArm32Pack) exclude 'scripts/pack_arm32.py'
-            if (!nxArm32Prepared) exclude 'scripts/prepare_arm32.py'
+            if (!nxArm32Prepared) exclude 'scripts/prepare_arm32.py', 'scripts/prepare_arm32_shaders.py', 'scripts/arm32_romfs.py'
             include 'dm/peanuts/profile/mod_memory.tsv'   // PEANUTS: a modded variant's memory numbers, read by gen_runtime_profile.py
             include 'dm/peanuts/profile/gen_runtime_profile.py'   // PEANUTS: a build with a code mod that adds a module writes its own profile.bin with it (pack_android.py --modules); without the file every such build stopped at "Rewriting the game's code"
             include 'dm/peanuts/nsp_romfs.py'   // PEANUTS: direct NSP/XCI RomFS reader for romfs.py (NSP Direct Stage 2)
