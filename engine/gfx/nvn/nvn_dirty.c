@@ -43,7 +43,10 @@ enum { BLK_SHIFT = 10, BLK = 1 << BLK_SHIFT, NBLK = 256, MAX_RANGE = BLK * NBLK 
 // PEANUTS (upstream nxnative's fix, "A pool registered over memory an earlier pool held counts older stamps as written"): born is the clock when the range was registered.
 // A page's generation starts at 0 then, so a stamp taken before that (content checked in a pool this memory held before, or while no pool held it) saw no newer generation
 // although the game wrote there in between without a fault: a stamp older than born counts as written (nvn_dirty_since_span, nvn_dirty_bounds_since)
-typedef struct { uintptr_t base, end, mem; _Atomic uint8_t *state; _Atomic uint64_t *gen; uint8_t *ever; size_t cap; _Atomic int live, red; _Atomic uint64_t born; } range_t;   // PEANUTS(upstream-candidate): red: a write protection in it failed (logged once)
+// cmax[c] and top bound from above the generations of chunk c (CHUNK_PAGES pages) and of the whole range: raised by every stamp before it is published, never lowered
+// while the range lives (a page restamped down from GEN_UNPROT leaves them at GEN_UNPROT), so a check whose stamp is at or past a bound skips that chunk or range unread
+typedef struct { uintptr_t base, end, mem; _Atomic uint8_t *state; _Atomic uint64_t *gen; uint8_t *ever; size_t cap; _Atomic int live, red; _Atomic uint64_t born; _Atomic uint64_t *cmax; _Atomic uint64_t top; } range_t;   // PEANUTS(upstream-candidate): red: a write protection in it failed (logged once)
+enum { CHUNK_SHIFT = 6, CHUNK_PAGES = 1 << CHUNK_SHIFT };
 static _Atomic(range_t *) g_blk[NBLK];
 static inline range_t *rg(int i) { return &atomic_load_explicit(&g_blk[i >> BLK_SHIFT], memory_order_acquire)[i & (BLK - 1)]; }
 static _Atomic int g_nr;
@@ -113,8 +116,15 @@ static void block_bounds(const range_t *r, uintptr_t *p, uintptr_t *q) {
     if (b >= r->end) b = r->end - 1;
     *p = (a - r->base) >> g_shift; *q = (b - r->base) >> g_shift;
 }
+static void raise_to(_Atomic uint64_t *m, uint64_t g) {   // lock-free, so the page-fault path may use it
+    uint64_t c = atomic_load(m);
+    while (c < g && !atomic_compare_exchange_weak(m, &c, g)) {}
+}
+static void raise_bounds(range_t *r, uintptr_t p, uint64_t g) { raise_to(&r->cmax[p >> CHUNK_SHIFT], g); raise_to(&r->top, g); }
 static void stamp_page(range_t *r, uintptr_t p) {
-    atomic_store(&r->gen[p], atomic_fetch_add(&g_now, 1) + 1);
+    uint64_t g = atomic_fetch_add(&g_now, 1) + 1;
+    atomic_store(&r->gen[p], g);
+    raise_bounds(r, p, g);
     // Publish completion after the generation: a checker may have cached "clean" using the incremented clock before the generation store. Both fault and host-write paths
     // must invalidate that cached clock, as the page stays writable until the next upload protects it again.
     atomic_fetch_add(&g_now, 1);
@@ -160,7 +170,7 @@ enum { FS_N = 512 };
 static _Atomic uint64_t g_fs_pc[FS_N], g_fs_lr[FS_N], g_fs_n[FS_N], g_fs_pg[FS_N], g_fs_drop;
 static int g_fs_ms;   // set before the fault hook is registered (nvn_dirty_add_range)
 static void fs_note(void *uc, uint64_t pages) {
-#if defined(__aarch64__) && defined(__linux__)
+#if defined(__aarch64__) && defined(__linux__) && !defined(__x86_64__)   // (not in a build as if for arm64 on an x86 host: its fault context has no arm64 registers)
     if (!g_fs_ms || !uc) return;
     const ucontext_t *u = (const ucontext_t *)uc; uint64_t pc = u->uc_mcontext.pc, lr = u->uc_mcontext.regs[30];
     unsigned h = (unsigned)((pc >> 2) * 2654435761u) % FS_N;
@@ -311,15 +321,17 @@ void nvn_dirty_add_range(const void *mem, size_t size) {
     _Atomic uint8_t *state = r->state;
     _Atomic uint64_t *gen = r->gen;
     uint8_t *ever = r->ever;
+    _Atomic uint64_t *cmax = r->cmax;
+    size_t nc = (np + CHUNK_PAGES - 1) >> CHUNK_SHIFT;
     if (r->cap < np) {
-        state = calloc(np, 1); gen = calloc(np, sizeof *gen); ever = calloc(np, 1);
-        if (!state || !gen || !ever) die("dirty-page table allocation failed (%zu pages)", np);
-        // The old array is not freed: the signal handler may still have a very brief stale reader; leak = 9 bytes per page.
+        state = calloc(np, 1); gen = calloc(np, sizeof *gen); ever = calloc(np, 1); cmax = calloc(nc, sizeof *cmax);
+        if (!state || !gen || !ever || !cmax) die("dirty-page table allocation failed (%zu pages)", np);
+        // The old array is not freed: the signal handler may still have a very brief stale reader; leak = 9 bytes per page (and 8 per chunk).
         r->cap = np;
     } else {
-        memset((void *)state, 0, np); memset((void *)gen, 0, np * sizeof *gen); memset(ever, 0, np);
+        memset((void *)state, 0, np); memset((void *)gen, 0, np * sizeof *gen); memset(ever, 0, np); memset((void *)cmax, 0, nc * sizeof *cmax);
     }
-    r->base = base; r->end = end; r->mem = (uintptr_t)mem; r->state = state; r->gen = gen; r->ever = ever; atomic_store(&r->red, 0);
+    r->base = base; r->end = end; r->mem = (uintptr_t)mem; r->state = state; r->gen = gen; r->ever = ever; r->cmax = cmax; atomic_store(&r->top, 0); atomic_store(&r->red, 0);
     atomic_store_explicit(&r->born, atomic_fetch_add(&g_now, 1) + 1, memory_order_relaxed); atomic_fetch_add(&g_now, 1);   // PEANUTS: published by the release store of live below; stamps taken from now on are past it
     if (slot == n) atomic_store(&g_nr, n + 1);
     atomic_store_explicit(&r->live, 1, memory_order_release);
@@ -371,7 +383,7 @@ void nvn_dirty_protect(const void *addr, size_t len) {
                 int rerr = mp(ra, rn, PROT_READ | PROT_WRITE);
                 for (uintptr_t k = run; k < i; k++) {
                     int w = !rerr || !mp(r->base + (k << g_shift), g_pg, PROT_READ | PROT_WRITE);
-                    atomic_store(&r->gen[k], GEN_UNPROT); atomic_store(&r->state[k], w ? PG_NONE : PG_PROT); nstuck += !w;
+                    atomic_store(&r->gen[k], GEN_UNPROT); raise_bounds(r, k, GEN_UNPROT); atomic_store(&r->state[k], w ? PG_NONE : PG_PROT); nstuck += !w;
                 }
                 atomic_fetch_add(&g_now, 1);
                 if (!nfail++) { fa = ra; fn = rn; ferr = err; }
@@ -448,6 +460,29 @@ void nvn_dirty_release_all(void) {
     pthread_mutex_unlock(&g_slot_mu);
 }
 uint64_t nvn_dirty_now(void) { return atomic_load(&g_now); }
+// DM_DIRTY_CHUNK: the checks below skip a range or chunk whose bound is not past the stamp instead of reading its pages. The answers are the same either way; the
+// switch is there to measure it. The Vulkan replay answers it from its live controls and the HAL (vka_shadow.c); without it, off
+__attribute__((weak)) int vka_dirty_chunk_skip(void) { return 0; }
+// The first page in p..q (from the front, or from the back with back) whose generation is past stamp; UINTPTR_MAX = none
+static uintptr_t first_written(const range_t *r, uintptr_t p, uintptr_t q, uint64_t stamp, int back, int skip) {
+    if (!skip) {
+        if (back) { for (uintptr_t i = q + 1; i-- > p;) if (atomic_load(&r->gen[i]) > stamp) return i; }
+        else for (uintptr_t i = p; i <= q; i++) if (atomic_load(&r->gen[i]) > stamp) return i;
+        return UINTPTR_MAX;
+    }
+    if (atomic_load(&r->top) <= stamp) return UINTPTR_MAX;
+    uintptr_t c0 = p >> CHUNK_SHIFT, c1 = q >> CHUNK_SHIFT;
+    for (uintptr_t k = 0; k <= c1 - c0; k++) {
+        uintptr_t c = back ? c1 - k : c0 + k;
+        if (atomic_load(&r->cmax[c]) <= stamp) continue;
+        uintptr_t a = c << CHUNK_SHIFT, b = a + CHUNK_PAGES - 1;
+        if (a < p) a = p;
+        if (b > q) b = q;
+        if (back) { for (uintptr_t i = b + 1; i-- > a;) if (atomic_load(&r->gen[i]) > stamp) return i; }
+        else for (uintptr_t i = a; i <= b; i++) if (atomic_load(&r->gen[i]) > stamp) return i;
+    }
+    return UINTPTR_MAX;
+}
 int nvn_dirty_since_span(const void *span, const void *addr, size_t len, uint64_t stamp) {
     if (!len) return 0;
     range_t *r = (range_t *)span; uintptr_t a0 = (uintptr_t)addr;   // the kept handle still holds the span (a slot reused by another pool over the same memory is as good): no scan
@@ -455,8 +490,7 @@ int nvn_dirty_since_span(const void *span, const void *addr, size_t len, uint64_
     if (!r) return 1;   // When untracked, conservatively treat as dirty: better to upload more than to show stale content
     if (stamp < atomic_load_explicit(&r->born, memory_order_relaxed)) return 1;   // PEANUTS: checked before this pool was registered over the memory (born)
     uintptr_t a = (uintptr_t)addr, p = (a - r->base) >> g_shift, q = (a + len - 1 - r->base) >> g_shift;
-    for (uintptr_t i = p; i <= q; i++) if (atomic_load(&r->gen[i]) > stamp) return 1;   // The generation of the last write before upload is <= the stamp; any later write must be > the stamp
-    return 0;
+    return first_written(r, p, q, stamp, 0, vka_dirty_chunk_skip()) != UINTPTR_MAX;   // The generation of the last write before upload is <= the stamp; any later write must be > the stamp
 }
 // The written part of [addr, addr+len) since stamp, by pages: [*lo, *hi) as offsets from addr (clipped to the span). 0 = nothing written; untracked = all of it
 int nvn_dirty_bounds_since(const void *span, const void *addr, size_t len, uint64_t stamp, size_t *lo, size_t *hi) {
@@ -466,9 +500,11 @@ int nvn_dirty_bounds_since(const void *span, const void *addr, size_t len, uint6
     if (!r || !atomic_load_explicit(&r->live, memory_order_acquire) || a < r->base || a + len > r->end) r = find_span(a, len);
     if (!r) return 1;
     if (stamp < atomic_load_explicit(&r->born, memory_order_relaxed)) return 1;   // PEANUTS: every page counts (born); *lo, *hi are the whole of it already
-    uintptr_t p = (a - r->base) >> g_shift, q = (a + len - 1 - r->base) >> g_shift, f = UINTPTR_MAX, l = 0;
-    for (uintptr_t i = p; i <= q; i++) if (atomic_load(&r->gen[i]) > stamp) { if (f == UINTPTR_MAX) f = i; l = i; }
+    int skip = vka_dirty_chunk_skip();
+    uintptr_t p = (a - r->base) >> g_shift, q = (a + len - 1 - r->base) >> g_shift, f = first_written(r, p, q, stamp, 0, skip);
     if (f == UINTPTR_MAX) return 0;
+    uintptr_t l = first_written(r, f, q, stamp, 1, skip);
+    if (l == UINTPTR_MAX) l = f;   // (generations only grow, so page f still counts)
     uintptr_t b0 = r->base + (f << g_shift), b1 = r->base + ((l + 1) << g_shift);
     *lo = b0 > a ? b0 - a : 0; *hi = b1 - a < len ? b1 - a : len;
     return 1;

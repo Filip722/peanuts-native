@@ -101,6 +101,7 @@ typedef struct {
     uint32_t packer_recommended_workers;
     uint32_t packer_mem_budget_mb;
     int shadow_cached;
+    int dirty_chunk;
 } vka_hal_info_t;
 
 typedef struct {
@@ -176,6 +177,8 @@ uint64_t vka_hal_tex_cache_cap_bytes(uint64_t mem_avail_bytes, int pressed);
 uint32_t vka_hal_tex_cache_budget_mb(void);
 // The HAL's default for DM_VK_SHADOW_CACHED: prefer host-cached ShadowBufferPool memory.
 int vka_hal_shadow_cached(void);
+// The HAL's default for DM_DIRTY_CHUNK: dirty-page checks skip chunks by their newest generation.
+int vka_hal_dirty_chunk(void);
 void vka_hal_adapt_init(vka_adapt_state_t *state, uint32_t base_flow_pct);
 int vka_hal_adapt_step(vka_adapt_state_t *state, const vka_adapt_sample_t *sample, vka_adapt_advice_t *out);
 void vka_hal_live_adapt_tick(int android_thermal_status, uint32_t frame_ms_tenths, uint32_t target_frame_ms_tenths);

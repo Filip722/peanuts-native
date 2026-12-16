@@ -294,6 +294,9 @@ pub struct PnLiveControls {
     /// `DM_VK_SHADOW_CACHED`: shadow pool memory type for new slabs: `-1` = HAL default,
     /// `0` = coherent only, `1` = prefer host-cached (flush/invalidate where not coherent).
     pub shadow_cached: AtomicI32,
+    /// `DM_DIRTY_CHUNK`: dirty-page checks skip ranges and 64-page chunks by their newest
+    /// generation: `-1` = HAL default, `0` = read every page, `1` = skip.
+    pub dirty_chunk: AtomicI32,
     /// `DM_VK_GSR2_OVR` `vrej=` IEEE-754 f32 bits (`NaN` = unchanged).
     pub gsr2_ovr_vrej_bits: AtomicU32,
     /// `DM_VK_GSR2_OVR` `vlo=` IEEE-754 f32 bits (`NaN` = unchanged).
@@ -697,6 +700,7 @@ impl PnLiveControls {
             upscale_debug_reset: AtomicI32::new(0),
             gsr2_tune: AtomicI32::new(-1),
             shadow_cached: AtomicI32::new(-1),
+            dirty_chunk: AtomicI32::new(-1),
             gsr2_ovr_vrej_bits: AtomicU32::new(f32::NAN.to_bits()),
             gsr2_ovr_vlo_bits: AtomicU32::new(f32::NAN.to_bits()),
             gsr2_ovr_vk_bits: AtomicU32::new(f32::NAN.to_bits()),
@@ -1733,6 +1737,9 @@ impl PnLiveControls {
             "DM_VK_SHADOW_CACHED" => {
                 self.shadow_cached.store(v.and_then(parse_c_i32).unwrap_or(-1), Ordering::Release);
             }
+            "DM_DIRTY_CHUNK" => {
+                self.dirty_chunk.store(v.and_then(parse_c_i32).unwrap_or(-1), Ordering::Release);
+            }
             "DM_VK_GSR2_OVR" => {
                 let opt_bits = |opt, def: f32| {
                     v.and_then(|s| parse_opt_f32(s, opt)).unwrap_or(def).to_bits()
@@ -1994,6 +2001,7 @@ pub const ALL_LIVE_KEYS: &[&str] = &[
     "DM_VK_UPSCALE_DEBUG",
     "DM_VK_GSR2_TUNE",
     "DM_VK_SHADOW_CACHED",
+    "DM_DIRTY_CHUNK",
     "DM_VK_GSR2_OVR",
     "DM_VK_UB_STATS",
     "DM_VK_UBM_HASH",

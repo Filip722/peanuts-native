@@ -531,6 +531,7 @@ vka_shadow_test_V_t V = {
 };
 static int g_mock_cached;
 int vka_hal_shadow_cached(void) { return g_mock_cached; }
+int vka_hal_dirty_chunk(void) { return 0; }
 
 static int g_mock_strategy = VKA_MEM_SHADOW;
 vka_mem_strategy_t vka_hal_mem_strategy(void) { return (vka_mem_strategy_t)g_mock_strategy; }

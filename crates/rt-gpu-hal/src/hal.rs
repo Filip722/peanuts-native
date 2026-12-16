@@ -191,6 +191,10 @@ pub struct PnHalProfile {
     /// invalidating before CPU reads where that type is not coherent. Off on every backend until a
     /// device A/B turns it on per backend; `DM_VK_SHADOW_CACHED` overrides it at run time.
     pub shadow_cached: bool,
+    /// Dirty-page checks skip ranges and 64-page chunks by their newest generation instead of
+    /// reading every page (same answers). Off on every backend until a device A/B turns it on;
+    /// `DM_DIRTY_CHUNK` overrides it at run time.
+    pub dirty_chunk: bool,
 }
 
 pub fn classify_backend(driver_id: i32, vendor_id: u32, _api_version: u32) -> PnGpuBackend {
@@ -439,6 +443,7 @@ pub fn evaluate_hal(input: &PnHalProbeInput) -> PnHalProfile {
         packer_recommended_workers,
         packer_mem_budget_mb,
         shadow_cached: false,
+        dirty_chunk: false,
     }
 }
 

@@ -220,6 +220,7 @@ fn hal_evaluate_quirks_and_lsfg_defaults_per_backend() {
         packer_recommended_workers: 0,
         packer_mem_budget_mb: 0,
         shadow_cached: true,
+        dirty_chunk: true,
     };
     assert!(unsafe { pn_hal_evaluate(&forced_in, &mut ffi_out) });
     assert!(!unsafe { pn_hal_evaluate(core::ptr::null(), &mut ffi_out) });
@@ -909,7 +910,7 @@ fn reserved_quirks_are_never_set() {
 }
 
 #[test]
-fn shadow_cached_is_off_on_every_backend_by_default() {
+fn shadow_cached_and_dirty_chunk_are_off_on_every_backend_by_default() {
     let drivers = [
         (VK_DRIVER_ID_MESA_TURNIP, VK_VENDOR_QUALCOMM, true),
         (VK_DRIVER_ID_QUALCOMM_PROPRIETARY, VK_VENDOR_QUALCOMM, false),
@@ -929,6 +930,7 @@ fn shadow_cached_is_off_on_every_backend_by_default() {
                 ..Default::default()
             });
             assert!(!p.shadow_cached, "{:?} force_shadow={force_shadow}", p.backend);
+            assert!(!p.dirty_chunk, "{:?} force_shadow={force_shadow}", p.backend);
         }
     }
 }

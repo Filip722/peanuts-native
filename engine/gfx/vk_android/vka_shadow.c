@@ -181,6 +181,16 @@ static int shadow_cached_wanted(void) {
     return vka_hal_shadow_cached();
 }
 
+// DM_DIRTY_CHUNK for nvn_dirty.c's checks (a weak default there answers 0 without the replay)
+int vka_dirty_chunk_skip(void) {
+#if defined(__ANDROID__) && !defined(VKA_SHADOW_HOST_TEST) && defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
+    struct PnLiveControls *l = vka_rt_live();
+    int v = l ? (int)atomic_load_explicit(&l->dirty_chunk, memory_order_relaxed) : -1;
+    if (v >= 0) return v != 0;
+#endif
+    return vka_hal_dirty_chunk();
+}
+
 // The rounding Vulkan asks of flush and invalidate ranges: offset and size in whole atoms, or up to the end.
 static VkMappedMemoryRange sh_range(const sh_slab_t *s, size_t off, size_t len) {
     VkDeviceSize atom = V.props.limits.nonCoherentAtomSize ? V.props.limits.nonCoherentAtomSize : 1u;

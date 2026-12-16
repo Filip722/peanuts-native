@@ -498,6 +498,12 @@ typedef struct PnHalProfile {
      * device A/B turns it on per backend; `DM_VK_SHADOW_CACHED` overrides it at run time.
      */
     bool shadow_cached;
+    /**
+     * Dirty-page checks skip ranges and 64-page chunks by their newest generation instead of
+     * reading every page (same answers). Off on every backend until a device A/B turns it on;
+     * `DM_DIRTY_CHUNK` overrides it at run time.
+     */
+    bool dirty_chunk;
 } PnHalProfile;
 
 #ifdef __cplusplus

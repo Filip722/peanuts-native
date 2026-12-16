@@ -1330,6 +1330,11 @@ typedef struct PnLiveControls {
      */
     PN_ATOMIC(int32_t) shadow_cached;
     /**
+     * `DM_DIRTY_CHUNK`: dirty-page checks skip ranges and 64-page chunks by their newest
+     * generation: `-1` = HAL default, `0` = read every page, `1` = skip.
+     */
+    PN_ATOMIC(int32_t) dirty_chunk;
+    /**
      * `DM_VK_GSR2_OVR` `vrej=` IEEE-754 f32 bits (`NaN` = unchanged).
      */
     PN_ATOMIC(uint32_t) gsr2_ovr_vrej_bits;
