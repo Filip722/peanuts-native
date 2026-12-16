@@ -78,4 +78,16 @@ The flight update in 1.1.1 consumes a clock value in 30 Hz ticks. Counting a ful
 
 On AYN Thor (Adreno 740, Android 13, Turnip 27.0.0-R2) I aimed regular Poké Balls toward the ledge in the beach tutorial, held ZR for 1.45 seconds and left both sticks alone within each sequence. Frame generation was off. At 60 → 30 → 60 fps, the landing sparkle moved from y=386 to 353 to 387 in the original 960×540 recordings. With the change it landed at y=362, 358 and 360. Compare within each sequence because the camera was lined up again between runs. These are screen coordinates. I also caught Cyndaquil at 60 fps.
 
-The 300-frame samples ending at frames 32700 and 34500 measured 16.67 ms median (19.95 ms maximum) at 60 fps and 33.31 ms (33.77 ms maximum) at 30. Jet Balls ([#277](https://github.com/igawa6/peanuts-native/issues/277)), other thrown items, battle speed and 90/120 fps remain unverified.
+The 300-frame samples ending at frames 32700 and 34500 measured 16.67 ms median (19.95 ms maximum) at 60 fps and 33.31 ms (33.77 ms maximum) at 30. Jet Balls ([#277](https://github.com/igawa6/peanuts-native/issues/277)), other thrown items and 90/120 fps remain unverified.
+
+## Battles and cinematics
+
+In 1.1.1 the cinematic player adds two 60 Hz frames per update. A 60 fps cap doubles playback speed. The Android clock now publishes a whole-frame count at `d+0x38` for the three cinematic sites, carrying the fraction at `d+0x34`. This lets a 60 fps update move the camera by one frame, and a 30 fps update by two.
+
+Active battle sequences and timed script commands consume 30 Hz ticks. The same clock accumulates fractional ticks at `d+0x28` and publishes whether to advance at `d+0x2c`. Each runs at most once per update so commands are never skipped to catch up. Inactive sequences still report completion. The script engine keeps polling for inputs and battle results every update. Scripted movement uses the fractional step at `d+0x30` and leaves instant camera cuts alone. Game owned skips the plan.
+
+[PLA Recomp’s cinematic counter locations](https://github.com/MrWifi1143/LZA-Recomp/blob/ad3540dc69c937b0c1afdaa323a4f95213c34dbe/tools/patches.py#L111-L140) and [battle and movement timing notes](https://github.com/MrWifi1143/LZA-Recomp/blob/ad3540dc69c937b0c1afdaa323a4f95213c34dbe/runtime/hle/fps60.c#L569-L616) helped identify these sites. The profile uses the elapsed time measured by the existing Android clock.
+
+On an AYN Thor (Adreno 740, Android 13, Turnip 27.0.0-R2), I matched six automatic camera cuts during the opening phone transformation in 960×540 recordings sampled at 20 Hz. They spanned 17.0 s at 30 fps, 8.5 s at 60 fps before the change, and 17.0 s at 60 fps with the new clock. The five individual intervals matched the 30 fps run (3.5, 4, 3, 3 and 3.5 seconds). The log held 60.0 fps through the scene. The 300 frames ending at frame 4500 had a 16.67 ms median and 16.79 ms maximum.
+
+I replayed the first Volo battle from the same save with Cyndaquil. From the cut to the player to the wide battle view, I measured 4.95 s at 30 fps, 2.50 s at the previous 60 fps and 4.80 s at patched 60 fps. From the victory cut to Volo until fade-out, I measured 3.85, 2.00 and 3.80 s respectively. The patched run completed the battle and returned to the village. The five-second samples during combat ranged from 58.6 to 60.2 fps. Kleavor’s entrance remains unverified.

@@ -99,7 +99,8 @@ fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0xb4	-	a5c0221e
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0xb8	-	8458651e
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0xbc	-	8440621e
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0xc0	-	641600bd
-fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0xc4	-	8448661e
+# Advance the shared event tick just after storing the simulation delta.
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0xc4	-	b0x180
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0xc8	-	671240fd
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0xcc	-	8708671e
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0xd0	-	e200799e
@@ -151,6 +152,75 @@ fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x174	-	0008211e
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x178	-	a80240f9
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x17c	-	t0x1a71a44
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x1a71a40	a80240f9	b0x164
+# Derive whole cinematic frames at 60 Hz with a separate fractional carry.
+# Accumulate min(30 * elapsed seconds, 1) once per simulation update.
+# Keep the fractional remainder at d+0x28 and publish a whole tick at d+0x2c.
+# Save the fractional step at d+0x30 for motion. Replay the clock's fmax.
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x180	-	05d0271e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x184	-	8508251e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x188	-	07102e1e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x18c	-	a328251e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x190	-	623640bd
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x194	-	6328221e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x198	-	6800391e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x19c	-	0201231e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1a0	-	6338221e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1a4	-	633600bd
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1a8	-	683a00b9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1ac	-	a558271e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1b0	-	653200bd
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1b4	-	632a40bd
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1b8	-	6328251e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1bc	-	6020271e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1c0	-	e8b79f1a
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1c4	-	6538271e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1c8	-	a3ac231e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1cc	-	632a00bd
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1d0	-	682e00b9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1d4	-	8448661e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1d8	-	b0xc8
+# The event wait getter returns the caller's frame count on a tick, zero otherwise.
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1dc	-	p8:0x2c
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1e0	-	082d40b9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1e4	-	68000034
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1e8	-	008840b9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1ec	-	c0035fd6
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1f0	-	e0031f2a
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1f4	-	c0035fd6
+# Advance active battle sequences once per tick so commands see each frame once.
+# Inactive sequences still run their completion path. Replay the stack save.
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1f8	-	08084c39
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x1fc	-	c8000034
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x200	-	p8:0x2c
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x204	-	082d40b9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x208	-	68000035
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x20c	-	e0031f2a
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x210	-	c0035fd6
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x214	-	e923b96d
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x218	-	t0x9dbeb0
+# Scale the scripted movement step in s0 before adding it to progress.
+# Leave single-update camera cuts intact. The game overwrites s1 and x8 next.
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x21c	-	00b444bd
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x220	-	01102e1e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x224	-	0020211e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x228	-	8a000054
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x22c	-	p8:0x30
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x230	-	013140bd
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x234	-	0008211e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x238	-	t0x19b2178
+# Three cinematic counters use the shared 60 Hz delta. Each caller has saved LR.
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x23c	-	ea0f1ff8
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x240	-	p10:0x38
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x244	-	4a3940b9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x248	-	29010a0b
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x24c	-	ea0741f8
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x250	-	c0035fd6
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x1059a78	008840b9	b0x1dc
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x9dbeac	e923b96d	b0x1f8
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x19b2174	00b444bd	b0x21c
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x1458424	29090011	l0x23c
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x145e234	29090011	l0x23c
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x145e580	29090011	l0x23c
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x2aa278c	01050011	21008052
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x2a7e734	229041b9	b0x0
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x29faf8c	28119152	p8:0x14
@@ -167,6 +237,12 @@ fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	d0x18	-	8988883c
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	d0x1c	-	00000000
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	d0x20	-	00000000
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	d0x24	-	65cdcd41
+# Start halfway through a tick to tolerate frame jitter. Allow updates before the first sample.
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	d0x28	-	0000003f
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	d0x2c	-	01000000
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	d0x30	-	0000803f
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	d0x34	-	0000003f
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	d0x38	-	02000000
 # PEANUTS begin: picture shapes, untested candidates (aspect_plan, dm/host/aspect_plan.h): Game settings > Display > Fill
 # NOT SEEN ON A DEVICE. Every place the 1.1.1 pack's main has the float 16/9 built in code (a scan of the code on 2026-11-21, no community patch behind them):
 # the 3D view may follow the screen, the 2D layer may not, or the game may draw wrongly or not start with Fill. Fit is unchanged. Take out the
