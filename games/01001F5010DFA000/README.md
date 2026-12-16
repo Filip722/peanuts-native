@@ -62,9 +62,15 @@ PEANUTS: built on the device and played on an AYN Thor (Adreno 740, Turnip) thro
 
 <!-- PEANUTS --> The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) for 1.1.1 uses [the observed file list](shader_files.tsv). With the Linux Oodle decoder, it read 1,874 of 19,095 RomFS files and reproduced all 12,851 shader records by package SHA-256.
 
+## Poké Ball range
+
+On Android the launcher recommends 30 fps for normal throw distance. A per-game cap takes priority. The numeric 30 fps cap keeps the timing plan active. Game owned runs the original clock.
+
+On an AYN Thor (Adreno 740, Android 13, Turnip 27.0.0-R2), regular Poké Balls fell short at 60 fps in the 1.1.1 beach tutorial. With frame generation off, the player stationary and the camera fixed, holding ZR for 1.45 seconds at 60, 30 and 60 fps put the landing sparkle in the foreground grass, farther up the slope and back in the foreground grass. See the [throw comparison](https://github.com/igawa6/peanuts-native/issues/3093#issuecomment-7760881354).
+
 ## Android community FPS timing corrections
 
-Android defaults to 60 with a reviewed port of Fl4sh9174's 1.1.1 Dynamic FPS clock. It measures elapsed time through the game's system-tick import, bounds a simulation step to 1/15 second, and replaces two former 1/30-second constants. The game's nanosecond frame period follows the selected target. The source mod's fixed 60 FPS minimum period is replaced by the live cap; 90/120 remain experimental.
+Android uses a reviewed port of Fl4sh9174's 1.1.1 Dynamic FPS clock. It measures elapsed time through the game's system-tick import, bounds a simulation step to 1/15 second, and replaces two former 1/30-second constants. The game's nanosecond frame period follows the selected target. The source mod's fixed 60 FPS minimum period is replaced by the live cap; 90/120 remain experimental.
 
 The helper uses separate RX code and RW data pages. The original function used as the source mod's code cave stays intact. The inserted call preserves caller registers, full SIMD registers, NZCV and FPSR, including X8 which is live at the hook. Game owned omits the code/memory writes and retains the original 30 FPS path. Choices are 20/30/40/45/60/90/120 plus Game owned.
 
