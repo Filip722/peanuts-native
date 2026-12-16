@@ -243,6 +243,123 @@ fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x284	-	102e40b9
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x288	-	3001104b
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x28c	-	t0xc9ac48
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0xc9ac44	30050051	b0x280
+# The 1.1.1 timed event wait yields immediately before a Lua 5.3 JMP
+# back 14 instructions to LT, with ADD at loop index 2. On a non-tick,
+# skip only these resumes. Return the original state flag == 0 result.
+# Check the Lua frame, closure and prototype bounds before looking back.
+# All other event polls use the original entry and stack allocation.
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x15ba460	ff0307d1	b0x290
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x290	-	p8:0x0
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x294	-	082d40b9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x298	-	e8060035
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x29c	-	08a040f9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2a0	-	a80600b4
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2a4	-	0d454639
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2a8	-	08ad40f9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2ac	-	480600b4
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2b0	-	09314039
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2b4	-	29050051
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2b8	-	e9050035
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2bc	-	081140f9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2c0	-	080940f9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2c4	-	880500b4
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2c8	-	09854079
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2cc	-	49050836
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2d0	-	090140f9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2d4	-	2a0940b9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2d8	-	4a190151
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2dc	-	ca040035
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2e0	-	290140f9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2e4	-	290d40f9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2e8	-	0a1540f9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2ec	-	2b1d40f9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2f0	-	2c1940b9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2f4	-	4b010bcb
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2f8	-	7fd100f1
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x2fc	-	c3030054
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x300	-	7f090ceb
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x304	-	82030054
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x308	-	480140b9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x30c	-	09150012
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x310	-	3f790071
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x314	-	01030054
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x318	-	087d0e53
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x31c	-	29fe9f52
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x320	-	2900a072
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x324	-	1f01096b
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x328	-	61020054
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x32c	-	48c15fb8
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x330	-	08150012
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x334	-	1f910071
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x338	-	e1010054
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x33c	-	48c15cb8
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x340	-	09150012
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x344	-	3f810071
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x348	-	61010054
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x34c	-	49415db8
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x350	-	2b150012
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x354	-	7f350071
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x358	-	e1000054
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x35c	-	087d1753
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x360	-	1f5d496b
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x364	-	81000054
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x368	-	bf010071
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x36c	-	e0179f1a
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x370	-	c0035fd6
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x374	-	ff0307d1
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x378	-	t0x15ba464
+# Advance each environment phase by its authored 30 Hz step times the
+# fractional clock. The two grouped updates divide by a common period,
+# so divide the period by the step instead. x8 is replaced before reuse.
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x29c1800	0018211e	b0x37c
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x37c	-	0018211e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x380	-	p8:0x0
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x384	-	013140bd
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x388	-	0008211e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x38c	-	t0x29c1804
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x29c1934	0018211e	b0x390
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x390	-	0018211e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x394	-	p8:0x0
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x398	-	013140bd
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x39c	-	0008211e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3a0	-	t0x29c1938
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x29c23cc	42082b1e	b0x3a4
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3a4	-	42082b1e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3a8	-	p8:0x0
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3ac	-	043140bd
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3b0	-	4218241e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3b4	-	t0x29c23d0
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x29c2994	2b08221e	b0x3b8
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3b8	-	2b08221e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3bc	-	p8:0x0
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3c0	-	013140bd
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3c4	-	6b19211e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3c8	-	t0x29c2998
+# Both entry points of the timed item update count down only on 30 Hz
+# ticks. Keep the existing disabled, expired and removal paths and NZCV.
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x1cb9b80	08050071	b0x3cc
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3cc	-	p9:0x0
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3d0	-	292d40b9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3d4	-	0801096b
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3d8	-	t0x1cb9b84
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x1cb9bbc	08050071	b0x3dc
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3dc	-	p9:0x0
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3e0	-	292d40b9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3e4	-	0801096b
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3e8	-	t0x1cb9bc0
+# The eating timer normally adds 1/30 s. Substitute elapsed seconds only
+# for that exact float. Respect paused or otherwise scaled timer values.
+# Use caller-saved x16 and x17 after the timer call, leaving x8 and x9 live.
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x190d884	2128201e	b0x3ec
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3ec	-	1000261e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3f0	-	31119152
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3f4	-	11a1a772
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3f8	-	1002114b
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x3fc	-	70000035
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x400	-	p16:0x0
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x404	-	001640bd
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x408	-	2128201e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x40c	-	t0x190d888
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x1059a78	008840b9	b0x1dc
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x9dbeac	e923b96d	b0x1f8
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x19b2174	00b444bd	b0x21c
