@@ -13,7 +13,10 @@ that must survive when the C is replaced.
 | `phase` | rewrite phase that replaces the code |
 | `function` | function holding the comment or directly below it, empty at file scope |
 
-A row counts as open until it has a disposition other than `open` and a proof. Only
+A row counts as open until it has a disposition other than `open` and a proof. An open row may
+carry `plan: test|corpus|quirk - ...` in `proof`; it stays open until that cover exists. A test or
+quirk closes a row only if it lives under `crates/`, because a test of a C header goes with the
+header. Only
 `disposition` and `proof` are edited by hand.
 
 ```sh
