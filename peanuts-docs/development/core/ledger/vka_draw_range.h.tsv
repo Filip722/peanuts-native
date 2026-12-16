@@ -1,0 +1,2 @@
+line	ref	note	disposition	proof	phase	function
+1	PEANUTS	PEANUTS: byte ranges consumed by Vulkan draw input, independent of device state.	open			vkdi_index_span

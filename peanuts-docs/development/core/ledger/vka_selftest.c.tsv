@@ -1,0 +1,9 @@
+line	ref	note	disposition	proof	phase	function
+68	PEANUTS	PEANUTS(upstream-candidate): a resident 16x16 mip copied into a new 32x32 texture, followed by a CPU fill of level 0 with no flush. Read both back through Vulkan.	open			streamed_mip_test
+132	PEANUTS	The draw: a 64x64 linear RGBA8 checkerboard (8-texel cells, opaque white where the cell's x + y is even, transparent black elsewhere: the alpha test, GREATER than 0.5, drops those) registered as texture ID 300 with sampler ID 5 (linear, repeat), a triangle of three vertices (position xy, uv: 16 bytes each), the vertex stage's uniform buffer (rotation cos / sin, scale) in four slots // PEANUTS: linear, for the edge check below	open			nxhost_vk_selftest
+141	PEANUTS	PEANUTS: sampler chosen by the view format	open			nxhost_vk_selftest
+143	PEANUTS	PEANUTS: a direct binding needs this sampler before any submission has made the bindless tables.	open			nxhost_vk_selftest
+179	PEANUTS	u*64 = 52 + 21.5*32/180: between white texel 55 and transparent texel 56 // PEANUTS: sampler chosen by the view format	open			nxhost_vk_selftest
+203	PEANUTS	PEANUTS: sampler chosen by the view format	open			nxhost_vk_selftest
+221	PEANUTS	PEANUTS: sampler chosen by the view format	open			nxhost_vk_selftest
+231	PEANUTS	PEANUTS(upstream-candidate)	open			nxhost_vk_selftest

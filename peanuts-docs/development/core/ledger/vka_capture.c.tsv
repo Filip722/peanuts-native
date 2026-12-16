@@ -1,0 +1,4 @@
+line	ref	note	disposition	proof	phase	function
+453	PEANUTS	PEANUTS(upstream-candidate)	open			cap_registries
+458	PEANUTS	PEANUTS(upstream-candidate)	open			cap_registries
+625	PEANUTS	PEANUTS: the presented window's origin	open			nvn_cap_present

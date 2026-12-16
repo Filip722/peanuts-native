@@ -1,0 +1,2 @@
+line	ref	note	disposition	proof	phase	function
+1	PEANUTS	PEANUTS: under the window mutex. Invalidating the generation rejects new work while surfaceDestroyed drains in-flight WSI calls. Vulkan handles remain owned by the guest.	open			

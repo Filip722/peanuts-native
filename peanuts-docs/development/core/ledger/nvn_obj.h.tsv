@@ -1,0 +1,9 @@
+line	ref	note	disposition	proof	phase	function
+34	PEANUTS	PEANUTS: TextureBuilderSetGLTextureName: the texture is an OpenGL texture's image (hle_nvn.c "GL interop"); 0 = none	open			
+56	#521	PEANUTS: NVNsampler layout for agl, #521 (0.1.8)	open			
+61	PEANUTS	fenced 2: by WindowAcquireTexture; PEANUTS: 3 from a GL fence, fence = the GL layer's handle (hle_nvn.c GL interop)	open			
+69	PEANUTS	PEANUTS: origin_ll, the device origin when the window was initialized (hle_nvn.c nvnWindowInitialize)	open			
+85	PEANUTS	PEANUTS: the last SetCopyRowStride / SetCopyImageStride recorded (0: none, tightly packed), for the bytes a buffer ↔ texture copy names (hle_nvn.c copy_span)	open			
+119	PEANUTS	PEANUTS(upstream-candidate): nvnCommandBufferSetPatchSize (p_patch_size), the control points of a tessellated draw's patches	open			
+134	PEANUTS	PEANUTS(upstream-candidate): OP_PATCH_SIZE	open			
+278	PEANUTS	PEANUTS: the key was made at nvnProgramSetShaders (hle_nvn.c)	open			

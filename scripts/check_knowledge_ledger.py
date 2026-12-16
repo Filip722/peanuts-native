@@ -24,8 +24,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LEDGER_DIR = "peanuts-docs/development/core/ledger"
-SOURCE_DIRS = ("engine/gfx/vk_android", "engine/gfx/nvn")
-SOURCE_EXTS = {".c", ".h", ".inc"}
+SOURCE_DIRS = ("engine/gfx/vk_android", "engine/gfx/nvn", "engine/gfx/tex")
+SOURCE_EXTS = {".c", ".h", ".inc", ".S", ".comp", ".vert", ".frag", ".geom", ".glsl"}
 COLUMNS = ("line", "ref", "note", "disposition", "proof", "phase", "function")
 DISPOSITIONS = {"test", "corpus", "quirk", "obsolete", "open"}
 
@@ -34,7 +34,7 @@ PREPROC = re.compile(r"^[ \t]*#(?:\\\n|[^\n])*", re.M)
 REF = re.compile(r"https?://[^\s)]*?/(?:issues|pull)/\d+|(?:[\w.-]+/)?[\w.-]*#\d+\b|\b(?:[Ii]ssue|PR) \d+\b")
 CONDITIONAL = re.compile(r"^[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif)\b", re.M)
 MARKER = re.compile(r"PEANUTS(?!\s+end\b)")
-DRIVER = re.compile(r"\b(?:Turnip|Qualcomm|Adreno|Mali|PanVK|MoltenVK|Xclipse|PowerVR|Freedreno|qcom\w*)\b", re.I)
+DRIVER = re.compile(r"(?<![A-Za-z])(?:Turnip|Qualcomm|Adreno|Mali|PanVK|MoltenVK|Xclipse|PowerVR|Freedreno|qcom)(?![A-Za-z])", re.I)
 
 
 def blank(text: str) -> str:

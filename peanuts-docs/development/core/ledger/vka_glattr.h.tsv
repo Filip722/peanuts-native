@@ -1,0 +1,4 @@
+line	ref	note	disposition	proof	phase	function
+1	PEANUTS	PEANUTS: what vka_gl.c changes in a game's EGL calls before the system's EGL gets them (NVIDIA's driver takes the desktop GL API with ES shaders; the system's takes ES). Free of EGL's headers so the Mac's unit test (engine/host/tests/t_android_glattr.c) can check it	open			vkg_api
+6	PEANUTS	PEANUTS: strcmp (the wide-name tables below)	open			
+45	PEANUTS	PEANUTS begin: the OpenGL ES 3.2 functions and extensions (the NDK's gl32.h and gl2ext.h) with more than two stack-passed arguments (AAPCS64: integers and pointers in x0-x7, floats in s0-s7 apart; glDrawVkImageNV's ninth float is one stack slot and fits). The plain forward stub carries x0-x7 and two stack slots, so these never go through it. Wrapped (vka_gl.c WIDE): a wrapper of its own reads the arguments past x7 from the game's stack. The NDK declares each of them with the same parameters as its core function	open			

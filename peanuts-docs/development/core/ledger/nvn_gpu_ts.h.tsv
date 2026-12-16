@@ -1,0 +1,2 @@
+line	ref	note	disposition	proof	phase	function
+27	PEANUTS	PEANUTS: DM_NVN_REPORT_VALUE_TS=1: a value report (nvnCommandBufferReportValue) also records the GPU time at +8, as a timestamp counter report does (off by default: a game that packs value reports 4 bytes apart would have its next word overwritten). For a game whose renderer subtracts +8 of two value reports to time its GPU work	open			nvn_report_value_ts

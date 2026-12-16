@@ -1,0 +1,4 @@
+line	ref	note	disposition	proof	phase	function
+73	driver	one constant block per slot (Adreno's offset alignment is 64)	open			
+176	driver	The SPD pyramids reduce with quad shuffles on Turnip, where they were tested, when compute reports them; the wave-free build everywhere else (Qualcomm's driver among them), as the SDK does without wave support. DM_VK_FSR3_WAVE=1: quad shuffles on any driver that reports them; 0: wave-free on Turnip too	open			f3_ready
+263	PEANUTS	PEANUTS(upstream-candidate): recorded between the game's dispatches (vka_exec.c dlss_eval): the next dispatch pushes again (vka_draw.c push_same), as after nf_pass	open			pass

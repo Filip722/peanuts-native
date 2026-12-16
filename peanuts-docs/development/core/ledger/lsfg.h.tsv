@@ -1,0 +1,3 @@
+line	ref	note	disposition	proof	phase	function
+34	PEANUTS	PEANUTS(upstream-candidate): sustained rate recovery across burst filter	open			
+42	PEANUTS	PEANUTS(upstream-candidate): sample_interval > 0 overrides a longer wall-clock interval for smoothed_interval when display/FIFO backpressure throttled arrival	open			

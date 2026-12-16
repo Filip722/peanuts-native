@@ -10,7 +10,7 @@ that must survive when the C is replaced.
 | `note` | the comment text |
 | `disposition` | `open`, `test`, `corpus`, `quirk` or `obsolete` |
 | `proof` | the test, corpus frame or quirk that covers it, or why it is obsolete |
-| `phase` | rewrite phase that replaces the code |
+| `phase` | rewrite phase that replaces the code, empty until assigned |
 | `function` | function holding the comment or directly below it, empty at file scope |
 
 A row counts as open until it has a disposition other than `open` and a proof. An open row may

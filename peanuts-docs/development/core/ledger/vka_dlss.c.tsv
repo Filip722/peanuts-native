@@ -1,0 +1,2 @@
+line	ref	note	disposition	proof	phase	function
+136	PEANUTS	PEANUTS(upstream-candidate): recorded between the game's dispatches (vka_exec.c dlss_eval): the next dispatch pushes again (vka_draw.c push_same), as after nf_pass	open			dpass

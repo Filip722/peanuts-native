@@ -1,0 +1,5 @@
+line	ref	note	disposition	proof	phase	function
+89	PEANUTS	PEANUTS(upstream-candidate): accept sample_interval override when display/FIFO backpressure throttles arrival	open			lsfg_pacer_plan_paced
+99	PEANUTS	PEANUTS(upstream-candidate): wall-clock arrival vs paced sample_interval	open			lsfg_pacer_plan_paced
+107	PEANUTS	PEANUTS(upstream-candidate): reject short drained-queue bursts (< 5 frames) while allowing sustained rate recoveries, clamped to the burst bound	open			lsfg_pacer_plan_paced
+144	PEANUTS	PEANUTS(upstream-candidate): preserve existing signature for callers without backpressure sensing	open			lsfg_pacer_plan

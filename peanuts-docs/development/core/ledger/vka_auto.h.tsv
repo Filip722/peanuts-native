@@ -1,0 +1,18 @@
+line	ref	note	disposition	proof	phase	function
+1	driver	Automatic defaults by driver: the DM_VK_* switches whose unset value depends on what the driver reports (driverID, its version, features), never on its name. Each call site keeps its own default expression (VKA_ENV(..., V.driver_id == ...)); this table restates those that differ from the general default, so that vka_dev.c can print one line per switch that Auto set at device creation: [auto] KEY=value because driver_id=<n> (<driver name as reported>)[, <what else it keys on>] The switch is left out when it is set (env.txt, the launcher's Advanced page, Extra environment). A digest or an issue log then shows which defaults this driver took. packer/tests/test_auto_defaults.py checks that every VKA_ENV / getenv default in engine/gfx/vk_android that reads driver_id or qcom_old has a rule here and that its peanuts-docs/reference/advanced_settings.tsv row says so in its `default` text. app/README.md "Custom GPU drivers" (Per-driver defaults) lists them. Header only, no Vulkan headers: engine/host/tests/t_android_auto.c tests it.	open			
+15	driver	VK_DRIVER_ID_QUALCOMM_PROPRIETARY, VK_DRIVER_ID_MESA_TURNIP (vka_dev.c checks them against the Vulkan header)	open			
+17	PEANUTS	PEANUTS begin: Qualcomm's own driver before 512.800 (V.qcom_old), from what the driver reports, never its name: driverID 8 and a driverVersion of 512.x with x below 800. Qualcomm packs the version as major << 22 | minor << 12 | patch (0x802a4000 = 512.676.0 on the AYN Thor's Adreno 740, 0x802fa029 = 512.762.41 on a Snapdragon 8 Gen 3); another major (a later branch) or another driver ID never counts. vka_dev.c sets V.qcom_old from it; t_android_auto tests it	open			vka_qcom_old
+23	driver	The same version as Qualcomm writes it (512.676.53), for the log	open			vka_qcom_version
+31	driver	Qualcomm's own driver before 512.800 (V.qcom_old)	open			
+37	PEANUTS	the profile's push_desc_qcom_old off (DM_GAME_PUSH_DESC_QCOM_OLD_OFF); PEANUTS	open			
+46	driver	vka_dev.c mesh_qcom	open			vka_auto_rules
+49	PEANUTS	vka_draw.c; PEANUTS(upstream-candidate)	open			vka_auto_rules
+50	PEANUTS	vka_pso.c pstate_fill, vka_zonly.h (PEANUTS)	open			vka_auto_rules
+51	PEANUTS	vka_dev.c desc_lock_install (PEANUTS)	open			vka_auto_rules
+58	PEANUTS	vka_shader.c quad shuffles (PEANUTS)	open			vka_auto_rules
+59	PEANUTS	vka_pso.c cw_start (PEANUTS)	open			vka_auto_rules
+60	#503	vka_draw.c partial pushes (PEANUTS: #503)	open			vka_auto_rules
+63	PEANUTS	vka_shader.c, vka_imgdecl.h (PEANUTS)	open			vka_auto_rules
+64	PEANUTS	vka_dev.c, vka_draw.c vin_format (PEANUTS)	open			vka_auto_rules
+65	PEANUTS	vka_shader.c sg_plan (PEANUTS)	open			vka_auto_rules
+67	PEANUTS	vka_pso.c layout_slow; PEANUTS	open			vka_auto_rules

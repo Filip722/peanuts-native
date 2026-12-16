@@ -1,0 +1,2 @@
+line	ref	note	disposition	proof	phase	function
+1	PEANUTS	PEANUTS(upstream-candidate): keep render-pass colour storeOp consistent when draws write via raster vs shader imageStore (vka_draw.c rp_begin)	open			vka_rp_keeps_color_store

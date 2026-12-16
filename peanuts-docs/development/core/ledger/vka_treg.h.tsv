@@ -1,0 +1,3 @@
+line	ref	note	disposition	proof	phase	function
+1	PEANUTS	PEANUTS(upstream-candidate): CPU-side NVN texture registry. The includer supplies treg_ent and holds the registry lock.	open			
+7	PEANUTS	PEANUTS(upstream-candidate): 16 M IDs, as with the 16 pools it was sized by. Large pools' ranges can pass TREG_GPU (Trails through Daybreak II: three of 1 M): IDs from TREG_GPU are kept here for direct binds, not in Vulkan set 1. The texture table's limit for small pools (nvn_dpool.h)	open			

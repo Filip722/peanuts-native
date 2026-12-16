@@ -1,0 +1,2 @@
+line	ref	note	disposition	proof	phase	function
+27	PEANUTS	PEANUTS: last_use (the texture's explicit use stamp) need not include a recorded transfer or memoized binding. When retiring its image also cover every submission that has begun recording. A parked queue can resume an older fence.	open			vto_retire_fence

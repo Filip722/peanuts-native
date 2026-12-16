@@ -1,0 +1,10 @@
+line	ref	note	disposition	proof	phase	function
+20	PEANUTS	PEANUTS(upstream-candidate): closed-loop pacing math	open			
+67	PEANUTS	PEANUTS: let window display policy observe initialized requested FG state independently of rendering warm-up.	open			nxhost_framegen_enabled
+87	PEANUTS	PEANUTS(upstream-candidate)	open			vka_fg_frame
+101	PEANUTS	PEANUTS(upstream-candidate): prev_ng	open			
+179	PEANUTS	PEANUTS(upstream-candidate)	open			teardown
+305	PEANUTS	PEANUTS(upstream-candidate)	open			vka_fg_frame
+346	PEANUTS	PEANUTS: DM_RES_SCALE: the crop in a scaled window texture's pixels (the chain is then made at that size, as the present reads it)	open			vka_fg_frame
+371	PEANUTS	PEANUTS(upstream-candidate): break FIFO/display_timing slowdown feedback loop in vka_fg_pace_step	open			vka_fg_frame
+436	PEANUTS	PEANUTS(upstream-candidate)	open			vka_fg_frame

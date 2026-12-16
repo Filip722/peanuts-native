@@ -1,0 +1,6 @@
+line	ref	note	disposition	proof	phase	function
+60	PEANUTS	PEANUTS: resolve virtual pool texel buffers	open			vka_tbuf_view
+129	#503	PEANUTS: #503	open			img_make
+179	PEANUTS	PEANUTS: resolve virtual pool texel buffers	open			vka_tbuf_refresh
+206	PEANUTS	PEANUTS	open			vka_tbuf_image_view
+211	PEANUTS	PEANUTS: img_make's VkImageViewCreateInfo::format	open			vka_tbuf_image_view

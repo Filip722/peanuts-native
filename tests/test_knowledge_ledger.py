@@ -100,6 +100,12 @@ class KnowledgeLedgerTest(unittest.TestCase):
         text = 'HOOK(eglA, int, void) { return 0; }\nHOOK(eglB, int, void) { return 0; }\nHLE_FORCE("nvnX", "why") { }\n'
         self.assertEqual(self.names(text), ["HOOK(eglA)", "HOOK(eglB)", "HLE_FORCE(nvnX)"])
 
+    def test_driver_names_inside_identifiers_and_shader_sources(self) -> None:
+        self.assertEqual(len(kl.extract("// VK_QCOM_queue_perf_hint\n// normalise\n")[0]), 1)
+        self.write("#version 450\n// Mali: keep this\nvoid main() {}\n", "engine/gfx/vk_android/x.comp")
+        kl.update(self.tmp, [], "", every=True)
+        self.assertTrue(self.ledger.with_name("x.comp.tsv").exists())
+
     def test_dry_run_writes_nothing(self) -> None:
         other = "engine/gfx/nvn/other.c"
         self.write("// PEANUTS: keep me\n", other)

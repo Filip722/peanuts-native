@@ -1,0 +1,6 @@
+line	ref	note	disposition	proof	phase	function
+6	PEANUTS	PEANUTS: opt-in guest Vulkan. A WSI call holds its window generation until it returns.	open			
+13	PEANUTS	PEANUTS: Startup pipeline prewarm. Progress is -1 before the phase is decided, 0 after it, or total (high 32 bits) and processed (low 32) while waiting.	open			
+16	PEANUTS	PEANUTS: Play anyway on the Preparing shaders screen (vka_pso.c)	open			
+21	PEANUTS	PEANUTS: Android Display.getPresentationDeadlineNanos queue lead; zero means unavailable. Callable before or after host start.	open			
+36	PEANUTS	PEANUTS: requested state, independent of rendering warm-up	open			
