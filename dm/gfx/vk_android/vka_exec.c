@@ -107,6 +107,37 @@ static void oq_stats(char *b, size_t n, double frames);   // (Occlusion queries)
 extern uint64_t vka_n_rp, vka_n_bar, vka_n_sbar; static uint64_t g_n_ub, g_n_sub, g_rec_ns, g_n_pclear, g_n_chunks;   // PEANUTS: vka_n_sbar
 static _Atomic uint64_t g_fstart[64], g_fstart_f[64];   // when the replay began recording each frame's first submission (its number mod 64): the adaptive floor's spans
 static uint64_t g_job_frame; static int g_job_frame_set;   // the frame of the submission the worker replays (vka_exec_sub_frame)
+#ifdef NX_ARM32_PREPARED
+#include "../../host/arm32/diagnostics.h"
+// Enabled only by the prepared entry, before it starts the guest. Keep all
+// replay counters on the recording worker, independent of the present thread.
+static int a32_trace;
+static uint64_t a32_present;
+int vka_a32_sample;
+static struct {
+    unsigned ops, disabled, no_cb, gpu_cond, emitted, skipped, draw_tex, samples;
+    unsigned roots, calls, nested, resumes, max_depth, list_samples;
+    uint64_t draws0, skips0;
+} a32_replay;
+void vka_a32_start_trace(void) { a32_trace = 1; }
+
+static void a32_next_frame(uint64_t present) {
+    if (a32_present == present) return;
+    // dump_frame increments the NVN frame *after* submitting the work.
+    if (a32_diag_report(a32_present)) {
+        VLOG("[a32] replay through present=%llu drawOps=%u conditionalSkip=%u noCB=%u gpuConditional=%u encoded=%u drawSkipped=%u unsupportedDrawTexture=%u",
+             (unsigned long long)a32_present, a32_replay.ops, a32_replay.disabled, a32_replay.no_cb,
+             a32_replay.gpu_cond, a32_replay.emitted, a32_replay.skipped, a32_replay.draw_tex);
+        VLOG("[a32] replay lists through present=%llu roots=%u calls=%u nestedDraws=%u maxDepth=%u resumes=%u",
+             (unsigned long long)a32_present, a32_replay.roots, a32_replay.calls, a32_replay.nested,
+             a32_replay.max_depth, a32_replay.resumes);
+        memset(&a32_replay, 0, sizeof a32_replay);
+    }
+    a32_replay.samples = 0;
+    a32_present = present;
+    if (present > A32_DIAG_LIMIT) a32_trace = 0;
+}
+#endif
 void vka_exec_sub_frame(uint64_t f) { g_job_frame = f; g_job_frame_set = 1; }
 uint64_t vka_frame_start_ns(uint64_t f) { unsigned k = f % 64; return atomic_load(&g_fstart_f[k]) == f ? atomic_load(&g_fstart[k]) : 0; }   // now_ns; 0 = not known (vka_perf.c)
 // The skipped-work warning (vka_skipwarn.h, DM_VK_SKIP_WARN): once per run, when the replay skipped over the threshold's share of the draws and dispatches in two windows of
@@ -583,6 +614,9 @@ static void sh_save(unsigned slot) {   // the slot's last use is done: its segme
 static int g_sub_cont;
 void vka_rp_sub_cont(int on) { g_sub_cont = on != 0; }
 void vka_rp_sub_begin(uint64_t reserved) {   // PEANUTS: known before texture prepare, not only when replaying the first handle
+#ifdef NX_ARM32_PREPARED
+    if (a32_trace) a32_next_frame((g_job_frame_set ? g_job_frame : g_frame) + 1);
+#endif
     int cont = g_sub_cont; g_sub_cont = 0;
     uint64_t tb0 = now_ns();
     vka_perf_thread(0); vka_ctl_sub();
@@ -1711,6 +1745,30 @@ static void rcg_settle(void) {   // the block's predicate made, if the GPU decid
     g_rcg_n++; S.rcg.off = off; S.rcg.sub = g_n_sub;
 }
 static int draw_skip(void) { return S.rc_skip && !S.rcg.on; }   // a draw or dispatch is not recorded (the GPU decides it under S.rcg)
+#ifdef NX_ARM32_PREPARED
+static void a32_draw_begin(void) {
+    ++a32_replay.ops;
+    if (draw_skip()) ++a32_replay.disabled;
+    else if (!g_cb) ++a32_replay.no_cb;
+    else if (S.rcg.on) ++a32_replay.gpu_cond;
+    vka_draw_stats(&a32_replay.draws0, &a32_replay.skips0, NULL, NULL);
+    vka_a32_sample = a32_diag_report(a32_present) && a32_replay.samples++ < 2;
+}
+static void a32_draw_end(void) {
+    uint64_t draws, skips;
+    vka_draw_stats(&draws, &skips, NULL, NULL);
+    a32_replay.emitted += draws - a32_replay.draws0;
+    a32_replay.skipped += skips - a32_replay.skips0;
+    if (!vka_a32_sample) return;
+    char color[224] = "none", depth[224] = "none";
+    if (S.has_rt && S.rt.n > 0 && S.rt.color[0]) vka_a32_texture(S.rt.color[0], 0, color, sizeof color);
+    if (S.has_rt && S.rt.depth) vka_a32_texture(S.rt.depth, 0, depth, sizeof depth);
+    VLOG("[a32] present=%llu draw=%u color0=%s depth=%s discard=%d encoded=%d skipped=%d",
+         (unsigned long long)a32_present, a32_replay.samples, color, depth, S.d.rast_discard,
+         draws != a32_replay.draws0, skips != a32_replay.skips0);
+    vka_a32_sample = 0;
+}
+#endif
 static void rcg_draw_begin(void) { rcg_settle(); g_rcg_cur = S.rcg.on ? (int64_t)S.rcg.off : -1; }
 static void rcg_draw_end(void) { vka_rcg_close(); g_rcg_cur = -1; }
 void vka_rcg_begin(void) { if (g_rcg_cur >= 0 && !g_rcg_open && g_cb) { vka_rcg_cmd(g_cb, (uint32_t)g_rcg_cur, 0); g_rcg_open = 1; } }
@@ -1991,6 +2049,12 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         case OP_BEGIN: break;
         case OP_JUMP: memcpy(&p, a, 8); continue;
         case OP_CALL: { uint64_t t; memcpy(&t, a, 8);
+#ifdef NX_ARM32_PREPARED
+            if (a32_trace) {
+                ++a32_replay.calls;
+                if ((unsigned)depth + 1 > a32_replay.max_depth) a32_replay.max_depth = (unsigned)depth + 1;
+            }
+#endif
             if (depth < 16) { g_xret[g_nxret++] = p + h.size; int pk = exec((const uint8_t *)(uintptr_t)t, depth + 1); g_nxret--; if (pk) return 1; } else VRED_ONCE("command lists nested deeper than 16");
             break; }
         case OP_SIGNAL_EVENT: { uint64_t val; uint32_t m, v; memcpy(&val, a, 8); memcpy(&m, (const uint8_t *)a + 8, 4); memcpy(&v, (const uint8_t *)a + 12, 4); post((pop){1, m, v, 0, val});
@@ -2039,10 +2103,18 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         case OP_COPY_T2T: if (g_cb) copy_t2t(a); break;
         case OP_DLSS: if (!S.rc_skip && g_cb) dlss_eval(a); break;
         case OP_BARRIER: if (g_cb && !bar_kept) { int32_t bits; memcpy(&bits, a, 4); if (!vka_gbar_game(g_cb, (uint32_t)bits)) vka_barrier(g_cb); } break;   // (vka_gbar.c: between dispatches, a compute-to-compute barrier at the next one)
-        case OP_DRAW: rcg_settle(); if (draw_skip()) vka_rtlog_skip(&S.rt, S.has_rt, &S.d, "skipped by a render condition");   // PEANUTS: draw_skip, rcg_*: DM_VK_RC_GPU
+        case OP_DRAW: rcg_settle();
+#ifdef NX_ARM32_PREPARED
+                      if (a32_trace) a32_draw_begin();
+#endif
+                      if (draw_skip()) vka_rtlog_skip(&S.rt, S.has_rt, &S.d, "skipped by a render condition");   // PEANUTS: draw_skip, rcg_*: DM_VK_RC_GPU
                       if (!draw_skip() && g_cb) { p_draw t; const p_draw *d = draw_rec(a, h.size, &t); g_stat_draws++; mdx_before_draw(p, d); memu_before_draw(p, d); uint64_t sk = 0; if (g_oq_count) vka_draw_stats(NULL, &sk, NULL, NULL);
                           rcg_draw_begin(); vka_draw(&S.d, &S.rt, S.has_rt, &S.sc, S.has_sc, d, NULL); rcg_draw_end(); oq_lost(sk); } else if (!draw_skip() && g_oq_count) g_oq_lost++; break;
-        case OP_DRAW_IDX: rcg_settle(); if (draw_skip()) vka_rtlog_skip(&S.rt, S.has_rt, &S.d, "skipped by a render condition");
+        case OP_DRAW_IDX: rcg_settle();
+#ifdef NX_ARM32_PREPARED
+                          if (a32_trace) a32_draw_begin();
+#endif
+                          if (draw_skip()) vka_rtlog_skip(&S.rt, S.has_rt, &S.d, "skipped by a render condition");
                           if (!draw_skip() && g_cb) { p_draw_idx t; g_stat_draws++; mdx_before_draw(p, NULL); memu_before_draw(p, NULL); uint64_t sk = 0; if (g_oq_count) vka_draw_stats(NULL, &sk, NULL, NULL);
                           rcg_draw_begin(); vka_draw(&S.d, &S.rt, S.has_rt, &S.sc, S.has_sc, NULL, draw_idx_rec(a, h.size, &t)); rcg_draw_end(); oq_lost(sk); } else if (!draw_skip() && g_oq_count) g_oq_lost++; break;
         case OP_DISPATCH: mdx_write(); rcg_settle(); if (!draw_skip() && g_cb) { rcg_draw_begin(); vka_dispatch(&S.d, a); rcg_draw_end(); } break;
@@ -2050,6 +2122,13 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         case OP_DRAW_TEX: not_yet(h.op); if (!draw_skip() && g_oq_count) { g_oq_lost++; g_oqs_skip++; } break;
         default: break;   // state: taken by vka_state_op above
         }
+#ifdef NX_ARM32_PREPARED
+        if (a32_trace && (h.op == OP_DRAW || h.op == OP_DRAW_IDX)) {
+            if (depth) ++a32_replay.nested;
+            a32_draw_end();
+        }
+        if (a32_trace && h.op == OP_DRAW_TEX) ++a32_replay.draw_tex;
+#endif
         if (g_rcl) rcl_op(h.op, a);
         if (h.size < 8) { VRED("command record of size %u at %p (op %u): the list is cut here", h.size, (const void *)p, h.op); return 0; }
         p += h.size;
@@ -2073,16 +2152,38 @@ void vka_rp_gate(uint64_t g, VkEvent ev) {
         if (!vka_enc_call(gate_ev_wait, &ga, sizeof ga)) gate_ev_wait(&ga);
     }
 }
-void vka_rp_exec(const uint8_t *handle, uint64_t fence) { if (fence) g_cur_fence = fence; if (handle) { g_pk = NULL; g_nxret = 0; exec(handle, 0); } }
+// A parked list can resume in a later submission. Label the first portion
+// and count resumptions separately from new roots.
+static int exec_root(const uint8_t *handle) {
+#ifdef NX_ARM32_PREPARED
+    if (a32_trace) {
+        ++a32_replay.roots;
+        unsigned ops = a32_replay.ops, nested = a32_replay.nested;
+        int parked = exec(handle, 0);
+        if (a32_diag_report(a32_present) && a32_replay.list_samples < 4) {
+            ++a32_replay.list_samples;
+            VLOG("[a32] replay present=%llu list=%08x draws=%u nested=%u parked=%d",
+                 (unsigned long long)a32_present, a32_diag_id((uintptr_t)handle),
+                 a32_replay.ops - ops, a32_replay.nested - nested, parked);
+        }
+        return parked;
+    }
+#endif
+    return exec(handle, 0);
+}
+void vka_rp_exec(const uint8_t *handle, uint64_t fence) { if (fence) g_cur_fence = fence; if (handle) { g_pk = NULL; g_nxret = 0; exec_root(handle); } }
 // The worker's replay of one handle of a submission: 1 when it stopped at a wait that does not hold yet (out: where it goes on)
 int vka_rp_exec_pk(const uint8_t *handle, uint64_t fence, qs_cont *out) {
     if (fence) g_cur_fence = fence;
     if (!handle) return 0;
-    g_pk = out; g_nxret = 0; int r = exec(handle, 0); g_pk = NULL; g_nxret = 0;
+    g_pk = out; g_nxret = 0; int r = exec_root(handle); g_pk = NULL; g_nxret = 0;
     return r;
 }
 // Goes on where a park stopped (c): the rest of the innermost list, then each caller's rest, outermost last
 int vka_rp_resume(const qs_cont *c, uint64_t fence, qs_cont *out) {
+#ifdef NX_ARM32_PREPARED
+    if (a32_trace) ++a32_replay.resumes;
+#endif
     if (fence) g_cur_fence = fence;
     qs_cont k = *c; int r = 0;
     g_pk = out; g_nxret = k.nret; memcpy(g_xret, k.ret, sizeof(g_xret[0]) * (size_t)k.nret);
