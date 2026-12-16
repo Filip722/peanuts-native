@@ -73,6 +73,13 @@ jobs:
         run: python3 scripts/check_driver_branches.py
       - name: Enforce static Java dispatch (no internal reflection)
         run: python3 scripts/check_no_internal_reflection.py
+      - name: Keep open knowledge-ledger rows with their C code
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # no base on a new branch, a manual run or a force push that dropped the old head
+          git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || BASE_SHA=
+          python3 scripts/check_knowledge_ledger.py ${BASE_SHA:+--base "$BASE_SHA"}
       - name: Syntax-check guard scripts
         run: python3 -m py_compile scripts/check_*.py scripts/rust_core_gate.py
       - name: Run policy guardrail unit tests
@@ -84,6 +91,7 @@ jobs:
             tests/test_no_new_c_subsystems.py \
             tests/test_check_driver_branches.py \
             tests/test_no_internal_reflection.py \
+            tests/test_knowledge_ledger.py \
             tests/test_protected_files.py
       - name: Enforce publish hygiene on pull requests
         if: github.event_name == 'pull_request'

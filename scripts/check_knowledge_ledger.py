@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 davdxpx
+"""Knowledge ledger: no driver fix is lost when a C file or function is deleted.
+
+One TSV per C source in peanuts-docs/development/core/ledger/, one row per issue reference,
+PEANUTS note or driver-naming comment.
+
+  check_knowledge_ledger.py                    check every ledger against the tree
+  check_knowledge_ledger.py --base REF         also: no row open at REF was removed
+  check_knowledge_ledger.py --update [NAME...] write/refresh ledgers (default: all existing)
+"""
+
+from __future__ import annotations
+
+import argparse
+import bisect
+import re
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+LEDGER_DIR = "peanuts-docs/development/core/ledger"
+SOURCE_DIRS = ("engine/gfx/vk_android", "engine/gfx/nvn")
+SOURCE_EXTS = {".c", ".h", ".inc"}
+COLUMNS = ("line", "ref", "note", "disposition", "proof", "phase", "function")
+DISPOSITIONS = {"test", "corpus", "quirk", "obsolete", "open"}
+
+TOKEN = re.compile(r"""//(?:\\\n|[^\n])*|/\*.*?(?:\*/|\Z)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""", re.S)
+PREPROC = re.compile(r"^[ \t]*#(?:\\\n|[^\n])*", re.M)
+REF = re.compile(r"https?://[^\s)]*?/(?:issues|pull)/\d+|(?:[\w.-]+/)?[\w.-]*#\d+\b|\b(?:[Ii]ssue|PR) \d+\b")
+MARKER = re.compile(r"PEANUTS(?!\s+end\b)")
+DRIVER = re.compile(r"\b(?:Turnip|Qualcomm|Adreno|Mali|PanVK|MoltenVK|Xclipse|PowerVR|Freedreno|qcom\w*)\b", re.I)
+
+
+def blank(text: str) -> str:
+    return re.sub(r"[^\n]", " ", text)
+
+
+def parse(text: str) -> tuple[list[tuple[int, int, str, bool]], str]:
+    """Comments as (start, end, body, on its own line) and the code with everything else blanked."""
+    text = text.replace("\r\n", "\n")
+    comments: list[tuple[int, int, str, bool]] = []
+    code, last, prev_line = [], 0, False
+    for m in TOKEN.finditer(text):
+        tok = m.group()
+        code.append(text[last:m.start()])
+        code.append(blank(tok))
+        last = m.end()
+        if tok[0] != "/":
+            continue
+        own = not text[text.rfind("\n", 0, m.start()) + 1:m.start()].strip()
+        line_comment = tok[1] == "/"
+        body = tok[2:] if line_comment else re.sub(r"\n\s*\*(?!/)", "\n", tok[2:].removesuffix("*/"))
+        # consecutive own-line // comments are one explanation
+        if own and line_comment and prev_line and text[comments[-1][1]:m.start()].strip(" \t") == "\n":
+            start, _, before, _ = comments.pop()
+            comments.append((start, m.end(), before + "\n" + body, True))
+        else:
+            comments.append((m.start(), m.end(), body, own))
+        prev_line = own and line_comment
+    code.append(text[last:])
+    return comments, PREPROC.sub(lambda m: blank(m.group()), "".join(code))
+
+
+def functions(code: str) -> list[tuple[str, int, int]]:
+    """(name, header start, closing brace) of every function body at file scope."""
+    found, depth, head, name, start = [], 0, 0, "", 0
+    for m in re.finditer(r"[{};]", code):
+        c = m.group()
+        if c == "{":
+            if depth == 0:
+                header = re.sub(r"__attribute__\s*\(\(.*?\)\)", " ", code[head:m.start()], flags=re.S)
+                header = header.rstrip()
+                name = ""
+                if header.endswith(")"):
+                    level = 0
+                    for i in range(len(header) - 1, -1, -1):
+                        level += {")": 1, "(": -1}.get(header[i], 0)
+                        if level == 0:
+                            w = re.search(r"([A-Za-z_]\w*)\s*$", header[:i])
+                            name, start = (w.group(1) if w else ""), head
+                            break
+            depth += 1
+        elif c == "}":
+            depth = max(depth - 1, 0)
+            if depth == 0:
+                if name:
+                    found.append((name, start, m.end()))
+                    name = ""
+                head = m.end()
+        elif depth == 0:
+            head = m.end()
+    return found
+
+
+def extract(text: str) -> tuple[list[dict[str, str]], set[str]]:
+    """Ledger rows of one source file, and the names of the functions it defines."""
+    text = text.replace("\r\n", "\n")
+    comments, code = parse(text)
+    funcs = functions(code)
+    newlines = [i for i, c in enumerate(text) if c == "\n"]
+    rows: list[dict[str, str]] = []
+    for start, end, body, own in comments:
+        note = " ".join(body.split())
+        refs = list(dict.fromkeys(REF.findall(note)))
+        if not refs:
+            refs = ["PEANUTS"] if MARKER.search(note) else ["driver"] if DRIVER.search(note) else []
+        if not refs:
+            continue
+        func = next((n for n, a, b in funcs if a <= start < b and code[a:start].strip()), "")
+        if not func and own:  # a comment above a function belongs to it
+            func = next((n for n, a, b in funcs if b > end and not code[end:max(a, end)].strip()), "")
+        line = str(bisect.bisect_left(newlines, start) + 1)
+        rows += [dict(zip(COLUMNS, (line, r, note, "open", "", "", func))) for r in refs]
+    return rows, {n for n, _, _ in funcs}
+
+
+def read_ledger(text: str) -> list[dict[str, str]]:
+    lines = text.replace("\r\n", "\n").split("\n")
+    return [dict(zip(COLUMNS, (ln.split("\t") + [""] * len(COLUMNS))[: len(COLUMNS)])) for ln in lines[1:] if ln]
+
+
+def write_ledger(path: Path, rows: list[dict[str, str]]) -> None:
+    lines = ["\t".join(COLUMNS)] + ["\t".join(r[c] for c in COLUMNS) for r in rows]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+
+
+def key(row: dict[str, str]) -> tuple[str, str]:
+    return row["ref"], row["note"]
+
+
+def is_open(row: dict[str, str]) -> bool:
+    """A row is closed only with a known disposition and a proof."""
+    return row["disposition"] not in DISPOSITIONS - {"open"} or not row["proof"].strip()
+
+
+def sources(root: Path) -> dict[str, Path]:
+    out: dict[str, Path] = {}
+    for d in SOURCE_DIRS:
+        for p in sorted((root / d).rglob("*")):
+            if p.is_file() and p.suffix in SOURCE_EXTS:
+                if p.name in out:
+                    raise SystemExit(f"two sources named {p.name}: {out[p.name]} and {p}")
+                out[p.name] = p
+    return out
+
+
+def read(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def update(root: Path, names: list[str], phase: str) -> int:
+    src = sources(root)
+    ledgers = root / LEDGER_DIR
+    names = [Path(n).name for n in names] or [p.stem for p in sorted(ledgers.glob("*.tsv"))]
+    status = 0
+    for name in names:
+        path = ledgers / f"{name}.tsv"
+        if name not in src:
+            print(f"{name}: source not found, ledger left as it is", file=sys.stderr)
+            status = 1
+            continue
+        old = read_ledger(read(path)) if path.exists() else []
+        new = extract(read(src[name]))[0]
+        matched: dict[int, dict[str, str]] = {}
+        for same_function in (True, False):
+            for i, row in enumerate(new):
+                if i in matched:
+                    continue
+                for o in old:
+                    if key(o) == key(row) and (not same_function or o["function"] == row["function"]):
+                        matched[i] = o
+                        old.remove(o)
+                        break
+        for i, row in enumerate(new):
+            if i in matched:
+                row.update({c: matched[i][c] for c in ("disposition", "proof", "phase")})
+            else:
+                row["phase"] = phase
+        # rows are never dropped: a vanished comment stays on record
+        for o in old:
+            o["line"] = "-"
+            print(f"{name}: comment gone ({o['disposition']}): {o['ref']} {o['note'][:100]}")
+        write_ledger(path, new + old)
+        print(f"{name}: {len(new)} row(s) in the source, {len(old)} kept without a comment")
+    return status
+
+
+def git(root: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=root, check=True, capture_output=True, encoding="utf-8", errors="replace"
+    ).stdout
+
+
+def check(root: Path, base: str | None = None) -> list[str]:
+    problems: list[str] = []
+    src = sources(root)
+    ledgers = {p.stem: read_ledger(read(p)) for p in sorted((root / LEDGER_DIR).glob("*.tsv"))}
+    for name, rows in ledgers.items():
+        bad = [r for r in rows if r["disposition"] not in DISPOSITIONS]
+        problems += [f"{name}: unknown disposition {r['disposition']!r} (line {r['line']})" for r in bad]
+        opened = [r for r in rows if is_open(r)]
+        if name not in src:
+            if opened:
+                problems.append(f"{name}: file deleted or moved with {len(opened)} open row(s)")
+            continue
+        found, funcs = extract(read(src[name]))
+        have = Counter(map(key, found))
+        for k, n in Counter(map(key, opened)).items():
+            if have[k] < n:
+                problems.append(f"{name}: comment of an open row is gone: {k[0]} {k[1][:100]}")
+        for func in sorted({r["function"] for r in opened if r["function"]} - funcs):
+            problems.append(f"{name}: function {func}() is gone but has open rows")
+        unlisted = have - Counter(map(key, rows))
+        if unlisted:
+            problems.append(
+                f"{name}: {sum(unlisted.values())} note(s) not in the ledger; "
+                f"run scripts/check_knowledge_ledger.py --update {name}"
+            )
+    if base:
+        problems += check_base(root, base, ledgers, src)
+    return problems
+
+
+def check_base(root: Path, base: str, ledgers: dict, src: dict[str, Path]) -> list[str]:
+    problems: list[str] = []
+    for rel in git(root, "ls-tree", "-r", "--name-only", base, "--", LEDGER_DIR).splitlines():
+        if not rel.endswith(".tsv"):
+            continue
+        name = Path(rel).stem
+        before = Counter(key(r) for r in read_ledger(git(root, "show", f"{base}:{rel}")) if is_open(r))
+        lost = before - Counter(map(key, ledgers.get(name, [])))
+        if lost:
+            problems.append(f"{name}: {sum(lost.values())} row(s) open at {base} were removed or rewritten")
+    # a deleted source takes notes along only if the ledger lists every one of them
+    for rel in git(root, "diff", "--no-renames", "--name-only", "--diff-filter=D", base, "--", *SOURCE_DIRS).splitlines():
+        name = Path(rel).name
+        if Path(rel).suffix in SOURCE_EXTS:
+            found = extract(git(root, "show", f"{base}:{rel}"))[0]
+            unlisted = Counter(map(key, found)) - Counter(map(key, ledgers.get(name, [])))
+            if unlisted:
+                problems.append(f"{rel}: deleted or moved with {sum(unlisted.values())} note(s) not in a ledger")
+    return problems
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("names", nargs="*", help="source file names for --update")
+    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--update", action="store_true")
+    parser.add_argument("--phase", default="", help="phase column of new rows")
+    parser.add_argument("--base", help="git ref to compare ledgers and deletions against")
+    args = parser.parse_args()
+    if args.update:
+        return update(args.root, args.names, args.phase)
+    problems = check(args.root, args.base)
+    if problems:
+        print("check_knowledge_ledger: FAILED", file=sys.stderr)
+        for p in problems:
+            print(f"  {p}", file=sys.stderr)
+        return 1
+    print("check_knowledge_ledger: ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

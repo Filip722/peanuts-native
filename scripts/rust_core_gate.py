@@ -17,6 +17,7 @@ UNITTEST_MODULES = [
     "tests/test_no_new_c_subsystems.py",
     "tests/test_check_driver_branches.py",
     "tests/test_no_internal_reflection.py",
+    "tests/test_knowledge_ledger.py",
     "tests/test_copyright_headers.py",
     "tests/test_core_purity.py",
     "tests/test_conformance_hal.py",
@@ -250,6 +251,14 @@ def main() -> int:
     rc = run_step(
         "3c. No-internal-reflection guardrail",
         [py, "scripts/check_no_internal_reflection.py"],
+        env,
+    )
+    if rc != 0:
+        return rc
+
+    rc = run_step(
+        "3c2. Knowledge-ledger guardrail",
+        [py, "scripts/check_knowledge_ledger.py"],
         env,
     )
     if rc != 0:

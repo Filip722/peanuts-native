@@ -1,0 +1,29 @@
+# Knowledge ledger
+
+One TSV per C source. A row is an issue reference, a `PEANUTS:` note or a driver-naming comment
+that must survive when the C is replaced.
+
+| Column | Content |
+|---|---|
+| `line` | line of the comment at the last update, `-` once the comment is gone |
+| `ref` | issue reference, or `PEANUTS` / `driver` for a comment without one |
+| `note` | the comment text |
+| `disposition` | `open`, `test`, `corpus`, `quirk` or `obsolete` |
+| `proof` | the test, corpus frame or quirk that covers it, or why it is obsolete |
+| `phase` | rewrite phase that replaces the code |
+| `function` | function holding the comment or directly below it, empty at file scope |
+
+A row counts as open until it has a disposition other than `open` and a proof. Only
+`disposition` and `proof` are edited by hand.
+
+```sh
+python scripts/check_knowledge_ledger.py                      # check
+python scripts/check_knowledge_ledger.py --update             # refresh every ledger
+python scripts/check_knowledge_ledger.py --update vka_pso.c   # start a ledger
+```
+
+The check fails while a row is open and its comment, function or file is deleted or moved, when
+a ledgered source holds a note that is not listed, and, against a base revision (`--base`),
+when an open row was removed or a C source with notes was deleted without a ledger. Updating
+never drops a row. A reworded comment gets a new open row; close the old one as `obsolete` and
+name the new one.
