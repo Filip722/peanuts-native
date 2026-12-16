@@ -5,12 +5,17 @@ post-passes); a pass it does not have, or a shape the Python would raise on, rai
 
 Which library (DMSH_VK_SPVN): unset, on Android libdmsh_spvn.so (the APK's lib/, as libdmsh_xlate.so), elsewhere one built from spvn.c with the C compiler into a
 cache folder named after the source's SHA-256 (DMSH_VK_SPVN_CACHE, default ~/.cache/dmsh_spvn; built once per source, by `cc`, or CC); 0 = none (the Python passes);
-a path = that library. The library must carry spvn.c's SHA-256 (spvn_source), so one built from other sources is not used. Without one the Python runs: same output."""
+a path = that library; rust = the same ABI from the Rust passes (crates/spv-passes), on Android in the APK's libpeanuts_pack.so. The library must carry spvn.c's
+SHA-256 (spvn_source), or for the Rust passes RUST_SOURCE (the SHA-256 of crates/spv-passes/src, crates/spv-passes/build.rs), so one built from other sources is not
+used; RUST_SOURCE is written here so that a change of those passes moves the tools digest (vk_android_build.py VK_FILES). Without a library the Python runs: same
+output."""
 import ctypes, functools, hashlib, os, struct, subprocess, sys, tempfile
 import vk_android_spv as spv
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.join(HERE, 'vk_android_spv_native', 'spvn.c')
+RUST_SOURCE = '327a6ee9ade7cd88bc691f3083387b4c8701fccd74a5f4765efcb995e9f2d3fe'   # crates/spv-passes/src (packer/tests/test_vk_android_spvn_rust.py checks it)
+RUST_SRC = os.path.join(HERE, '..', 'crates', 'spv-passes', 'src')
 
 
 class Fallback(Exception):
@@ -19,6 +24,14 @@ class Fallback(Exception):
 
 def source_sha():
     with open(SOURCE, 'rb') as f: return hashlib.sha256(f.read()).hexdigest()
+
+
+def rust_source_sha(src=RUST_SRC):
+    """The SHA-256 crates/spv-passes/build.rs embeds: every src/*.rs by file name, as name, NUL, bytes, NUL"""
+    h = hashlib.sha256()
+    for n in sorted(f for f in os.listdir(src) if f.endswith('.rs')):
+        with open(os.path.join(src, n), 'rb') as f: h.update(n.encode() + b'\0' + f.read() + b'\0')
+    return h.hexdigest()
 
 
 def compile_lib(out, cc=None):
@@ -40,6 +53,9 @@ def _find():
     """→ (path, why) of the library to load, path None for the Python passes"""
     want = os.environ.get('DMSH_VK_SPVN')
     if want == '0': return None, 'DMSH_VK_SPVN=0'
+    if want == 'rust':
+        if sys.platform == 'android': return 'libpeanuts_pack.so', ''
+        return None, 'DMSH_VK_SPVN=rust: off Android name the library (crates/: cargo build --release -p spv-passes)'
     if want: return want, ''
     if sys.platform == 'android': return 'libdmsh_spvn.so', ''
     if not os.path.exists(SOURCE): return None, 'no spvn.c'
@@ -63,7 +79,7 @@ def _load():
     except OSError as e: WHY = f'{path}: {e}'; return
     L.spvn_source.restype = ctypes.c_char_p
     src = L.spvn_source().decode()
-    if os.path.exists(SOURCE) and src != source_sha(): WHY = f'{path} was built from other sources than {SOURCE}'; return
+    if src != RUST_SOURCE and os.path.exists(SOURCE) and src != source_sha(): WHY = f'{path} was built from other sources than {SOURCE} or crates/spv-passes'; return
     _bind(L)
     LIB = L
 

@@ -18,7 +18,8 @@ use crate::passes::{SPVN_ABI_VERSION, SPVN_FALLBACK};
 
 const MAX_FFI_INPUT_BYTES: usize = 256 * 1024 * 1024;
 const MAX_FFI_ARGS: usize = 1_000_000;
-const SPVN_SOURCE_TAG: &[u8] = b"spv-passes-rust-v1\0";
+/// The SHA-256 of `src/*.rs` (`build.rs`), which `packer/vk_android_spvn.py` checks as `RUST_SOURCE`.
+const SPVN_SOURCE_TAG: &str = concat!(env!("SPVN_RUST_SOURCE"), "\0");
 const EMPTY_CSTR: &[u8] = b"\0";
 
 /// Opaque handle exposed across the `spvn_*` C ABI.

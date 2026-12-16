@@ -3,7 +3,7 @@ every module goes through finish()'s steps (test_vk_android_spvn.steps) with bot
 A module the libraries leave to the Python (Fallback) must fall back in both. Any change in these bytes moves DMSH_VK_CHAIN, so the switch to the Rust library
 needs this to hold over a real shader set, not only over the fixtures.
 
-DMSH_VK_SPVN_RUST = the Rust library (a host build: cargo build --release -p spv-passes, crates/ → target/release/libspv_passes.so); unset, the tests skip.
+DMSH_VK_SPVN_RUST = the Rust library built from this tree (cargo build --release -p spv-passes, crates/ → target/release/libspv_passes.so); unset, the comparisons skip.
 As a tool: test_vk_android_spvn_rust.py --rust <lib> [--json <out>] <dir or .spv> ... compares every SPIR-V module under the paths (loose files or the modules
 of a dmsh_vk.lib; each content once; the stage from a name <key>.<stage>.spv, else from the entry point) and prints the identical and different counts and, per difference, the step and the first differing byte."""
 import argparse
@@ -29,19 +29,19 @@ STAGES = {0: 'vs', 1: 'hs', 2: 'ds', 3: 'gs', 4: 'ps', 5: 'cs'}   # OpEntryPoint
 
 
 def load_rust(path):
-    """vk_android_spvn.py once more, bound to the Rust library (it carries its own source tag, not spvn.c's SHA-256) → the module, or None"""
+    """vk_android_spvn.py once more, bound to the Rust library (its tag must be RUST_SOURCE: one built from other sources is refused) → the module, or None"""
     lib = ctypes.CDLL(str(path))
     lib.spvn_abi.restype, lib.spvn_source.restype = ctypes.c_int, ctypes.c_char_p
     if lib.spvn_abi() != 1: return None
     tag = lib.spvn_source().decode()
-    if tag == spvn.source_sha(): return None   # spvn.c's own build: comparing it with itself proves nothing
+    if tag != spvn.RUST_SOURCE: return None   # spvn.c's own build (comparing it with itself proves nothing), or other Rust sources than this tree's
     spec = importlib.util.spec_from_file_location('vk_android_spvn_rust', ROOT / 'packer' / 'vk_android_spvn.py')
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     old = os.environ.get('DMSH_VK_SPVN')
     try:
         os.environ['DMSH_VK_SPVN'] = '0'; spec.loader.exec_module(mod)
-        os.environ['DMSH_VK_SPVN'] = str(path); mod.__dict__['source_sha'] = lambda: tag; mod._load()
+        os.environ['DMSH_VK_SPVN'] = str(path); mod._load()
     finally:
         if old is None: os.environ.pop('DMSH_VK_SPVN', None)
         else: os.environ['DMSH_VK_SPVN'] = old
@@ -120,12 +120,26 @@ def modules(paths, skipped=None):
 RUST = os.environ.get('DMSH_VK_SPVN_RUST')
 
 
+class RustSource(unittest.TestCase):
+    def test_rust_source_current(self):
+        """vk_android_spvn.py's RUST_SOURCE is the hash of crates/spv-passes/src (what the Rust library embeds), so a change of the Rust passes moves the tools
+        digest (vk_android_build.py VK_FILES has vk_android_spvn.py) and an older Rust library is refused"""
+        self.assertEqual(spvn.RUST_SOURCE, spvn.rust_source_sha(), 'crates/spv-passes/src changed: set RUST_SOURCE in packer/vk_android_spvn.py to this value')
+
+    def test_switch_off_android(self):
+        """DMSH_VK_SPVN=rust names libpeanuts_pack.so only on Android; elsewhere it wants a path"""
+        import subprocess
+        r = subprocess.run([sys.executable, '-c', 'import vk_android_spvn as s; print(s.available)'], cwd=ROOT / 'packer', env=dict(os.environ, DMSH_VK_SPVN='rust'),
+                           capture_output=True, text=True, check=True)
+        self.assertEqual(r.stdout.strip(), 'False')
+
+
 @unittest.skipUnless(spvn.available and RUST, f'no libdmsh_spvn ({spvn.WHY}) or no DMSH_VK_SPVN_RUST')
 class RustSameAsC(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.R = load_rust(RUST)
-        if cls.R is None: raise unittest.SkipTest(f'{RUST}: not a spvn ABI 1 library')
+        if cls.R is None: raise unittest.SkipTest(f'{RUST}: not a spvn ABI 1 library built from this tree (RUST_SOURCE)')
 
     def test_fixtures(self):
         files = sorted(FIXTURES.glob('*.spv'))
@@ -178,7 +192,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if not spvn.available: sys.exit(f'no libdmsh_spvn: {spvn.WHY}')
     R = load_rust(a.rust)
-    if R is None: sys.exit(f'{a.rust}: not a spvn ABI 1 library')
+    if R is None: sys.exit(f'{a.rust}: not a spvn ABI 1 library built from this tree (RUST_SOURCE)')
     same, diff, by_stage, outcomes, skipped = 0, [], {}, {}, {}
     for i, (name, data, stage) in enumerate(modules(a.paths, skipped)):
         d = compare(spvn, R, data, stage, outcomes)

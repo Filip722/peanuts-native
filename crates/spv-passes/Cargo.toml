@@ -12,3 +12,6 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 thiserror.workspace = true
+
+[build-dependencies]
+sha2.workspace = true

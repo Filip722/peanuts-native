@@ -85,7 +85,14 @@ either module (`finish_with(S, …)`, `spv_of`).
 - **Which library.** `DMSH_VK_SPVN`: unset, `libdmsh_spvn.so` on Android (the APK's `lib/`, built by `packer/android/build.sh <work dir> zbic`, as `libcra.so`;
   `build.gradle` refuses a stage whose library was not built from the tree's `spvn.c`), elsewhere a library compiled from `spvn.c` with `cc` (or `CC`) into
   `~/.cache/dmsh_spvn/<SHA-256>/` (`DMSH_VK_SPVN_CACHE`) the first time; `0` = the Python passes; a path = that library. The library carries `spvn.c`'s SHA-256
-  (`spvn_source`); one of other sources is not used. Without a library (no compiler) the Python runs, with the same output.
+  (`spvn_source`); one of other sources is not used. Without a library (no compiler) the Python runs, with the same output. `rust` = the same ABI from the
+  Rust passes (`crates/spv-passes`): on Android the APK's `libpeanuts_pack.so`, elsewhere give the path of a build (`cargo build --release -p spv-passes`). The
+  Rust library carries the SHA-256 of `crates/spv-passes/src` (`build.rs`), which `vk_android_spvn.py` holds as `RUST_SOURCE`, so a change of the Rust passes moves
+  the tools digest. `packer/tests/test_vk_android_spvn_rust.py` compares the Rust and C libraries step by step (`DMSH_VK_SPVN_RUST`, or as a tool over `.spv` files
+  and `dmsh_vk.lib` libraries).
+- **Checked against the C (2026-12-16, Linux PC):** the Rust passes give the C's result and bytes after every step on the `tests/fixtures/spvn` fixtures, 88
+  SPIRV-Tools fuzzer modules and the 57,954 unique modules of three phone libraries (Super Mario Bros. Wonder 13,579, Tomodachi Life: Living the Dream and Super
+  Mario Odyssey 44,375), run through the steps again; the same Fallbacks.
 - **Checked (2026-11-28, Linux PC):** every pass step by step on 13,169 translated modules (every 4th of Yoshi's Crafted World's, every 3rd of Trails in the Sky 1st
   Chapter's, every 8th of Hyrule Warriors: Age of Calamity's): the same result and bytes after every step, no fallback; `packer/tests/test_vk_android_spvn.py` does
   the same on fixtures from those builds (`tests/fixtures/spvn`). Full builds:
