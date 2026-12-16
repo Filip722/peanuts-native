@@ -13,7 +13,8 @@
 
 use crate::abi::{
     PN_RG_END_BARRIER, PN_RG_END_CLEAR, PN_RG_END_SPLIT_BETWEEN, PN_RG_END_SPLIT_IN_PASS,
-    PN_RG_END_SUBMISSION, PN_RG_END_TARGETS, PN_RG_END_UB, PN_RG_END_WORK, PnSubmitPolicy,
+    PN_RG_END_SUBMISSION, PN_RG_END_TARGETS, PN_RG_END_TF, PN_RG_END_UB, PN_RG_END_WORK,
+    PnSubmitPolicy,
 };
 
 /// Today's in-code default of `DM_VK_CHUNK` and `DM_VK_CHUNK_PASS`.
@@ -36,9 +37,15 @@ pub struct AttId {
     /// Hash of everything the replay compares for a view (`rt_same`): format, levels, layers and
     /// whether each of them was set. Equal views hash equal.
     pub view: u64,
-    /// The attachment's own extent at the view's level.
+    /// The attachment's extent at the view's level (the replay's `level_size`: base size shifted
+    /// by the level, at least 1).
     pub width: u32,
     pub height: u32,
+    /// Layers the view covers (the replay's `rt_range`).
+    pub layers: u32,
+    /// Channels the view's colour format has (bit 0 red .. bit 3 alpha); a clear mask that misses
+    /// one of them is drawn outside a pass. 0 for depth/stencil.
+    pub channels: u32,
 }
 
 /// The render targets set by `OP_SET_RT`, resolved.
@@ -123,6 +130,9 @@ pub enum PlanOp {
     /// Ops that do not end a pass: binds, viewports, scissors, transform feedback state, copy
     /// stride, waits, counters, fence syncs, conditional render.
     State,
+    /// A transform feedback End or Pause after a capture: what was captured is read next, so the
+    /// replay ends the pass (`vka_tf_state`).
+    TfEnd,
     /// `OP_DISCARD` (rule L1, not applied in shadow mode). Recorded since 0.M2, which must keep
     /// the replay's output unchanged; the replay's `vka_state_op` has to take it as a state op
     /// (an op it does not know would end the pass). The planner assumes that.
@@ -152,6 +162,8 @@ pub enum EndCause {
     Clear,
     /// An inline update too large to defer.
     Ub,
+    /// Transform feedback captured since Begin is read next.
+    Tf,
     /// A part split before a draw that opens a new pass.
     SplitBetween,
     /// A part split inside the pass.
@@ -168,6 +180,7 @@ impl EndCause {
             EndCause::Work => PN_RG_END_WORK,
             EndCause::Clear => PN_RG_END_CLEAR,
             EndCause::Ub => PN_RG_END_UB,
+            EndCause::Tf => PN_RG_END_TF,
             EndCause::SplitBetween => PN_RG_END_SPLIT_BETWEEN,
             EndCause::SplitInPass => PN_RG_END_SPLIT_IN_PASS,
             EndCause::Submission => PN_RG_END_SUBMISSION,
@@ -499,18 +512,27 @@ impl Planner<'_> {
                 }
             }
             PlanOp::Work => self.end_and_flush(EndCause::Work),
+            PlanOp::TfEnd => self.end_and_flush(EndCause::Tf),
             PlanOp::State | PlanOp::Discard | PlanOp::TiledCache => {}
         }
     }
 }
 
-/// Plans the pass skeleton of one submission the way the replay decides it today.
-pub fn plan_skeleton(ops: &[PlanOp], targets: &[RtSet], cfg: SkeletonConfig) -> SkeletonPlan {
+/// Plans the pass skeleton of one submission the way the replay decides it today. `initial`: the
+/// queue's targets when the submission begins (the replay keeps them across submissions).
+pub fn plan_skeleton(
+    ops: &[PlanOp],
+    targets: &[RtSet],
+    initial: Option<u32>,
+    cfg: SkeletonConfig,
+) -> SkeletonPlan {
     let mut p = Planner {
         cfg,
         targets,
         plan: SkeletonPlan::default(),
-        current: RtSet::default(),
+        current: initial
+            .and_then(|i| targets.get(i as usize).copied())
+            .unwrap_or_default(),
         open: None,
         queued: Vec::with_capacity(PENDING_CLEAR_CAP),
         queued_for: None,
@@ -537,6 +559,8 @@ mod tests {
             view: 1,
             width: w,
             height: h,
+            layers: 1,
+            channels: 0xf,
         }
     }
 
@@ -580,7 +604,7 @@ mod tests {
     }
 
     fn plan(ops: &[PlanOp], cfg: SkeletonConfig) -> SkeletonPlan {
-        plan_skeleton(ops, &table(), cfg)
+        plan_skeleton(ops, &table(), None, cfg)
     }
 
     const DRAW: PlanOp = PlanOp::Draw {
@@ -911,6 +935,13 @@ mod tests {
         let mut ops = vec![set(1)];
         ops.extend(std::iter::repeat_n(DRAW, 150 * 40));
         assert_eq!(plan(&ops, turnip()).splits.len(), 32);
+    }
+
+    #[test]
+    fn the_queue_targets_carry_into_the_next_submission() {
+        let p = plan_skeleton(&[DRAW], &table(), Some(1), turnip());
+        assert_eq!(p.passes.len(), 1);
+        assert_eq!(p.passes[0].targets, rt(1));
     }
 
     #[test]
