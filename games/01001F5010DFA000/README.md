@@ -91,3 +91,11 @@ Active battle sequences and timed script commands consume 30 Hz ticks. The same 
 On an AYN Thor (Adreno 740, Android 13, Turnip 27.0.0-R2), I matched six automatic camera cuts during the opening phone transformation in 960×540 recordings sampled at 20 Hz. They spanned 17.0 s at 30 fps, 8.5 s at 60 fps before the change, and 17.0 s at 60 fps with the new clock. The five individual intervals matched the 30 fps run (3.5, 4, 3, 3 and 3.5 seconds). The log held 60.0 fps through the scene. The 300 frames ending at frame 4500 had a 16.67 ms median and 16.79 ms maximum.
 
 I replayed the first Volo battle from the same save with Cyndaquil. From the cut to the player to the wide battle view, I measured 4.95 s at 30 fps, 2.50 s at the previous 60 fps and 4.80 s at patched 60 fps. From the victory cut to Volo until fade-out, I measured 3.85, 2.00 and 3.80 s respectively. The patched run completed the battle and returned to the village. The five-second samples during combat ranged from 58.6 to 60.2 fps. Kleavor’s entrance remains unverified.
+
+## Dialogue, camera and held directions
+
+The message printer counts updates between groups of characters. At +0x2b31854 the 30 Hz tick now advances that counter. The game's own text speed still decides when to print. The camera's three calls to the turn-rate getter at +0x193c2c4 scale its return value by the fractional step at `d+0x30`. See [PLA Recomp’s camera and printer notes](https://github.com/MrWifi1143/LZA-Recomp/blob/ad3540dc69c937b0c1afdaa323a4f95213c34dbe/tools/patches.py#L76-L91) for the underlying timing issues.
+
+The pad handler reloads its countdown when the button mask changes and when a repeat is due. Only its decrement at +0xc9ac44 uses the 30 Hz tick. The game still checks new presses and releases every update.
+
+On the same Thor and driver, a 220 ms Down press in Settings moved one row at 30 fps, three at 60 fps before this change and one at 60 fps after. A longer hold repeated after about 300 ms and every 100 ms thereafter. A full right-stick turn at the beach took about 3.17, 1.58 and 3.15 seconds respectively. The Settings help line at Slow took about 1.33, 0.67 and 1.37 seconds. Text reveal and the pauses between messages are separate. Some pauses in the opening were still shorter at 60 fps.

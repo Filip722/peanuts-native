@@ -215,6 +215,34 @@ fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x244	-	4a3940b9
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x248	-	29010a0b
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x24c	-	ea0741f8
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x250	-	c0035fd6
+# Text speed counts 30 Hz updates. Add the shared tick to the printer's wait
+# counter before it checks the selected speed. The next load replaces w9.
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x254	-	p9:0x0
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x258	-	292d40b9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x25c	-	0801090b
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x260	-	t0x2b31858
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x2b31854	08050011	b0x254
+# Three camera modes call the same turn-rate getter. Keep the original
+# sensitivity and scale its result by the fractional 30 Hz step at d+0x30.
+# Preserve LR across the call. x8 and s16 are caller-saved scratch.
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x264	-	fe0f1ff8
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x268	-	u0x193c2c4
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x26c	-	p8:0x0
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x270	-	103140bd
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x274	-	0008301e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x278	-	fe0741f8
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x27c	-	c0035fd6
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x19358d0	7d1a0094	l0x264
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x1935c6c	96190094	l0x264
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x193d26c	16fcff97	l0x264
+# The pad repeat countdown uses the same 30 Hz tick. The game still
+# computes press and release edges on every update and reloads the repeat
+# interval after a zero. w16 is the result register of the subtraction.
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x280	-	p16:0x0
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x284	-	102e40b9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x288	-	3001104b
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x28c	-	t0xc9ac48
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0xc9ac44	30050051	b0x280
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x1059a78	008840b9	b0x1dc
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x9dbeac	e923b96d	b0x1f8
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x19b2174	00b444bd	b0x21c
