@@ -139,6 +139,10 @@ static void add_pools(const uint8_t *d, size_t n) {   // the replay's pool list,
         if (!dec_addr(NULL, &a.mem, 0, 0) || !a.mem) RFAIL("a pool lies in no captured region");
         if (nvn_hm_get(&g_seen_pool, &a.mem)) continue; nvn_hm_put(&g_seen_pool, &a.mem, (void *)1);
         mtl_pool_add((void *)(uintptr_t)a.mem, a.size); nvn_dirty_add_range((void *)(uintptr_t)a.mem, a.size); rp_pools_added++;
+        // A pool is placed lazily, when the game first takes a GPU address in it (hle_nvn.c, mtl_pool_need). Those calls happened in the live run, before the frame,
+        // so the replay asks for every captured pool now: otherwise, where pools are placed lazily, no buffer, index or uniform range of the frame is in placed memory.
+        // Shader-code pools, which the live run may leave unplaced, are placed too: more memory than live, the same pictures
+        mtl_pool_need((void *)(uintptr_t)a.mem, a.size, "a captured pool (nxreplay)");
     }
 }
 // A TPIX chunk: the image made as the replay makes it (vka_tex_get), then its levels and slices copied in from the captured bytes
