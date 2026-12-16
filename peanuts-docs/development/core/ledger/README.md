@@ -26,4 +26,4 @@ The check fails while a row is open and its comment, function or file is deleted
 a ledgered source holds a note that is not listed, and, against a base revision (`--base`),
 when an open row was removed or a C source with notes was deleted without a ledger. Updating
 never drops a row. A reworded comment gets a new open row; close the old one as `obsolete` and
-name the new one.
+name the new one. A function with open rows cannot be renamed; give its rows a disposition first.

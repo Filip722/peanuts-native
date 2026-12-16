@@ -101,6 +101,40 @@ class KnowledgeLedgerTest(unittest.TestCase):
         self.close("#888", "PEANUTS")
         self.assertEqual(kl.check(self.tmp), [])
 
+    def test_update_does_not_move_open_rows_to_the_next_function(self) -> None:
+        start = SOURCE.index("static int __")
+        end = SOURCE.index("// Turnip")
+        self.write(SOURCE[:start] + "void other(void) {}\n" + SOURCE[end:])
+        kl.update(self.tmp, [], "1")
+        self.assertEqual(self.rows()[0]["function"], "push")
+        self.assertTrue(any("push()" in p for p in kl.check(self.tmp)))
+
+    def test_closed_twin_does_not_cover_open_note(self) -> None:
+        two = "void f(void) {\n    // PEANUTS: same\n}\nvoid g(void) {\n    // PEANUTS: same\n}\n"
+        self.write(two)
+        kl.update(self.tmp, [], "1")
+        rows = self.rows()
+        for r in rows:
+            if r["function"] != "g":
+                r.update(disposition="test", proof="tests/x")
+        kl.write_ledger(self.ledger, rows)
+        self.write(two.replace("void g(void) {\n    // PEANUTS: same\n", "void g(void) {\n"))
+        self.assertTrue(any("is gone" in p for p in kl.check(self.tmp)))
+
+    def test_closed_twin_in_the_same_place_does_not_cover_open_note(self) -> None:
+        two = "// PEANUTS: same\nint a;\n// PEANUTS: same\nint b;\n"
+        self.ledger.unlink()
+        self.write(two)
+        kl.update(self.tmp, ["vka_x.c"], "1")
+        rows = self.rows()
+        rows[0].update(disposition="test", proof="tests/x")
+        kl.write_ledger(self.ledger, rows)
+        self.write("// PEANUTS: same\nint a;\nint b;\n")
+        self.assertTrue(any("is gone" in p for p in kl.check(self.tmp)))
+        kl.update(self.tmp, [], "1")
+        self.assertEqual([(r["line"], r["disposition"]) for r in self.rows()], [("1", "test"), ("-", "open")])
+        self.assertTrue(any("is gone" in p for p in kl.check(self.tmp)))
+
     def test_one_of_two_equal_notes_removed(self) -> None:
         self.write(SOURCE.replace("x();", "x();   // PEANUTS: bounded\n   "))
         kl.update(self.tmp, [], "1")
@@ -123,24 +157,42 @@ class KnowledgeLedgerTest(unittest.TestCase):
         self.write(SOURCE + "// PEANUTS: new fix\n")
         self.assertIn("not in the ledger", kl.check(self.tmp)[0])
 
-    def test_base_catches_removed_rows_and_unlisted_files(self) -> None:
+    def commit(self) -> None:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-
-        def git(*args: str) -> None:
+        for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "--no-verify", "-m", "base"]):
             subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
                            cwd=self.tmp, env=env, check=True, capture_output=True)
 
+    def test_base_twin_closed_earlier_does_not_hide_a_removed_row(self) -> None:
+        two = "void f(void) {\n    // PEANUTS: same\n}\nvoid g(void) {\n    // PEANUTS: same\n}\n"
+        self.ledger.unlink()
+        self.write(two)
+        kl.update(self.tmp, ["vka_x.c"], "1")
+        closed, opened = self.rows()
+        closed.update(disposition="test", proof="tests/x")
+        kl.write_ledger(self.ledger, [closed, opened])
+        self.commit()
+        self.write(two[: two.index("void g")])
+        self.assertIn("are gone: g", "\n".join(kl.check(self.tmp, "HEAD")))
+        kl.write_ledger(self.ledger, [closed])
+        self.assertIn("were removed", "\n".join(kl.check(self.tmp, "HEAD")))
+
+    def test_base_catches_removed_rows_and_unlisted_files(self) -> None:
         other = "engine/gfx/nvn/other.c"
         self.write("// PEANUTS: keep me\n", other)
-        git("init", "-q")
-        git("add", "-A")
-        git("commit", "-q", "--no-verify", "-m", "base")
+        self.commit()
         self.assertEqual(kl.check(self.tmp, "HEAD"), [])
         empty = self.ledger.with_name("other.c.tsv")
         kl.write_ledger(empty, [])
         (self.tmp / other).unlink()
         self.assertIn("other.c: deleted", "\n".join(kl.check(self.tmp, "HEAD")))
         empty.unlink()
+        rows = self.rows()
+        moved = [dict(r, function="") for r in rows]  # hand-relabelled, function deleted
+        kl.write_ledger(self.ledger, moved)
+        self.write(SOURCE.replace("void quad(void)", "void quad2(void)"))
+        self.assertIn("are gone: quad", "\n".join(kl.check(self.tmp, "HEAD")))
+        kl.write_ledger(self.ledger, rows)
         self.ledger.unlink()
         (self.tmp / REL).unlink()
         problems = "\n".join(kl.check(self.tmp, "HEAD"))

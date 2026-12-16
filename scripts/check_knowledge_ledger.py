@@ -133,6 +133,10 @@ def key(row: dict[str, str]) -> tuple[str, str]:
     return row["ref"], row["note"]
 
 
+def place(row: dict[str, str]) -> tuple[str, str, str]:
+    return (*key(row), row["function"])
+
+
 def is_open(row: dict[str, str]) -> bool:
     """A row is closed only with a known disposition and a proof."""
     return row["disposition"] not in DISPOSITIONS - {"open"} or not row["proof"].strip()
@@ -165,8 +169,9 @@ def update(root: Path, names: list[str], phase: str) -> int:
             status = 1
             continue
         old = read_ledger(read(path)) if path.exists() else []
-        new = extract(read(src[name]))[0]
+        new, funcs = extract(read(src[name]))
         matched: dict[int, dict[str, str]] = {}
+        old.sort(key=is_open)  # equal notes cannot be told apart: closed rows match first, an open one is reported gone
         for same_function in (True, False):
             for i, row in enumerate(new):
                 if i in matched:
@@ -179,6 +184,9 @@ def update(root: Path, names: list[str], phase: str) -> int:
         for i, row in enumerate(new):
             if i in matched:
                 row.update({c: matched[i][c] for c in ("disposition", "proof", "phase")})
+                # an open row stays with its deleted function, not with the next one
+                if is_open(matched[i]) and matched[i]["function"] not in funcs | {""}:
+                    row["function"] = matched[i]["function"]
             else:
                 row["phase"] = phase
         # rows are never dropped: a vanished comment stays on record
@@ -209,13 +217,16 @@ def check(root: Path, base: str | None = None) -> list[str]:
                 problems.append(f"{name}: file deleted or moved with {len(opened)} open row(s)")
             continue
         found, funcs = extract(read(src[name]))
-        have = Counter(map(key, found))
-        for k, n in Counter(map(key, opened)).items():
-            if have[k] < n:
+        # every listed comment of a place must still be there while one of them is open:
+        # equal notes cannot be told apart, so a closed twin never stands in for an open one
+        have = Counter(map(place, found))
+        listed = Counter(place(r) for r in rows if r["line"] != "-")
+        for k in dict.fromkeys(map(place, opened)):
+            if have[k] < listed[k] or any(place(r) == k and r["line"] == "-" for r in opened):
                 problems.append(f"{name}: comment of an open row is gone: {k[0]} {k[1][:100]}")
         for func in sorted({r["function"] for r in opened if r["function"]} - funcs):
             problems.append(f"{name}: function {func}() is gone but has open rows")
-        unlisted = have - Counter(map(key, rows))
+        unlisted = Counter(map(key, found)) - Counter(map(key, rows))
         if unlisted:
             problems.append(
                 f"{name}: {sum(unlisted.values())} note(s) not in the ledger; "
@@ -232,10 +243,23 @@ def check_base(root: Path, base: str, ledgers: dict, src: dict[str, Path]) -> li
         if not rel.endswith(".tsv"):
             continue
         name = Path(rel).stem
-        before = Counter(key(r) for r in read_ledger(git(root, "show", f"{base}:{rel}")) if is_open(r))
-        lost = before - Counter(map(key, ledgers.get(name, [])))
+        before = read_ledger(git(root, "show", f"{base}:{rel}"))
+        opened = [r for r in before if is_open(r)]
+        now = ledgers.get(name, [])
+        # all rows of a note that had an open one, so a closed twin cannot hide a removed row
+        keys = set(map(key, opened))
+        lost = Counter(k for k in map(key, before) if k in keys) - Counter(map(key, now))
         if lost:
             problems.append(f"{name}: {sum(lost.values())} row(s) open at {base} were removed or rewritten")
+        if name not in src:
+            continue
+        funcs = extract(read(src[name]))[1]
+        gone = [r for r in opened if r["function"] not in funcs | {""}]
+        closed = Counter(key(r) for r in now if not is_open(r)) - Counter(key(r) for r in before if not is_open(r))
+        undisposed = Counter(map(key, gone)) - closed
+        if undisposed:
+            names = sorted({r["function"] for r in gone if key(r) in undisposed})
+            problems.append(f"{name}: function(s) with rows open at {base} are gone: {', '.join(names)}")
     # a deleted source takes notes along only if the ledger lists every one of them
     for rel in git(root, "diff", "--no-renames", "--name-only", "--diff-filter=D", base, "--", *SOURCE_DIRS).splitlines():
         name = Path(rel).name
