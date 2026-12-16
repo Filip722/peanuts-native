@@ -531,3 +531,6 @@ check and the upstream edit list are gone with it.
   2.0.2 with one byte changed stops with its name, where upstream main wrote a `.nup` from it. Numbers: `dm/peanuts/import/HOOKS.md`.
   2026-11-28: a compressed RomFS's hash levels are sized for its decompressed data, the hashes past its stored data zeros; only a level's blocks that hold
   hashes in use are checked now (a good Echoes of Wisdom base was refused as damaged at level 5). Round 64's follow-up.
+- 2026-12-17 (ARM32 host, Pikmin 3 Deluxe on the Thor, Turnip T30): days 1 to 3, their saves, the camera and Mission mode play at 29.8 fps (the game's 30 fps cap on the 59.60 Hz panel). Host fixes in
+  `dm/host/arm32/`: buffer records past 65,536 with a sweep of dead ones, an initialize over an abandoned buffer, labels after a pool's release, hash lookups for buffers and pools (day 2 went from
+  12.5 to 29.8 fps), both ARM32 `nn::album::SaveScreenshot` overloads bound, and the Players window on the ARM32 screen; day 3 loads past a buffer over a dropped texture. Bingo Battle (two controllers) is not supported yet. Details: `dm/host/arm32/README.md`, "Buffer and pool records" onward.

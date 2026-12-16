@@ -163,8 +163,25 @@ It refreshes the selected preference on return. No setting is copied from
 another installation. The launcher uses GameActivity's GpuDriver.env
 helper for the same title ID. Pool creation may start Vulkan. Check the
 driver reported by the Vulkan device in the log to confirm the selection
-took effect. The experimental screen still prepares only CPU code and
-does not supply a rendering surface or a shader library.
+took effect. Test Startup uses a SurfaceView. Without a compatible shader
+library the window can present frames while draws are skipped.
+
+After the code matches, **Prepare ARM32 shaders** runs the embedded
+splitter, Vulkan translator and validator on the device. It scans the
+selected main and the pin-checked private RomFS image in place. The
+splitter uses a single process so its bounded file views stay local.
+When no image exists it can scan a populated dump RomFS directory.
+The scan builds its own temporary shader tables and requires every
+shader it found to translate successfully.
+
+Shader outputs live beside the code slots under
+`shaders/v-<Vulkan chain>/{0,1}/`. The packer publishes the inactive
+slot by replacing the shader directory's `current` record after validation.
+The launcher checks the code token, image size and modification time,
+library length, game ID, input digest, chains and ABI before passing the
+absolute `DM_VK_SHLIB` path. The host takes its title ID from the verified
+code pin. Code-only startup remains available. See `files/arm32-shaders.log`
+and the shader directory's split, translate and validate logs for failures.
 
 The pack process runs `scripts/prepare_arm32.py` in PN's embedded Python.
 It writes a temporary identity record outside the code directory. The
@@ -368,20 +385,31 @@ Distinct objects may refer to shared storage. Each getter returns the
 original guest address, offset or count. A parent cannot be finalized
 with live children. Shutdown releases all descriptors first.
 
-This covers pool creation, queries, labels and finalization. Populating
-descriptors with actual samplers, textures or images requires separate
-adapters for those objects.
+### Sampler creation and registration
 
-Run these checks with a pinned source tree. The display, memory pool and
-descriptor commands each run a focused test on Apple Silicon with the
-Android NDK configured. They substitute host functions for the graphics
-driver.
+The copyable builder stores a 32-bit device address and PN's scalar
+sampler parameters. Setters operate on a temporary native builder.
+Initialization and direct builder registration validate the device
+address before reconstructing the native pointer. The floating-point
+setters read s0 and s1 from the guest's saved q0 register.
+
+The runtime validates a 96-byte sampler extent for SDK 1 through 10
+and 48 bytes for newer SDKs, matching PN's initialization writes.
+Registration checks the live sampler pool, slot range and sampler
+magic. PN handles reserved slots and translates the pool ID. Sampler
+getters, texture and image registration, and command submission still
+require separate adapters.
+
+Run these checks with a pinned source tree. Each runtime command runs a
+focused test on Apple Silicon with the Android NDK configured. The tests
+use substitute host functions for the graphics driver.
 
 ~~~sh
 sh dm/host/arm32/tests/bridges.sh "$NXNATIVE_ROOT"
 sh dm/host/arm32/tests/runtime.sh "$NXNATIVE_ROOT" --display
 sh dm/host/arm32/tests/runtime.sh "$NXNATIVE_ROOT" --pools
 sh dm/host/arm32/tests/runtime.sh "$NXNATIVE_ROOT" --descriptors
+sh dm/host/arm32/tests/runtime.sh "$NXNATIVE_ROOT" --samplers
 ~~~
 
 ### Service manager startup
@@ -400,6 +428,38 @@ can return the logging service (`lm`) through GetService. OpenLogger
 takes a PID descriptor and returns a separate logger. Each response
 moves one guest handle to the client. Closing the parent has no effect
 on the child. No guest log data is sent to host services.
+
+The audio renderer manager (`audren:u`) supports plain and domain
+sessions, shared work-buffer sizing, renderer controls and an emulated
+stereo device. A renderer holds its own transfer-memory reference.
+While started, its readable events tick every 5 ms. RequestUpdate
+validates the outer buffers and every section size against the open
+parameters before it writes the output. In PN builds the voices are
+mixed by the host's shared CPU mixer (`../audren_mix.c`, also used by
+`hle_audren_svc.c`) and played on the host's PCM output by a render
+thread per renderer. Each wave buffer, ADPCM context and coefficient
+address is checked once, when an update brings it, and must lie in the
+heap, a pinned transfer, a moved stack or a loaded module's readable
+segment. Otherwise the buffer is released unplayed. Before a heap
+shrink, a permission change to none or a stack map/unmap, the memory
+service drops every queued buffer in that range, so the render thread
+never reads a page that is going away. Played samples and consumed
+buffers come from what was rendered. Effects and splitters are not
+mixed. `PN_A32_AUDIO=0` keeps the earlier silent voices, counted by the
+clock. The `--audren` host test uses synthetic messages and requires
+no game files.
+
+The audio output manager (`audout:u`, `audout_ipc.inc`) lists one
+output, `DeviceOut`, and opens streams of 48 kHz PCM16 with 1, 2 or 6
+channels; any other rate or channel count is refused with an error.
+Each stream plays on the host's PCM output. An appended buffer must lie
+in readable guest memory (the same check as the mixer's) and hold whole
+frames; its PCM is copied into a host block at once, so the output
+never reads guest memory. A refused buffer is answered with an error,
+and the guest thread goes on. A block the output has played releases
+the game's buffer. The buffer event ticks every 5 ms while the stream
+is started. Closing a stream closes its output. The `--audren` test
+covers it too.
 
 A registered manager can also return a filesystem proxy (`fsp-srv`).
 It accepts SetCurrentProcess with a PID descriptor, in either plain or
@@ -438,8 +498,9 @@ Each proxy supports eight live storage objects shared by its clones.
 Object IDs are monotonic until the proxy is destroyed. IStorage GetSize
 (command 4) returns the 64-bit length. Read (command 0) accepts a 64-bit
 offset and length with one normal or nonsecure B descriptor, up to
-16 MiB per request. Both the source extent and the full writable guest
-span must be valid. The descriptor cannot overlap the active IPC buffer.
+128 MiB per RomFS read. Save-file IFile reads and writes have a separate
+16 MiB limit per request. Both the source extent and the full writable
+guest span must be valid. The descriptor cannot overlap the active IPC buffer.
 A temporary buffer prevents partial writes if the source changes or
 a read fails. Domain close invalidates the ID in all clones. The host
 exposes no path, writable storage or save directory through this interface.
@@ -744,3 +805,88 @@ child has stopped and the original probe process remains alive.
 
 This covers the native launcher and synthetic ARM32 process entry. It
 does not test game selection, profile loading, graphics or gameplay.
+
+### Movies (movie::Decoder)
+
+The SDK's own `movie::Decoder` opens NVIDIA's hardware decoder (NvMMLite → NvRm → NvOs), and NvOs
+aborts in its init check because the runtime never sets NVIDIA's stack up. `movie.c` serves the
+decoder on the host instead, with the protocol of `../hle_movie.c`: at load, `movie_glue.inc`
+points every GOT / PLT entry of a served `movie::Decoder` method at slots `0x9400 + method`.
+Those slots run without the graphics lock, because a method runs the SDK's own Buffer, MediaData,
+`nn::os::SignalEvent` and `malloc` as guest code on the calling thread. Packets are decoded inside
+the call that queues them, on the host's codecs (`movie_codec_android.c`: H.264 and AAC on
+MediaCodec, VP8 and VP9 on libvpx). Vorbis tracks and the native-texture mode are not served:
+such a decoder fails each call with one log line. `DM_A32_MOVIE=0` turns the take-over off. The
+test is `tests/runtime.sh <nxnative> --movie`.
+
+A movie's sound goes to audout at the speaker's true 48 kHz, but the game feeds it by its own
+frame clock: at 29.8 fps on the Thor's 59.60 Hz panel, Pikmin 3 Deluxe's opening fed it 0.7 %
+short, the queue fell from 15 blocks to 2 over 77 s and the rest underran (choppy). Pacing on
+the host's clock during the movie (`DM_VK_PACE_PANEL=0`) did not help: frames stayed 2 refreshes
+each. audout now matches rates (`audout_rate.h`): the mean queued fill over a stream's appends 9
+to 40 is its target, and below it the stream plays up to 1 % slower (above, up to 1 % faster),
+resampled linearly and continuously across buffers; until a correction is needed buffers are
+copied unchanged. `DM_A32_AOUT_RATE=0` turns it off. `--audren` simulates 200 s fed 0.7 % short:
+572 underruns without it, none with it (settled 0.70 % slower).
+
+An appended buffer whose data offset does not fit its capacity is played from its start: the
+offset is not a real one. Pikmin 3 Deluxe's second movie sent 0x1d000000 in a 0x18000-byte
+buffer, and its SDK aborts when audout refuses a buffer (a black screen).
+
+### Buffer and pool records
+
+`graphics.c` keeps a host record for each NVN object the game initializes, found by the stamp it
+writes into the guest object (`{magic, 0, token}`) and by address buckets. Pikmin 3 Deluxe
+(`0100F4C009322000`) taught these things about buffers:
+
+- **It holds a great many.** Loading day 2 brought the records to 65,536, the old limit; the next
+  `nvnBufferInitialize` returned 0, the game did not check and labelled the buffer, and the unknown
+  object stopped the run (`invalid graphics arg slot 0x9086 last_nvn nvnBufferSetDebugLabel`).
+  At 65,536 records, and again each time the count has doubled, `reclaim_dead_buffers` releases
+  the records whose guest object lost its stamp (memory reused) and the detached ones; the hard
+  limit is 1,048,576 live records. On the Thor every one of the 65,536 was still stamped.
+- **It initializes a buffer over one it never finalized**, 4 bytes away (Alph's crash site). The
+  old record's address is detached (`detach_abandoned_buffers`) instead of refusing the new one.
+- **It initializes a buffer over a texture it dropped** and whose memory it reused (loading day 3:
+  `overlap: texture … stamp gone`). A new buffer or texture detaches the address of any texture or
+  buffer record under it whose stamp is gone (`detach_reused_objects`); one whose stamp is intact
+  still refuses it.
+- **It labels a buffer after its pool's finalize released it.** `nvnBufferSetDebugLabel` and
+  `nvnTextureSetDebugLabel` on an object whose stamp shows that release are no-ops.
+- **Every lookup must stay a hash.** With 65,536 records, a walk of every buffer record per
+  initialize and of every pool per pool call took 35 % of the game's CPU (day 2 at 12.5 fps). Both
+  now use the address buckets / pool hash; day 2 holds 29.8 fps.
+
+An unknown buffer logs its guest words, stamp, the nearest records and the last 256 buffer events
+at its address before the stop. `tests/runtime.sh <nxnative> --syncs` covers these cases.
+
+### Screenshots (nn::album)
+
+ARM32 mangles `size_t` as `j` where AArch64 has `m`, so the host's `SaveScreenshot` names never
+matched and the game's camera fell through to an unknown service. `gen_bridges.py` lists both
+ARM32 overloads (`EPKvjNS0_9ImageSize…`, with and without the orientation); at load, any
+`nn::album` import still not bound is logged.
+
+The host's album refuses every picture, and Pikmin 3 Deluxe then drops its camera photo (it is
+not offered on the world map). On ARM32, `SaveScreenshot` with image size 0 (1280 x 720 RGBA)
+now writes the picture as a PNG to `$HOME/album/<title>/` (`album_png.h`, stored deflate, no
+zlib), never into the game's save folder, and returns success. Another size, a failed write or
+`DM_A32_ALBUM=0` gets the old refusal. `tests/bridges.sh <nxnative>` reads the PNG back.
+
+### Controller applet
+
+The ARM32 screen (`Arm32StartActivity`) shows the launcher's Players window
+(`dev.peanuts.controllers.JoinScreen`) while the host's join screen is open, polling
+`Native.ctrlState`; Back, and a controller's B while nobody has joined, cancel it (the host takes B
+only from player 1's controller). Before, a game that asks for players (Pikmin 3 Deluxe's Bingo
+Battle: 2 to 2) waited for good with nothing on the screen. Seen on the Thor: the window shows over
+the game and waits for L + R; B or Cancel returns to the game's menu.
+
+### Pikmin 3 Deluxe on the Thor
+
+Turnip T30: the opening, the intro movie, days 1 to 3 with their end-of-day saves, the camera and
+Mission mode play; Continue loads the save. The game caps itself at 30 fps; with the panel pacer
+(59.60 Hz) that is 29.8 fps, held through day 2 and 3 (one 33-minute run: mean 29.7, GPU under
+10 ms a frame); busy areas earlier dipped to 25–28 fps on the CPU. The opening area's camera is
+fixed by the game (the right stick works from the next area). Open: a photo is not offered on the world map. **Bingo Battle is not supported
+yet**: it needs two controllers, and two-player play has not been tried on the ARM32 host.
