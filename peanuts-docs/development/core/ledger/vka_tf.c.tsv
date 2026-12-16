@@ -1,14 +1,14 @@
 line	ref	note	disposition	proof	phase	function
 1	PEANUTS	PEANUTS: NVN transform feedback on the Vulkan replay (Pokemon Legends: Arceus skins its people and Pokemon this way: a vertex shader writes the skinned vertices into buffers under rasterizer discard, and the character draws read those buffers as vertex streams; without the capture they drew nothing). How it reaches the replay: nvnCommandBufferBindTransformFeedbackBuffer(s) record OP_TF_BIND (the four buffers, kept in the queue's vka_dstate), Begin / End / Pause / Resume record OP_TF_STATE (with the game's 32-byte control buffer), and a draw while feedback is on captures. What is captured is not in the commands: the vertex shader's control section declares it, and that section is only valid inside nvnProgramSetShaders, so its layout is noted there by shader key (nvn_tf_ctl_note). The capture is VK_EXT_transform_feedback's, as in nx2android's Vulkan backend. The shader library's modules carry no capture, so a capturing draw draws with a variant of its vertex shader (a shader of another key, like the instanced variants: neither the pipeline table nor the prewarm list takes it for the library's) whose modules get the Xfb decorations when they are made (vka_tf_spv.c vka_spv_xfb through vka_shader.c prep_words). No library is built again and no pipeline key changes. The draw captures into staging memory of the replay's own, and when the pass ends (vka_rp_end; an End or Pause ends it) the bytes are copied into the game's buffers: the game's memory pools need no transform feedback usage, so their buffers are made as before. The bytes written are counted here (vertices x stride, as nvn_mtl.m's tf_prepare does on the GPU): only direct draws of point, line or triangle lists from the vertex stage are captured. At End / Pause the counts go into the control buffer in nvn_feedback.h's form, which nvnCommandBufferDrawTransformFeedback's indirect draw reads (hle_nvn.c). Whatever cannot be captured (no extension, DM_VK_XFB=0, a layout or module the rewrite does not take, another kind of draw) logs its reason once and the draw is made as before this file: skipped under rasterizer discard, else drawn without capture	open			
-210	note	Staging memory is free again once the pass that captured into it has ended (vka_tf_flush): end it when this capture does not fit behind the earlier ones	open	plan: test - rt-rendergraph shadow mode: the pass ends when a capture does not fit the staging memory		vka_tf_capture
-244	PEANUTS	PEANUTS begin: scoped transfer->vertex/indirect barrier for transform feedback copies (upstream-candidate)	open			
-246	PEANUTS	PEANUTS: every later reader of the copied buffers, and the next capture into the reused staging chunk (g_ch[].used = 0)	open			tf_copy_barrier
-255	PEANUTS	PEANUTS: order transform feedback writes before transfer reads (pass-end barrier no longer drains ALL_COMMANDS)	open			vka_tf_flush
-260	PEANUTS	PEANUTS: resolve virtual pool buffers	open			vka_tf_flush
-267	PEANUTS	PEANUTS: scoped transfer->vertex/indirect barrier instead of full ALL_COMMANDS flush	open			vka_tf_flush
-283	PEANUTS	PEANUTS(upstream-candidate)	open			vka_tf_state
-284	note	what was captured is read next (as vertex streams): the pass ends and its captures are copied (vka_tf_flush)	open	plan: test - rt-rendergraph shadow mode: reading captured data ends the pass and copies the captures first		vka_tf_state
-285	PEANUTS	PEANUTS(upstream-candidate)	open			vka_tf_state
-289	PEANUTS	PEANUTS: resolve virtual pool buffers	open			vka_tf_state
-293	PEANUTS	PEANUTS(upstream-candidate)	open			vka_tf_state
-295	PEANUTS	PEANUTS(upstream-candidate)	open			vka_tf_state
+211	note	Staging memory is free again once the pass that captured into it has ended (vka_tf_flush): end it when this capture does not fit behind the earlier ones	open	plan: test - rt-rendergraph shadow mode: the pass ends when a capture does not fit the staging memory		vka_tf_capture
+245	PEANUTS	PEANUTS begin: scoped transfer->vertex/indirect barrier for transform feedback copies (upstream-candidate)	open			
+247	PEANUTS	PEANUTS: every later reader of the copied buffers, and the next capture into the reused staging chunk (g_ch[].used = 0)	open			tf_copy_barrier
+256	PEANUTS	PEANUTS: order transform feedback writes before transfer reads (pass-end barrier no longer drains ALL_COMMANDS)	open			vka_tf_flush
+261	PEANUTS	PEANUTS: resolve virtual pool buffers	open			vka_tf_flush
+268	PEANUTS	PEANUTS: scoped transfer->vertex/indirect barrier instead of full ALL_COMMANDS flush	open			vka_tf_flush
+284	PEANUTS	PEANUTS(upstream-candidate)	open			vka_tf_state
+285	note	what was captured is read next (as vertex streams): the pass ends and its captures are copied (vka_tf_flush)	open	plan: test - rt-rendergraph shadow mode: reading captured data ends the pass and copies the captures first		vka_tf_state
+286	PEANUTS	PEANUTS(upstream-candidate)	open			vka_tf_state
+290	PEANUTS	PEANUTS: resolve virtual pool buffers	open			vka_tf_state
+294	PEANUTS	PEANUTS(upstream-candidate)	open			vka_tf_state
+296	PEANUTS	PEANUTS(upstream-candidate)	open			vka_tf_state

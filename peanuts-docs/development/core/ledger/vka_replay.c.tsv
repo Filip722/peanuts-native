@@ -1,2 +1,2 @@
 line	ref	note	disposition	proof	phase	function
-200	PEANUTS	PEANUTS: the generic host's nxreplay needs a profile too - the DM_GAME_ID check below reads it	open			nxhost_replay
+204	PEANUTS	PEANUTS: the generic host's nxreplay needs a profile too - the DM_GAME_ID check below reads it	open			nxhost_replay

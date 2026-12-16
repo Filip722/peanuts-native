@@ -10,8 +10,8 @@ line	ref	note	disposition	proof	phase	function
 232	#224	"now/cap" MHz of the GPU (KGSL: gpuclk and max_gpuclk in Hz, the cap lowered by thermal limits; else devfreq's cur_freq / max_freq), "not readable" where neither is. With the CPU's it tells a frame held by a clock cap (Forgejo #224, #248, #264: CPU caps of 1.7-2.0 GHz on a Galaxy S25 with Qualcomm's driver while the GPU clock floor asked for its highest clock) from one that is not	open			pace_gpu
 232	#248	"now/cap" MHz of the GPU (KGSL: gpuclk and max_gpuclk in Hz, the cap lowered by thermal limits; else devfreq's cur_freq / max_freq), "not readable" where neither is. With the CPU's it tells a frame held by a clock cap (Forgejo #224, #248, #264: CPU caps of 1.7-2.0 GHz on a Galaxy S25 with Qualcomm's driver while the GPU clock floor asked for its highest clock) from one that is not	open			pace_gpu
 232	#264	"now/cap" MHz of the GPU (KGSL: gpuclk and max_gpuclk in Hz, the cap lowered by thermal limits; else devfreq's cur_freq / max_freq), "not readable" where neither is. With the CPU's it tells a frame held by a clock cap (Forgejo #224, #248, #264: CPU caps of 1.7-2.0 GHz on a Galaxy S25 with Qualcomm's driver while the GPU clock floor asked for its highest clock) from one that is not	open			pace_gpu
-337	PEANUTS	PEANUTS: the frame cap's period for the GPU floor and ADPF (0.1.8)	open			dm_perf_time_constraint
-353	PEANUTS	PEANUTS: vka_pso.c: "kept-result pipelines", "skipped draws", "pipeline states" below	open			
-434	PEANUTS	PEANUTS	open			mtl_frame_extra
-445	PEANUTS	PEANUTS: the pipelines' share the replay recording holds: kept-result draws' pipelines waited for, pipeline states filled, draws skipped	open			mtl_frame_extra
-456	PEANUTS	PEANUTS	open			mtl_frame_extra
+339	PEANUTS	PEANUTS: the frame cap's period for the GPU floor and ADPF (0.1.8)	open			dm_perf_time_constraint
+355	PEANUTS	PEANUTS: vka_pso.c: "kept-result pipelines", "skipped draws", "pipeline states" below	open			
+436	PEANUTS	PEANUTS	open			mtl_frame_extra
+447	PEANUTS	PEANUTS: the pipelines' share the replay recording holds: kept-result draws' pipelines waited for, pipeline states filled, draws skipped	open			mtl_frame_extra
+458	PEANUTS	PEANUTS	open			mtl_frame_extra

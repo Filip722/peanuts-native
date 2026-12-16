@@ -1,0 +1,3 @@
+line	ref	note	disposition	proof	phase	function
+70	PEANUTS	PEANUTS(upstream-candidate): nvnCommandBufferSetPatchSize	open			
+108	PEANUTS	PEANUTS(upstream-candidate): nvnCommandBufferSetPatchSize: the control points of a tessellated draw's patches	open			
