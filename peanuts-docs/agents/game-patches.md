@@ -71,6 +71,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | `build` → `game` | Grezzo's frame governor enable and last-frame-slow bytes at a fixed address (Echoes of Wisdom) | frame rate | blocked: one build on hand | checked: main 9f221e1afa65ba54 (1.1.0), where the row was found | 1 | [The Legend of Zelda: Echoes of Wisdom](../../games/01008CF01BAAC000/README.md) | the game's own frame governor, rewritten since Link's Awakening (no least and most bytes): the game manager is a static object the frame task's code names, which a function fingerprint could find |
 | `build` → `game` | party follow above 30 fps: arrive speed-cut cap | frame rate | blocked: frame-step stubs have no function-matched form yet | judgement | 1 | [Xenoblade Chronicles: Definitive Edition](../../games/0100FF500E34A000/README.md) | CharacterController::updateArriveImpl applies a per-frame 0.9 speed cut tuned for 30 fps |
 | `build` → `game` | party-follower 30 Hz history/Blueprint throttle fix (2 cuts + 4 stubs) | frame rate | blocked: helper stubs have no function-matched form yet | judgement | 1 | [OCTOPATH TRAVELER](../../games/010057D006492000/README.md) | AKSPartyManager::Tick, history lookup offsets, and KSPartyCharacter::UpdateFollow Blueprint throttle are hardcoded to 30 Hz |
+| `build` → `game` | scale the Pokémon appearance timeout at 60 fps | frame rate | blocked: only Sword 1.3.2 checked | checked: Sword 1.3.2 on AYN Thor, Turnip 27.0.0-R2 at 30 and 60 fps | 1 | [Pokémon Sword](../../games/0100ABF008968000/README.md) | the frame counter can expire before Dynamax finishes at 60 fps |
 | `build` → `game` | step four opening stadium crowd texture tracks | rendering | blocked: one build checked. Other stadium scenes use other tracks | checked: Sword 1.3.2 main on AYN Thor, Turnip 27.0.0-R2 at 60 fps and Game owned 30 | 1 | [Pokémon Sword](../../games/0100ABF008968000/README.md) | the opening uses discrete atlas rows, and its float sampler blends between them at 60 fps |
 | `build` → `game` | the base clock uses the host frame step | frame rate | blocked: frame-step stubs have no function-matched form yet | judgement | 1 | [Paper Mario: The Origami King](../../games/0100A3900C3E2000/README.md) | the native clock clamps the step to at least two vsyncs |
 | `build` → unreviewed | 60 fps: bypass UEngine::bUseFixedFrameRate (bit 6 of [GEngine+0x9c4]) in engine tick and battle step | frame rate | unreviewed | checked: v0 main (764daf48e0d3500e369c1baffa5159d6): all 11 bit-6 checks on [GEngine+0x9c4] verified on Android (60 fps at 1.00x battle clock speed) | 1 | [DRAGON BALL: Sparking! ZERO](../../games/010035F022078000/README.md) | DefaultEngine.ini enables bUseFixedFrameRate=True with FixedFrameRate=30.0; bypassing all 11 bit-6 checks routes both UpdateTimeAndHandleMaxTickRate and the 60 Hz battle step onto the native 60 fps path |
@@ -116,7 +117,7 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 | [Pokémon Mystery Dungeon: Rescue Team DX](#pokémon-mystery-dungeon-rescue-team-dx) | 0 | 0 | 0 | 0 | 0 | `game` |
 | [Pokémon Shield](#pokémon-shield) | 4 | 0 | 0 | 0 | 1 | `build` → `game` ×2 |
 | [Pokémon Shining Pearl](#pokémon-shining-pearl) | 0 | 0 | 0 | 0 | 1 | `build` → `engine` |
-| [Pokémon Sword](#pokémon-sword) | 2 | 0 | 0 | 0 | 1 | `build` → `game` ×2 |
+| [Pokémon Sword](#pokémon-sword) | 4 | 0 | 0 | 0 | 1 | `build` → `game` ×3 |
 | [Stray](#stray) | 1 | 0 | 0 | 0 | 0 | `build` → unreviewed |
 | [Taiko Risshiden V DX](#taiko-risshiden-v-dx) | 1 | 0 | 0 | 2 | 0 | `game` |
 | [The Legend of Zelda: Breath of the Wild](#the-legend-of-zelda-breath-of-the-wild) | 7 | 0 | 5 | 0 | 0 | `build` → `game` ×2 |
@@ -1232,11 +1233,14 @@ Every patch bound tighter than it could be: the open gaps, then the blocked, kep
 [Pokémon Sword](../../games/0100ABF008968000/README.md), `0100ABF008968000`, [patches.tsv](../../games/0100ABF008968000/patches.tsv).
 
 - **`build` → `game`**, rendering, blocked: one build checked. Other stadium scenes use other tracks, checked: Sword 1.3.2 main on AYN Thor, Turnip 27.0.0-R2 at 60 fps and Game owned 30: step four opening stadium crowd texture tracks. The opening uses discrete atlas rows, and its float sampler blends between them at 60 fps
+- **`build` → `game`**, frame rate, blocked: only Sword 1.3.2 checked, checked: Sword 1.3.2 on AYN Thor, Turnip 27.0.0-R2 at 30 and 60 fps: scale the Pokémon appearance timeout at 60 fps. The frame counter can expire before Dynamax finishes at 60 fps
 - **`build` → `game`**, frame rate, blocked: one version of each game on hand, checked: Sword main a3b75bcd3311385a and Shield main a16802625e7826bf (1.3.2): the same offset in both: Game Freak's frame time of present interval 2 at a fixed address (Pokémon Sword and Shield). The game's own table of frame times by present interval (16666667, 33333334, 50000000 ... ns as 64-bit words), which a search for those values could find in any build
 
 - **1.3.2 `main`** `a3b75bcd…` ([patches.tsv:7](../../games/0100ABF008968000/patches.tsv#L7))
   - cut `+0x59968c`: sample the opening crowd without blending atlas rows
   - cut `+0x1900f30`: guard the opening tracks and keep the original float interpolation for other tracks
+  - cut `+0x9b7654`: set the appearance timeout from the active frame period
+  - cut `+0x1900fc0`: allow 960 frames at 60 fps and keep 480 at other caps
   - profile [game.tsv:49](../../games/0100ABF008968000/game.tsv#L49): engine frame limit set to fps_target (profile fps_lock row): Game Freak frame time of interval 2
 
 ### Stray
@@ -1465,7 +1469,7 @@ Each profile row that sets a host switch for its game, and each patch of a profi
 | [Luigi's Mansion 3](../../games/0100DCA0064A6000/README.md) | `DM_LM3_FIXED_RES` | repair | option_patch words that pin the game's render scale and its docked cap to 1.0 (theboy181's Disable Dynamic Resolution, and the live scale pinned, #398) | the option itself is a real trade-off (more GPU time, a steady size), but the profile turns it on for every player (recommend any): without it the Vulkan replay keeps a GPU-written image for each live render size. A player choice from 2026-12-08 (#2177) to 0.2.0, when players' images grew from 436 to 4,710 MiB in about two minutes and Android closed the game (#2573, Adreno 660, no image family made) | the old sizes' images freed: image families (DM_VK_IMG_FAMILY) for every image of a render size, depth targets too, on every phone, or the superseded-image sweep (DM_VK_IMG_DEAD, #1992) taken by this game's baseline; the recommend row goes once a phone run at the game's own changing resolution keeps its images under 1,000 MiB for 20 minutes |
 | [Xenoblade Chronicles: Definitive Edition](../../games/0100FF500E34A000/README.md) | `DM_VK_TU_FLUSHALL` | repair | TU_DEBUG=flushall for Turnip: its caches flushed after every draw (GameActivity.settingsEnv; vka_dev.c logs it) | recommended on the Adreno 840 with Turnip Gen8 V39-patched (driverVersion 0x06863063) only: there the GPU stops in a late part of a normal field frame and the device is lost after 2 to 36 min, at 30 and at 60 fps (a player's phone and a Galaxy Z Fold 8); with the option the Fold played the same save for 44 min without it. The cause in the driver is not found | the recommend row goes once a run of 45 min in the Colony 9 field on that GPU and driver build (or the driver build that replaces it) has no GPU hang with the option off |
 
-### Profile code: 30 enhance, 0 repair
+### Profile code: 31 enhance, 0 repair
 
 | Game | Patch | Class | Why | Retired by |
 |---|---|---|---|---|
@@ -1490,6 +1494,7 @@ Each profile row that sets a host switch for its game, and each patch of a profi
 | [Paper Mario: The Origami King](../../games/0100A3900C3E2000/README.md) | the base clock uses the host frame step | enhance | optional 60 fps with a real-time clock: the console runs at 30 | — |
 | [Fire Emblem Engage](../../games/0100A6301214E000/README.md) | Unity QualitySettings.vSyncCount held at 1 | enhance | 60 fps: the game asks for a vsync count of 2 | — |
 | [Pokémon Sword](../../games/0100ABF008968000/README.md) | step four opening stadium crowd texture tracks | enhance | holds discrete crowd texture rows at the optional 60 fps cap | — |
+| [Pokémon Sword](../../games/0100ABF008968000/README.md) | scale the Pokémon appearance timeout at 60 fps | enhance | gives Dynamax the same time to finish at 60 fps as at 30 | — |
 | [Batman: Arkham Knight](../../games/0100ACD0163D0000/README.md) | task ring rule check: 3 sites | enhance | a check, not a fix and no repair: the rewriter's ue3_task_ring rule makes the task ring's barriers in every module where both halves of the ring are proven (patch_nso.py ue3_ring_sites), and the profile's `rule ue3_task_ring 3` row only makes a rewrite where it changes fewer sites than main 1.0.5 has (the push and pop the cut rows listed until 2026-12-09, and a second copy's push) a [RED] line | — |
 | [Batman: Arkham Knight](../../games/0100ACD0163D0000/README.md) | GMalloc rule check: 1 setup | enhance | a check, not a fix and no repair: the rewriter's ue3_gmalloc rule cuts Unreal Engine 3's GMalloc setup in every main where it is proven (patch_nso.py ue3_gmalloc_sites) and the host's allocator runs in its object, and the profile's `rule ue3_gmalloc 1` row only makes a rewrite where it cuts none (the cut row listed until 2026-12-09) a [RED] line | — |
 | [Hyrule Warriors: Definitive Edition](../../games/0100AE00096EA000/README.md) | Hyrule Warriors: Definitive Edition menu timing | enhance | optional lower FPS caps with normal menu timing; the game keeps its own pacing otherwise | — |

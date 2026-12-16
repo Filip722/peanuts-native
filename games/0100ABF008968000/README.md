@@ -11,6 +11,7 @@ Update 1.3.2 (`v458752`) over the base game, SDK 7.3.2. Game Freak's engine befo
 | `pad_layout full` | `game.tsv` | the 3D gamepad layout: the camera is on the right stick |
 | Node area cut and 2 MB alignment of large regions (SDK 20's) | `packer/sdk_patches.py` SDK-wide rules, `sdk` build `fcf93a41…` | DRAGON QUEST XI S's build, cut by the SDK-wide rules; this game has no virtual address memory |
 | Opening crowd at 60 fps | [`patches.tsv`](patches.tsv) | Hold the authored texture-atlas samples for the four affected tracks in Sword 1.3.2 |
+| Dynamax in Max Raids | [`patches.tsv`](patches.tsv) | Give the appearance task 16 seconds at both 30 and 60 fps. |
 
 ## Performance and memory
 
@@ -73,9 +74,9 @@ General host changes first needed here; each applies to every game:
 
 ## Dynamax in Max Raids
 
-On Android the launcher recommends 30 fps throughout the game to avoid a stall on the first Dynamax turn. A per-game cap takes priority, so a player who already chose 60 should set 30 before entering the raid. Changing to 30 after the turn stalled did not recover it in the test.
+On Sword 1.3.2 the Pokémon appearance task starts with a 480-frame timeout. That gives it 16 seconds at 30 fps but only 8 at 60. [KM Editor's timing notes](https://github.com/kotmatrosk1n/km-editor/wiki/60FPS-Patch) and [appearance patch](https://github.com/kotmatrosk1n/km-editor/blob/79d71b0a58c97042f2d81f0ff5c20b4cd1aba2f1/src/KM.SwSh/FpsPatch/SwShFpsClockPatches.cs#L69-L70) pointed to this timer. The checked branch at `main+0x9b7654` reads the interval-2 period from the engine table below at task creation. Only the 60 fps value (16,666,666 ns) selects 960 frames. The other caps keep 480. Switching caps mid-animation does not reset an existing timer.
 
-On an AYN Thor (Adreno 740, Android 13, Turnip 27.0.0-R2), Sword 1.3.2 at 60 fps stopped advancing after Rayquaza reached 504/504 HP on the Dynamax turn against a three-star Orbeetle. The arena kept animating. With 30 fps selected before the raid, Max Airstream dealt damage and raised Speed. Returning to 60 on the next turn with Rayquaza already transformed reached the catch prompt. The NPC allies differed between runs. See the [raid comparison](https://github.com/igawa6/peanuts-native/issues/2830#issuecomment-7761018512).
+On AYN Thor (Adreno 740, Android 13, Turnip 27.0.0-R2), a solo four-star Galvantula raid from the [#2830 save](https://github.com/igawa6/peanuts-native/issues/2830) stalled at 504/504 HP after Rayquaza used Dynamax. At 60 fps without the change the arena was still moving 41 seconds after move selection. Replaying the same den at 60 with the change showed Max Airstream at 17 seconds and reached the next turn. At 30 the move also hit and the allies acted. NPC allies varied. Shield and other builds were not tested.
 
 ## Engine frame-limit row (`fps_lock`)
 
