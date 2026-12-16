@@ -291,6 +291,9 @@ pub struct PnLiveControls {
     pub upscale_debug_reset: AtomicI32,
     /// `DM_VK_GSR2_TUNE`: `-1` = auto preset by resolution ratio, else `0..=7`.
     pub gsr2_tune: AtomicI32,
+    /// `DM_VK_SHADOW_CACHED`: shadow pool memory type for new slabs: `-1` = HAL default,
+    /// `0` = coherent only, `1` = prefer host-cached (flush/invalidate where not coherent).
+    pub shadow_cached: AtomicI32,
     /// `DM_VK_GSR2_OVR` `vrej=` IEEE-754 f32 bits (`NaN` = unchanged).
     pub gsr2_ovr_vrej_bits: AtomicU32,
     /// `DM_VK_GSR2_OVR` `vlo=` IEEE-754 f32 bits (`NaN` = unchanged).
@@ -693,6 +696,7 @@ impl PnLiveControls {
             upscale_debug_unjitter: AtomicI32::new(1),
             upscale_debug_reset: AtomicI32::new(0),
             gsr2_tune: AtomicI32::new(-1),
+            shadow_cached: AtomicI32::new(-1),
             gsr2_ovr_vrej_bits: AtomicU32::new(f32::NAN.to_bits()),
             gsr2_ovr_vlo_bits: AtomicU32::new(f32::NAN.to_bits()),
             gsr2_ovr_vk_bits: AtomicU32::new(f32::NAN.to_bits()),
@@ -1726,6 +1730,9 @@ impl PnLiveControls {
             "DM_VK_GSR2_TUNE" => {
                 self.gsr2_tune.store(v.and_then(parse_c_i32).unwrap_or(-1), Ordering::Release);
             }
+            "DM_VK_SHADOW_CACHED" => {
+                self.shadow_cached.store(v.and_then(parse_c_i32).unwrap_or(-1), Ordering::Release);
+            }
             "DM_VK_GSR2_OVR" => {
                 let opt_bits = |opt, def: f32| {
                     v.and_then(|s| parse_opt_f32(s, opt)).unwrap_or(def).to_bits()
@@ -1986,6 +1993,7 @@ pub const ALL_LIVE_KEYS: &[&str] = &[
     "DM_VK_FSR3_OUT",
     "DM_VK_UPSCALE_DEBUG",
     "DM_VK_GSR2_TUNE",
+    "DM_VK_SHADOW_CACHED",
     "DM_VK_GSR2_OVR",
     "DM_VK_UB_STATS",
     "DM_VK_UBM_HASH",

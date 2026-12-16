@@ -321,6 +321,7 @@ static void evaluate_and_store(const vka_hal_caps_in_t *caps, int force_shadow, 
         .staging_budget_mb = prof.staging_budget_mb,
         .packer_recommended_workers = prof.packer_recommended_workers,
         .packer_mem_budget_mb = prof.packer_mem_budget_mb,
+        .shadow_cached = prof.shadow_cached ? 1 : 0,
     };
 #else
     vka_backend_class_t backend = classify_backend(caps->driver_id, caps->vendor_id, caps->api_version);
@@ -377,6 +378,7 @@ static void evaluate_and_store(const vka_hal_caps_in_t *caps, int force_shadow, 
         .staging_budget_mb = stg_mb,
         .packer_recommended_workers = workers,
         .packer_mem_budget_mb = pmem_mb,
+        .shadow_cached = 0,
     };
 #endif
 
@@ -544,6 +546,11 @@ uint64_t vka_hal_tex_cache_cap_bytes(uint64_t mem_avail_bytes, int pressed) {
 uint32_t vka_hal_tex_cache_budget_mb(void) {
     if (!atomic_load_explicit(&g_hal_inited, memory_order_acquire)) return 0u;
     return g_hal_info.tex_cache_budget_mb;
+}
+
+int vka_hal_shadow_cached(void) {
+    if (!atomic_load_explicit(&g_hal_inited, memory_order_acquire)) return 0;
+    return g_hal_info.shadow_cached;
 }
 
 void vka_hal_adapt_init(vka_adapt_state_t *state, uint32_t base_flow_pct) {

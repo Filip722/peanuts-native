@@ -1073,7 +1073,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert_eq!(live.debug_flags.load(Ordering::Acquire), 0);
     assert!(live.overlay_visible.load(Ordering::Acquire));
 
-    let overrides: [(&str, &str); 217] = [
+    let overrides: [(&str, &str); 218] = [
         ("DM_FPS_LIMIT", "45"),
         ("DM_FPS_TARGET", "60"),
         ("DM_FPS_HOLD", "0"),
@@ -1284,6 +1284,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
         ("DM_VK_FSR3_OUT", "1920x1080"),
         ("DM_VK_UPSCALE_DEBUG", "jx=-1,jy=-1,mx=-1,my=-1,mv=-1,unjitter=0,reset=1"),
         ("DM_VK_GSR2_TUNE", "5"),
+        ("DM_VK_SHADOW_CACHED", "1"),
         ("DM_VK_GSR2_OVR", "vrej=0.5,vlo=0.2,kfov=0.8,minlerp=0.4,hmin=0.2"),
         ("DM_VK_UB_STATS", "1000"),
         ("DM_VK_UBM_HASH", "0"),
@@ -1417,6 +1418,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert_eq!(live.upscale_debug_jx.load(Ordering::Acquire), -1);
     assert_eq!(live.upscale_debug_reset.load(Ordering::Acquire), 1);
     assert_eq!(live.gsr2_tune.load(Ordering::Acquire), 5);
+    assert_eq!(live.shadow_cached.load(Ordering::Acquire), 1);
     assert_eq!(f32::from_bits(live.gsr2_ovr_vrej_bits.load(Ordering::Acquire)), 0.5);
     assert_eq!(f32::from_bits(live.gsr2_ovr_kfov_bits.load(Ordering::Acquire)), 0.8);
     assert_eq!(live.ub_stats_ms.load(Ordering::Acquire), 1000);
@@ -1448,6 +1450,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert_eq!(live.adpf_span_pct.load(Ordering::Acquire), -1);
     assert_eq!(live.fsr3_wave.load(Ordering::Acquire), -1);
     assert_eq!(live.gsr2_tune.load(Ordering::Acquire), -1);
+    assert_eq!(live.shadow_cached.load(Ordering::Acquire), -1);
     assert_eq!(live.tex_stats_count.load(Ordering::Acquire), 0);
     assert!(f32::from_bits(live.gsr2_ovr_vrej_bits.load(Ordering::Acquire)).is_nan());
     assert_eq!(live.ub_inc.load(Ordering::Acquire), -1);

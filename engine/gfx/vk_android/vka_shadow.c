@@ -1,11 +1,15 @@
-// ShadowBufferPool v2: coherent host-visible VkBuffer backing with dirty-page chunk tracking
-// for GPUs without VK_EXT_map_memory_placed or fd_alias.
+// ShadowBufferPool: host-visible VkBuffer backing with dirty-page chunk tracking
+// for GPUs without VK_EXT_map_memory_placed or fd_alias. Slabs are coherent, or host-cached
+// without coherence (DM_VK_SHADOW_CACHED): then CPU writes are flushed and CPU reads invalidated.
 #if defined(__ANDROID__) || defined(VKA_SHADOW_HOST_TEST)
 #if defined(__ANDROID__) && !defined(VKA_SHADOW_HOST_TEST)
 #include "vka.h"
 #include "vka_hal.h"
 #include "../nvn/nvn_dirty.h"
 uint64_t now_ns(void);
+#if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
+#include "../../include/pn_engine_config.h"
+#endif
 #else
 #include "vka_hal.h"
 #include "../nvn/nvn_dirty.h"
@@ -19,11 +23,15 @@ typedef struct {
     PFN_vkMapMemory vkMapMemory;
     PFN_vkUnmapMemory vkUnmapMemory;
     PFN_vkGetBufferDeviceAddress vkGetBufferDeviceAddress;
+    PFN_vkFlushMappedMemoryRanges vkFlushMappedMemoryRanges;
+    PFN_vkInvalidateMappedMemoryRanges vkInvalidateMappedMemoryRanges;
 } vka_shadow_test_vk_t;
 typedef struct {
     VkDevice dev;
     uint32_t guest_type;
     int bda;
+    VkPhysicalDeviceProperties props;
+    VkPhysicalDeviceMemoryProperties memp;
 } vka_shadow_test_V_t;
 extern vka_shadow_test_vk_t vk;
 extern vka_shadow_test_V_t V;
@@ -69,6 +77,9 @@ typedef struct {
 typedef struct {
     uintptr_t lo, hi;
     uint8_t *shadow;
+    VkDeviceMemory mem;
+    VkDeviceSize alloc_size;
+    uint8_t noncoh;   // host-cached, not coherent: flush CPU writes, invalidate before CPU reads
     uint32_t npages;
     uint32_t nchunks;
     sh_chunk_t *chunks;
@@ -105,6 +116,9 @@ static int g_nrec, g_reccap;
 
 static sh_inflight_t *g_fly;
 static int g_nfly, g_flycap;
+
+static VkMappedMemoryRange *g_flush;   // CPU writes of this sync_pre to non-coherent slabs, flushed once at its end
+static int g_nflush, g_flushcap;
 
 static uint64_t g_sub_epoch = 1;
 static uint64_t g_stat_sync_calls;
@@ -158,8 +172,72 @@ static void copy_shadow_to_guest(uintptr_t addr, const uint8_t *src, size_t len)
     }
 }
 
-static uint32_t pick_shadow_mem_type(uint32_t type_bits) {
+static int shadow_cached_wanted(void) {
+#if defined(__ANDROID__) && !defined(VKA_SHADOW_HOST_TEST) && defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
+    struct PnLiveControls *l = vka_rt_live();
+    int v = l ? (int)atomic_load_explicit(&l->shadow_cached, memory_order_relaxed) : -1;
+    if (v >= 0) return v != 0;
+#endif
+    return vka_hal_shadow_cached();
+}
+
+// The rounding Vulkan asks of flush and invalidate ranges: offset and size in whole atoms, or up to the end.
+static VkMappedMemoryRange sh_range(const sh_slab_t *s, size_t off, size_t len) {
+    VkDeviceSize atom = V.props.limits.nonCoherentAtomSize ? V.props.limits.nonCoherentAtomSize : 1u;
+    VkDeviceSize lo = (VkDeviceSize)off / atom * atom;
+    VkDeviceSize hi = ((VkDeviceSize)off + len + atom - 1u) / atom * atom;
+    return (VkMappedMemoryRange){
+        .sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory = s->mem,
+        .offset = lo,
+        .size = hi >= s->alloc_size ? VK_WHOLE_SIZE : hi - lo,
+    };
+}
+
+static void flush_queued_locked(void) {
+    if (!g_nflush) return;
+    VkResult r = vk.vkFlushMappedMemoryRanges(V.dev, (uint32_t)g_nflush, g_flush);
+    if (r != VK_SUCCESS) VRED("shadow pool: vkFlushMappedMemoryRanges %d (%d ranges)", r, g_nflush);
+    g_nflush = 0;
+}
+
+static void queue_flush_locked(const sh_slab_t *s, size_t off, size_t len) {
+    VkMappedMemoryRange r = sh_range(s, off, len);
+    if (g_nflush) {
+        VkMappedMemoryRange *p = &g_flush[g_nflush - 1];
+        if (p->memory == r.memory && r.offset >= p->offset && (p->size == VK_WHOLE_SIZE || r.offset <= p->offset + p->size)) {
+            if (p->size != VK_WHOLE_SIZE) {
+                VkDeviceSize pe = p->offset + p->size, re = r.offset + r.size;
+                p->size = r.size == VK_WHOLE_SIZE ? VK_WHOLE_SIZE : (re > pe ? re : pe) - p->offset;
+            }
+            return;
+        }
+    }
+    if (g_nflush == g_flushcap) {
+        int ncap = g_flushcap ? g_flushcap * 2 : 64;
+        VkMappedMemoryRange *nf = realloc(g_flush, (size_t)ncap * sizeof *nf);
+        if (!nf) {   // no room to batch: this write must still reach the GPU
+            flush_queued_locked();
+            VkResult res = vk.vkFlushMappedMemoryRanges(V.dev, 1, &r);
+            if (res != VK_SUCCESS) VRED("shadow pool: vkFlushMappedMemoryRanges %d", res);
+            return;
+        }
+        g_flush = nf;
+        g_flushcap = ncap;
+    }
+    g_flush[g_nflush++] = r;
+}
+
+static uint32_t pick_shadow_mem_type(uint32_t type_bits, int cached) {
     VkMemoryPropertyFlags hv = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    if (cached) {   // CPU reads of GPU results crawl through uncached memory; a cached type without coherence costs a flush and an invalidate
+        VkMemoryPropertyFlags hc = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, dl = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        uint32_t t = vka_mem_type(type_bits, hc | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | dl, 0);
+        if (t == UINT32_MAX) t = vka_mem_type(type_bits, hc | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, 0);
+        if (t == UINT32_MAX) t = vka_mem_type(type_bits, hc | dl, 0);
+        if (t == UINT32_MAX) t = vka_mem_type(type_bits, hc, 0);
+        if (t != UINT32_MAX) return t;
+    }
     if (V.guest_type != UINT32_MAX && ((type_bits >> V.guest_type) & 1u)) return V.guest_type;
     uint32_t t = vka_mem_type(type_bits, hv | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0);
     if (t == UINT32_MAX) t = vka_mem_type(type_bits, hv | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0);
@@ -188,9 +266,9 @@ int vka_shadow_alloc(uintptr_t lo, uintptr_t hi, VkBuffer *buf, VkDeviceMemory *
     }
     VkMemoryRequirements mr = {0};
     vk.vkGetBufferMemoryRequirements(V.dev, b, &mr);
-    uint32_t mtype = pick_shadow_mem_type(mr.memoryTypeBits);
+    uint32_t mtype = pick_shadow_mem_type(mr.memoryTypeBits, shadow_cached_wanted());
     if (mtype == UINT32_MAX) {
-        VRED("shadow pool %#lx+%#llx: no coherent host-visible memory type (%#x)", (unsigned long)lo, (unsigned long long)n, mr.memoryTypeBits);
+        VRED("shadow pool %#lx+%#llx: no host-visible memory type (%#x)", (unsigned long)lo, (unsigned long long)n, mr.memoryTypeBits);
         vk.vkDestroyBuffer(V.dev, b, NULL);
         return 0;
     }
@@ -238,7 +316,26 @@ int vka_shadow_alloc(uintptr_t lo, uintptr_t hi, VkBuffer *buf, VkDeviceMemory *
         return 0;
     }
 
+    VkMemoryPropertyFlags mflags = mtype < VK_MAX_MEMORY_TYPES ? V.memp.memoryTypes[mtype].propertyFlags : 0;
+    uint8_t noncoh = !(mflags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    static _Atomic uint32_t logged_type = UINT32_MAX;
+    if (atomic_exchange(&logged_type, mtype) != mtype) {
+        VLOG("shadow pool memory: type %u (%#x), %s", mtype, (unsigned)mflags, noncoh ? "cached, flushed and invalidated" : "coherent");
+    }
+
     copy_guest_to_shadow((uint8_t *)mapped, lo, (size_t)n);
+    if (noncoh) {
+        VkMappedMemoryRange whole = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, .memory = m, .offset = 0, .size = VK_WHOLE_SIZE};
+        if ((r = vk.vkFlushMappedMemoryRanges(V.dev, 1, &whole)) != VK_SUCCESS) {
+            VRED("shadow pool %#lx+%#llx: vkFlushMappedMemoryRanges %d", (unsigned long)lo, (unsigned long long)n, r);
+            free(chunks);
+            free(gpu_fence);
+            vk.vkUnmapMemory(V.dev, m);
+            vk.vkFreeMemory(V.dev, m, NULL);
+            vk.vkDestroyBuffer(V.dev, b, NULL);
+            return 0;
+        }
+    }
     const void *dirty_span = nvn_dirty_span((const void *)lo, (size_t)n);
 
     VkDeviceAddress dev_addr = 0;
@@ -275,6 +372,9 @@ int vka_shadow_alloc(uintptr_t lo, uintptr_t hi, VkBuffer *buf, VkDeviceMemory *
         .lo = lo,
         .hi = hi,
         .shadow = (uint8_t *)mapped,
+        .mem = m,
+        .alloc_size = mr.size,
+        .noncoh = noncoh,
         .npages = npages,
         .nchunks = nchunks,
         .chunks = chunks,
@@ -457,6 +557,7 @@ static void sync_chunk_pages(sh_slab_t *s, uint32_t ci, uint64_t mask, uint64_t 
         size_t len = (size_t)run << 12;
         if (pg_addr + len > s->hi) len = s->hi - pg_addr;
         copy_guest_to_shadow(s->shadow + off, pg_addr, len);
+        if (s->noncoh) queue_flush_locked(s, off, len);
         ncopied += run;
     }
     c->synced_mask |= mask;
@@ -682,6 +783,7 @@ void vka_shadow_sync_pre(void) {
         s->has_new_active = (uint8_t)any_new_pending;
         s->last_clean_clock = (s->n_hot == 0 && all_prot && !any_new_pending && !any_mp_fail) ? scan_clk : 0ull;
     }
+    flush_queued_locked();
     g_stat_sync_ns += now_ns() - t0;
     pthread_mutex_unlock(&g_shmu);
 }
@@ -773,6 +875,11 @@ void vka_shadow_sync_post(uint64_t fence) {
             uintptr_t a = addr > s->lo ? (uintptr_t)addr : s->lo;
             uintptr_t hi_ov = end < s->hi ? (uintptr_t)end : s->hi;
             if (hi_ov > a) {
+                if (s->noncoh) {
+                    VkMappedMemoryRange ir = sh_range(s, (size_t)(a - s->lo), (size_t)(hi_ov - a));
+                    VkResult r = vk.vkInvalidateMappedMemoryRanges(V.dev, 1, &ir);
+                    if (r != VK_SUCCESS) VRED("shadow pool: vkInvalidateMappedMemoryRanges %d", r);
+                }
                 dm_guest_write_prepare((void *)a, (size_t)(hi_ov - a));
                 copy_shadow_to_guest(a, s->shadow + (a - s->lo), (size_t)(hi_ov - a));
             }

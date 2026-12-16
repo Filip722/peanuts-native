@@ -168,6 +168,14 @@ class TestMaliHalShadow(unittest.TestCase):
         ):
             self.assertIn(sym, shadow_src)
         self.assertNotIn("memcmp(", shadow_src, "vka_shadow.c v2 must use write-only memcpy, not memcmp")
+        for sym in (
+            "vka_hal_shadow_cached()",
+            "l->shadow_cached",
+            "vk.vkFlushMappedMemoryRanges(",
+            "vk.vkInvalidateMappedMemoryRanges(",
+            "nonCoherentAtomSize",
+        ):
+            self.assertIn(sym, shadow_src)
 
         tex_src = (VKA_DIR / "vka_tex.c").read_text(encoding="utf-8")
         for sym in (
@@ -428,12 +436,16 @@ typedef struct {
     PFN_vkMapMemory vkMapMemory;
     PFN_vkUnmapMemory vkUnmapMemory;
     PFN_vkGetBufferDeviceAddress vkGetBufferDeviceAddress;
+    PFN_vkFlushMappedMemoryRanges vkFlushMappedMemoryRanges;
+    PFN_vkInvalidateMappedMemoryRanges vkInvalidateMappedMemoryRanges;
 } vka_shadow_test_vk_t;
 
 typedef struct {
     VkDevice dev;
     uint32_t guest_type;
     int bda;
+    VkPhysicalDeviceProperties props;
+    VkPhysicalDeviceMemoryProperties memp;
 } vka_shadow_test_V_t;
 
 enum { TEST_PAGES = 128, TEST_BYTES = TEST_PAGES * 4096 };
@@ -460,7 +472,7 @@ static VKAPI_ATTR void VKAPI_CALL mock_get_reqs(VkDevice d, VkBuffer b, VkMemory
     (void)d; (void)b;
     mr->size = TEST_BYTES;
     mr->alignment = 4096;
-    mr->memoryTypeBits = 1u;
+    mr->memoryTypeBits = 3u;
 }
 static VKAPI_ATTR VkResult VKAPI_CALL mock_alloc_mem(VkDevice d, const VkMemoryAllocateInfo *ai, const VkAllocationCallbacks *a, VkDeviceMemory *m) {
     (void)d; (void)a;
@@ -479,6 +491,21 @@ static VKAPI_ATTR VkResult VKAPI_CALL mock_map_mem(VkDevice d, VkDeviceMemory m,
 }
 static VKAPI_ATTR void VKAPI_CALL mock_unmap_mem(VkDevice d, VkDeviceMemory m) { (void)d; (void)m; }
 static VKAPI_ATTR VkDeviceAddress VKAPI_CALL mock_bda(VkDevice d, const VkBufferDeviceAddressInfo *i) { (void)d; (void)i; return 0xdead0000ull; }
+static int g_mock_flush_calls, g_mock_inval_calls;
+static VkMappedMemoryRange g_mock_flushed[16], g_mock_invalidated[16];
+static int g_mock_nflushed, g_mock_ninvalidated;
+static VKAPI_ATTR VkResult VKAPI_CALL mock_flush(VkDevice d, uint32_t n, const VkMappedMemoryRange *r) {
+    (void)d;
+    g_mock_flush_calls++;
+    for (uint32_t i = 0; i < n && g_mock_nflushed < 16; i++) g_mock_flushed[g_mock_nflushed++] = r[i];
+    return VK_SUCCESS;
+}
+static VKAPI_ATTR VkResult VKAPI_CALL mock_inval(VkDevice d, uint32_t n, const VkMappedMemoryRange *r) {
+    (void)d;
+    g_mock_inval_calls++;
+    for (uint32_t i = 0; i < n && g_mock_ninvalidated < 16; i++) g_mock_invalidated[g_mock_ninvalidated++] = r[i];
+    return VK_SUCCESS;
+}
 
 vka_shadow_test_vk_t vk = {
     .vkCreateBuffer = mock_create_buf,
@@ -490,12 +517,28 @@ vka_shadow_test_vk_t vk = {
     .vkMapMemory = mock_map_mem,
     .vkUnmapMemory = mock_unmap_mem,
     .vkGetBufferDeviceAddress = mock_bda,
+    .vkFlushMappedMemoryRanges = mock_flush,
+    .vkInvalidateMappedMemoryRanges = mock_inval,
 };
-vka_shadow_test_V_t V = {.dev = (VkDevice)(uintptr_t)1, .guest_type = 0, .bda = 1};
+/* Like Mali stock: type 0 coherent and uncached (the guest type), type 1 cached and not coherent. */
+vka_shadow_test_V_t V = {
+    .dev = (VkDevice)(uintptr_t)1,
+    .guest_type = 0,
+    .bda = 1,
+    .props = {.limits = {.nonCoherentAtomSize = 64}},
+    .memp = {.memoryTypeCount = 2,
+             .memoryTypes = {{.propertyFlags = 0x7}, {.propertyFlags = 0xb}}},
+};
+static int g_mock_cached;
+int vka_hal_shadow_cached(void) { return g_mock_cached; }
 
 static int g_mock_strategy = VKA_MEM_SHADOW;
 vka_mem_strategy_t vka_hal_mem_strategy(void) { return (vka_mem_strategy_t)g_mock_strategy; }
-uint32_t vka_mem_type(uint32_t bits, VkMemoryPropertyFlags req, VkMemoryPropertyFlags pref) { (void)req; (void)pref; return (bits & 1u) ? 0u : UINT32_MAX; }
+uint32_t vka_mem_type(uint32_t bits, VkMemoryPropertyFlags want, VkMemoryPropertyFlags avoid) {
+    for (uint32_t i = 0; i < V.memp.memoryTypeCount; i++)
+        if ((bits >> i & 1) && (V.memp.memoryTypes[i].propertyFlags & want) == want && !(V.memp.memoryTypes[i].propertyFlags & avoid)) return i;
+    return UINT32_MAX;
+}
 uint64_t vka_done(void) { return g_mock_done; }
 uint64_t dm_guest_unmapped(uintptr_t addr, uint64_t len) { (void)addr; (void)len; return 0; }
 uint64_t dm_guest_read_mapped(void *dst, uintptr_t a, size_t n) { memcpy(dst, (const void *)a, n); return 0; }
@@ -654,9 +697,54 @@ int main(void) {
     assert(g_mock_prot[2] == 0);
     assert(g_guest[2 * 4096] == 0x7a);
 
+    /* The coherent default never flushes or invalidates. */
+    assert(g_mock_flush_calls == 0 && g_mock_inval_calls == 0);
     vka_shadow_free_seg((uintptr_t)g_guest, (uintptr_t)g_guest + sizeof g_guest, buf, mem, mapped, 1);
     vka_shadow_stats(&slabs, NULL, NULL, NULL, &hot);
     assert(slabs == 0 && hot == 0);
+
+    /* 6. Cached, not coherent: the whole slab is flushed after its first fill, each sync_pre's copies once
+       at its end (runs merged), and sync_post invalidates what it reads, in whole atoms. */
+    g_mock_cached = 1;
+    g_mock_tracked = 0;
+    memset(g_guest, 0x55, sizeof g_guest);
+    assert(vka_shadow_alloc((uintptr_t)g_guest, (uintptr_t)g_guest + sizeof g_guest, &buf, &mem, &bda, &mapped) == 1);
+    assert(g_mock_flush_calls == 1 && g_mock_nflushed == 1);
+    assert(g_mock_flushed[0].memory == mem && g_mock_flushed[0].offset == 0 && g_mock_flushed[0].size == VK_WHOLE_SIZE);
+    assert(mapped[0] == 0x55);
+
+    g_mock_nflushed = 0;
+    vka_shadow_begin_sub();
+    vka_shadow_note_read((uint64_t)(uintptr_t)(g_guest + 4096), 2 * 4096);
+    memset(g_guest + 4096, 0x66, 2 * 4096);
+    vka_shadow_sync_pre();
+    assert(mapped[4096] == 0x66 && mapped[3 * 4096 - 1] == 0x66);
+    assert(g_mock_flush_calls == 2 && g_mock_nflushed == 1);
+    assert(g_mock_flushed[0].memory == mem && g_mock_flushed[0].offset == 4096 && g_mock_flushed[0].size == 2 * 4096);
+    vka_shadow_sync_pre(); /* nothing new: no flush call */
+    assert(g_mock_flush_calls == 2);
+
+    /* A new submission copies the active pages again; the last page's range runs to the end of the
+       allocation; both go out in one call. */
+    g_mock_nflushed = 0;
+    vka_shadow_begin_sub();
+    vka_shadow_note_read((uint64_t)(uintptr_t)(g_guest + TEST_BYTES - 4096), 4096);
+    vka_shadow_sync_pre();
+    assert(g_mock_flush_calls == 3 && g_mock_nflushed == 2);
+    assert(g_mock_flushed[0].offset == 4096 && g_mock_flushed[0].size == 2 * 4096);
+    assert(g_mock_flushed[1].offset == TEST_BYTES - 4096 && g_mock_flushed[1].size == VK_WHOLE_SIZE);
+
+    /* A GPU write of 10 bytes at offset 100 is read back through one invalidated atom [64, 128). */
+    vka_shadow_begin_sub();
+    vka_shadow_note_write((uint64_t)(uintptr_t)(g_guest + 100), 10);
+    assert(vka_shadow_commit(20) == 1);
+    memset(mapped + 100, 0x77, 10);
+    vka_shadow_sync_post(20);
+    assert(g_mock_inval_calls == 1 && g_mock_ninvalidated == 1);
+    assert(g_mock_invalidated[0].memory == mem && g_mock_invalidated[0].offset == 64 && g_mock_invalidated[0].size == 64);
+    assert(g_guest[100] == 0x77 && g_guest[109] == 0x77 && g_guest[110] == 0x55);
+
+    vka_shadow_free_seg((uintptr_t)g_guest, (uintptr_t)g_guest + sizeof g_guest, buf, mem, mapped, 1);
     return 0;
 }
 """

@@ -1325,6 +1325,11 @@ typedef struct PnLiveControls {
      */
     PN_ATOMIC(int32_t) gsr2_tune;
     /**
+     * `DM_VK_SHADOW_CACHED`: shadow pool memory type for new slabs: `-1` = HAL default,
+     * `0` = coherent only, `1` = prefer host-cached (flush/invalidate where not coherent).
+     */
+    PN_ATOMIC(int32_t) shadow_cached;
+    /**
      * `DM_VK_GSR2_OVR` `vrej=` IEEE-754 f32 bits (`NaN` = unchanged).
      */
     PN_ATOMIC(uint32_t) gsr2_ovr_vrej_bits;

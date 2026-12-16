@@ -492,6 +492,12 @@ typedef struct PnHalProfile {
     uint32_t staging_budget_mb;
     uint32_t packer_recommended_workers;
     uint32_t packer_mem_budget_mb;
+    /**
+     * ShadowBufferPool: prefer a host-cached memory type for new slabs, flushing CPU writes and
+     * invalidating before CPU reads where that type is not coherent. Off on every backend until a
+     * device A/B turns it on per backend; `DM_VK_SHADOW_CACHED` overrides it at run time.
+     */
+    bool shadow_cached;
 } PnHalProfile;
 
 #ifdef __cplusplus

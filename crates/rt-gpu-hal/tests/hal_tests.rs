@@ -219,6 +219,7 @@ fn hal_evaluate_quirks_and_lsfg_defaults_per_backend() {
         staging_budget_mb: 0,
         packer_recommended_workers: 0,
         packer_mem_budget_mb: 0,
+        shadow_cached: true,
     };
     assert!(unsafe { pn_hal_evaluate(&forced_in, &mut ffi_out) });
     assert!(!unsafe { pn_hal_evaluate(core::ptr::null(), &mut ffi_out) });
@@ -903,6 +904,31 @@ fn reserved_quirks_are_never_set() {
                     "driver {driver_id} vendor {vendor_id:#x}"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn shadow_cached_is_off_on_every_backend_by_default() {
+    let drivers = [
+        (VK_DRIVER_ID_MESA_TURNIP, VK_VENDOR_QUALCOMM, true),
+        (VK_DRIVER_ID_QUALCOMM_PROPRIETARY, VK_VENDOR_QUALCOMM, false),
+        (VK_DRIVER_ID_ARM_PROPRIETARY, VK_VENDOR_ARM, false),
+        (VK_DRIVER_ID_MESA_PANVK, VK_VENDOR_ARM, true),
+        (VK_DRIVER_ID_SAMSUNG_PROPRIETARY, VK_VENDOR_SAMSUNG, false),
+        (VK_DRIVER_ID_IMAGINATION_PROPRIETARY, VK_VENDOR_IMG, false),
+        (0, 0, false),
+    ];
+    for (driver_id, vendor_id, has_placed) in drivers {
+        for force_shadow in [false, true] {
+            let p = evaluate_hal(&PnHalProbeInput {
+                driver_id,
+                vendor_id,
+                has_placed,
+                force_shadow,
+                ..Default::default()
+            });
+            assert!(!p.shadow_cached, "{:?} force_shadow={force_shadow}", p.backend);
         }
     }
 }

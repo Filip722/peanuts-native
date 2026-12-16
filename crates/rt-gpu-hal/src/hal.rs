@@ -187,6 +187,10 @@ pub struct PnHalProfile {
     pub staging_budget_mb: u32,
     pub packer_recommended_workers: u32,
     pub packer_mem_budget_mb: u32,
+    /// ShadowBufferPool: prefer a host-cached memory type for new slabs, flushing CPU writes and
+    /// invalidating before CPU reads where that type is not coherent. Off on every backend until a
+    /// device A/B turns it on per backend; `DM_VK_SHADOW_CACHED` overrides it at run time.
+    pub shadow_cached: bool,
 }
 
 pub fn classify_backend(driver_id: i32, vendor_id: u32, _api_version: u32) -> PnGpuBackend {
@@ -434,6 +438,7 @@ pub fn evaluate_hal(input: &PnHalProbeInput) -> PnHalProfile {
         staging_budget_mb,
         packer_recommended_workers,
         packer_mem_budget_mb,
+        shadow_cached: false,
     }
 }
 
