@@ -25,13 +25,14 @@
 // each), +0x1c sinks (0x20 each), +0x20 performance (0x10), +0x3c total, which must equal the client's output buffer (sdk+0x161b30); the sections follow in the order memory pools,
 // voices, effects, sinks, performance, behavior (MemoryPoolManager / VoiceInfoManager / EffectManager / SinkManager / PerformanceBufferManager / BehaviorManager UpdateOutStatus).
 // A memory pool asked to attach (4) is attached (5), one asked to detach (2) detached (3).
-// Rendering (render_frame): the voices' PCM16 or DSP-ADPCM wave buffers are decoded and resampled (linear, voice rate / renderer rate × pitch), run through the voice's two biquad filters, scaled by the voice volume and each
+// Rendering (audren_mix.c am_render, shared with the ARM32 runtime's audren:u): the voices' PCM16 or DSP-ADPCM wave buffers are decoded and resampled (linear, voice rate / renderer rate × pitch), run through the voice's two biquad filters, scaled by the voice volume and each
 // channel resource's destination volumes, added into the destination mix's buffers; the submixes are added into their destinations through their volume matrices, and the sink's
 // input buffers of the final mix are downmixed to stereo (L = FL + 0.707 FC + 0.707 BL, R = FR + 0.707 FC + 0.707 BR, no LFE) and clamped to PCM16. The voices' played samples and
 // consumed wave buffers come from this rendering, so the game's GetReleasedWaveBuffer and played sample counts move as on a console; a stopped voice gives back all its buffers.
 // Open: effects, splitters and the performance buffer are ignored; a renderer rate other than 48000 is only
 // linearly resampled per block (peanuts-docs/reference/audio.md "An SDK with no renderer of its own")
 #include "hle.h"
+#include "audren_mix.h"   // the mixer itself, shared with the ARM32 runtime's audren:u
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -44,34 +45,22 @@ int dm_pcmout_append(void *k, void *b);
 void *dm_pcmout_released(void *k);
 void dm_pcmout_wait(void *k, int ms);
 
-enum { REN_MAX = 4, VOICE_MAX = 1024, WB = 4, IN_POOL = 0x20, IN_VOICE = 0x170, IN_EFFECT = 0xc0, IN_SINK = 0x140, IN_VRES = 0x70, IN_MIX = 0x930, OUT_BEHAVIOR = 0xb0, OUT_PERF = 0x10,
-       FRAME_NS = 5000000, FRAME_MAX = 1024, NBUF = 8, MIXBUF = 24, MIX_MAX = 32, RES_MAX = 1024, OUT_RATE = 48000, DATA_MAX = 0x40000000 };
+enum { REN_MAX = 4, VOICE_MAX = 1024, WB = AM_WB, IN_POOL = 0x20, IN_VOICE = AM_IN_VOICE, IN_EFFECT = 0xc0, IN_SINK = AM_IN_SINK, IN_VRES = AM_IN_VRES, IN_MIX = AM_IN_MIX,
+       OUT_BEHAVIOR = 0xb0, OUT_PERF = 0x10, FRAME_NS = 5000000, FRAME_MAX = AM_FRAME_MAX, NBUF = 8, MIXBUF = AM_MIXBUF, MIX_MAX = AM_MIX_MAX, RES_MAX = AM_RES_MAX,
+       OUT_RATE = AM_OUT_RATE };
 typedef struct { void *ptr; uint64_t cap, size; } gbuf;   // same as hle_audren.c's
-typedef struct { uint64_t addr, size, ctx, ctxsz; int32_t start, end; uint8_t loop, eos; } rwb;
-typedef struct {   // one voice: its parameters from the last update, and where the render thread is in its wave buffers
-    uint8_t valid[WB]; rwb wb[WB]; unsigned idx; double pos, pf; uint64_t played; uint32_t consumed;
-    uint8_t use, play, fmt; uint32_t rate, nch, resid[6]; int32_t dest; float pitch, vol;
-    int16_t coef[16]; int bufinit; int64_t dnext; int16_t d0, d1, h1, h2;   // the ADPCM decoder: the next sample to decode, the last two decoded, the history
-    uint8_t warned;
-    float bq[2][5];                          // the two biquads: b0 b1 b2 a1 a2, Q14 divided out (a1, a2 stored negated by the game)
-    uint8_t bq_on[2]; float bqh[2][6][4];   // enable; per filter and channel the history x1 x2 y1 y2
-} vstate;
-typedef struct { uint8_t use; int32_t id, dest; uint32_t nbuf, off; float vol, m[MIXBUF][MIXBUF]; } rmix;
+typedef am_wb rwb; typedef am_voice vstate; typedef am_mix rmix;
 typedef struct {
     int used, slot, kind;                    // kind 1 renderer, 2 audio device object
     unsigned obj;
-    int32_t rate, samples, mixbufs, voices;
+    int32_t mixbufs, voices;
     uint32_t ev_r, ev_w, limit;
     _Atomic int open, started;
     _Atomic uint64_t frames;
     pthread_t tick; int ticking;
-    pthread_mutex_t mu;                      // the state below: RequestUpdate writes it, the render thread reads it (never held across the output's wait)
-    vstate *v; int nv;
-    float (*res)[MIXBUF];                    // channel resource volumes, RES_MAX × 24
-    rmix mix[MIX_MAX]; int nmix;
-    int sink_n; int8_t sink_in[6];
+    pthread_mutex_t mu;                      // the mixer: RequestUpdate writes it, the render thread reads it (never held across the output's wait)
+    am_core mx;                              // its rate and samples a frame, voices, channel resources, mixes and sink (audren_mix.h)
     int logged;
-    float mb[MIXBUF][FRAME_MAX], tmp[6][FRAME_MAX];   // the mix buffers of a frame, a voice's decoded channels
     int16_t pcm[NBUF][FRAME_MAX * 2]; gbuf bufs[NBUF];   // the blocks its output plays from (the output keeps the pointer until the block is released)
 } ren_t;
 static ren_t g_ren[REN_MAX * 2];
@@ -94,155 +83,8 @@ static ren_t *ren_new(int slot, unsigned obj, int kind) {
     return NULL;
 }
 
-// ---------- decoding ----------
-static float pcm16_at(const rwb *w, unsigned nch, unsigned c, int64_t i) {
-    uint64_t o = (uint64_t)i * nch + c;
-    if (i < 0 || (o + 1) * 2 > w->size) return 0;
-    int16_t v; memcpy(&v, (const uint8_t *)(uintptr_t)w->addr + o * 2, 2);
-    return (float)v * (1.0f / 32768.0f);
-}
-static int adpcm_step(vstate *s, const rwb *w) {   // decodes sample s->dnext of the buffer (8-byte frames of 14 samples); 0 past the data
-    int64_t f = s->dnext / 14; int k = (int)(s->dnext % 14);
-    if (s->dnext < 0 || (uint64_t)(f + 1) * 8 > w->size) return 0;
-    const uint8_t *fr = (const uint8_t *)(uintptr_t)w->addr + f * 8;
-    int pred = (fr[0] >> 4) & 7, sc = fr[0] & 15, nib = fr[1 + k / 2]; nib = (k & 1) ? nib & 15 : nib >> 4; nib = (nib ^ 8) - 8;
-    int x = nib * (1 << sc) * 2048 + 1024 + s->coef[2 * pred] * s->h1 + s->coef[2 * pred + 1] * s->h2; x >>= 11;
-    int16_t o = (int16_t)(x > 32767 ? 32767 : x < -32768 ? -32768 : x);
-    s->h2 = s->h1; s->h1 = o; s->d0 = s->d1; s->d1 = o; s->dnext++;
-    return 1;
-}
-static float adpcm_at(const vstate *s, int64_t i) { return i == s->dnext - 1 ? s->d1 * (1.0f / 32768.0f) : i == s->dnext - 2 ? s->d0 * (1.0f / 32768.0f) : 0; }
-static int64_t wb_len(const vstate *s, const rwb *w) {   // samples of the buffer from its start sample, within its data
-    int64_t have = s->fmt == 6 ? (int64_t)(w->size / 8) * 14 : (int64_t)(w->size / (2 * (uint64_t)(s->nch ? s->nch : 1)));   // (64-bit: a channel count of 0x80000000 from the game made the 32-bit product 0, a division by zero)
-    int64_t e = w->end < have ? w->end : have;
-    return e > w->start ? e - w->start : 0;
-}
-static void wb_begin(vstate *s, const rwb *w, int restart) {   // a buffer starts, or loops
-    s->bufinit = 1; s->pos = 0;
-    if (s->fmt != 6) return;
-    s->dnext = (int64_t)(w->start / 14) * 14; s->d0 = s->d1 = 0;
-    if (w->ctxsz >= 6 && w->ctx && (restart || w->start > 0)) {   // the context is the history at a loop or mid-stream start; a stream's first buffer starts from the carried history
-        int16_t c[3]; memcpy(c, (const void *)(uintptr_t)w->ctx, 6); s->h1 = c[1]; s->h2 = c[2];
-    }
-}
-// PEANUTS(upstream-candidate): the voice biquads (LEGO CITY UNDERCOVER's low-pass), Q14 with a1/a2 stored negated
-// Filters the channels x[c][0..n) of a voice with its enabled biquads, filter 0 then filter 1: y = b0 x + b1 x1 + b2 x2 + a1 y1 + a2 y2. A result that is not finite resets that filter's history and passes the input through.
-static void voice_biquads(vstate *s, float (*x)[FRAME_MAX], unsigned nch, int n) {
-    for (int f = 0; f < 2; f++) {
-        if (!s->bq_on[f]) continue;
-        const float *k = s->bq[f];
-        for (unsigned c = 0; c < nch; c++) {
-            float *h = s->bqh[f][c];
-            for (int j = 0; j < n; j++) {
-                float xn = x[c][j];
-                float y = k[0] * xn + k[1] * h[0] + k[2] * h[1] + k[3] * h[2] + k[4] * h[3];
-                if (!isfinite(y)) { memset(h, 0, 4 * sizeof(float)); continue; }
-                h[1] = h[0]; h[0] = xn; h[3] = h[2]; h[2] = y;
-                x[c][j] = y;
-            }
-        }
-    }
-}
-// Decodes one frame of a voice into r->tmp[ch][0..n) and moves it on; returns the number of channels decoded (0: silent)
-static void voice_render(ren_t *r, vstate *s, int n) {
-    unsigned nch = s->nch > 6 ? 6 : s->nch ? s->nch : 1;
-    for (unsigned c = 0; c < nch; c++) memset(r->tmp[c], 0, (size_t)n * sizeof(float));
-    double step = (double)(s->rate ? s->rate : (uint32_t)r->rate) / r->rate * s->pitch;
-    for (int j = 0; j < n; j++) {
-        int64_t len = 0; const rwb *w = NULL;
-        for (int guard = 0; guard < 2 * WB + 2; guard++) {
-            if (!s->valid[s->idx]) {   // the next buffer in ring order, if any
-                int k = 1; while (k < WB && !s->valid[(s->idx + k) % WB]) k++;
-                if (k == WB) break;
-                s->idx = (s->idx + k) % WB; s->bufinit = 0;
-            }
-            w = &s->wb[s->idx];
-            if (!s->bufinit) wb_begin(s, w, 0);
-            len = wb_len(s, w);
-            if (s->pos < len) break;
-            if (w->loop && len > 0) { wb_begin(s, w, 1); if (s->pos < len) break; }
-            s->valid[s->idx] = 0; s->consumed++; s->idx = (s->idx + 1) % WB; s->bufinit = 0; w = NULL;
-        }
-        if (!w || !s->valid[s->idx] || s->pos >= len) break;   // nothing left to play: the rest of the frame is silent
-        int64_t i0 = (int64_t)s->pos, i1 = i0 + 1 < len ? i0 + 1 : i0; float fr = (float)(s->pos - (double)i0);
-        if (s->fmt == 6) {
-            while (s->dnext <= w->start + i1) if (!adpcm_step(s, w)) break;
-            float a = adpcm_at(s, w->start + i0), b = adpcm_at(s, w->start + i1);
-            r->tmp[0][j] = a + (b - a) * fr;
-        } else for (unsigned c = 0; c < nch; c++) {
-            float a = pcm16_at(w, s->nch, c, w->start + i0), b = pcm16_at(w, s->nch, c, w->start + i1);
-            r->tmp[c][j] = a + (b - a) * fr;
-        }
-        s->pos += step; s->pf += step; s->played = (uint64_t)s->pf;
-    }
-    voice_biquads(s, r->tmp, nch, n);
-}
-static rmix *mix_by_id(ren_t *r, int32_t id) {
-    for (int k = 0; k < r->nmix; k++) if (r->mix[k].use && r->mix[k].id == id) return &r->mix[k];
-    return NULL;
-}
-static int mix_depth(ren_t *r, const rmix *m) {   // hops to a mix with no destination
-    int d = 0; for (const rmix *x = m; x && d < MIX_MAX; d++) x = mix_by_id(r, x->dest);
-    return d;
-}
-// One frame (r->samples samples at the renderer's rate) into out (interleaved stereo PCM16 at 48000 Hz); returns its frames. r->mu is held.
-static int render_frame(ren_t *r, int16_t *out) {
-    int n = r->samples > FRAME_MAX ? FRAME_MAX : r->samples > 0 ? r->samples : 240;
-    for (int b = 0; b < MIXBUF; b++) memset(r->mb[b], 0, (size_t)n * sizeof(float));
-    for (int i = 0; i < r->nv; i++) {
-        vstate *s = &r->v[i];
-        if (!s->use || s->play != 0 || (s->fmt != 2 && s->fmt != 6)) continue;
-        voice_render(r, s, n);
-        const rmix *d = mix_by_id(r, s->dest);
-        unsigned nch = s->nch > 6 ? 6 : s->nch ? s->nch : 1; if (s->fmt == 6) nch = 1;
-        if (!d) continue;
-        for (unsigned c = 0; c < nch; c++) {
-            if (s->resid[c] >= RES_MAX) continue;
-            const float *rv = r->res[s->resid[c]];
-            for (uint32_t b = 0; b < d->nbuf && d->off + b < MIXBUF; b++) {
-                float g = s->vol * rv[b]; if (g == 0) continue;
-                float *dst = r->mb[d->off + b]; const float *src = r->tmp[c];
-                for (int j = 0; j < n; j++) dst[j] += src[j] * g;
-            }
-        }
-    }
-    int dep[MIX_MAX], deepest = 0;   // each mix's depth, once a frame (the loop below asked mix_depth for every mix at every depth: up to 32 x 32 walks of 32 hops, 200 frames a second)
-    for (int k = 0; k < r->nmix; k++) { dep[k] = mix_depth(r, &r->mix[k]); if (dep[k] > deepest) deepest = dep[k]; }
-    for (int depth = deepest; depth >= 1; depth--)   // the submixes, the deepest first
-        for (int k = 0; k < r->nmix; k++) {
-            const rmix *m = &r->mix[k]; rmix *d;
-            if (!m->use || dep[k] != depth || !(d = mix_by_id(r, m->dest))) continue;
-            for (uint32_t s = 0; s < m->nbuf && m->off + s < MIXBUF; s++)
-                for (uint32_t b = 0; b < d->nbuf && d->off + b < MIXBUF; b++) {
-                    float g = m->vol * m->m[s][b]; if (g == 0) continue;
-                    float *dst = r->mb[d->off + b]; const float *src = r->mb[m->off + s];
-                    for (int j = 0; j < n; j++) dst[j] += src[j] * g;
-                }
-        }
-    const rmix *fin = mix_by_id(r, 0);
-    float l[FRAME_MAX], rr[FRAME_MAX];
-    memset(l, 0, (size_t)n * sizeof(float)); memset(rr, 0, (size_t)n * sizeof(float));
-    if (fin && r->sink_n > 0) {
-        float fv = fin->vol; const float *ch[6] = {0};
-        for (int i = 0; i < r->sink_n && i < 6; i++) { int ix = r->sink_in[i]; if (ix >= 0 && (uint32_t)ix < fin->nbuf && fin->off + ix < MIXBUF) { ch[i] = r->mb[fin->off + ix]; } }
-        for (int j = 0; j < n; j++) {
-            float a = ch[0] ? ch[0][j] : 0, b = ch[1] ? ch[1][j] : (r->sink_n == 1 ? a : 0);
-            if (r->sink_n >= 3) { float c = ch[2] ? ch[2][j] * 0.707f : 0; a += c; b += c; }
-            if (r->sink_n >= 6) { a += ch[4] ? ch[4][j] * 0.707f : 0; b += ch[5] ? ch[5][j] * 0.707f : 0; }
-            l[j] = a * fv; rr[j] = b * fv;
-        }
-    }
-    int no = r->rate == OUT_RATE || r->rate <= 0 ? n : (int)((int64_t)n * OUT_RATE / r->rate); if (no > FRAME_MAX) no = FRAME_MAX;
-    for (int j = 0; j < no; j++) {   // 48000 Hz output; another renderer rate is resampled linearly per block (open)
-        float a, b;
-        if (no == n) { a = l[j]; b = rr[j]; }
-        else { float p = (float)j * (float)r->rate / OUT_RATE; int i0 = (int)p; int i1 = i0 + 1 < n ? i0 + 1 : i0; float f = p - (float)i0; a = l[i0] + (l[i1] - l[i0]) * f; b = rr[i0] + (rr[i1] - rr[i0]) * f; }
-        a *= 32768.0f; b *= 32768.0f;
-        out[2 * j] = (int16_t)(a > 32767 ? 32767 : a < -32768 ? -32768 : a);
-        out[2 * j + 1] = (int16_t)(b > 32767 ? 32767 : b < -32768 ? -32768 : b);
-    }
-    return no;
-}
+// The game's addresses are the host's own here: every one resolves to itself (audren_mix.h)
+static const uint8_t *host_mem(void *ctx, uint64_t addr, uint64_t size) { (void)ctx; (void)size; return (const uint8_t *)(uintptr_t)addr; }
 
 // ---------- the render thread ----------
 // One block per 5 ms by the clock (0.5 % fast, so the output's queue fills in the end and the output paces the thread), as hle_audren.c's render_main
@@ -271,11 +113,11 @@ static void *ren_tick(void *arg) {
         next += FRAME_NS - FRAME_NS / 200;
         gbuf *b = free_list[--nfree];
         pthread_mutex_lock(&r->mu);
-        int n = render_frame(r, (int16_t *)b->ptr);
+        int n = am_render(&r->mx, (int16_t *)b->ptr);
         pthread_mutex_unlock(&r->mu);
         b->size = (uint64_t)n * 4;
         if (!dm_pcmout_append(out, b)) free_list[nfree++] = b;
-        if (r->rate != OUT_RATE && !rate_logged++) LOG("[RED] audren: the renderer runs at %d Hz; its blocks are resampled linearly per block to %d Hz", r->rate, OUT_RATE);
+        if (r->mx.rate != OUT_RATE && !rate_logged++) LOG("[RED] audren: the renderer runs at %d Hz; its blocks are resampled linearly per block to %d Hz", r->mx.rate, OUT_RATE);
         atomic_fetch_add(&r->frames, 1);
         if (r->ev_w) hle_signal_event_handle(r->ev_w);
     }
@@ -288,7 +130,7 @@ static void ren_close(ren_t *r) {
         if (r->ticking) pthread_join(r->tick, NULL);
         LOG("audren: renderer closed (%llu frames)", (unsigned long long)atomic_load(&r->frames));
     }
-    free(r->v); free(r->res); r->v = NULL; r->res = NULL; r->used = 0;
+    free(r->mx.v); free(r->mx.res); r->mx.v = NULL; r->mx.res = NULL; r->used = 0;
 }
 
 static Result open_renderer(sf_req *q) {
@@ -299,10 +141,11 @@ static Result open_renderer(sf_req *q) {
     uint32_t sess = q->domain ? 0 : sf_new_session("audren:r", dm_audren_serve);
     ren_t *r = ren_new(q->domain ? q->slot : sf_session_slot(sess), obj, 1);
     if (!r) { pthread_mutex_unlock(&g_ren_mu); LOG("[RED] audren: more than %d renderers open", REN_MAX); return RES_FAIL; }
-    r->rate = p[0] > 0 ? p[0] : 48000; r->samples = p[1] > 0 ? p[1] : 240; r->mixbufs = p[2]; r->voices = p[4]; r->limit = 100;
-    r->nv = r->voices > 0 && r->voices <= VOICE_MAX ? r->voices : VOICE_MAX;
-    r->v = calloc((size_t)r->nv, sizeof *r->v); r->res = calloc(RES_MAX, sizeof *r->res);
-    if (!r->v || !r->res) die("audren: voice state calloc");
+    r->mx.rate = p[0] > 0 ? p[0] : 48000; r->mx.samples = p[1] > 0 ? p[1] : 240; r->mixbufs = p[2]; r->voices = p[4]; r->limit = 100;
+    r->mx.nv = r->voices > 0 && r->voices <= VOICE_MAX ? r->voices : VOICE_MAX;
+    r->mx.v = calloc((size_t)r->mx.nv, sizeof *r->mx.v); r->mx.res = calloc(RES_MAX, sizeof *r->mx.res);
+    if (!r->mx.v || !r->mx.res) die("audren: voice state calloc");
+    r->mx.resolve = host_mem;
     pthread_mutex_init(&r->mu, NULL);
     r->ev_r = hle_new_event(&r->ev_w);
     atomic_store(&r->open, 1);
@@ -311,48 +154,11 @@ static Result open_renderer(sf_req *q) {
     if (q->domain) q->child = obj; else q->move = sess;
     char hx[3 * 0x40 + 1] = ""; for (size_t k = 0; k < 0x40 && k < q->nin; k++) snprintf(hx + 3 * k, 4, "%02x ", q->in[k]);
     LOG("audren: OpenAudioRenderer served by the host (the SDK has no renderer of its own): rate %d, %d samples a frame, %d mix buffers, %d voices, mixed on the CPU. Arguments: %s",
-        r->rate, r->samples, r->mixbufs, r->voices, hx);
+        r->mx.rate, r->mx.samples, r->mixbufs, r->voices, hx);
     return RES_OK;
 }
 
 // ---------- the update ----------
-static void voice_update(ren_t *r, int i, const uint8_t *vin, uint8_t *out) {
-    vstate *s = &r->v[i];
-    if (vin[8] || !vin[9]) { memset(s, 0, sizeof *s); if (!vin[9]) { memset(out, 0, 16); return; } }   // a new voice, or a free one
-    s->use = vin[9]; s->play = vin[0xa]; s->fmt = vin[0xb];
-    memcpy(&s->rate, vin + 0xc, 4); memcpy(&s->nch, vin + 0x18, 4); memcpy(&s->pitch, vin + 0x1c, 4); memcpy(&s->vol, vin + 0x20, 4);
-    memcpy(&s->dest, vin + 0x58, 4); memcpy(s->resid, vin + 0x140, sizeof s->resid);
-    if (!(s->pitch > 0 && s->pitch < 16)) s->pitch = 1;
-    if (!(s->vol >= 0 && s->vol <= 16)) s->vol = 1;
-    for (int f = 0; f < 2; f++) {   // the in-parameter's biquad[f]: enable, then b0 b1 b2 a1 a2 (s16 at +2..+0xb)
-        const uint8_t *b = vin + 0x24 + 0xc * f; int16_t c[5]; memcpy(c, b + 2, sizeof c);
-        uint8_t on = b[0] ? 1 : 0;
-        if (on && !s->bq_on[f]) memset(s->bqh[f], 0, sizeof s->bqh[f]);   // switched on: its history starts again (a new voice was cleared above)
-        s->bq_on[f] = on;
-        for (int k = 0; k < 5; k++) s->bq[f][k] = c[k] * (1.0f / 16384.0f);
-    }
-    if (s->fmt == 6) {
-        uint64_t ca, cs; memcpy(&ca, vin + 0x48, 8); memcpy(&cs, vin + 0x50, 8);
-        if (ca && cs >= 0x20) memcpy(s->coef, (const void *)(uintptr_t)ca, 0x20);
-    }
-    if (s->fmt != 2 && s->fmt != 6 && !s->warned++) LOG("[RED] audren: voice %d has sample format %u, which is not mixed (2 PCM16 and 6 ADPCM are)", i, s->fmt);
-    for (int k = 0; k < WB; k++) {
-        const uint8_t *wb = vin + 0x60 + 0x38 * k;
-        if (wb[0x1a] || s->valid[k]) continue;   // already known
-        rwb *w = &s->wb[k];
-        memcpy(&w->addr, wb, 8); memcpy(&w->size, wb + 8, 8); memcpy(&w->start, wb + 0x10, 4); memcpy(&w->end, wb + 0x14, 4);
-        memcpy(&w->ctx, wb + 0x20, 8); memcpy(&w->ctxsz, wb + 0x28, 8); w->loop = wb[0x18]; w->eos = wb[0x19];
-        if (!w->addr && !w->size && w->end <= w->start) continue;   // an empty slot
-        if (w->addr && w->size && w->size <= DATA_MAX && w->start >= 0 && w->end > w->start && (s->fmt == 2 || s->fmt == 6)) { if (!s->valid[s->idx]) s->idx = (unsigned)k; s->valid[k] = 1; }
-        else s->consumed++;   // not playable (no data, an absurd size, a format not mixed): handed back at once
-    }
-    if (s->play == 1) {   // stopped: every buffer goes back, the count starts again
-        for (int k = 0; k < WB; k++) if (s->valid[k]) { s->valid[k] = 0; s->consumed++; }
-        s->played = 0; s->pf = 0; s->pos = 0; s->bufinit = 0;
-    }
-    memcpy(out, &s->played, 8); memcpy(out + 8, &s->consumed, 4); memset(out + 12, 0, 4);
-}
-
 static Result request_update(ren_t *r, sf_req *q) {
     sf_buf in = q->na ? q->a[0] : q->x[0], out = q->nb ? q->b[0] : q->c[0];
     if (!in.addr || in.size < 0x40 || !out.addr || out.size < 0x40) { LOG("[RED] audren: RequestUpdate without its buffers (in %#llx+%#llx, out %#llx+%#llx; A %d B %d X %d C %d)",
@@ -376,32 +182,15 @@ static Result request_update(ren_t *r, sf_req *q) {
         st = st == 4 ? 5 : st == 2 ? 3 : st;   // attach / detach as asked
         memcpy(o, &st, 4);
     }
-    for (unsigned k = 0; k < nres; k++) {   // channel resources: 24 destination volumes each
-        const uint8_t *e = ib + o_vres + k * IN_VRES; uint32_t id; memcpy(&id, e, 4);
-        if (id >= RES_MAX) continue;
-        if (e[0x64]) memcpy(r->res[id], e + 4, sizeof r->res[id]); else memset(r->res[id], 0, sizeof r->res[id]);
-    }
+    am_channel_resources(&r->mx, ib + o_vres, nres);
     for (unsigned k = 0; k < nvo; k++, o += 0x10)
-        if ((int)k < r->nv) voice_update(r, (int)k, ib + o_voice + k * IN_VOICE, o);
-    r->nmix = nmx > MIX_MAX ? MIX_MAX : (int)nmx;
-    uint32_t off = 0;
-    for (int k = 0; k < r->nmix; k++) {   // a mix's first buffer is the running sum of the buffer counts of the in-use mixes before it
-        const uint8_t *e = ib + o_mix + (size_t)k * IN_MIX; rmix *m = &r->mix[k];
-        m->use = e[0xc]; memcpy(&m->vol, e, 4); memcpy(&m->nbuf, e + 8, 4); memcpy(&m->id, e + 0x10, 4); memcpy(&m->dest, e + 0x924, 4);
-        for (int s = 0; s < MIXBUF; s++) memcpy(m->m[s], e + 0x24 + s * 0x60, 0x60);
-        if (m->nbuf > MIXBUF) m->nbuf = MIXBUF;
-        m->off = off; if (m->use) off += m->nbuf;
-    }
-    r->sink_n = 0;
-    for (unsigned k = 0; k < ns; k++) {   // the first device sink in use
-        const uint8_t *e = ib + o_sink + k * IN_SINK; uint32_t cnt;
-        if (e[0] != 1 || !e[1]) continue;
-        memcpy(&cnt, e + 0x120, 4); r->sink_n = cnt > 6 ? 6 : (int)cnt; memcpy(r->sink_in, e + 0x124, 6);
-        break;
-    }
+        if ((int)k < r->mx.nv && am_voice_update(&r->mx, (int)k, ib + o_voice + k * IN_VOICE, o))
+            LOG("[RED] audren: voice %u has sample format %u, which is not mixed (2 PCM16 and 6 ADPCM are)", k, r->mx.v[k].fmt);
+    am_mixes(&r->mx, ib + o_mix, nmx, 0);
+    am_sinks(&r->mx, ib + o_sink, ns);
     pthread_mutex_unlock(&r->mu);
     if (!r->logged++) LOG("audren: first RequestUpdate: revision %.4s, %u memory pools, %u voices, %u channel resources, %u effects, %u mixes, %u sinks (%d inputs: %d %d %d %d %d %d); output %#zx of %#llx bytes; %llu frames since the start",
-        (const char *)ib, np, nvo, nres, ne, nmx, ns, r->sink_n, r->sink_in[0], r->sink_in[1], r->sink_in[2], r->sink_in[3], r->sink_in[4], r->sink_in[5], total, (unsigned long long)out.size,
+        (const char *)ib, np, nvo, nres, ne, nmx, ns, r->mx.sink_n, r->mx.sink_in[0], r->mx.sink_in[1], r->mx.sink_in[2], r->mx.sink_in[3], r->mx.sink_in[4], r->mx.sink_in[5], total, (unsigned long long)out.size,
         (unsigned long long)atomic_load(&r->frames));
     return RES_OK;   // effects, sinks, performance and behavior (no errors) stay zero
 }
@@ -432,8 +221,8 @@ Result dm_audren_serve(sf_req *q) {
         default: LOG("[RED] audren: manager command %u not served", q->cmd); return RES_OK;
     }
     switch (q->cmd) {   // IAudioRenderer
-        case 0: put32(q, (uint32_t)r->rate); return RES_OK;
-        case 1: put32(q, (uint32_t)r->samples); return RES_OK;
+        case 0: put32(q, (uint32_t)r->mx.rate); return RES_OK;
+        case 1: put32(q, (uint32_t)r->mx.samples); return RES_OK;
         case 2: put32(q, (uint32_t)r->mixbufs); return RES_OK;
         case 3: put32(q, atomic_load(&r->started) ? 0 : 1); return RES_OK;
         case 4: return request_update(r, q);

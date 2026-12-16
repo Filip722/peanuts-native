@@ -165,13 +165,13 @@ symbols: $(B)/t_symbols
 	$(B)/t_symbols
 run: $(B)/t_system_event
 run: $(B)/t_audren_work
-$(B)/t_audren_work: t_audren_work.c ../hle_audren.c ../hle.h ../dm.h $(GAME_H) | $(B)
+$(B)/t_audren_work: t_audren_work.c ../hle_audren.c ../audren_work.h ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audren_work.c
 .PHONY: audren-work
 audren-work: $(B)/t_audren_work
 	$(B)/t_audren_work
 run: $(B)/t_audren_layout
-$(B)/t_audren_layout: t_audren_layout.c ../hle_audren.c ../hle.h ../dm.h $(GAME_H) | $(B)
+$(B)/t_audren_layout: t_audren_layout.c ../hle_audren.c ../audren_work.h ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -I.. $(GINC) -o $@ t_audren_layout.c
 # PEANUTS: the Android output path of hle_audio.c built for Linux: the NDK and arm64 headers are stand-ins in stub_aaudio/, GAME only picks a profile header
 run: $(B)/t_audio_feed
@@ -185,7 +185,7 @@ audren-layout: $(B)/t_audren_layout
 	$(B)/t_audren_layout
 run: $(B)/t_audren_hold
 # On Linux built as if for Android (PN_ASIF, as the peanuts-host tests): the host's files build only for Apple platforms and Android
-$(B)/t_audren_hold: t_audren_hold.c ../hle_audren.c ../hle.h ../dm.h $(GAME_H) | $(B)
+$(B)/t_audren_hold: t_audren_hold.c ../hle_audren.c ../audren_work.h ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function $(if $(filter Linux,$(shell uname -s)),$(PN_ASIF) -D_GNU_SOURCE) -I.. $(GINC) -o $@ t_audren_hold.c -lpthread -lm
 .PHONY: audren-hold
 audren-hold: $(B)/t_audren_hold
@@ -1049,8 +1049,8 @@ $(B)/t_cheats_alias: t_cheats.c t_peanuts_cheats_plat.c ../hle_cheats.c ../../pe
 peanuts-audren-svc: $(B)/t_peanuts_audren_svc
 	$(B)/t_peanuts_audren_svc
 peanuts-host: peanuts-audren-svc
-$(B)/t_peanuts_audren_svc: t_peanuts_audren_svc.c ../hle_audren_svc.c ../hle_sf.c ../hle.h ../dm.h $(GAME_H) | $(B)
-	$(CLANG) -O1 -g -Wall -Wno-unused-function -fsanitize=address,undefined $(PN_ASIF) -D_GNU_SOURCE -I.. $(GINC) -o $@ t_peanuts_audren_svc.c -lpthread -lm
+$(B)/t_peanuts_audren_svc: t_peanuts_audren_svc.c ../hle_audren_svc.c ../audren_mix.c ../audren_mix.h ../hle_sf.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wall -Wno-unused-function -fsanitize=address,undefined $(PN_ASIF) -D_GNU_SOURCE -I.. $(GINC) -o $@ t_peanuts_audren_svc.c ../audren_mix.c -lpthread -lm
 # t_peanuts_swhot: Smoother next start's file of the pipelines a game's runs used (dm/peanuts/peanuts_swhot.h, vka_pso.c sw_*): the set, the file's check, the save's
 # merge (this run first, the runs before by age, aged out, at most PN_SW_MAX) and the prewarm's order (the runs' records first, mesh records in front)
 .PHONY: peanuts-swhot

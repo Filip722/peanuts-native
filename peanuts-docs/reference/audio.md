@@ -25,6 +25,21 @@ For a replaced DSP renderer the size query keeps the service's work-buffer contr
 - **Open:** effects / splitters / the performance buffer are ignored (this game uses none); a renderer rate other than 48000 is resampled only linearly per block (logged `[RED]`); the mixes' buffer offsets (the running sum of the buffer counts: no field in the input) and the ADPCM context use (taken at a loop restart or a mid-stream start sample, otherwise the history carries over) are inferred.
 - **Found on:** [LEGO CITY UNDERCOVER](../../dm/games/010085500130A000/README.md) (SDK 1.3.1). A first stopgap answered the SDK's public renderer calls with nothing: past the abort, the game reached its title screen once its textures were fixed ([its note](../../dm/games/010085500130A000/README.md#resolved)).
 
+<!-- PEANUTS: the ARM32 runtime's audren:u mixes with the same mixer -->
+### The ARM32 runtime's renderer
+
+- **Symptom:** an ARM32 (32-bit) game ran at full speed but was silent. Its `audren:u` (`dm/host/arm32/audren_ipc.inc`) accepted every update and counted voices forward by the clock, but rendered nothing.
+- **Fix:** the mixer of the service above moved to `dm/host/audren_mix.c` (`audren_mix.h`), unchanged; both services use it. The ARM32 service renders each renderer's voices on its own 5 ms thread to the host's PCM output, and played samples and consumed buffers come from that rendering. Guest addresses (wave data, ADPCM coefficients and history) are resolved once per update. Only the heap, a pinned transfer, a moved stack or a module's readable segment is accepted; any other buffer is released unplayed (`[a32] audren:u wave memory … is not readable`). The memory service drops queued buffers before a heap shrink, a permission change to none or a stack map/unmap takes their pages (`am_forget`). REV7's dirty-only mix section updates mixes by id. `PN_A32_AUDIO=0` keeps the silent path.
+- **Check:** the ARM64 mixer's output is byte-identical before and after the move (a scratch golden over PCM16, ADPCM, loops, biquads, pitch, submixes, a 6-channel sink and a 32 kHz renderer); `t_peanuts_audren_svc` and the ARM32 `--audren` test pass under ASan/UBSan. The `--audren` test crashes if the drop on shrink is removed. On an AYN Thor (Turnip T30), Pikmin 3 Deluxe's music and sounds play at about the right loudness. Over 34,000 output callbacks the device reported 4 underruns, all while loading, and the game held 29.8 fps.
+- **Open:** effects and splitters are not mixed; the device volume the game sets is not applied.
+
+### The ARM32 runtime's audio output
+
+- **Symptom:** Pikmin 3 Deluxe (ARM32) went to a black screen, still presenting, after "1 player" was chosen. Its log ended with `sm GetService audout:u` and `unsupported SVC 0x21`: the runtime had no `audout:u`, and an unhandled SVC stops the guest thread that made it.
+- **Fix:** `dm/host/arm32/audout_ipc.inc` serves `audout:u` on the audren session code: list, open (48 kHz; 1, 2 or 6 channels), start, stop, append, released buffers, the buffer event, counts, flush and volume. Appended PCM is checked against readable guest memory and copied to a host block, played by `dm_pcmout_*`.
+- **Check:** the `--audren` ARM32 test: open and list, refused rate and channels, a copied buffer released once played, refused buffers (unmapped, part frames, past the capacity), close.
+- **Open:** the stream volume is stored, not applied.
+
 ### SDK 8's longer `AudioRendererParameter`
 
 - **Symptom:** abort with Result 0x499 in `audio::GetAudioRendererWorkBufferSize`.

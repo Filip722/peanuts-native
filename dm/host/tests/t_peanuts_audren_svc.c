@@ -1,4 +1,4 @@
-// PEANUTS: the audio renderer service of an SDK with no renderer of its own (hle_audren_svc.c, with hle_sf.c), without a guest:
+// PEANUTS: the audio renderer service of an SDK with no renderer of its own (hle_audren_svc.c, with hle_sf.c and its mixer audren_mix.c), without a guest:
 //   - the mixer: a PCM16 voice through two submixes (mix 2 -> mix 1 -> the final mix 0) to the device sink: the submixes are added deepest first, so the voice
 //     reaches the output through both volume matrices; a voice whose channel count is absurd (0x80000000) plays silence and does not divide by zero;
 //   - a renderer opened on a plain session lives on the host session it moves to the client (sf_session_slot), answers there, and closes with it (its thread joined).
@@ -38,30 +38,30 @@ int main(void) {
     // ---- the mixer, on a renderer set up by hand ----
     ren_t *r = ren_new(0, 9, 1);
     CHECK(r != NULL, "a renderer slot");
-    r->rate = 48000; r->samples = 240; r->nv = 2;
-    r->v = calloc(2, sizeof *r->v); r->res = calloc(RES_MAX, sizeof *r->res);
+    r->mx.rate = 48000; r->mx.samples = 240; r->mx.nv = 2;
+    r->mx.v = calloc(2, sizeof *r->mx.v); r->mx.res = calloc(RES_MAX, sizeof *r->mx.res);
     static int16_t wave[480]; for (int i = 0; i < 480; i++) wave[i] = 16384;   // 0.5, mono
-    vstate *s = &r->v[0];
+    vstate *s = &r->mx.v[0];
     s->use = 1; s->play = 0; s->fmt = 2; s->rate = 48000; s->nch = 1; s->pitch = 1; s->vol = 1; s->dest = 2; s->resid[0] = 5;
-    s->wb[0] = (rwb){(uint64_t)(uintptr_t)wave, sizeof wave, 0, 0, 0, 480, 0, 0}; s->valid[0] = 1;
-    r->res[5][0] = 1.0f;                                     // the voice into mix 2's buffer 0
-    r->nmix = 3;
-    mix_set(&r->mix[0], 0, -1, 2, 0, 1.0f);                  // the final mix: buffers 0, 1
-    mix_set(&r->mix[1], 1, 0, 1, 2, 1.0f);                   // mix 1 -> final: buffer 2 into 0 and 1, halves
-    r->mix[1].m[0][0] = 0.5f; r->mix[1].m[0][1] = 0.5f;
-    mix_set(&r->mix[2], 2, 1, 1, 3, 0.5f);                   // mix 2 -> mix 1: buffer 3 into 2 at volume 0.5
-    r->mix[2].m[0][0] = 1.0f;
-    r->sink_n = 2; r->sink_in[0] = 0; r->sink_in[1] = 1;
+    s->wb[0] = (rwb){(uint64_t)(uintptr_t)wave, sizeof wave, 0, 0, 0, 480, 0, 0, (const uint8_t *)wave, NULL}; s->valid[0] = 1;
+    r->mx.res[5][0] = 1.0f;                                     // the voice into mix 2's buffer 0
+    r->mx.nmix = 3;
+    mix_set(&r->mx.mix[0], 0, -1, 2, 0, 1.0f);                  // the final mix: buffers 0, 1
+    mix_set(&r->mx.mix[1], 1, 0, 1, 2, 1.0f);                   // mix 1 -> final: buffer 2 into 0 and 1, halves
+    r->mx.mix[1].m[0][0] = 0.5f; r->mx.mix[1].m[0][1] = 0.5f;
+    mix_set(&r->mx.mix[2], 2, 1, 1, 3, 0.5f);                   // mix 2 -> mix 1: buffer 3 into 2 at volume 0.5
+    r->mx.mix[2].m[0][0] = 1.0f;
+    r->mx.sink_n = 2; r->mx.sink_in[0] = 0; r->mx.sink_in[1] = 1;
     int16_t out[FRAME_MAX * 2];
-    int n = render_frame(r, out);
+    int n = am_render(&r->mx, out);
     CHECK(n == 240, "a frame of 240 samples at 48000 Hz");
     // 0.5 (the wave) x 0.5 (mix 2's volume) x 0.5 (mix 1's matrix) = 0.125 -> 4096 on each side
     CHECK(abs(out[0] - 4096) <= 1 && abs(out[1] - 4096) <= 1 && abs(out[2 * 200] - 4096) <= 1, "the voice reaches the sink through both submixes, the deepest first");
     // an absurd channel count from the game: silence, no division by zero (wb_len)
     s->nch = 0x80000000u;
-    n = render_frame(r, out);
+    n = am_render(&r->mx, out);
     CHECK(n == 240, "a voice with channel count 0x80000000 renders a frame");
-    free(r->v); free(r->res); r->v = NULL; r->res = NULL; r->used = 0;
+    free(r->mx.v); free(r->mx.res); r->mx.v = NULL; r->mx.res = NULL; r->used = 0;
 
     // ---- a renderer opened on a plain session: it lives on the session it moves to the client ----
     uint32_t mgr = 0;
