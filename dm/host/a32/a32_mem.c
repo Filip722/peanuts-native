@@ -40,7 +40,7 @@ uint32_t a32_mem_reserve(uint32_t size, uint32_t align) {
     for (int tries = 0; tries < 8; tries++) {   /* another thread may map into a range between reading maps and mmap */
         a32_gap g[256];
         int n = a32_mem_gaps(g, 256), raced = 0;
-        for (int i = 0; i < n; i++) {
+        for (int i = n - 1; i >= 0; i--) {   /* the smallest range it fits in: the largest one is the game's heap */
             uint64_t a = ((uint64_t)g[i].lo + align - 1) & ~(uint64_t)(align - 1);
             if (a + size > g[i].hi) continue;
             void *p = mmap((void *)(uintptr_t)a, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);

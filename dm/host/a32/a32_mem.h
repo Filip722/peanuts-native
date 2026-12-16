@@ -8,7 +8,7 @@
 typedef struct a32_gap { uint32_t lo, hi; } a32_gap;
 /* the free ranges below 4 GB, largest first; returns how many (at most max) */
 int a32_mem_gaps(a32_gap *out, int max);
-/* reserves size bytes (no access, no memory committed) aligned to align in the largest range that fits; 0 if none */
+/* reserves size bytes (no access, no memory committed) aligned to align in the smallest range that fits (the largest stays whole for the heap); 0 if none */
 uint32_t a32_mem_reserve(uint32_t size, uint32_t align);
 /* gives a reserved range the access prot (PROT_*); 0 on success */
 int a32_mem_commit(uint32_t addr, uint32_t size, int prot);

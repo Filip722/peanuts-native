@@ -18,8 +18,11 @@ int a32_os_init(a32_os *os, a32_rt *rt, uint32_t heap_max, uint32_t stack_size, 
     os->rt = rt;
     os->heap_max = heap_max; os->stack_size = stack_size; os->alias_size = alias_size;
     if (!(os->heap_lo = a32_mem_reserve(heap_max, 0x200000))) return -1;
-    if (!(os->stack_lo = a32_mem_reserve(stack_size, 0x200000))) return -1;
-    if (!(os->alias_lo = a32_mem_reserve(alias_size, 0x200000))) return -1;
+    os->stack_lo = a32_mem_reserve(stack_size, 0x200000);
+    if (!os->stack_lo || !(os->alias_lo = a32_mem_reserve(alias_size, 0x200000))) {   /* given back: the caller tries a smaller heap */
+        munmap((void *)(uintptr_t)os->heap_lo, heap_max); if (os->stack_lo) munmap((void *)(uintptr_t)os->stack_lo, stack_size);
+        return -1;
+    }
     if (!(os->tlr_lo = a32_mem_reserve(TLR_POOL, 0x10000)) || a32_mem_commit(os->tlr_lo, TLR_POOL, PROT_READ | PROT_WRITE)) return -1;
     os->tlr_next = os->tlr_lo; os->tlr_end = os->tlr_lo + TLR_POOL;
     a32_host_log("a32: heap %#x+%#x, stack region %#x+%#x, alias %#x+%#x", os->heap_lo, heap_max, os->stack_lo, stack_size, os->alias_lo, alias_size);

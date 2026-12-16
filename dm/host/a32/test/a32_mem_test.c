@@ -38,6 +38,15 @@ int main(void) {
     n = a32_mem_gaps(g, 64);
     CHECK(a32_mem_reserve(g[0].hi - g[0].lo + 0x400000, 0x200000) == 0, "a reservation larger than every free range must fail");
 
+    // a reservation takes the smallest range it fits in: the largest stays whole for the heap
+    n = a32_mem_gaps(g, 64);
+    uint32_t split = (g[0].lo + (96u << 20) + 0x1FFFFF) & ~0x1FFFFFu;   // cuts about 96 MB off the largest range
+    CHECK(mmap((void *)(uintptr_t)split, 0x1000, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == (void *)(uintptr_t)split, "split");
+    a32_gap cut = {g[0].lo, split};
+    n = a32_mem_gaps(g, 64); a32_gap large = g[0];
+    uint32_t c = a32_mem_reserve(80u << 20, 0x200000);
+    CHECK(c && !(c >= large.lo && c < large.hi) && (c >= cut.lo && c < cut.hi), "80 MB at %#x: want it in %#x-%#x, not in the largest range %#x-%#x", c, cut.lo, cut.hi, large.lo, large.hi);
+
     printf(fails ? "FAIL (%d)\n" : "PASS\n", fails);
     return fails != 0;
 }
