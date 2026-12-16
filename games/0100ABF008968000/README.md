@@ -71,6 +71,12 @@ General host changes first needed here; each applies to every game:
 - **The GFPAK reader** (`gfpak_members`) and **`.tfxo` streams in `main`** (`tfxo_streams`, `tfxo_shaders`): [BNSH entries of GFPAK archives](../../peanuts-docs/reference/shaders.md#bnsh-entries-of-gfpak-archives), [Shaders in a zlib stream in main (YEBIS .tfxo)](../../peanuts-docs/reference/shaders.md#shaders-in-a-zlib-stream-in-main-yebis-tfxo), [01, Compressed RomFS content](../../peanuts-docs/agents/01-extract.md#compressed-romfs-content).
 - **A mixed float / integer pixel shader entry point** (`fs_uint`, `main0_m`, `uint_mask_m`, `pso_mixed_uint`), **cube views counted in cubes** (`tex_by_id`) and **packaged textures whose shared edge pages are written but whose own bytes are not, protected again instead of re-uploaded** (`pkg_edges_take`, `pkg_edges_clean`; `t_nvn` 6c1): same section.
 
+## Dynamax in Max Raids
+
+On Android the launcher recommends 30 fps throughout the game to avoid a stall on the first Dynamax turn. A per-game cap takes priority, so a player who already chose 60 should set 30 before entering the raid. Changing to 30 after the turn stalled did not recover it in the test.
+
+On an AYN Thor (Adreno 740, Android 13, Turnip 27.0.0-R2), Sword 1.3.2 at 60 fps stopped advancing after Rayquaza reached 504/504 HP on the Dynamax turn against a three-star Orbeetle. The arena kept animating. With 30 fps selected before the raid, Max Airstream dealt damage and raised Speed. Returning to 60 on the next turn with Rayquaza already transformed reached the catch prompt. The NPC allies differed between runs. See the [raid comparison](https://github.com/igawa6/peanuts-native/issues/2830#issuecomment-7761018512).
+
 ## Engine frame-limit row (`fps_lock`)
 
 `fps_lock a3b75bcd3311385aeed67fbeeb79cbb7 ticks_u32 @0x203eeb8 1 1000000000` (1.3.2; until 2026-12 a row of `hle_fpslock.c`'s `k_locks`): Game Freak's engine keeps a table of frame times in ns by present
