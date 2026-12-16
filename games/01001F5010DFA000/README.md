@@ -62,18 +62,20 @@ PEANUTS: built on the device and played on an AYN Thor (Adreno 740, Turnip) thro
 
 <!-- PEANUTS --> The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) for 1.1.1 uses [the observed file list](shader_files.tsv). With the Linux Oodle decoder, it read 1,874 of 19,095 RomFS files and reproduced all 12,851 shader records by package SHA-256.
 
-## Poké Ball range
-
-On Android the launcher recommends 30 fps for normal throw distance. A per-game cap takes priority. The numeric 30 fps cap keeps the timing plan active. Game owned runs the original clock.
-
-On an AYN Thor (Adreno 740, Android 13, Turnip 27.0.0-R2), regular Poké Balls fell short at 60 fps in the 1.1.1 beach tutorial. With frame generation off, the player stationary and the camera fixed, holding ZR for 1.45 seconds at 60, 30 and 60 fps put the landing sparkle in the foreground grass, farther up the slope and back in the foreground grass. See the [throw comparison](https://github.com/igawa6/peanuts-native/issues/3093#issuecomment-7760881354).
-
 ## Android community FPS timing corrections
 
-Android uses a reviewed port of Fl4sh9174's 1.1.1 Dynamic FPS clock. It measures elapsed time through the game's system-tick import, bounds a simulation step to 1/15 second, and replaces two former 1/30-second constants. The game's nanosecond frame period follows the selected target. The source mod's fixed 60 FPS minimum period is replaced by the live cap; 90/120 remain experimental.
+Android defaults to 60 with a reviewed port of Fl4sh9174's 1.1.1 Dynamic FPS clock. It measures elapsed time through the game's system-tick import, bounds a simulation step to 1/15 second, and replaces two former 1/30-second constants. The game's nanosecond frame period follows the selected target. The source mod's fixed 60 FPS minimum period is replaced by the live cap; 90/120 remain experimental.
 
 The helper uses separate RX code and RW data pages. The original function used as the source mod's code cave stays intact. The inserted call preserves caller registers, full SIMD registers, NZCV and FPSR, including X8 which is live at the hook. Game owned omits the code/memory writes and retains the original 30 FPS path. Choices are 20/30/40/45/60/90/120 plus Game owned.
 
 The actual ARM64 clock fixture passed 1,088 checks: equal elapsed time and nanosecond periods at every requested target, first-frame initialization, live X8 preservation and long-pause bounds. A bounded Turnip run reached the playable beach at about 59–60 FPS; live memory reads showed roughly 16.9 ms simulation steps. An earlier run stopped at a fresh-save naming prompt because the harness did not supply a name. Broad gameplay, later areas and high-rate physics remain unvalidated.
 
 Source: [Fl4sh9174 Switch emulator mods](https://github.com/Fl4sh9174/Switch-Emulator-Ultrawide-FPS-Mods), reviewed commit `5eed21701e8091389e2e746f073f694ea2ad4ec6`. These community timing patches are separate from FPSLocker Warehouse configs.
+
+## Poké Ball flight
+
+The flight update in 1.1.1 consumes a clock value in 30 Hz ticks. Counting a full tick per update applies drag and lift twice as often at 60 fps, which shortens a throw. [PLA Recomp’s flight analysis](https://github.com/MrWifi1143/LZA-Recomp/blob/ad3540dc69c937b0c1afdaa323a4f95213c34dbe/runtime/hle/fps60.c#L619-L647) identified the clock call. The Android plan scales its result at `main+0x1a71a40` by `30 × elapsed seconds` from the existing dynamic clock (`d+0x14`). This keeps a paused clock at zero and retains fractional ticks. Only the flight caller changes. The same path handles other thrown items. Game owned skips the plan.
+
+On AYN Thor (Adreno 740, Android 13, Turnip 27.0.0-R2) I aimed regular Poké Balls toward the ledge in the beach tutorial, held ZR for 1.45 seconds and left both sticks alone within each sequence. Frame generation was off. At 60 → 30 → 60 fps, the landing sparkle moved from y=386 to 353 to 387 in the original 960×540 recordings. With the change it landed at y=362, 358 and 360. Compare within each sequence because the camera was lined up again between runs. These are screen coordinates. I also caught Cyndaquil at 60 fps.
+
+The 300-frame samples ending at frames 32700 and 34500 measured 16.67 ms median (19.95 ms maximum) at 60 fps and 33.31 ms (33.77 ms maximum) at 30. Jet Balls ([#277](https://github.com/igawa6/peanuts-native/issues/277)), other thrown items, battle speed and 90/120 fps remain unverified.

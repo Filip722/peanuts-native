@@ -44,13 +44,11 @@ shader_note	Pokémon Legends: Arceus shaders
 
 # Reviewed Fl4sh Dynamic FPS clock, relocated away from the original function used as a code cave.
 # One guarded backend; the per-present target updates only the clock's minimum period.
-# PEANUTS: experimental badge and note on the frame rate cap: throws can fall short above 30 fps (#277, #3093).
+# PEANUTS: experimental badge and note on the frame rate cap: one report of throws falling short above 30 (GitHub issue #277). The default is unchanged.
 fps_limit_present	1
 present_interval	display
 fps_limit	60
 fps_limit_max	120
-# README.md, Poké Ball range
-recommend	any	fps_cap=30
 fpslocker	aee8f150dda1b5a838806e1a5ea6827a	inverse_f32	%0x18	1	1:1
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x0	-	ff030bd1
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x4	-	e00700a9
@@ -141,6 +139,18 @@ fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x154	-	f24f49a9
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x158	-	ff030b91
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x15c	-	229041b9
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x160	-	t0x2a7e738
+# Thrown objects consume ticks at 30 Hz. After the flight clock call, multiply
+# s0 by (elapsed seconds at d+0x14 * 30) before the game saves it for flight
+# time, drag and lift. Replay the displaced x8 load and resume at +0x1a71a44.
+# s1 and s2 are caller-saved scratch between the two calls.
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x164	-	p8:0x14
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x168	-	011540bd
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x16c	-	02d0271e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x170	-	2108221e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x174	-	0008211e
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x178	-	a80240f9
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	c0x17c	-	t0x1a71a44
+fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x1a71a40	a80240f9	b0x164
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x2aa278c	01050011	21008052
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x2a7e734	229041b9	b0x0
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	m0x29faf8c	28119152	p8:0x14
