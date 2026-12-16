@@ -52,24 +52,24 @@ line	ref	note	disposition	proof	phase	function
 1292	PEANUTS	PEANUTS: timed above	open			present_one
 1302	PEANUTS	PEANUTS: trace the original target as well as the API timestamp; a midpoint request and a missed GPU deadline are different failures.	open			present_one
 1315	PEANUTS	PEANUTS: texture readback: the copies recorded above are done when this fence signals	open			present_one
-1329	PEANUTS	PEANUTS(upstream-candidate)	open			present_main
-1338	PEANUTS	PEANUTS: DM_RES_SCALE: frame generation reads the window texture's size and handle too (present_one)	open			present_main
-1340	PEANUTS	PEANUTS(upstream-candidate)	open			present_main
-1341	PEANUTS	PEANUTS	open			present_main
-1345	PEANUTS	PEANUTS(upstream-candidate)	open			present_main
-1346	PEANUTS	PEANUTS: DM_LSFG_GEN_PREWAIT (live, default 1): a generated frame's copy carries the game frame's fence, so present_one gives it the CPU pre-wait (DM_VK_PRESENT_PREWAIT) and its submission waits for that timeline value as the game frame's does. With fence 0 the copy went to the queue at once, and with host-signalled timelines the driver could hold it back while Android already showed the image (black bands on the AYN Thor, gone with DM_VK_TL_HOST=0). 0: fence 0, as before	open			present_main
-1351	PEANUTS	PEANUTS	open			present_main
-1353	PEANUTS	PEANUTS	open			present_main
-1355	PEANUTS	PEANUTS: gi.fence (DM_LSFG_GEN_PREWAIT)	open			present_main
-1358	PEANUTS	PEANUTS(upstream-candidate): the game's present's hold (vka_present_fill)	open			present_main
-1359	PEANUTS	PEANUTS(upstream-candidate)	open			present_main
-1360	#2462	The game's present already counted this frame (hle_nvn.c dump_frame calls dm_guest_frame_tick, the `[nvn] frame` count): a second tick here ran the DM_KEYS / DM_REC frame count and the DM_DETCLOCK clock at twice that count on Android (GitHub issue #2462)	open			present_main
-1362	PEANUTS	PEANUTS: the companion's per-frame tick (engine/peanuts)	open			present_main
-1380	PEANUTS	PEANUTS: actual game-frame present interval for host-DCVS floor_auto	open			
-1382	PEANUTS	PEANUTS: actual game-frame present interval for host-DCVS floor_auto	open			vka_present_reserve
-1390	PEANUTS	PEANUTS(upstream-candidate): pin, taken on the game's thread before it can finalize the texture	open			vka_present_fill
-1393	PEANUTS	PEANUTS(upstream-candidate): vka_tex_drop(pin)	open			vka_present_fill
-1396	driver	The last submission handed to the queue, not the last fence reserved: a submission another thread is still recording (its fence taken at the top of mtl_sub_commit) would be queued after this copy, which then waits for it forever (a wait-before-signal on one queue). On the Adreno 840 phone that froze the queue while the first level loaded (fence N+2 never reached at N, android-perf c1ff15fa, three runs), and the compositor waiting on the frame restarted the system server	open			vka_present_fill
-1399	PEANUTS	PEANUTS(upstream-candidate): it->pin	open			vka_present_fill
-1418	PEANUTS	PEANUTS(upstream-candidate): the pin	open			
-1455	PEANUTS	PEANUTS begin: the panel's measured refresh for the host's pacing clocks, and the statistics line (vka_panel.h) A pacing period in whole refreshes of the panel (DM_VK_PACE_PANEL, live, default 1): the acquire pacer's slot period (hle_nvn.c), the frame limiter's (hle_fpslock.c) and the vi vsync event's (hle_sdk16.c). The period as given when the switch is off, nothing is measured yet, it is no whole number of refreshes within 2 %, or local play is on (vkpanel_tick). Any thread	open			
+1330	PEANUTS	PEANUTS(upstream-candidate)	open			present_main
+1339	PEANUTS	PEANUTS: DM_RES_SCALE: frame generation reads the window texture's size and handle too (present_one)	open			present_main
+1341	PEANUTS	PEANUTS(upstream-candidate)	open			present_main
+1342	PEANUTS	PEANUTS	open			present_main
+1346	PEANUTS	PEANUTS(upstream-candidate)	open			present_main
+1347	PEANUTS	PEANUTS: DM_LSFG_GEN_PREWAIT (live, default 1): a generated frame's copy carries the game frame's fence, so present_one gives it the CPU pre-wait (DM_VK_PRESENT_PREWAIT) and its submission waits for that timeline value as the game frame's does. With fence 0 the copy went to the queue at once, and with host-signalled timelines the driver could hold it back while Android already showed the image (black bands on the AYN Thor, gone with DM_VK_TL_HOST=0). 0: fence 0, as before	open			present_main
+1352	PEANUTS	PEANUTS	open			present_main
+1354	PEANUTS	PEANUTS	open			present_main
+1356	PEANUTS	PEANUTS: gi.fence (DM_LSFG_GEN_PREWAIT)	open			present_main
+1359	PEANUTS	PEANUTS(upstream-candidate): the game's present's hold (vka_present_fill)	open			present_main
+1360	PEANUTS	PEANUTS(upstream-candidate)	open			present_main
+1361	#2462	The game's present already counted this frame (hle_nvn.c dump_frame calls dm_guest_frame_tick, the `[nvn] frame` count): a second tick here ran the DM_KEYS / DM_REC frame count and the DM_DETCLOCK clock at twice that count on Android (GitHub issue #2462)	open			present_main
+1363	PEANUTS	PEANUTS: the companion's per-frame tick (engine/peanuts)	open			present_main
+1381	PEANUTS	PEANUTS: actual game-frame present interval for host-DCVS floor_auto	open			
+1383	PEANUTS	PEANUTS: actual game-frame present interval for host-DCVS floor_auto	open			vka_present_reserve
+1395	PEANUTS	PEANUTS(upstream-candidate): pin, taken on the game's thread before it can finalize the texture	open			vka_present_fill
+1398	PEANUTS	PEANUTS(upstream-candidate): vka_tex_drop(pin)	open			vka_present_fill
+1401	driver	The last submission handed to the queue, not the last fence reserved: a submission another thread is still recording (its fence taken at the top of mtl_sub_commit) would be queued after this copy, which then waits for it forever (a wait-before-signal on one queue). On the Adreno 840 phone that froze the queue while the first level loaded (fence N+2 never reached at N, android-perf c1ff15fa, three runs), and the compositor waiting on the frame restarted the system server	open			vka_present_fill
+1404	PEANUTS	PEANUTS(upstream-candidate): it->pin	open			vka_present_fill
+1423	PEANUTS	PEANUTS(upstream-candidate): the pin	open			
+1460	PEANUTS	PEANUTS begin: the panel's measured refresh for the host's pacing clocks, and the statistics line (vka_panel.h) A pacing period in whole refreshes of the panel (DM_VK_PACE_PANEL, live, default 1): the acquire pacer's slot period (hle_nvn.c), the frame limiter's (hle_fpslock.c) and the vi vsync event's (hle_sdk16.c). The period as given when the switch is off, nothing is measured yet, it is no whole number of refreshes within 2 %, or local play is on (vkpanel_tick). Any thread	open			

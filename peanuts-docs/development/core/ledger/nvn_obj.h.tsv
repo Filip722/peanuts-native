@@ -6,4 +6,4 @@ line	ref	note	disposition	proof	phase	function
 85	PEANUTS	PEANUTS: the last SetCopyRowStride / SetCopyImageStride recorded (0: none, tightly packed), for the bytes a buffer ↔ texture copy names (hle_nvn.c copy_span)	open			
 119	PEANUTS	PEANUTS(upstream-candidate): nvnCommandBufferSetPatchSize (p_patch_size), the control points of a tessellated draw's patches	open			
 134	PEANUTS	PEANUTS(upstream-candidate): OP_PATCH_SIZE	open			
-278	PEANUTS	PEANUTS: the key was made at nvnProgramSetShaders (hle_nvn.c)	open			
+279	PEANUTS	PEANUTS: the key was made at nvnProgramSetShaders (hle_nvn.c)	open			

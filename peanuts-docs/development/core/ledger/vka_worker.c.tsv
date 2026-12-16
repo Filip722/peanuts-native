@@ -6,5 +6,5 @@ line	ref	note	disposition	proof	phase	function
 259	#98	A CPU thread blocks on fence (vka_wait_done) until vka_worker_cpu_wait_end. A park that holds that fence back is released only once the worker is stuck: nothing left to replay, no parked wait that holds, for QS_STUCK_NS; then the producer is not coming while that thread waits (the GPU would not leave it waiting for work the game has not submitted yet). Released at once, as before 2026-11-10, it ran consumers before producers the worker was about to replay: Ocarina of Time's queues 1 and 5 hand each other events within a frame while its game thread already waits for queue 1's fence, and those frames lost their lighting (issue #98)	open			
 343	PEANUTS	PEANUTS: pass the reserved fence before any commands are recorded	open			worker_main
 354	PEANUTS	PEANUTS(upstream-candidate): j.pin	open			worker_main
-427	PEANUTS	PEANUTS: inline reserves at commit	open			mtl_sub_begin
-462	PEANUTS	PEANUTS(upstream-candidate): the window texture held from the game's present to its copy (a game that finalizes it right after presenting: AO Tennis 2)	open			mtl_present
+429	PEANUTS	PEANUTS: inline reserves at commit	open			mtl_sub_begin
+464	PEANUTS	PEANUTS(upstream-candidate): the window texture held from the game's present to its copy (a game that finalizes it right after presenting: AO Tennis 2)	open			mtl_present
