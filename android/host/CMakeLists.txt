@@ -245,6 +245,7 @@ if(NX_GENERIC_HOST)
                 ${GFX}/hle_vi.c ${HOST}/hle_sdk16.c
         VERBATIM)
       target_sources(nxhost PRIVATE ${A32}/prepared.c ${A32}/bridges.c ${A32}/graphics.c
+                       ${A32}/movie.c ${A32}/movie_codec_android.c
                        ${A32_GEN}/a32_forced.inc ${A32_GEN}/a32_nvn.inc)
     endif()
     if(NX_ARM32_LAUNCH_FIXTURE)
