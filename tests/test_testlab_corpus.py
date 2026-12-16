@@ -1,0 +1,203 @@
+"""testlab corpus: corpus.tsv parsing, nxreplay output parsing and the old/new judgement (no device)."""
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from testlab import corpus  # noqa: E402
+from testlab.errors import EnvironmentProblem, InputError  # noqa: E402
+
+OUT_MATCH = """capture /x/a.nvncap: 0100000000000001 frame 10, build b, host h, chain c (this build: chain c)
+replay 1: digest aa == live aa (1920x1080 VkFormat 37) → /o/a.png
+replay 1: submits CPU 0.10 ms (recording, 1 submits), GPU 20.00 ms, wall 30 ms to the last fence; 10 draws (0 skipped)
+best of the warm replays: submits CPU 0.10 ms, GPU 20.00 ms, wall 30.00 ms
+best of the warm replays: submits CPU 0.20 ms, GPU 20.40 ms, wall 31.00 ms
+best of the warm replays: submits CPU 0.30 ms, GPU 20.20 ms, wall 32.00 ms
+3 of 3 fresh replays match the live frame
+exit=0
+"""
+OUT_DIFF = """replay 1: 1223 pixels differ from the live frame (largest byte difference 255, x 1-2 y 3-4)
+replay 2: 900 pixels differ from the live frame (largest byte difference 9, x 1-2 y 3-4)
+best of the warm replays: submits CPU 0.00 ms, GPU 3.65 ms, wall 6 ms
+best of the warm replays: submits CPU 0.00 ms, GPU 3.81 ms, wall 6 ms
+0 of 2 fresh replays match the live frame
+exit=1
+"""
+OUT_WARM1 = "replay 1: 12 pixels differ from the live frame (largest byte difference 3, x 1-2 y 3-4)\nreplay 1: submits CPU 0.50 ms (recording, 1 submits), GPU 7.25 ms, wall 9 ms to the last fence; 5 draws\nexit=1\n"
+OUT_FAIL = "[RED] nxreplay: the capture's command IR is schema 2, this build reads schema 1: capture again\nexit=2\n"
+
+
+class CorpusTsv(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def write(self, text):
+        p = Path(self.tmp.name) / "corpus.tsv"
+        p.write_text(text, encoding="utf-8")
+        return p
+
+    def test_rows_and_tags(self):
+        p = self.write("# my frames\nid\ttitle_id\tbuild\tscene\tcapture_path\tframe\tdevice_class\ttags\n"
+                       "a\t0100000000000001\tv1\ttitle\t/sdcard/a.nvncap\t10\tmali\ttaa,discard\n")
+        (f,) = corpus.read_corpus(p)
+        self.assertEqual((f.id, f.tags), ("a", ["taa", "discard"]))
+
+    def test_bad_rows_are_refused(self):
+        for bad in ["a\t01\tv\ts\t/x\t1\tm\t\n", "a\t0100000000000001\tv\ts\trel/x\t1\tm\t\n", "a\t0100000000000001\tv\ts\t/x\n",
+                    "a\t0100000000000001\tv\ts\t/x\t1\tm\t\na\t0100000000000001\tv\ts\t/y\t1\tm\t\n", "# only a comment\n",
+                    "../a\t0100000000000001\tv\ts\t/x\t1\tm\t\n"]:
+            with self.assertRaises(InputError, msg=bad):
+                corpus.read_corpus(self.write(bad))
+
+
+class Variants(unittest.TestCase):
+    def test_variant_with_settings(self):
+        v = corpus.parse_variant("poison=E:/b/new,DM_RG_POISON=1,DM_VK_X=2")
+        self.assertEqual((v.name, str(v.path).replace("\\", "/"), v.env), ("poison", "E:/b/new", {"DM_RG_POISON": "1", "DM_VK_X": "2"}))
+        for bad in ["new", "1x=/a", "new=/a,lower=1", "new=/a,NOVALUE"]:
+            with self.assertRaises(InputError, msg=bad):
+                corpus.parse_variant(bad)
+
+
+class Parse(unittest.TestCase):
+    def test_match(self):
+        r = corpus.parse_replay(OUT_MATCH, "a", "new")
+        self.assertEqual((r.exit, r.matched, r.processes, r.max_pixels), (0, 3, 3, 0))
+        self.assertEqual(r.gpu_ms, 20.2)
+        self.assertAlmostEqual(r.gpu_spread_pct, 1.98, places=2)
+        self.assertEqual(r.cpu_ms, 0.2)
+
+    def test_diff_and_fail(self):
+        r = corpus.parse_replay(OUT_DIFF, "a", "new")
+        self.assertEqual((r.exit, r.max_pixels, r.matched, r.processes), (1, 1223, 0, 2))
+        f = corpus.parse_replay(OUT_FAIL, "a", "new")
+        self.assertEqual(f.exit, 2)
+        self.assertIn("schema 2", f.note)
+        self.assertIsNone(f.gpu_ms)
+        self.assertEqual(corpus.parse_replay("garbage", "a", "new").exit, 2)
+
+    def test_one_warm_replay_and_zero_gpu(self):
+        r = corpus.parse_replay(OUT_WARM1, "a", "new")
+        self.assertEqual((r.exit, r.gpu_ms, r.cpu_ms, r.gpu_spread_pct, r.max_pixels), (1, 7.25, 0.5, 0.0, 12))
+        z = corpus.parse_replay(OUT_MATCH.replace("GPU 20.00", "GPU 0.00").replace("GPU 20.40", "GPU 0.00").replace("GPU 20.20", "GPU 0.00"), "a", "new")
+        self.assertIsNone(z.gpu_ms)
+
+
+class Judge(unittest.TestCase):
+    def test_new_failure_fails_and_shared_failure_does_not(self):
+        res = [corpus.parse_replay(OUT_MATCH, "a", "old"), corpus.parse_replay(OUT_DIFF, "a", "new"),
+               corpus.parse_replay(OUT_DIFF, "b", "old"), corpus.parse_replay(OUT_DIFF, "b", "new")]
+        rows, rc = corpus.judge(res, "old", 3.0)
+        self.assertEqual(rc, 1)
+        v = {(r["frame"], r["variant"]): r for r in rows}
+        self.assertEqual(v[("a", "new")]["verdict"], "FAIL")
+        self.assertEqual(v[("b", "new")]["verdict"], "SAME")
+        self.assertIn("| a | old | 0 | 3/3 | 0 |", corpus.markdown(res, rows))
+
+    def test_a_dead_device_or_red_baseline_is_not_green(self):
+        res = [corpus.parse_replay("", f, v) for f in ("a", "b") for v in ("old", "new")]
+        rows, rc = corpus.judge(res, "old", 3.0)
+        self.assertEqual(rc, 1)
+        self.assertIn("BASELINE-RED", {r["verdict"] for r in rows})
+
+    def test_more_pixels_or_a_worse_exit_fail(self):
+        res = [corpus.parse_replay(OUT_DIFF, "a", "old"), corpus.parse_replay(OUT_DIFF.replace("1223", "5000"), "a", "new"),
+               corpus.parse_replay(OUT_DIFF, "b", "old"), corpus.parse_replay(OUT_FAIL, "b", "new")]
+        rows, rc = corpus.judge(res, "old", 3.0)
+        self.assertEqual([r["verdict"] for r in rows], ["FAIL", "FAIL"])
+
+    def test_a_crashed_or_missing_baseline_is_red(self):
+        for code in ("139", "127", "124"):
+            res = [corpus.parse_replay(f"exit={code}\n", "a", "old"), corpus.parse_replay(OUT_DIFF, "a", "new")]
+            self.assertEqual(res[0].exit, 2, code)
+            rows, rc = corpus.judge(res, "old", 3.0)
+            self.assertEqual(rc, 1, code)
+        self.assertEqual(corpus.parse_replay("exit=124\n", "a", "old").note, "timed out on the device")
+
+    def test_warm1_with_repeat_uses_every_process(self):
+        r = corpus.parse_replay(OUT_WARM1 + OUT_WARM1.replace("7.25", "8.25"), "a", "new")
+        self.assertEqual((r.gpu_ms, r.gpu_spread_pct), (7.75, 12.9))
+
+    def test_poison_must_differ(self):
+        res = [corpus.parse_replay(OUT_MATCH, "a", "old"), corpus.parse_replay(OUT_MATCH, "a", "poison"),
+               corpus.parse_replay(OUT_MATCH, "b", "old"), corpus.parse_replay(OUT_DIFF, "b", "poison")]
+        rows, rc = corpus.judge(res, "old", 99.0, ("poison",))
+        self.assertEqual([r["verdict"] for r in rows], ["FAIL", "PASS"])
+        with self.assertRaises(InputError):
+            corpus.judge(res, "nope", 3.0)
+
+    def test_unstable_gpu(self):
+        res = [corpus.parse_replay(OUT_MATCH, "a", "old"), corpus.parse_replay(OUT_MATCH.replace("20.40", "25.00"), "a", "new")]
+        rows, rc = corpus.judge(res, "old", 3.0)
+        self.assertEqual((rc, rows[0]["verdict"]), (0, "UNSTABLE"))
+        self.assertEqual(rows[0]["gpu_delta_pct"], 0.0)
+
+    def test_judge_reads_a_report(self):
+        res = [corpus.parse_replay(OUT_MATCH, "a", "old"), corpus.parse_replay(OUT_FAIL, "a", "new")]
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "r.json"
+            p.write_text(json.dumps({"results": [r.__dict__ for r in res]}), encoding="utf-8")
+            args = type("A", (), {"corpus_cmd": "judge", "report": str(p), "baseline": "old", "max_spread": 3.0, "expect_fail": []})
+            self.assertEqual(corpus.cmd_corpus(args), 1)
+
+
+class Device(unittest.TestCase):
+    """run() against a fake adb"""
+
+    def test_a_non_debuggable_app_gives_no_profile(self):
+        def fake(serial, *args, timeout=600, binary=False):
+            out = b"run-as: package not debuggable: x" if binary else ""
+            return subprocess.CompletedProcess(args, 0 if not binary else 1, out, b"" if binary else "")
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(corpus, "_adb", side_effect=fake):
+            with self.assertRaises(InputError) as e:
+                corpus._profile("s", "p", "0100000000000001", Path(d))
+            self.assertIn("not debuggable", str(e.exception))
+
+    def test_an_offline_device_stops_the_run(self):
+        def fake(serial, *args, timeout=600, binary=False):
+            return subprocess.CompletedProcess(args, 1, "", "error: device offline")
+        with tempfile.TemporaryDirectory() as d:
+            v = Path(d) / "v"
+            v.mkdir()
+            for f in ("nxreplay", "libnxhost.so"):
+                (v / f).write_bytes(b"x")
+            frame = corpus.Frame("a", "0100000000000001", "v", "s", "/sdcard/a.nvncap", "1", "m", [])
+            with mock.patch.object(corpus, "_adb", side_effect=fake), self.assertRaises(EnvironmentProblem):
+                corpus.run([frame], [corpus.Variant("old", v)], "s", "p", 1, 1, Path(d) / "out")
+
+
+class Cli(unittest.TestCase):
+    def test_job_script(self):
+        from testlab.cli import build_parser
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d = Path(tmp.name)
+        tsv = d / "corpus.tsv"
+        tsv.write_text("a\t0100000000000001\tv\ts\t/sdcard/a.nvncap\t1\tmali\t\n", encoding="utf-8")
+        for v in ("old", "new"):
+            (d / v).mkdir()
+            for f in ("nxreplay", "libnxhost.so"):
+                (d / v / f).write_bytes(b"x")
+        job = d / "job.sh"
+        args = build_parser().parse_args(["corpus", "job", "--corpus", str(tsv), "--variant", f"old={d / 'old'}", "--variant", f"new={d / 'new'},DM_X=1", "--job", str(job)])
+        self.assertEqual(corpus.cmd_corpus(args), 0)
+        text = job.read_text(encoding="utf-8")
+        self.assertIn("corpus run", text)
+        self.assertIn('--serial "${ANDROID_SERIAL:?}"', text)
+        self.assertIn(",DM_X=1", text)
+        self.assertNotIn("\r", text)
+        args = build_parser().parse_args(["corpus", "job", "--corpus", str(tsv), "--variant", f"new={d / 'new'}", "--job", str(job)])
+        with self.assertRaises(InputError):
+            corpus.cmd_corpus(args)
+
+
+if __name__ == "__main__":
+    unittest.main()

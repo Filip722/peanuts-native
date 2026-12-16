@@ -34,12 +34,15 @@ UNITTEST_MODULES = [
     "tests/test_battle3_env_boundary.py",
     "tests/test_pnk_phase3.py",
     "tests/test_track_e_split.py",
+    "tests/test_testlab_corpus.py",
     "packer/tests/test_android_readiness.py",
     "packer/tests/test_android_recommend.py",
 ]
 
 LF_CHECK_ROOTS = [
     "crates",
+    "engine/gfx/nvn/ir",
+    "scripts/testlab/corpus.py",
     "engine/include/pn_engine_config.h",
     "engine/include/pn_gpu_hal.h",
     "engine/include/pn_framegen.h",
@@ -110,6 +113,7 @@ LF_CHECK_ROOTS = [
     "tests/test_battle3_env_boundary.py",
     "tests/test_pnk_phase3.py",
     "tests/test_track_e_split.py",
+    "tests/test_testlab_corpus.py",
     ".github/workflows/rust-core.yml",
     ".github/workflows/conformance-apk.yml",
     ".github/workflows/policy.yml",

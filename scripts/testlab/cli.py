@@ -11,6 +11,7 @@ Usage:
                      [--known-dir tests/conformance/known] [--json] [--single-run]
   testlab.py rejudge <report.json> ... [--scenarios ...] [--known-dir ...] [--json] [--single-run]
   testlab.py matrix <reports or dirs...> [--scenarios ...]
+  testlab.py corpus run|job|judge ...   (frame corpus replays: scripts/testlab/corpus.py)
 
 Per scenario, the first matching verdict wins:
   KNOWN       fails (FAIL status, broken/missing budget) and listed in known with expect=FAIL
@@ -46,6 +47,7 @@ import sys
 
 from .device import cmd_run_device
 from .doctor import cmd_doctor
+from .corpus import add_parser as add_corpus_parser, cmd_corpus
 from .coverage import cmd_coverage
 from .errors import EnvironmentProblem, InputError
 from .host import cmd_run_level
@@ -109,6 +111,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     sub.add_parser("doctor", help="report available tools and devices")
+    add_corpus_parser(sub)
 
     coverage = sub.add_parser(
         "coverage", help="static NVN coverage numbers and switch-to-profile census"
@@ -174,6 +177,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_matrix(args)
         if args.command == "coverage":
             return cmd_coverage(args)
+        if args.command == "corpus":
+            return cmd_corpus(args)
         return cmd_run(args)
     except (InputError, EnvironmentProblem) as exc:
         print(f"testlab: {exc}", file=sys.stderr)
