@@ -1,0 +1,793 @@
+# The command IR: every record hle_nvn.c writes into guest command memory is {uint32 op; uint32 size} (size includes this header, a multiple of 8) and the op's payload.
+# This file is the one source of the op numbers, the payload layouts and each op's side effects. crates/nvn-ir-gen writes from it:
+#   engine/gfx/nvn/ir/nvn_ir_gen.h   the C enum, the payload structs with size and offset asserts, the per-op flag and size tables (included by nvn_obj.h)
+#   crates/rt-ir/src/gen.rs          the same as #[repr(C)] Rust types with the same asserts, read by crates/rt-ir
+# After an edit: cargo run --manifest-path crates/Cargo.toml -p nvn-ir-gen (the nvn-ir-gen tests fail while the written files are stale).
+# Rules: an op's id is never changed or reused, new ops go at the end, and any change to an existing payload bumps schema_version (captures record it and nxreplay refuses another).
+
+schema_version = 1
+
+# C types a payload field may name besides the fixed-width integers and float. kind "ptr" is a host pointer: process-local, relocated by the capture, an opaque u64 in Rust.
+[[ctype]]
+name = "tex"
+c = "const tex_t *"
+size = 8
+align = 8
+kind = "ptr"
+
+[[ctype]]
+name = "prog"
+c = "const prog_t *"
+size = 8
+align = 8
+kind = "ptr"
+
+[[ctype]]
+name = "sync"
+c = "const sync_t *"
+size = 8
+align = 8
+kind = "ptr"
+
+[[ctype]]
+name = "dpool"
+c = "const dpool_t *"
+size = 8
+align = 8
+kind = "ptr"
+
+[[ctype]]
+name = "word"
+c = "volatile uint32_t *"
+size = 8
+align = 8
+kind = "ptr"
+
+[[ctype]]
+name = "view"
+c = "view_t"
+size = 16
+align = 2
+rust = "[u16; 8]"
+
+[[ctype]]
+name = "region"
+c = "NVNcopyRegion"
+size = 24
+align = 4
+rust = "[i32; 6]"
+
+[[ctype]]
+name = "range"
+c = "NVNbufferRange"
+size = 16
+align = 8
+rust = "[u64; 2]"
+
+[[ctype]]
+name = "rect"
+c = "NVNdrawTextureRegion"
+size = 16
+align = 4
+rust = "[f32; 4]"
+
+[[ctype]]
+name = "vstream"
+c = "vs_st"
+size = 8
+align = 4
+rust = "[u32; 2]"
+
+[[ctype]]
+name = "clear_value"
+c = "union { float f[4]; uint32_t u[4]; }"
+size = 16
+align = 4
+rust = "[u32; 4]"
+
+# Named constants a payload uses (written as a C enum and Rust consts)
+[[const]]
+group = "DISCARD"
+names = ["DISCARD_COLOR", "DISCARD_DS"]
+doc = "p_discard.kind"
+
+[[const]]
+group = "DLSS"
+names = ["DLSS_COLOR", "DLSS_DEPTH", "DLSS_MOTION", "DLSS_OUTPUT", "DLSS_BIAS", "DLSS_EXPOSURE", "DLSS_TEXTURES"]
+doc = "p_dlss.tex[] slots"
+
+# ---------- Payloads ----------
+# fields: "name: type" or "name: type[n]" or "name: type[n][m]"; type is int32_t, uint32_t, int64_t, uint64_t, uint16_t, uint8_t, float or a ctype above; "name: uint8_t[]" is a
+# flexible array member (last). Field order is the C order.
+
+[[payload]]
+name = "p_jump"
+fields = ["target: uint64_t"]
+doc = "OP_JUMP: the next segment's first record (a host address)"
+
+[[payload]]
+name = "p_call"
+fields = ["handle: uint64_t"]
+doc = "OP_CALL: a command handle to run, then go on after this record"
+
+[[payload]]
+name = "p_signal_event"
+fields = ["val: word", "mode: uint32_t", "value: uint32_t"]
+
+[[payload]]
+name = "p_report_counter"
+fields = ["type: uint64_t", "addr: uint64_t"]
+doc = "NVNcounterType, the address of the 16-byte report"
+
+[[payload]]
+name = "p_copy_b2b"
+fields = ["src: uint64_t", "dst: uint64_t", "size: uint64_t"]
+
+[[payload]]
+name = "p_update_ub"
+fields = ["dst: uint64_t", "size: uint64_t", "data: uint8_t[]"]
+doc = "UpdateUniformBuffer: the data is copied into the record (the caller may change its own copy after recording)"
+
+[[payload]]
+name = "p_set_rt"
+fields = ["n: int32_t", "color: tex[8]", "cview: view[8]", "has_cview: uint8_t[8]", "depth: tex", "dview: view", "has_dview: uint8_t"]
+
+[[payload]]
+name = "p_clear_color"
+fields = ["index: int32_t", "mask: int32_t", "rgba: float[4]"]
+
+[[payload]]
+name = "p_draw_tex"
+fields = ["h: uint64_t", "d: rect", "s: rect"]
+doc = "nvnCommandBufferDrawTexture: texture handle, destination (pixels) and source (texels) regions"
+
+[[payload]]
+name = "p_render_cond"
+fields = ["mode: int32_t", "pad: int32_t", "addr: uint64_t"]
+doc = "mode 0 / 1: SetRenderEnableConditional (render if the 64-bit counters at addr and addr + 16 are equal / not equal), 2 / 3: SetRenderEnable(true / false)"
+
+[[payload]]
+name = "p_wait_event"
+fields = ["val: word", "mode: uint32_t", "value: uint32_t"]
+doc = "nvnCommandBufferWaitEvent: the event's word, NVNeventWaitMode (0 EQUAL, 1 GEQUAL_WRAP), the value"
+
+[[payload]]
+name = "p_wait_sync"
+fields = ["sync: sync"]
+doc = "nvnCommandBufferWaitSync"
+
+[[payload]]
+name = "p_fence_sync"
+fields = ["sync: sync"]
+doc = "nvnCommandBufferFenceSync: the replay fences the sync with the submission that reaches this record"
+
+[[payload]]
+name = "p_reset_counter"
+fields = ["type: uint64_t"]
+
+[[payload]]
+name = "p_barrier"
+fields = ["bits: int32_t", "pad: int32_t"]
+doc = "nvnCommandBufferBarrier's NVNbarrierBits"
+
+[[payload]]
+name = "p_clear_ds"
+fields = ["depth: float", "depth_mask: int32_t", "stencil: int32_t", "stencil_mask: int32_t"]
+
+[[payload]]
+name = "p_viewports"
+fields = ["first: int32_t", "n: int32_t", "v: float[16][6]"]
+doc = "x, y, w, h, near, far (near and far are overridden by DEPTH_RANGE)"
+
+[[payload]]
+name = "p_scissor"
+fields = ["x: int32_t", "y: int32_t", "w: int32_t", "h: int32_t"]
+
+[[payload]]
+name = "p_depth_range"
+fields = ["n: float", "f: float"]
+
+[[payload]]
+name = "p_prim_restart"
+fields = ["on: uint32_t", "index: uint32_t"]
+
+[[payload]]
+name = "p_patch_size"
+fields = ["size: int32_t"]
+doc = "PEANUTS(upstream-candidate): nvnCommandBufferSetPatchSize: the control points of a tessellated draw's patches"
+
+[[payload]]
+name = "p_discard"
+fields = ["index: int32_t", "kind: int32_t"]
+doc = "kind DISCARD_COLOR (index: colour target 0-7) or DISCARD_DS (index 0). 16 bytes with the header: a few per pass at most, and games size command memory by GetCommandMemoryUsed (see p_bind_state)"
+
+[[payload]]
+name = "p_tiled_cache"
+fields = ["action: int32_t", "pad: int32_t"]
+doc = "NVNtiledCacheAction as the game gives it"
+
+[[payload]]
+name = "p_depth_clamp"
+fields = ["on: int32_t"]
+doc = "SetDepthClamp: depth outside [near, far] is clamped instead of clipped (Metal's depth clip mode)"
+
+[[payload]]
+name = "p_vp_swizzle"
+fields = ["first: int32_t", "n: int32_t", "sw: uint8_t[16][4]"]
+doc = "SetViewportSwizzles: per viewport the source of clip x, y, z, w (NVNviewportSwizzle) XOR the identity (0, 2, 4, 6), so 0 = unchanged"
+
+[[payload]]
+name = "p_bind_program"
+fields = ["prog: prog", "stages: int32_t"]
+
+[[payload]]
+name = "p_bind_state"
+fields = ["kind: int32_t", "bytes: uint8_t[24]"]
+doc = """kind: 0 blend 1 color 2 chmask 3 ms 4 poly 5 ds. Recorded with the state object's own bytes only (hle_nvn.c bind_state): 16 bytes with the header for color, channel mask and polygon state,
+24 for blend, multisample and depth-stencil, instead of 40 for all. Readers take that kind's size from bytes. Games size display-list heaps by GetCommandMemoryUsed: Super Mario Odyssey's
+"DisplayList" GPU heap (62 MB, a bump allocator, main+0x5e8280) filled while a kingdom loaded with 40-byte state binds (39% of its bytes), and every display list after that got no memory"""
+
+[[payload]]
+name = "p_bind_vattr"
+fields = ["first: int32_t", "n: int32_t", "st: uint32_t[16]"]
+
+[[payload]]
+name = "p_bind_vstream"
+fields = ["first: int32_t", "n: int32_t", "st: vstream[16]"]
+
+[[payload]]
+name = "p_bind_vbuf"
+fields = ["first: int32_t", "n: int32_t", "r: range[16]"]
+
+[[payload]]
+name = "p_bind_vbuf1"
+fields = ["index: uint32_t", "size: uint32_t", "addr: uint64_t"]
+doc = """Games measure scratch recordings to size resource heaps. Keep a single bounded binding at 24 bytes including its header (the native vertex-buffer command is 24 bytes).
+Larger ranges retain the full record; replay expands compact records to the same state, with the full 64-bit GPU address."""
+
+[[payload]]
+name = "p_bind_buf"
+fields = ["stage: int32_t", "index: int32_t", "addr: uint64_t", "size: uint64_t"]
+doc = "UBO / SSBO"
+
+[[payload]]
+name = "p_bind_ubo_small"
+fields = ["stage: uint16_t", "index: uint16_t", "size: uint32_t", "addr: uint64_t"]
+doc = "Uniform bindings likewise take 24 bytes instead of 32 (the native inline command takes 20). See memory.md, model heaps sized by command records."
+
+[[payload]]
+name = "p_bind_handles"
+fields = ["stage: int32_t", "first: int32_t", "n: int32_t", "defer: int32_t", "src: uint64_t", "h: uint64_t[32]"]
+doc = """Separate texture / sampler handles. defer / src: the handles of BindTexturesDeferred are read from src at execution time (h at recording time is only a fallback);
+the replay layer refreshes them with bh_fresh before reading the record (nvn_mtl.m)"""
+
+[[payload]]
+name = "p_bind_tex1"
+fields = ["stage: int32_t", "slot: int32_t", "h: uint64_t", "tbase: int32_t", "sbase: int32_t"]
+doc = """nvnCommandBufferBindTexture (one combined handle) is laid out as the hardware's command: the handle 16 bytes from the start of the record, where an engine that patches its recorded commands
+in place writes a new one. Luigi's Mansion 3 takes the command memory base + GetCommandMemoryUsed before each such bind (main+0x7c8964) and stores a handle there + 0x10 every frame
+(main+0xb7d0d4); in a p_bind_handles record that word is the count, and the replay read a handle as a count of 535 million. h is the handle as the game gives it (32 bits: texture ID |
+sampler ID << 20, all a patch writes); tbase / sbase are the numbering bases of the descriptor pools the command buffer had bound (hle_nvn.c bind_handles), added when it is read.
+With both bases 0 (the first pools, nearly always) the record ends after h, 24 bytes with the header, and stage carries BIND_TEX1_NOBASE (see p_bind_state for why the size counts).
+Read it with bind_rec, which gives a p_bind_handles"""
+
+[[payload]]
+name = "p_stencil"
+fields = ["face: int32_t", "value_mask: int32_t", "mask: int32_t", "ref: int32_t", "which: int32_t"]
+doc = "which: 0 value mask 1 write mask 2 reference value"
+
+[[payload]]
+name = "p_poly_offset"
+fields = ["factor: float", "units: float", "clamp: float"]
+
+[[payload]]
+name = "p_draw"
+fields = ["prim: int32_t", "first: int32_t", "count: int32_t", "instances: int32_t", "base_instance: int32_t", "ind: uint64_t", "mdi_cnt: uint64_t", "mdi_i: int32_t", "mdi_n: uint16_t", "mdi_stride: uint16_t"]
+doc = """instances 0 counts as 1; ind != 0: DrawArraysIndirect, the arguments are read by the GPU from that address; mdi_cnt != 0: draw mdi_i of an indirect-count multi-draw of mdi_n draws
+mdi_stride bytes apart (drawn only while mdi_i < the u32 at mdi_cnt; mdi_stride 0: not representable)"""
+
+[[payload]]
+name = "p_draw_idx"
+fields = ["prim: int32_t", "itype: int32_t", "count: int32_t", "base_vertex: int32_t", "base_instance: int32_t", "instances: int32_t", "ibuf: uint64_t", "ind: uint64_t", "mdi_cnt: uint64_t", "mdi_i: int32_t", "mdi_n: uint16_t", "mdi_stride: uint16_t"]
+doc = "ind != 0: DrawElementsIndirect, {count, instances, first index, base vertex, base instance} read by the GPU from that address; mdi_cnt: as in p_draw"
+
+[[payload]]
+name = "p_dispatch"
+fields = ["x: int32_t", "y: int32_t", "z: int32_t", "caller: uint64_t", "ind: uint64_t"]
+doc = "caller: return address of the game call site (to locate the dispatcher); ind != 0: DispatchComputeIndirect, the group counts are read by the GPU from that address"
+
+[[payload]]
+name = "p_set_pool"
+fields = ["pool: dpool"]
+
+[[payload]]
+name = "p_copy_b2t"
+fields = ["src: uint64_t", "tex: tex", "view: view", "has_view: uint8_t", "r: region", "flags: int32_t"]
+doc = "Buffer to texture; for OP_COPY_T2B src is the destination buffer address"
+
+[[payload]]
+name = "p_copy_t2t"
+fields = ["src: tex", "dst: tex", "sv: view", "dv: view", "has_sv: uint8_t", "has_dv: uint8_t", "sr: region", "dr: region", "flags: int32_t"]
+
+[[payload]]
+name = "p_clear_tex"
+fields = ["tex: tex", "view: view", "has_view: uint8_t", "is_uint: uint8_t", "r: region", "mask: int32_t", "c: clear_value"]
+
+[[payload]]
+name = "p_copy_stride"
+fields = ["stride: int64_t", "image: int32_t"]
+doc = "image: SetCopyImageStride (bytes per layer / depth slice) instead of SetCopyRowStride"
+
+[[payload]]
+name = "p_dlss"
+fields = ["tex: tex[6]", "net: uint64_t", "iw: int32_t", "ih: int32_t", "ow: int32_t", "oh: int32_t", "base: int32_t[6][2]", "mv: float[2]", "jitter: float[2]", "pre_exposure: float", "flags: uint32_t", "reset: uint32_t"]
+doc = "NVN2's DLSS evaluation: the parameters at the time of the call, each texture snapped after the record (hle_nvn.c \"NVN2's DLSS\"; vka_exec.c dlss_eval); tex[] and base[] are indexed by DLSS_*: their 6 is DLSS_TEXTURES (asserted)"
+
+[[payload]]
+name = "p_clear_buf"
+fields = ["addr: uint64_t", "size: uint64_t", "value: uint32_t", "_pad: uint32_t"]
+doc = "buffer filled with a 32-bit value (ClearBuffer)"
+
+[[payload]]
+name = "p_blend_color"
+fields = ["rgba: float[4]"]
+
+[[payload]]
+name = "p_alpha_ref"
+fields = ["ref: float"]
+doc = "SetAlphaRef: the reference of the alpha test (ColorStateSetAlphaTest)"
+
+[[payload]]
+name = "p_push_const"
+fields = ["compute: uint16_t", "offset: uint16_t", "size: uint32_t", "data: uint8_t[]"]
+doc = "NVN2 push constants: the bytes at offset in the graphics or compute block (DMSH_PUSH_*)"
+
+[[payload]]
+name = "p_tf_bind"
+fields = ["index: int32_t", "pad: int32_t", "addr: uint64_t", "size: uint64_t"]
+doc = "BindTransformFeedbackBuffer(s): one record per buffer (index 0-3)"
+
+[[payload]]
+name = "p_tf_state"
+fields = ["what: int32_t", "pad: int32_t", "ctl: uint64_t"]
+doc = "what: 0 begin, 1 end, 2 pause, 3 resume; ctl = the game's 32-byte control buffer"
+
+[[payload]]
+name = "p_rast_discard"
+fields = ["on: int32_t"]
+
+# ---------- Ops ----------
+# id: stable, never reused. payload: the struct after the header ("" = none). record: how long the record is
+#   fixed           8 + the payload, rounded up to 8
+#   snap            the payload rounded up to 8, then tex_t snapshots of the textures it names (hle_nvn.c REC_SNAP)
+#   count:<field>   the payload up to <field>, then n elements of that array (hle_nvn.c RECN)
+#   prefix:<field>  the payload up to <field> when the rest would be zero, else the whole payload (readers zero the rest)
+#   bytes:<field>   the payload up to <field>, then a byte count of data
+# effects: cpu_visible (the CPU may see what it does), gpu_wait (the GPU waits for something), rt_change (the render targets change), reads / writes (GPU memory or images),
+#   control (the record stream continues elsewhere), barrier (orders GPU work), hint (no effect on what is rendered)
+
+[[op]]
+name = "OP_END"
+id = 0
+payload = ""
+record = "fixed"
+effects = ["control"]
+
+[[op]]
+name = "OP_JUMP"
+id = 1
+payload = "p_jump"
+record = "fixed"
+effects = ["control"]
+
+[[op]]
+name = "OP_BEGIN"
+id = 2
+payload = ""
+record = "fixed"
+effects = []
+doc = "no longer recorded (hle_nvn.c BeginRecording)"
+
+[[op]]
+name = "OP_CALL"
+id = 3
+payload = "p_call"
+record = "fixed"
+effects = ["control"]
+
+[[op]]
+name = "OP_SIGNAL_EVENT"
+id = 4
+payload = "p_signal_event"
+record = "fixed"
+effects = ["cpu_visible", "writes"]
+
+[[op]]
+name = "OP_REPORT_COUNTER"
+id = 5
+payload = "p_report_counter"
+record = "fixed"
+effects = ["cpu_visible", "writes"]
+
+[[op]]
+name = "OP_COPY_B2B"
+id = 6
+payload = "p_copy_b2b"
+record = "fixed"
+effects = ["cpu_visible", "reads", "writes"]
+
+[[op]]
+name = "OP_UPDATE_UB"
+id = 7
+payload = "p_update_ub"
+record = "bytes:data"
+effects = ["cpu_visible", "writes"]
+
+[[op]]
+name = "OP_SET_RT"
+id = 8
+payload = "p_set_rt"
+record = "snap"
+effects = ["rt_change"]
+
+[[op]]
+name = "OP_CLEAR_COLOR"
+id = 9
+payload = "p_clear_color"
+record = "fixed"
+effects = ["writes"]
+
+[[op]]
+name = "OP_CLEAR_DS"
+id = 10
+payload = "p_clear_ds"
+record = "fixed"
+effects = ["writes"]
+
+[[op]]
+name = "OP_VIEWPORTS"
+id = 11
+payload = "p_viewports"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_SCISSOR"
+id = 12
+payload = "p_scissor"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_DEPTH_RANGE"
+id = 13
+payload = "p_depth_range"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_BIND_PROGRAM"
+id = 14
+payload = "p_bind_program"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_BIND_STATE"
+id = 15
+payload = "p_bind_state"
+record = "bytes:bytes"
+effects = []
+
+[[op]]
+name = "OP_BIND_VATTR"
+id = 16
+payload = "p_bind_vattr"
+record = "count:st"
+effects = []
+
+[[op]]
+name = "OP_BIND_VSTREAM"
+id = 17
+payload = "p_bind_vstream"
+record = "count:st"
+effects = []
+
+[[op]]
+name = "OP_BIND_VBUF"
+id = 18
+payload = "p_bind_vbuf"
+record = "count:r"
+effects = []
+
+[[op]]
+name = "OP_BIND_UBO"
+id = 19
+payload = "p_bind_buf"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_BIND_SSBO"
+id = 20
+payload = "p_bind_buf"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_BIND_TEX"
+id = 21
+payload = "p_bind_handles"
+record = "count:h"
+effects = []
+
+[[op]]
+name = "OP_BIND_SAMP"
+id = 22
+payload = "p_bind_handles"
+record = "count:h"
+effects = []
+
+[[op]]
+name = "OP_STENCIL"
+id = 23
+payload = "p_stencil"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_POLY_OFFSET"
+id = 24
+payload = "p_poly_offset"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_DRAW"
+id = 25
+payload = "p_draw"
+record = "prefix:ind"
+effects = ["reads", "writes"]
+
+[[op]]
+name = "OP_DRAW_IDX"
+id = 26
+payload = "p_draw_idx"
+record = "prefix:ind"
+effects = ["reads", "writes"]
+
+[[op]]
+name = "OP_DISPATCH"
+id = 27
+payload = "p_dispatch"
+record = "fixed"
+effects = ["cpu_visible", "reads", "writes"]
+
+[[op]]
+name = "OP_BARRIER"
+id = 28
+payload = "p_barrier"
+record = "fixed"
+effects = ["barrier"]
+
+[[op]]
+name = "OP_SET_TEX_POOL"
+id = 29
+payload = "p_set_pool"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_SET_SAMP_POOL"
+id = 30
+payload = "p_set_pool"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_COPY_B2T"
+id = 31
+payload = "p_copy_b2t"
+record = "snap"
+effects = ["reads", "writes"]
+
+[[op]]
+name = "OP_COPY_STRIDE"
+id = 32
+payload = "p_copy_stride"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_BLEND_COLOR"
+id = 33
+payload = "p_blend_color"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_COPY_T2B"
+id = 34
+payload = "p_copy_b2t"
+record = "snap"
+effects = ["cpu_visible", "reads", "writes"]
+
+[[op]]
+name = "OP_BIND_IMG"
+id = 35
+payload = "p_bind_handles"
+record = "count:h"
+effects = []
+
+[[op]]
+name = "OP_COPY_T2T"
+id = 36
+payload = "p_copy_t2t"
+record = "snap"
+effects = ["reads", "writes"]
+
+[[op]]
+name = "OP_RESET_COUNTER"
+id = 37
+payload = "p_reset_counter"
+record = "fixed"
+effects = ["cpu_visible", "writes"]
+
+[[op]]
+name = "OP_CLEAR_TEX"
+id = 38
+payload = "p_clear_tex"
+record = "snap"
+effects = ["writes"]
+
+[[op]]
+name = "OP_CLEAR_BUF"
+id = 39
+payload = "p_clear_buf"
+record = "fixed"
+effects = ["cpu_visible", "writes"]
+
+[[op]]
+name = "OP_DEPTH_CLAMP"
+id = 40
+payload = "p_depth_clamp"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_RENDER_COND"
+id = 41
+payload = "p_render_cond"
+record = "fixed"
+effects = ["reads"]
+
+[[op]]
+name = "OP_FENCE_SYNC"
+id = 42
+payload = "p_fence_sync"
+record = "fixed"
+effects = ["cpu_visible"]
+
+[[op]]
+name = "OP_TF_BIND"
+id = 43
+payload = "p_tf_bind"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_TF_STATE"
+id = 44
+payload = "p_tf_state"
+record = "fixed"
+effects = ["cpu_visible", "writes"]
+
+[[op]]
+name = "OP_RAST_DISCARD"
+id = 45
+payload = "p_rast_discard"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_VP_SWIZZLE"
+id = 46
+payload = "p_vp_swizzle"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_BIND_TEX1"
+id = 47
+payload = "p_bind_tex1"
+record = "prefix:tbase"
+effects = []
+
+[[op]]
+name = "OP_PRIM_RESTART"
+id = 48
+payload = "p_prim_restart"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_BIND_UBO_SMALL"
+id = 49
+payload = "p_bind_ubo_small"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_BIND_VBUF1"
+id = 50
+payload = "p_bind_vbuf1"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_DRAW_TEX"
+id = 51
+payload = "p_draw_tex"
+record = "fixed"
+effects = ["reads", "writes"]
+
+[[op]]
+name = "OP_ALPHA_REF"
+id = 52
+payload = "p_alpha_ref"
+record = "fixed"
+effects = []
+
+[[op]]
+name = "OP_PUSH_CONST"
+id = 53
+payload = "p_push_const"
+record = "count:data"
+effects = []
+
+[[op]]
+name = "OP_WAIT_EVENT"
+id = 54
+payload = "p_wait_event"
+record = "fixed"
+effects = ["gpu_wait"]
+doc = "GPU waits: the queue goes on past them once the event or sync is reached (vk_android/vka_qsched.h; the Metal replay passes them at once)"
+
+[[op]]
+name = "OP_WAIT_SYNC"
+id = 55
+payload = "p_wait_sync"
+record = "fixed"
+effects = ["gpu_wait"]
+
+[[op]]
+name = "OP_DLSS"
+id = 56
+payload = "p_dlss"
+record = "snap"
+effects = ["reads", "writes"]
+doc = "NVN2's DLSS evaluation"
+
+[[op]]
+name = "OP_PATCH_SIZE"
+id = 57
+payload = "p_patch_size"
+record = "fixed"
+effects = []
+doc = "PEANUTS(upstream-candidate): nvnCommandBufferSetPatchSize"
+
+[[op]]
+name = "OP_DISCARD"
+id = 58
+payload = "p_discard"
+record = "fixed"
+effects = ["hint"]
+doc = "nvnCommandBufferDiscardColor / DiscardDepthStencil: the target's contents are undefined from here; the replay keeps them (counted only)"
+
+[[op]]
+name = "OP_TILED_CACHE"
+id = 59
+payload = "p_tiled_cache"
+record = "fixed"
+effects = ["hint"]
+doc = "nvnCommandBufferSetTiledCacheAction: Tegra's tiled cache hint; the replay ignores it (counted only)"

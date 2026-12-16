@@ -92,7 +92,7 @@ Every crate, C bridge, Java module, and pull request must uphold six engineering
   - android-pack-jni (libpeanuts_pack.so JNI)
 ```
 
-### Complete 15-crate architecture inventory
+### Complete 17-crate architecture inventory
 
 | Crate | Source | Role & Key Symbols | Replaces / Bridges |
 |---|---|---|---|
@@ -111,6 +111,8 @@ Every crate, C bridge, Java module, and pull request must uphold six engineering
 | `rt-gpu-hal` | `crates/rt-gpu-hal` | `PnGpuBackend` (6 profiles), `PnMemStrategy`, `PN_QUIRK_*` bitmask, per-format `bcn_native_mask`, `PnAdaptiveState`, Rust BC1 to BC7 software decoder | Bridges `vka_hal.c`, `vka_shadow.c`, `vka_bcn_fallback.c` |
 | `rt-framegen` | `crates/rt-framegen` | Safe PE32/PE32+ `Lossless.dll` validator & 25-module SPIR-V extractor, `SlabPlanner` (16 x 16 MiB slabs), `PnLsfgReadiness`, `PnFgPacer` | Bridges `vka_framegen.c` & `lsfg/*` |
 | `rt-companion` | `crates/rt-companion` | Versioned `PnCoreHostApi` (`PN_CORE_HOST_API_VERSION_1`), `CompanionRegistry` (max 32 extensions), `anchors.rs`, zero-idle guard | Bridges `peanuts.c` & `peanuts_services.c` |
+| `nvn-ir-gen` | `crates/nvn-ir-gen` | Host tool: writes the command IR's C header (`nvn_ir_gen.h`) and Rust types from `engine/gfx/nvn/ir/ops.toml` ([command-ir.md](command-ir.md)) | Replaces the hand-written op enum and payload structs in `nvn_obj.h` |
+| `rt-ir` | `crates/rt-ir` | Read-only view over the NVN command records (`segment_records`, `SubmissionView`, generated payload types) | Input of the Phase 1 pass planner |
 
 ## Build and runtime pipelines end-to-end
 
@@ -274,11 +276,11 @@ Checked on Windows (`cargo test --manifest-path crates/Cargo.toml --release --of
 | `unityfs` (512 KiB / 8 blocks LZMA1) | `1.763 ms` | `1.303 ms` (in-proc) | Byte-exact vs Python `lzma` + SerializedFile v17/v22 |
 | `shader-split` E2E (`pfs0`/`romfs`/`yaz0`/`shader_split`) | - | - | 3/3 PASS, exact parity |
 
-## Core architecture handbook: 11-chapter index
+## Core architecture handbook: 12-chapter index
 
 | # | Chapter | Focus |
 |---|---|---|
-| 1 | [README.md](README.md) | Historical diagnosis, 4-layer architecture, 6 invariants, 15-crate map, `cbindgen` ABIs, and hardware baselines |
+| 1 | [README.md](README.md) | Historical diagnosis, 4-layer architecture, 6 invariants, 17-crate map, `cbindgen` ABIs, and hardware baselines |
 | 2 | [core-kit-contract.md](core-kit-contract.md) | Core-to-Kit contract, `.pnk` bundle anatomy, `profile/runtime.toml`, `patch-ops/1`, `profile.bin`, `pnk-crates`, and 3-tier Ed25519 trust |
 | 3 | [runtime-config.md](runtime-config.md) | `PnEngineConfig`, atomic `PnLiveControls` (216 keys), `PnConfigStrTable` (47 slots), Universal Epoch Gates (`1..15`), and hot-path `getenv()` elimination |
 | 4 | [thermals-and-efficiency.md](thermals-and-efficiency.md) | Tile-GPU efficiency, `PN_GPU_FLOOR_BEAT=0` clock discipline, live 5-second thermal/RAM scaling, and zero-idle power pacing |
@@ -289,6 +291,7 @@ Checked on Windows (`cargo test --manifest-path crates/Cargo.toml --release --of
 | 9 | [conformance.md](conformance.md) | Standalone `nxconformance` binary, Conformance APK (`dev.peanuts.android.conformance`), `peanuts-conformance/2` telemetry, and the synthetic probes |
 | 10 | [ci-and-governance.md](ci-and-governance.md) | Strangler-Fig migration discipline, 11-workflow CI matrix, policy/purity/ID/copyright/reflection guardrails, `CODEOWNERS`, and `GPL-3.0-only` licensing |
 | 11 | [validation/README.md](validation/README.md) | Multi-GPU field-testing ledger (`core-0.1.0` to `core-0.1.3`), wave timeline, Adreno/Mali/Xclipse reports, and real-game playtest/build logs |
+| 12 | [command-ir.md](command-ir.md) | Command IR schema (`engine/gfx/nvn/ir/ops.toml`), the generator (`crates/nvn-ir-gen`), the read-only Rust view (`crates/rt-ir`), record lengths, effects and versioning |
 
 Related kit specifications live in [pnk-kits.md](../pnk-kits.md) and [BUILD-KITS.md](../BUILD-KITS.md).
 

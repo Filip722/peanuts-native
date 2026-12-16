@@ -1,0 +1,12 @@
+[package]
+name = "nvn-ir-gen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-only"
+description = "Writes the command IR's C header and Rust types from engine/gfx/nvn/ir/ops.toml"
+publish = false
+
+[dependencies]
+serde.workspace = true
+toml.workspace = true

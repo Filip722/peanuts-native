@@ -83,6 +83,7 @@ MIGRATED_C_FILES: tuple[str, ...] = (
     "engine/gfx/nvn/nvn_hmap.h",
     "engine/gfx/nvn/nvn_mtl.h",
     "engine/gfx/nvn/nvn_obj.h",
+    "engine/gfx/nvn/ir/nvn_ir_gen.h",
     "engine/gfx/nvn/nvn_pace.h",
     "engine/gfx/nvn/nvn_progkeys.h",
     "engine/gfx/nvn/nvn_progsnap.h",

@@ -1,0 +1,9 @@
+[package]
+name = "rt-ir"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-only"
+description = "Read-only view over the NVN command IR records (types generated from engine/gfx/nvn/ir/ops.toml)"
+
+[dependencies]

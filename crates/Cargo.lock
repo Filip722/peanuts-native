@@ -441,6 +441,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "nvn-ir-gen"
+version = "0.3.0-alpha.1"
+dependencies = [
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "peanuts-pack"
 version = "0.3.0-alpha.1"
 dependencies = [
@@ -629,6 +637,10 @@ version = "0.3.0-alpha.1"
 
 [[package]]
 name = "rt-gpu-hal"
+version = "0.3.0-alpha.1"
+
+[[package]]
+name = "rt-ir"
 version = "0.3.0-alpha.1"
 
 [[package]]
