@@ -40,7 +40,7 @@ void a32_mem_thread(A32Memory *m, uint32_t top, uint32_t size, uint32_t tls, int
 A32Move *a32_mem_stack(A32Memory *m, uint32_t top) {
     for (unsigned i = 0; i < A32_MOVES; ++i) {
         A32Move *v = &m->moves[i];
-        if (v->size && v->dst + v->size == top) return v;
+        if (v->size && top > v->dst && top <= v->dst + v->size) return v;
     }
     return NULL;
 }
@@ -61,6 +61,26 @@ int a32_mem_access(const A32Memory *m, uint32_t addr, uint32_t bytes, int write)
     for (uint32_t i = addr / A32_PAGE; i <= last; ++i) {
         uint8_t k = m->kind[i];
         if (k != HEAP_RW && k != PIN_RW && k != MOVED && (write || (k != HEAP_R && k != PIN_R))) return 0;
+    }
+    return 1;
+}
+
+// Lock-free fast check for exact 4 KiB-aligned page kinds (heap, stack, moved stack, pinned transfer).
+// Callers must hold gfx_lock (rdlock or wrlock); all mutators of m->kind hold wrlock(&gfx_lock).
+int a32_mem_fast_ok(const A32Memory *m, uint32_t addr, uint32_t bytes, int write) {
+    if (!bytes || bytes - 1 > UINT32_MAX - addr) return 0;
+    uint32_t first = addr / A32_PAGE;
+    uint32_t last = (addr + (bytes - 1)) / A32_PAGE;
+    if (first == last) {
+        uint8_t k = m->kind[first];
+        return k == HEAP_RW || k == STACK_PAGE || k == MOVED || PIN_RW == k ||
+               (!write && (k == HEAP_R || k == PIN_R));
+    }
+    if (last - first > 16u) return 0;
+    for (uint32_t i = first; i <= last; ++i) {
+        uint8_t k = m->kind[i];
+        if (k != HEAP_RW && k != STACK_PAGE && k != MOVED && k != PIN_RW &&
+            (write || (k != HEAP_R && k != PIN_R))) return 0;
     }
     return 1;
 }

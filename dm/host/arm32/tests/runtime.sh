@@ -11,13 +11,27 @@ export PYTHONDONTWRITEBYTECODE=1
 PN_A32_PACK_LIB=$(python3 "$src/build_packer.py" "$vendor" "$tmp")
 export PN_A32_PACK_LIB
 python3 "$src/prepare_encoder.py" "$vendor" "$tmp"
+if [ "${2:-}" = --movie ]; then
+    "${CC:-cc}" -std=c11 -D_DARWIN_C_SOURCE -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
+        -fno-sanitize-recover=all -I"$src" "$src/movie.c" "$src/tests/movie.c" -o test-movie
+    ./test-movie 2>/dev/null
+    exit 0
+fi
+if [ "${2:-}" = --audren ]; then
+    test "$(uname -s)-$(uname -m)" = Darwin-arm64 || { echo "Requires Apple Silicon"; exit 1; }
+    "${CC:-cc}" -DNX_ARM32_PREPARED -std=c11 -D_DARWIN_C_SOURCE -O1 -Wall -Wextra -Werror \
+        -fsanitize=address,undefined -fno-sanitize-recover=all -Wl,-dead_strip -I. -I"$src" -I"$src/../../gfx/nvn/include" \
+        "$src/memory.c" "$src/../audren_mix.c" "$src/tests/audren.c" -o test-audren
+    ./test-audren
+    exit 0
+fi
 case $(uname -s) in
     Darwin) host=darwin-x86_64 ;;
     Linux) host=linux-x86_64 ;;
     *) exit 1 ;;
 esac
 bin="${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/$host/bin"
-if [ "${2:-}" = --display ] || [ "${2:-}" = --pools ] || [ "${2:-}" = --descriptors ]; then
+if [ "${2:-}" = --display ] || [ "${2:-}" = --pools ] || [ "${2:-}" = --descriptors ] || [ "${2:-}" = --samplers ] || [ "${2:-}" = --queues ] || [ "${2:-}" = --textures ] || [ "${2:-}" = --syncs ] || [ "${2:-}" = --cmds ]; then
     test "$(uname -s)-$(uname -m)" = Darwin-arm64 || { echo "Requires Apple Silicon"; exit 1; }
     test_src=pools
     if [ "$2" = --display ]; then
@@ -28,7 +42,7 @@ if [ "${2:-}" = --display ] || [ "${2:-}" = --pools ] || [ "${2:-}" = --descript
     "${CC:-cc}" -DNX_ARM32_PREPARED -std=c11 -D_DARWIN_C_SOURCE -O1 -Wall -Wextra -Werror \
         -fsanitize=address,undefined -fno-sanitize-recover=all -I. -I"$src" -I"$src/../../gfx/nvn/include" \
         "$src/memory.c" "$src/loader.c" "$src/nso.c" "$imp/nx_lz4.c" "$imp/nx_crypto.c" \
-        "$src/bridges.c" "$src/graphics.c" "$src/tests/$test_src.c" arm32_entry.S -o "test-$test_src"
+        "$src/bridges.c" "$src/graphics.c" "$src/movie.c" "$src/tests/movie_null.c" "$src/../audren_mix.c" "$src/tests/pcmout.c" "$src/tests/$test_src.c" arm32_entry.S -o "test-$test_src"
     "./test-$test_src" "$2"
     exit 0
 fi

@@ -5,10 +5,12 @@
 #include "bridges.h"
 #endif
 #include "../map_limit.h"
+#include "../audren_work.h"
 #include "loader_internal.h"
 #include "../../peanuts/import/nx_crypto.h"
 #define DM_ARM32_IMPL
 #include "arm32.h"
+#include <dirent.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <setjmp.h>
@@ -24,7 +26,12 @@
 
 enum {
     BLOCK = 16384, PACK_MAX = 384 << 20, MODULES = 12, STACK = 1 << 20,
-    WORKERS = 8, GUEST_CORES = 0xf, HEADER = 68, PREFIX = HEADER + 32, RECORD = 60
+#ifdef NX_ARM32_PREPARED
+    WORKERS = 64,
+#else
+    WORKERS = 8,
+#endif
+    GUEST_CORES = 0xf, HEADER = 68, PREFIX = HEADER + 32, RECORD = 60
 };
 #define WINDOW (1ull << 32)
 _Static_assert(sizeof(void *) == 8 && offsetof(arm32_mod_desc_t, tr_off) == 16, "dispatch ABI");
@@ -49,6 +56,10 @@ typedef struct {
     const char *trap;
     NxArm32Service service;
     void *user;
+#ifdef NX_ARM32_PREPARED
+    unsigned rd_slot;
+    A32ThreadStats timing;
+#endif
     uint32_t entry, argument;
     int exited;
     // Below the instance mutex. A closed handle can still have waiters.
@@ -60,6 +71,7 @@ typedef struct {
     uint64_t id;
     uint32_t handle, stack_top, stack_bytes, tls;
     A32Move *mapped_stack;
+    int external_stack;
     uint8_t priority, core, affinity;
 } GuestThread;
 
@@ -113,24 +125,68 @@ static const char *resolve_startup(Startup *plan, const A32Set *set) {
     return NULL;
 }
 
-enum { SM_SLOTS = 8, SM_BASE = 0x30000000 };
-typedef enum { SERVICE_MANAGER, LOG_SERVICE, LOGGER, FS_PROXY } SessionKind;
+enum { SM_SLOTS = 8, SM_BASE = 0x30000000, FS_OBJ_SLOTS = 64 };
+typedef enum { SERVICE_MANAGER, LOG_SERVICE, LOGGER, FS_PROXY, AUDIO_SERVICE } SessionKind;
+typedef enum {
+    FS_OBJ_NONE = 0,
+    FS_OBJ_STORAGE,
+    FS_OBJ_FILESYSTEM,
+    FS_OBJ_FILE,
+    FS_OBJ_DIR
+} FsObjKind;
+typedef struct {
+    uint32_t id;
+    FsObjKind kind;
+    int ro, fd, mode;
+    DIR *dir;
+    char path[512];
+} FsObj;
 // Cloned sessions share one filesystem proxy and its domain object.
 typedef struct {
     unsigned refs;
     int domain, initialized, released;
-    uint32_t next_storage, storage[8];
+    uint32_t next_obj;
+    FsObj objs[FS_OBJ_SLOTS];
 } FsProxy;
+typedef struct { uint32_t handle, addr, bytes, refs; } Transfer;
+typedef enum { AUDIO_MANAGER, AUDIO_RENDERER, AUDIO_DEVICE, AUDIO_OUT_MANAGER, AUDIO_OUT } AudioKind;
+typedef struct {
+    uint8_t valid[4], loop[4], play, use;
+    uint32_t remain[4], len[4];
+    uint32_t rate, idx, consumed;
+    float pitch;
+    double frac;
+    uint64_t played;
+} AudioVoice;
+typedef struct {
+    uint32_t id;
+    AudioKind kind;
+    uint32_t rate, samples, mix_buffers, submixes, voice_count, sink_count, effect_count;
+    uint32_t revision, limit;
+    int started, update_logged;
+    uint64_t elapsed_frames, last_frame_ns;
+    AudioVoice *voices;
+    Transfer *work;
+    struct AudioMixer *mixer; // PN builds: the voices mixed to the device (audren_ipc.inc)
+    struct AudioOutStream *stream; // PN builds: an audout:u stream (audout_ipc.inc)
+} AudioObject;
+typedef struct {
+    unsigned refs;
+    int domain;
+    uint32_t next_id;
+    AudioObject objects[SM_SLOTS];
+} AudioSession;
+static void audio_mixer_free(AudioObject *obj);
 typedef struct {
     uint32_t handle;
     SessionKind kind;
     int registered, closed;
     FsProxy *fs;
+    AudioSession *audio;
 } SmSession;
 
 enum { EVENTS = 32, TRANSFERS = 32, OBJECT_BASE = 0x38000000,
        OBJECT_LIMIT = 0x3ffffffe - OBJECT_BASE };
-typedef struct { uint32_t handle, addr, bytes; } Transfer;
 typedef struct {
     uint32_t writer, reader;
     unsigned waiters;
@@ -138,7 +194,12 @@ typedef struct {
     uint64_t generation;
     uint32_t vsync_addr;
     uint64_t next_tick;
+    AudioObject *renderer;
 } GuestEvent;
+
+#ifdef NX_ARM32_PREPARED
+typedef struct { _Alignas(64) pthread_mutex_t mu; } GfxReader;
+#endif
 
 struct NxArm32 {
     uint32_t object_serial;
@@ -146,15 +207,19 @@ struct NxArm32 {
     GuestEvent events[EVENTS];
 #ifdef NX_ARM32_PREPARED
     A32Bindings bindings;
-    uint32_t create_system_event, event_writer;
+    uint32_t create_system_event, event_writer, oe_msg_ev;
     int creating_vsync;
 #endif
     SmSession sm[SM_SLOTS];
+    AudioSession audio[SM_SLOTS];
+    uint32_t audio_volume_bits;
+    int audio_volume_set;
     FsProxy proxies[SM_SLOTS];
     int romfs_fd;
     uint64_t romfs_bytes;
+    char save_dir[512];
 #ifdef NX_ARM32_PREPARED
-    unsigned storage_reads;
+    unsigned storage_reads, cache_seen;
 #endif
     uint32_t sm_serial;
     Startup startup;
@@ -169,6 +234,12 @@ struct NxArm32 {
     GuestThread main_thread;
     Worker workers[WORKERS];
     pthread_mutex_t lock;
+#ifdef NX_ARM32_PREPARED
+    // Separate graphics/NVN lock so blocking GPU calls do not stall kernel SVCs.
+    // Lock order is always gfx_lock before lock.
+    pthread_mutex_t gfx_wr_lock;
+    GfxReader *gfx_rd_locks;
+#endif
     pthread_cond_t changed;
     uint32_t serial;
     uint8_t default_core;
@@ -320,8 +391,69 @@ static const char *map_bank(NxArm32 *h, const Package *pkg, const Module *m, siz
 
 static int shutdown_workers(NxArm32 *h);
 
+#ifdef NX_ARM32_PREPARED
+// One private cache line per possible guest thread, including idle slots.
+// Allocate separately because calloc for NxArm32 need not be 64-byte aligned.
+static int gfx_init(NxArm32 *h) {
+    void *mem = NULL;
+    if (posix_memalign(&mem, _Alignof(GfxReader), (WORKERS + 1) * sizeof(GfxReader))) return 0;
+    if (pthread_mutex_init(&h->gfx_wr_lock, NULL)) { free(mem); return 0; }
+    h->gfx_rd_locks = mem;
+    h->main_thread.rd_slot = 0;
+    for (unsigned i = 0; i <= WORKERS; ++i) {
+        if (pthread_mutex_init(&h->gfx_rd_locks[i].mu, NULL)) {
+            while (i) pthread_mutex_destroy(&h->gfx_rd_locks[--i].mu);
+            pthread_mutex_destroy(&h->gfx_wr_lock);
+            free(mem);
+            h->gfx_rd_locks = NULL;
+            return 0;
+        }
+        if (i) h->workers[i - 1].thread.rd_slot = i;
+    }
+    return 1;
+}
+
+static void gfx_destroy(NxArm32 *h) {
+    for (unsigned i = 0; i <= WORKERS; ++i) pthread_mutex_destroy(&h->gfx_rd_locks[i].mu);
+    free(h->gfx_rd_locks);
+    pthread_mutex_destroy(&h->gfx_wr_lock);
+}
+
+static void gfx_rdlock(NxArm32 *h, GuestThread *t) {
+    pthread_mutex_lock(&h->gfx_rd_locks[t ? t->rd_slot : 0].mu);
+}
+static void gfx_rdunlock(NxArm32 *h, GuestThread *t) {
+    pthread_mutex_unlock(&h->gfx_rd_locks[t ? t->rd_slot : 0].mu);
+}
+static void gfx_wrlock(NxArm32 *h) {
+    pthread_mutex_lock(&h->gfx_wr_lock);
+    for (unsigned i = 0; i <= WORKERS; ++i) pthread_mutex_lock(&h->gfx_rd_locks[i].mu);
+}
+static void gfx_release_writer(NxArm32 *h, unsigned n) {
+    while (n) pthread_mutex_unlock(&h->gfx_rd_locks[--n].mu);
+    pthread_mutex_unlock(&h->gfx_wr_lock);
+}
+static void gfx_wrunlock(NxArm32 *h) { gfx_release_writer(h, WORKERS + 1); }
+
+static int __attribute__((unused)) gfx_trywrlock(NxArm32 *h) {
+    int err = pthread_mutex_trylock(&h->gfx_wr_lock);
+    if (err) return err;
+    for (unsigned i = 0; i <= WORKERS; ++i) {
+        err = pthread_mutex_trylock(&h->gfx_rd_locks[i].mu);
+        if (err) { gfx_release_writer(h, i); return err; }
+    }
+    return 0;
+}
+#endif
+
 static int init_sync(NxArm32 *h) {
     if (pthread_mutex_init(&h->lock, NULL)) return 0;
+#ifdef NX_ARM32_PREPARED
+    if (!gfx_init(h)) {
+        pthread_mutex_destroy(&h->lock);
+        return 0;
+    }
+#endif
     pthread_condattr_t attr;
     int ok = 0;
     if (!pthread_condattr_init(&attr)) {
@@ -333,8 +465,27 @@ static int init_sync(NxArm32 *h) {
 #endif
         pthread_condattr_destroy(&attr);
     }
-    if (!ok) pthread_mutex_destroy(&h->lock);
+    if (!ok) {
+#ifdef NX_ARM32_PREPARED
+        gfx_destroy(h);
+#endif
+        pthread_mutex_destroy(&h->lock);
+    }
     return ok;
+}
+
+static void fs_obj_close(FsObj *o) {
+    if (!o || o->kind == FS_OBJ_NONE) return;
+    if (o->kind == FS_OBJ_FILE && o->fd >= 0) close(o->fd);
+    if (o->kind == FS_OBJ_DIR && o->dir) closedir(o->dir);
+    *o = (FsObj){0};
+    o->fd = -1;
+}
+
+static void fs_proxy_release(FsProxy *fs) {
+    if (!fs) return;
+    for (unsigned i = 0; i < FS_OBJ_SLOTS; ++i) fs_obj_close(&fs->objs[i]);
+    *fs = (FsProxy){0};
 }
 
 void nxhost_arm32_close(NxArm32 *h) {
@@ -343,9 +494,18 @@ void nxhost_arm32_close(NxArm32 *h) {
         if (!shutdown_workers(h)) return; // never unmap a live worker
 #ifdef NX_ARM32_PREPARED
         a32_close_pools(&h->bindings);
+        gfx_destroy(h);
 #endif
         pthread_cond_destroy(&h->changed);
         pthread_mutex_destroy(&h->lock);
+    }
+    for (unsigned i = 0; i < SM_SLOTS; ++i) {
+        fs_proxy_release(&h->proxies[i]);
+        for (unsigned j = 0; j < SM_SLOTS; ++j) {
+            audio_mixer_free(&h->audio[i].objects[j]);
+            free(h->audio[i].objects[j].voices);
+            h->audio[i].objects[j].voices = NULL;
+        }
     }
     for (size_t i = 0; i < MODULES; ++i)
         if (h->banks[i].mapping) munmap(h->banks[i].mapping, h->banks[i].length);
@@ -372,6 +532,162 @@ static void init_thread_local(NxArm32 *h, uint32_t tls) {
 static void *map_graphics(uint32_t addr, uint32_t bytes, int write);
 #endif
 
+// Align the 4 GiB guest window to 64 KiB so guest 64 KiB pool alignments
+// stay preserved in host/Vulkan address space.
+static uint8_t *reserve_window(void) {
+    enum { WINDOW_ALIGN = 65536 };
+    void *raw = mmap(NULL, (size_t)WINDOW + WINDOW_ALIGN, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (raw == MAP_FAILED) return NULL;
+    uintptr_t base = (uintptr_t)raw;
+    uintptr_t aligned = (base + WINDOW_ALIGN - 1) & ~(uintptr_t)(WINDOW_ALIGN - 1);
+    size_t lead = aligned - base, trail = WINDOW_ALIGN - lead;
+    if (lead) munmap(raw, lead);
+    if (trail) munmap((uint8_t *)aligned + WINDOW, trail);
+    return (uint8_t *)aligned;
+}
+
+#ifdef NX_ARM32_PREPARED
+static void run_guest_callback(uint32_t pc, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3);
+#endif
+
+#ifdef NX_ARM32_PREPARED
+// Scoping diagnostic for movie playback. At load: how many functions each module exports for
+// the SDK movie library (movie::, with its classes), nn::mm and NVIDIA's OMX / NvOs / NvRm /
+// NvMM layers. Every exported function is kept (address, size, name) so a guest abort's return
+// addresses are named (break_symbol). Names and addresses only.
+typedef struct { uint32_t addr, size, name; } A32Export;
+static A32Export *g_exports;
+static char *g_export_names;
+static size_t g_nexports, g_export_bytes;
+
+typedef struct {
+    size_t module;
+    unsigned total[6], classes;
+    char class_name[64][48];
+    unsigned class_count[64];
+    int sizing;
+} MediaExports;
+
+static void media_export(void *ctx, const char *name, uint32_t guest, uint32_t size) {
+    static const char *const keys[6] = {"5movie", "2nn2mm", "OMX", "NvOs", "NvRm", "NvMM"};
+    MediaExports *m = ctx;
+    size_t len = strlen(name);
+    if (m->sizing) {
+        ++g_nexports;
+        g_export_bytes += len + 1;
+        return;
+    }
+    if (g_exports && g_export_names) {
+        g_exports[g_nexports] = (A32Export){guest & ~1u, size, (uint32_t)g_export_bytes};
+        memcpy(g_export_names + g_export_bytes, name, len + 1);
+        ++g_nexports;
+        g_export_bytes += len + 1;
+    }
+    for (unsigned k = 0; k < 6; ++k) {
+        if (!strstr(name, keys[k]) && !(k == 4 && strstr(name, "nvdrv"))) continue;
+        ++m->total[k];
+        // movie::<Class>: _ZN5movie<len><Class>...
+        if (!k && !strncmp(name, "_ZN5movie", 9) && name[9] >= '1' && name[9] <= '9') {
+            char *rest;
+            unsigned long n = strtoul(name + 9, &rest, 10);
+            if (n && n < 47 && strlen(rest) >= n) {
+                char cls[48];
+                memcpy(cls, rest, n);
+                cls[n] = 0;
+                unsigned c = 0;
+                while (c < m->classes && strcmp(m->class_name[c], cls)) ++c;
+                if (c == m->classes && m->classes < 64) memcpy(m->class_name[m->classes++], cls, n + 1);
+                if (c < m->classes) ++m->class_count[c];
+            }
+        }
+        return;
+    }
+}
+
+// movie::Decoder take-over (movie_glue.inc)
+#include "movie.h"
+enum { A32_MOVIE_FIRST = 0x9400 };
+static void movie_bind(A32Set *set);
+
+// nn::album imports no binding took over: their SDK code asks the service manager for capsrv,
+// which this host does not serve, so the first call from one stops the game (Pikmin 3 Deluxe's
+// camera). Logged at load, so a missing album binding is named before it is called.
+static void list_unbound_album(const A32Set *set) {
+    for (size_t i = 0; i < set->count; ++i) {
+        const Module *m = &set->modules[i];
+        for (unsigned plt = 0; plt < 2; ++plt) {
+            uint32_t bytes = m->tag[plt ? PLTRELSZ : RELSZ], base = m->tag[plt ? JMPREL : REL];
+            for (uint32_t off = 0; off + 8 <= bytes; off += 8) {
+                const uint8_t *r = m->data + base + off;
+                uint32_t info = rd(r + 4), kind = info & 255;
+                if (kind != 21 && kind != 22) continue;
+                const uint8_t *sym = m->data + m->tag[SYMTAB] + 16 * (info >> 8);
+                const char *name = (const char *)m->data + m->tag[STRTAB] + rd(sym);
+                if (strncmp(name, "_ZN2nn5album", 12) || sym[14] || sym[15]) continue;
+                uint32_t value = rd(m->data + rd(r));
+                if (value - ARM32_HLE_BASE < 4u * ARM32_HLE_MAX_SLOTS) continue;
+                fprintf(stderr, "[a32] nn::album import not bound: m%zu %s\n", i, name);
+            }
+        }
+    }
+}
+
+static int export_order(const void *a, const void *b) {
+    const A32Export *x = a, *y = b;
+    return x->addr < y->addr ? -1 : x->addr > y->addr;
+}
+
+static void list_media_exports(const A32Set *set) {
+    MediaExports m = {0};
+    free(g_exports);
+    free(g_export_names);
+    g_exports = NULL;
+    g_export_names = NULL;
+    g_nexports = g_export_bytes = 0;
+    m.sizing = 1;
+    for (m.module = 0; m.module < set->count; ++m.module) a32_each_function(set, m.module, media_export, &m);
+    size_t count = g_nexports, bytes = g_export_bytes;
+    g_exports = calloc(count ? count : 1, sizeof *g_exports);
+    g_export_names = malloc(bytes ? bytes : 1);
+    g_nexports = g_export_bytes = 0;
+    m.sizing = 0;
+    for (m.module = 0; m.module < set->count; ++m.module) {
+        fprintf(stderr, "[a32] export module m%zu at %08x size %x\n", m.module,
+                set->modules[m.module].base, set->modules[m.module].size);
+        unsigned before[6];
+        memcpy(before, m.total, sizeof before);
+        a32_each_function(set, m.module, media_export, &m);
+        fprintf(stderr, "[a32] export m%zu media functions: movie %u, nn::mm %u, OMX %u, NvOs %u, NvRm/nvdrv %u, NvMM %u\n",
+                m.module, m.total[0] - before[0], m.total[1] - before[1], m.total[2] - before[2],
+                m.total[3] - before[3], m.total[4] - before[4], m.total[5] - before[5]);
+    }
+    for (unsigned c = 0; c < m.classes; ++c)
+        fprintf(stderr, "[a32] export movie::%s %u functions\n", m.class_name[c], m.class_count[c]);
+    if (g_exports && g_export_names) qsort(g_exports, g_nexports, sizeof *g_exports, export_order);
+    else g_nexports = 0;
+    fprintf(stderr, "[a32] export %zu functions kept for naming guest addresses\n", g_nexports);
+}
+
+// The exported function an address falls in, or the nearest one below it (outside: "past").
+static void break_symbol(uint32_t word) {
+    uint32_t pc = word & ~1u;
+    size_t lo = 0, hi = g_nexports;
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        if (g_exports[mid].addr <= pc) lo = mid + 1;
+        else hi = mid;
+    }
+    if (!lo) {
+        fprintf(stderr, "[a32] svcBreak   %08x: no export below\n", word);
+        return;
+    }
+    const A32Export *e = &g_exports[lo - 1];
+    int inside = pc - e->addr < e->size;
+    fprintf(stderr, "[a32] svcBreak   %08x: %s%s+0x%x\n", word, inside ? "" : "past ",
+            g_export_names + e->name, pc - e->addr);
+}
+#endif
+
 static const char *load(NxArm32 *h, const NxArm32Pin *pin, const uint8_t *data, size_t size) {
     Package pkg = {0};
     const char *err = parse(h, &pkg, pin, data, size);
@@ -385,8 +701,8 @@ static const char *load(NxArm32 *h, const NxArm32Pin *pin, const uint8_t *data, 
     A32Set *set = NULL;
     err = a32_load_nso(pkg.input, h->count, pkg.meta, pkg.meta_size, NULL, 0, &set);
     if (err) return err;
-    void *window = mmap(NULL, WINDOW, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
-    if (window == MAP_FAILED) err = "cannot reserve ARM32 window";
+    uint8_t *window = reserve_window();
+    if (!window) err = "cannot reserve ARM32 window";
     else h->window = window;
     h->memory.window = h->window;
     h->memory.host_page = (uint32_t)page;
@@ -396,7 +712,9 @@ static const char *load(NxArm32 *h, const NxArm32Pin *pin, const uint8_t *data, 
 #ifdef NX_ARM32_PREPARED
     if (!err && h->mode == NX_A32_EXECUTE) {
         err = a32_bind_forced(&h->bindings, set, a32_find_host);
+        h->bindings.window = h->window;
         h->bindings.map = map_graphics;
+        h->bindings.callback = run_guest_callback;
         // Use the linked guest SDK to construct its own SystemEventType.
         // These exports are optional until a title asks for display vsync.
         if (!err && set->count) {
@@ -410,6 +728,9 @@ static const char *load(NxArm32 *h, const NxArm32Pin *pin, const uint8_t *data, 
         if (!err && h->bindings.count)
             fprintf(stderr, "[a32] %u PN host bindings, SDK major %u\n",
                     h->bindings.count, h->bindings.sdk_major);
+        if (!err) list_media_exports(set);
+        if (!err) movie_bind(set);
+        if (!err) list_unbound_album(set);
     }
 #endif
     for (size_t i = 0; !err && i < h->count; ++i)
@@ -459,6 +780,9 @@ static const char *open_fd(int fd, const NxArm32Pin *pin, NxArm32Mode mode, NxAr
             pos += (size_t)got;
         }
         h->mode = mode;
+        const char *save = getenv("DM_SAVE");
+        if (save && save[0] && strlen(save) + 16 < sizeof h->save_dir)
+            snprintf(h->save_dir, sizeof h->save_dir, "%s", save);
     }
     close(fd);
     const char *err = pos == n ? load(h, pin, p, n) : "cannot read ARM32 package";
@@ -478,17 +802,20 @@ const char *nxhost_arm32_open(const char *path, const NxArm32Pin *pin, NxArm32Mo
     return open_fd(fd, pin, mode, out);
 }
 
-enum { ROMFS_PREFIX = 96, MAX_STORAGE_READ = 16 << 20 };
+enum { ROMFS_PREFIX = 96, MAX_ROMFS_READ = 128 << 20, MAX_FILE_IO = 16 << 20 };
 
 static uint64_t read_u64(const uint8_t *src) {
     return rd(src) | ((uint64_t)rd(src + 4) << 32);
 }
 
-static int read_exact(int fd, uint8_t *to, size_t n, uint64_t off) {
+static int read_exact(int fd, uint8_t *to, size_t n, uint64_t off, int *error) {
     while (n) {
         ssize_t got = pread(fd, to, n, (off_t)off);
         if (got < 0 && errno == EINTR) continue;
-        if (got <= 0) return 0;
+        if (got <= 0) {
+            if (error) *error = got < 0 ? errno : 0;
+            return 0;
+        }
         off += (uint64_t)got;
         to += got;
         n -= (size_t)got;
@@ -504,7 +831,7 @@ static const char *open_romfs(NxArm32 *h, int root, const NxArm32Pin *pin) {
     struct stat st;
     uint8_t hdr[ROMFS_PREFIX + 80];
     if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < (off_t)sizeof hdr ||
-        !read_exact(fd, hdr, sizeof hdr, 0) || memcmp(hdr, "PNROMFS1", 8) ||
+        !read_exact(fd, hdr, sizeof hdr, 0, NULL) || memcmp(hdr, "PNROMFS1", 8) ||
         read_u64(hdr + 8) != pin->title || rd(hdr + 16) != pin->version ||
         memcmp(hdr + 20, pin->revision, 32) || memcmp(hdr + 52, pin->digest, 32) ||
         rd(hdr + 84) || read_u64(hdr + 88) != (uint64_t)st.st_size - ROMFS_PREFIX ||
@@ -574,17 +901,207 @@ static void dispatch(NxArm32Event event, uint32_t id, arm32_ctx_t *c) {
 
 #ifdef NX_ARM32_PREPARED
 static void bind_vsync(NxArm32 *h, arm32_ctx_t *c);
+static void movie_dispatch(NxArm32 *h, unsigned method, arm32_ctx_t *c);
+static void bind_hid_event(NxArm32 *h, arm32_ctx_t *c);
+static void bind_oe_msg_event(NxArm32 *h, arm32_ctx_t *c);
+static void bind_sys_event(NxArm32 *h, arm32_ctx_t *c, uint32_t ev_addr, int signal, int ret_res);
+static int valid_entry(const NxArm32 *h, uint32_t pc);
+static _Thread_local arm32_ctx_t *active_cpu;
+static _Thread_local uint32_t active_cb_pc;
+static _Thread_local int gfx_lock_mode;
+
+// Re-enter ARM32 guest code for an NVN command-buffer memory callback while
+// releasing gfx_lock so the callback can invoke nvnCommandBufferAddCommandMemory.
+static void run_guest_callback(uint32_t pc, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3) {
+    GuestThread *t = active;
+    if (!t || !t->host) return;
+    NxArm32 *h = t->host;
+    if (!valid_entry(h, pc)) return;
+    arm32_ctx_t *outer_cpu = active_cpu;
+    uint32_t sp = outer_cpu && outer_cpu->r[13] ? outer_cpu->r[13] : t->stack_top;
+    if (sp < 32) return;
+    arm32_ctx_t nested = {
+        .guest_base = h->window, .mod_dir = h->directory, .tls32 = t->tls,
+        .tpidrurw = outer_cpu ? outer_cpu->tpidrurw : t->cpu.tpidrurw,
+        .svc_tramp = (void *)arm32_svc_trampoline,
+        .hle_tramp = (void *)arm32_hle_trampoline,
+        .cntpct_tramp = (void *)arm32_cntpct_trampoline,
+        .fallback_tramp = (void *)arm32_fallback_trampoline,
+    };
+    nested.r[0] = r0; nested.r[1] = r1; nested.r[2] = r2; nested.r[3] = r3;
+    nested.r[13] = (sp - 16u) & ~7u;
+    nested.r[14] = ARM32_RETURN_SENTINEL;
+    uint32_t prev_cb = active_cb_pc;
+    active_cb_pc = pc;
+    int saved_mode = gfx_lock_mode;
+    gfx_lock_mode = 0;
+    if (saved_mode == 1) gfx_rdunlock(h, t);
+    else gfx_wrunlock(h);
+    arm32_enter(&nested, pc);
+    if (saved_mode == 1) gfx_rdlock(h, t);
+    else gfx_wrlock(h);
+    gfx_lock_mode = saved_mode;
+    active_cb_pc = prev_cb;
+    active_cpu = outer_cpu;
+}
+
+static uint64_t monotonic_ns(void);
+
+// The presenting thread alone pays for slot counting, during trace windows.
+static _Thread_local struct {
+    uint64_t rd_ns, wr_ns, wr_hold_ns;
+    unsigned reads, writes, retries;
+    unsigned counts[A32_FORCE_LIMIT + A32_NVN_LIMIT];
+} gfx_stats;
+
+static void gfx_timed(A32ThreadStats *s, uint32_t slot, int rd, uint64_t start) {
+    uint64_t ns = monotonic_ns() - start;
+    s->lock += ns;
+    if (rd) {
+        ++gfx_stats.reads;
+        gfx_stats.rd_ns += ns;
+        return;
+    }
+    ++gfx_stats.writes;
+    gfx_stats.wr_ns += ns;
+    unsigned idx = slot >= A32_NVN_FIRST ? A32_FORCE_LIMIT + (slot - A32_NVN_FIRST) : slot - A32_FORCE_FIRST;
+    if (idx < A32_FORCE_LIMIT + A32_NVN_LIMIT) ++gfx_stats.counts[idx];
+}
+
+// Owned by the presenting guest thread. Wall time outside these bridges
+// includes translated guest execution, tick reads and time off CPU.
+static void report_present(GuestThread *t, unsigned frame) {
+    A32ThreadStats *s = &t->timing;
+    if (s->start && !a32_diag_report(frame)) return;
+    struct timespec ts = {0};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    uint64_t cpu = (uint64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
+    uint64_t now = monotonic_ns();
+    if (s->start) {
+        uint64_t wall = now - s->start;
+        unsigned top_s[3] = {0}, top_c[3] = {0};
+        for (unsigned i = 0; i < A32_FORCE_LIMIT + A32_NVN_LIMIT; ++i) {
+            unsigned c = gfx_stats.counts[i];
+            if (!c || c <= top_c[2]) continue;
+            uint32_t sl = i < A32_FORCE_LIMIT ? A32_FORCE_FIRST + i : A32_NVN_FIRST + (i - A32_FORCE_LIMIT);
+            if (c > top_c[0]) {
+                top_s[2] = top_s[1]; top_c[2] = top_c[1];
+                top_s[1] = top_s[0]; top_c[1] = top_c[0];
+                top_s[0] = sl; top_c[0] = c;
+            } else if (c > top_c[1]) {
+                top_s[2] = top_s[1]; top_c[2] = top_c[1];
+                top_s[1] = sl; top_c[1] = c;
+            } else {
+                top_s[2] = sl; top_c[2] = c;
+            }
+        }
+        fprintf(stderr, "[a32] presenter through present=%u wall=%.2fms cpu=%.2fms outside=%.2fms hle=%u/%.2fms gfxLock=%.2fms rd=%u/%.2fms wr=%u/%.2fms wrHold=%.2fms topWr=0x%x/%u,0x%x/%u,0x%x/%u retries=%u nvnWaitOrSubmit=%.2fms svc=%u/%.2fms syncSvc=%.2fms\n",
+                frame, wall / 1e6, (cpu - s->cpu_start) / 1e6,
+                (wall - s->hle - s->svc) / 1e6, s->calls, s->hle / 1e6,
+                s->lock / 1e6, gfx_stats.reads, gfx_stats.rd_ns / 1e6, gfx_stats.writes,
+                gfx_stats.wr_ns / 1e6, gfx_stats.wr_hold_ns / 1e6,
+                top_s[0], top_c[0], top_s[1], top_c[1], top_s[2], top_c[2],
+                gfx_stats.retries,
+                s->wait / 1e6, s->services, s->svc / 1e6, s->sync / 1e6);
+    }
+    memset(&gfx_stats, 0, sizeof gfx_stats);
+    *s = (A32ThreadStats){0};
+    if (frame < A32_DIAG_LIMIT) {
+        s->start = now;
+        s->cpu_start = cpu;
+    }
+}
 #endif
 
 void arm32_hle_dispatch(uint32_t slot, arm32_ctx_t *c) {
     if ((c->r[15] & 3) || slot >= ARM32_HLE_MAX_SLOTS) stop("bad ARM32 HLE address");
 #ifdef NX_ARM32_PREPARED
     NxArm32 *h = active->host;
-    pthread_mutex_lock(&h->lock);
-    int rc = a32_call_forced(&h->bindings, slot, c->r);
-    pthread_mutex_unlock(&h->lock);
-    if (rc == A32_CALL_VSYNC) { bind_vsync(h, c); return; }
-    if (rc == -1) stop("invalid ARM32 graphics argument");
+    // movie::Decoder (movie_glue.inc): no graphics lock, it may run guest code
+    if (slot - A32_MOVIE_FIRST < A32_MOVIE_METHODS) {
+        movie_dispatch(h, slot - A32_MOVIE_FIRST, c);
+        return;
+    }
+    arm32_ctx_t *prev_cpu = active_cpu;
+    active_cpu = c;
+    A32WaitOp wait = {0};
+    A32ThreadStats *s = &active->timing;
+    uint64_t start = !prev_cpu && s->start ? monotonic_ns() : 0;
+    int prev_mode = gfx_lock_mode;
+    int rd = a32_slot_is_read_only(slot);
+    int rc;
+    for (;;) {
+        uint64_t lock_start = start ? monotonic_ns() : 0;
+        if (rd) gfx_rdlock(h, active);
+        else gfx_wrlock(h);
+        gfx_lock_mode = rd ? 1 : 2;
+        uint64_t wr_held = 0;
+        if (start) {
+            uint64_t acquired = monotonic_ns();
+            gfx_timed(s, slot, rd, lock_start);
+            if (!rd) wr_held = acquired;
+        }
+        wait.read_only = rd;
+        rc = a32_call_forced_wait(&h->bindings, slot, c->r, c->v, &wait);
+        gfx_lock_mode = prev_mode;
+        if (rd) {
+            gfx_rdunlock(h, active);
+        } else {
+            a32_drain_retired_cmds(&h->bindings);
+            if (wr_held) gfx_stats.wr_hold_ns += monotonic_ns() - wr_held;
+            gfx_wrunlock(h);
+        }
+        if (!rd || rc != A32_CALL_RETRY_WRLOCK) break;
+        // No command was issued. Revalidate all guest objects after the gap.
+        if (start) ++gfx_stats.retries;
+        wait = (A32WaitOp){0};
+        rd = 0;
+    }
+    if (start) {
+        ++s->calls;
+        s->hle += monotonic_ns() - start;
+    }
+    if (rc == A32_CALL_VSYNC) {
+        if (!prev_cpu && wait.diag_present) report_present(active, wait.diag_present);
+        bind_vsync(h, c); active_cpu = prev_cpu; return;
+    }
+    if (rc == A32_CALL_HID_EVENT) { bind_hid_event(h, c); active_cpu = prev_cpu; return; }
+    if (rc == A32_CALL_OE_MSG_EV) { bind_oe_msg_event(h, c); active_cpu = prev_cpu; return; }
+    if (rc == A32_CALL_SYS_EV_UNSIG) { bind_sys_event(h, c, c->r[0], 0, 0); active_cpu = prev_cpu; return; }
+    if (rc == A32_CALL_SYS_EV_SIG) { bind_sys_event(h, c, c->r[1], 1, 1); active_cpu = prev_cpu; return; }
+    if (rc == A32_CALL_WAIT) {
+        uint32_t res = 0;
+        int32_t out_idx = 0;
+        uint64_t wait_start = start ? monotonic_ns() : 0;
+        a32_exec_wait(&wait, &res, &out_idx);
+        uint64_t done = start ? monotonic_ns() : 0;
+        gfx_wrlock(h);
+        gfx_lock_mode = 2;
+        uint64_t wr_held = 0;
+        if (start) {
+            uint64_t acquired = monotonic_ns();
+            gfx_timed(s, slot, 0, done);
+            wr_held = acquired;
+        }
+        rc = a32_complete_wait(&h->bindings, &wait, c->r, res, out_idx);
+        a32_drain_retired_cmds(&h->bindings);
+        if (wr_held) gfx_stats.wr_hold_ns += monotonic_ns() - wr_held;
+        gfx_lock_mode = prev_mode;
+        gfx_wrunlock(h);
+        if (start) {
+            s->wait += done - wait_start;
+            s->hle += monotonic_ns() - wait_start;
+        }
+    }
+    if (!prev_cpu && wait.diag_present) report_present(active, wait.diag_present);
+    active_cpu = prev_cpu;
+    if (rc == -1) {
+        const char *last = a32_last_nvn_name();
+        fprintf(stderr, "[a32] invalid graphics arg slot 0x%x last_nvn %s r0=0x%x r1=0x%x r2=0x%x r3=0x%x sp=0x%x lr=0x%x\n",
+                slot, last ? last : "none",
+                c->r[0], c->r[1], c->r[2], c->r[3], c->r[13], c->r[14]);
+        stop("invalid ARM32 graphics argument");
+    }
     if (rc < 0) stop("unsupported ARM32 graphics call");
     if (rc) return;
 #endif
@@ -655,33 +1172,48 @@ static int reclaim(NxArm32 *h) {
         }
         if (t->mapped_stack) {
             t->mapped_stack->in_use = 0;
-        } else {
+        } else if (!t->external_stack) {
             uint8_t *base = h->window + (t->stack_top - STACK);
             memset(base, 0, STACK);
             if (mprotect(base, STACK, PROT_NONE)) return 0;
         }
         memset(h->window + t->tls, 0, BLOCK);
         if (mprotect(h->window + t->tls, BLOCK, PROT_NONE)) return 0;
-        a32_mem_thread(&h->memory, t->stack_top, t->mapped_stack ? 0 : STACK, t->tls, 0);
+        a32_mem_thread(&h->memory, t->stack_top, (t->mapped_stack || t->external_stack) ? 0 : STACK, t->tls, 0);
         *w = (Worker){0};
+#ifdef NX_ARM32_PREPARED
+        w->thread.rd_slot = i + 1;
+#endif
     }
     return 1;
 }
+
+static int guest_bytes(NxArm32 *h, uint32_t addr, uint32_t bytes, int write);
 
 // Protect the full extent and one guard block on either side of a live stack.
 static int touches_stack(const NxArm32 *h, uint32_t addr, uint32_t bytes) {
     for (unsigned i = 0; i <= WORKERS; ++i) {
         if (i && h->workers[i - 1].state == EMPTY) continue;
         const GuestThread *t = i ? &h->workers[i - 1].thread : &h->main_thread;
+        if (t->external_stack) continue;
+#ifdef NX_ARM32_PREPARED
+        uint32_t guard = t->mapped_stack ? 0 : BLOCK;
+        uint32_t lo = t->mapped_stack ? t->mapped_stack->dst : t->stack_top - t->stack_bytes;
+        uint32_t sz = t->mapped_stack ? t->mapped_stack->size : t->stack_bytes;
+        if (overlaps(addr, bytes, lo - guard, sz + 2 * guard)) return 1;
+#else
         if (overlaps(addr, bytes, t->stack_top - t->stack_bytes - BLOCK,
                      t->stack_bytes + 2*BLOCK)) return 1;
+#endif
     }
     return 0;
 }
 
 static uint32_t create_worker(NxArm32 *h, const uint32_t *r, uint32_t *out) {
     // A32 puts priority in r0, entry/argument/SP in r1-r3 and processor in r4.
+#ifndef NX_ARM32_PREPARED
     if (active != &h->main_thread) return BAD_STATE;
+#endif
     uint32_t core = r[4] == (uint32_t)-2 ? h->default_core : r[4];
     if (core > 3) return BAD_CORE;
     if (r[0] > 63) return BAD_PRIORITY;
@@ -696,7 +1228,28 @@ static uint32_t create_worker(NxArm32 *h, const uint32_t *r, uint32_t *out) {
 
     uint32_t top = r[3];
     A32Move *mapped = a32_mem_stack(&h->memory, top);
-    uint32_t bytes = mapped ? mapped->size : STACK;
+    int external = 0;
+    uint32_t bytes = mapped ? (top - mapped->dst) : STACK;
+#ifdef NX_ARM32_PREPARED
+    if (mapped) {
+        if ((top & 7) || mapped->in_use || mapped->size < A32_PAGE ||
+            touches_stack(h, mapped->dst, mapped->size)) return BAD_ADDRESS;
+    } else if (top < ARM32_STACK_START || top > ARM32_STACK_START + ARM32_STACK_SIZE) {
+        // Horizon svcCreateThread accepts any writable guest stack (heap or .bss),
+        // not only stacks mirrored into ARM32_STACK_START via svcMapMemory.
+        if (top < 16 || (top & 7) ||
+            (top >= ARM32_TLS_START && top < ARM32_TLS_START + ARM32_TLS_SIZE) ||
+            !guest_bytes(h, top - 16, 16, 1)) return BAD_ADDRESS;
+        external = 1;
+        bytes = 0;
+    } else {
+        if (top < ARM32_STACK_START + bytes + BLOCK || top % BLOCK ||
+            touches_stack(h, top - bytes, bytes) ||
+            !a32_mem_free(&h->memory, top - bytes - BLOCK, BLOCK) ||
+            !a32_mem_free(&h->memory, top, BLOCK) ||
+            !a32_mem_free(&h->memory, top - bytes, bytes)) return BAD_ADDRESS;
+    }
+#else
     if (top > ARM32_STACK_START + ARM32_STACK_SIZE ||
         top < ARM32_STACK_START + bytes + BLOCK || bytes < BLOCK ||
         (!mapped && top % BLOCK) || (mapped && mapped->in_use) ||
@@ -704,16 +1257,20 @@ static uint32_t create_worker(NxArm32 *h, const uint32_t *r, uint32_t *out) {
         !a32_mem_free(&h->memory, top - bytes - BLOCK, BLOCK) ||
         !a32_mem_free(&h->memory, top, BLOCK) ||
         (!mapped && !a32_mem_free(&h->memory, top - bytes, bytes))) return BAD_ADDRESS;
+#endif
     uint32_t tls = ARM32_TLS_START + (n + 1) * BLOCK;
     _Static_assert((WORKERS + 1) * BLOCK <= ARM32_TLS_SIZE, "worker TLS pool");
     uint8_t *base = h->window + (top - bytes);
-    if (!mapped && mprotect(base, STACK, PROT_READ | PROT_WRITE)) return NO_RESOURCES;
+    if (!mapped && !external && mprotect(base, STACK, PROT_READ | PROT_WRITE)) return NO_RESOURCES;
     if (mprotect(h->window + tls, BLOCK, PROT_READ | PROT_WRITE)) {
-        if (!mapped && mprotect(base, STACK, PROT_NONE)) fail_locked(h, "cannot restore ARM32 stack guard");
+        if (!mapped && !external && mprotect(base, STACK, PROT_NONE)) fail_locked(h, "cannot restore ARM32 stack guard");
         return NO_RESOURCES;
     }
     GuestThread *t = &h->workers[n].thread;
     t->host = h;
+#ifdef NX_ARM32_PREPARED
+    t->rd_slot = n + 1;
+#endif
     t->entry = r[1];
     t->argument = r[2];
     t->priority = (uint8_t)r[0];
@@ -721,9 +1278,10 @@ static uint32_t create_worker(NxArm32 *h, const uint32_t *r, uint32_t *out) {
     t->affinity = 1u << t->core;
     t->stack_top = top;
     t->mapped_stack = mapped;
+    t->external_stack = external;
     t->stack_bytes = bytes;
     if (mapped) mapped->in_use = 1;
-    a32_mem_thread(&h->memory, top, mapped ? 0 : STACK, tls, 1);
+    a32_mem_thread(&h->memory, top, (mapped || external) ? 0 : STACK, tls, 1);
     t->tls = tls;
     init_thread_local(h, tls);
     ++h->serial;
@@ -735,6 +1293,9 @@ static uint32_t create_worker(NxArm32 *h, const uint32_t *r, uint32_t *out) {
 }
 
 static void *run_worker(void *arg) {
+#ifdef NX_ARM32_PREPARED
+    a32_thread_fault_init();
+#endif
     GuestThread *t = arg;
     uint32_t args[4] = {t->argument, 0, 0, 0};
     enter_thread(t, t->entry, args);
@@ -749,7 +1310,9 @@ static void *run_worker(void *arg) {
 }
 
 static uint32_t start_worker(NxArm32 *h, uint32_t handle) {
+#ifndef NX_ARM32_PREPARED
     if (active != &h->main_thread) return BAD_STATE;
+#endif
     GuestThread *t = lookup(handle);
     if (!t) return BAD_HANDLE;
     if (t == &h->main_thread) return BAD_STATE;
@@ -841,8 +1404,15 @@ static int guest_bytes(NxArm32 *h, uint32_t addr, uint32_t bytes, int write) {
     if (!bytes || bytes - 1 > UINT32_MAX - addr) return 0;
     if (h->startup.started && !h->startup.direct && contains(ARM32_AUX_START, BLOCK, addr, bytes)) return 1;
     if (h->exception_page && contains(h->exception_page, BLOCK, addr, bytes)) return 1;
-    if (contains(active->stack_top - active->stack_bytes, active->stack_bytes, addr, bytes) ||
+    if (contains(h->main_thread.stack_top - h->main_thread.stack_bytes,
+                 h->main_thread.stack_bytes, addr, bytes) ||
+        contains(active->stack_top - active->stack_bytes, active->stack_bytes, addr, bytes) ||
         contains(active->tls, BLOCK, addr, bytes)) return 1;
+    for (unsigned i = 0; i < WORKERS; ++i) {
+        if (h->workers[i].state == EMPTY) continue;
+        const GuestThread *t = &h->workers[i].thread;
+        if (contains(t->stack_top - t->stack_bytes, t->stack_bytes, addr, bytes)) return 1;
+    }
     for (size_t i = 0; i < h->count; ++i) {
         const Bank *b = &h->banks[i];
         for (size_t j = 0; j < 3; ++j) {
@@ -857,12 +1427,18 @@ static int guest_bytes(NxArm32 *h, uint32_t addr, uint32_t bytes, int write) {
 #ifdef NX_ARM32_PREPARED
 static void *map_graphics(uint32_t addr, uint32_t bytes, int write) {
     NxArm32 *h = active->host;
-    return guest_bytes(h, addr, bytes, write) ? h->window + addr : NULL;
+    if (a32_mem_fast_ok(&h->memory, addr, bytes, write)) return h->window + addr;
+    pthread_mutex_lock(&h->lock);
+    int ok = guest_bytes(h, addr, bytes, write);
+    pthread_mutex_unlock(&h->lock);
+    return ok ? h->window + addr : NULL;
 }
 
 int a32_active_sdk_major(void) {
     return active ? (int)active->host->bindings.sdk_major : -1;
 }
+
+#include "movie_glue.inc"
 #endif
 
 static int guest_span(NxArm32 *h, uint32_t addr, uint32_t bytes, int write) {
@@ -887,6 +1463,7 @@ static uint32_t new_session(NxArm32 *h, SessionKind kind, FsProxy *fs, uint32_t 
                 if (h->proxies[i].refs) continue;
                 fs = &h->proxies[i];
                 *fs = (FsProxy){0};
+                for (unsigned j = 0; j < FS_OBJ_SLOTS; ++j) fs->objs[j].fd = -1;
                 break;
             }
             if (!fs) return NO_RESOURCES;
@@ -932,35 +1509,586 @@ static const char *sm_target(const uint8_t *name) {
 }
 #endif
 
+enum {
+    RES_FS_PATH_NOT_FOUND = 0x00000202u,
+    RES_FS_PATH_EXISTS    = 0x00000402u,
+    RES_FS_TARGET_LOCKED  = 0x00000E02u,
+    RES_FS_DIR_NOT_EMPTY  = 0x00001002u,
+    RES_FS_NO_SPACE       = 0x00003C02u,
+    RES_FS_INVALID_ARG    = 0x002EE202u,
+    RES_FS_INVALID_PATH   = 0x002EE602u,
+    RES_FS_UNSUPPORTED    = 0x00317E02u,
+    FS_DIR_ENTRY_BYTES    = 0x310u,
+    FS_MAX_SAVE_FILE      = 128u << 20
+};
+
+static uint32_t fs_errno_to_result(int e) {
+    switch (e) {
+    case ENOENT: case ENOTDIR: case EISDIR: return RES_FS_PATH_NOT_FOUND;
+    case EEXIST: return RES_FS_PATH_EXISTS;
+    case ENOTEMPTY: return RES_FS_DIR_NOT_EMPTY;
+    case ENOSPC: case EDQUOT: return RES_FS_NO_SPACE;
+    case EACCES: case EROFS: case EPERM: return RES_FS_TARGET_LOCKED;
+    default: return RES_FS_INVALID_ARG;
+    }
+}
+
 // A domain object is scoped to the proxy, including all its clones. A
 // closed ID is never recycled during that proxy's lifetime.
-static uint32_t *storage_slot(FsProxy *fs, uint32_t id) {
-    for (size_t i = 0; i < sizeof fs->storage / sizeof fs->storage[0]; ++i)
-        if (fs->storage[i] == id) return &fs->storage[i];
+static FsObj *fs_obj_find(FsProxy *fs, uint32_t id) {
+    if (!id) return NULL;
+    for (unsigned i = 0; i < FS_OBJ_SLOTS; ++i)
+        if (fs->objs[i].kind != FS_OBJ_NONE && fs->objs[i].id == id) return &fs->objs[i];
+    return NULL;
+}
+
+static FsObj *fs_obj_alloc(FsProxy *fs, FsObjKind kind) {
+    if (fs->next_obj >= UINT32_MAX - 1) return NULL;
+    for (unsigned i = 0; i < FS_OBJ_SLOTS; ++i) {
+        if (fs->objs[i].kind != FS_OBJ_NONE) continue;
+        fs->objs[i] = (FsObj){.id = 1 + ++fs->next_obj, .kind = kind, .fd = -1};
+        return &fs->objs[i];
+    }
+    return NULL;
+}
+
+static int mkdir_p(const char *path) {
+    char tmp[512];
+    size_t len = strlen(path);
+    if (!len || len >= sizeof tmp) return 0;
+    memcpy(tmp, path, len + 1);
+    for (char *p = tmp + 1; *p; ++p) {
+        if (*p != '/') continue;
+        *p = '\0';
+        if (mkdir(tmp, 0700) && errno != EEXIST) return 0;
+        *p = '/';
+    }
+    return !mkdir(tmp, 0700) || errno == EEXIST;
+}
+
+static int rm_children(const char *dir, int depth) {
+    if (depth > 32) { errno = ELOOP; return -1; }
+    DIR *d = opendir(dir);
+    if (!d) return -1;
+    struct dirent *e;
+    int rc = 0;
+    while (!rc && (e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char child[1024];
+        if (snprintf(child, sizeof child, "%s/%s", dir, e->d_name) >= (int)sizeof child) {
+            errno = ENAMETOOLONG; rc = -1; break;
+        }
+        struct stat st;
+        if (lstat(child, &st)) { rc = -1; break; }
+        if (S_ISDIR(st.st_mode)) {
+            rc = rm_children(child, depth + 1);
+            if (!rc) rc = rmdir(child);
+        } else {
+            rc = unlink(child);
+        }
+    }
+    int saved = errno;
+    closedir(d);
+    errno = saved;
+    return rc;
+}
+
+static int fs_read_x_path(NxArm32 *h, const uint8_t *msg, unsigned x_off, unsigned idx,
+                          char *out, size_t out_sz) {
+    const uint8_t *d = msg + x_off + 8u * idx;
+    uint32_t w0 = rd(d), addr = rd(d + 4);
+    uint32_t addr_hi = ((w0 >> 6) & 0xfu) | ((w0 >> 8) & 0xf0u);
+    uint32_t sz = w0 >> 16;
+    if (addr_hi || !sz || sz > 0x400 || !guest_bytes(h, addr, sz, 0)) return 0;
+    size_t lim = sz < out_sz - 1 ? sz : out_sz - 1;
+    size_t i = 0;
+    for (; i < lim; ++i) {
+        char ch = (char)h->window[addr + i];
+        out[i] = ch;
+        if (!ch) return 1;
+    }
+    out[i] = '\0';
+    return 1;
+}
+
+static int fs_resolve_path(const char *root, const char *guest, char *out, size_t out_sz) {
+    size_t rlen = strlen(root);
+    if (!rlen || rlen >= out_sz) return 0;
+    memcpy(out, root, rlen);
+    size_t pos = rlen;
+    const char *p = guest;
+    while (*p) {
+        while (*p == '/') ++p;
+        if (!*p) break;
+        const char *seg = p;
+        while (*p && *p != '/') ++p;
+        size_t slen = (size_t)(p - seg);
+        if (slen == 1 && seg[0] == '.') continue;
+        if (slen == 2 && seg[0] == '.' && seg[1] == '.') return 0;
+        if (slen > 255 || pos + 1 + slen >= out_sz) return 0;
+        out[pos++] = '/';
+        memcpy(out + pos, seg, slen);
+        pos += slen;
+    }
+    out[pos] = '\0';
+    return 1;
+}
+
+static const char *storage_buffer_error(NxArm32 *h, uint32_t addr, uint32_t len) {
+    if (!guest_bytes(h, addr, len, 1)) return "guest-not-writable";
+    if (addr < active->tls + 0x100 && (uint64_t)addr + len > active->tls) return "ipc-buffer-overlap";
     return NULL;
 }
 
 // Accept one HIPC receive buffer and no other descriptors. Stage reads
-// before committing to guest memory so short reads have no side effects.
-static int storage_read(NxArm32 *h, const uint8_t *msg, const uint8_t *in) {
-    uint32_t capacity = rd(msg + 8), addr = rd(msg + 12), flags = rd(msg + 16);
+// outside the instance lock before committing to guest memory so short
+// reads have no side effects and disk I/O does not stall other threads.
+static int storage_read(NxArm32 *h, const uint8_t *bdesc, const uint8_t *in) {
+    uint32_t capacity = rd(bdesc), addr = rd(bdesc + 4), flags = rd(bdesc + 8);
     uint64_t off = read_u64(in), n = read_u64(in + 8);
-    if (flags > 1 || n > MAX_STORAGE_READ || n != capacity ||
-        off > h->romfs_bytes || n > h->romfs_bytes - off) return 0;
+    const char *reason = NULL;
+    int read_complete = 0, error = 0;
+    if (flags != 0 && flags != 1 && flags != 3) reason = "descriptor-flags";
+    else if (n > MAX_ROMFS_READ) reason = "read-limit";
+    else if (n > capacity) reason = "buffer-capacity";
+    else if (off > h->romfs_bytes) reason = "offset-past-end";
+    else if (n > h->romfs_bytes - off) reason = "read-past-end";
+    if (reason) goto rejected;
     if (!n) return 1;
-    if (!guest_bytes(h, addr, capacity, 1) ||
-        (addr < active->tls + 0x100 && (uint64_t)addr + n > active->tls)) return 0;
-    uint8_t *tmp = malloc(capacity);
-    if (!tmp) return 0;
-    int ok = read_exact(h->romfs_fd, tmp, capacity, ROMFS_PREFIX + off);
-    if (ok) memcpy(h->window + addr, tmp, capacity);
-    free(tmp);
+    uint32_t len = (uint32_t)n;
+    reason = storage_buffer_error(h, addr, len);
+    if (reason) goto rejected;
+    uint8_t *tmp = malloc(len);
+    if (!tmp) {
+        error = errno;
+        reason = "allocation";
+        goto rejected;
+    }
+    int fd = h->romfs_fd;
+    pthread_mutex_unlock(&h->lock);
+    read_complete = read_exact(fd, tmp, len, ROMFS_PREFIX + off, &error);
+    pthread_mutex_lock(&h->lock);
+    if (!read_complete) reason = error ? "pread" : "short-read";
+    else if (h->stopping) reason = "host-stopping";
+    else if (h->failure) reason = "host-failure";
+    else reason = storage_buffer_error(h, addr, len);
+    if (!reason) {
 #ifdef NX_ARM32_PREPARED
-    if (ok && h->storage_reads++ < 4)
-        fprintf(stderr, "[a32] IStorage Read ok (%u bytes)\n", capacity);
+        a32_guest_write_prepare(h->window + addr, len);
 #endif
-    return ok;
+        memcpy(h->window + addr, tmp, len);
+    }
+    free(tmp);
+    if (reason) goto rejected;
+#ifdef NX_ARM32_PREPARED
+    if (h->storage_reads++ < 4 || len > MAX_FILE_IO)
+        fprintf(stderr, "[a32] IStorage Read ok (%u bytes) offset=%llu\n", len, (unsigned long long)off);
+#endif
+    return 1;
+
+rejected:
+#ifdef NX_ARM32_PREPARED
+    fprintf(stderr, "[a32] IStorage Read rejected reason=%s offset=%llu length=%llu capacity=%u "
+            "flags=0x%08x guest=0x%08x romfs_bytes=%llu limit=%u read_complete=%d errno=%d\n",
+            reason, (unsigned long long)off, (unsigned long long)n, capacity, flags, addr,
+            (unsigned long long)h->romfs_bytes, (unsigned)MAX_ROMFS_READ, read_complete, error);
+#endif
+    return 0;
 }
+
+static int fs_file_read(NxArm32 *h, FsObj *obj, const uint8_t *bdesc, const uint8_t *in,
+                        uint32_t *res_out, uint64_t *got_out) {
+    uint32_t cap = rd(bdesc), addr = rd(bdesc + 4), flags = rd(bdesc + 8);
+    int64_t off = (int64_t)read_u64(in + 8);
+    uint64_t n = read_u64(in + 16);
+    if ((flags != 0 && flags != 1 && flags != 3) || off < 0 || n > MAX_FILE_IO || n > cap)
+        return 0;
+    if (!(obj->mode & 1)) { *res_out = RES_FS_TARGET_LOCKED; *got_out = 0; return 1; }
+    if (!n) { *res_out = 0; *got_out = 0; return 1; }
+    uint32_t len = (uint32_t)n;
+    if (!guest_bytes(h, addr, len, 1) ||
+        (addr < active->tls + 0x100 && (uint64_t)addr + len > active->tls)) return 0;
+    uint8_t *tmp = malloc(len);
+    if (!tmp) return 0;
+    int fd = dup(obj->fd);
+    if (fd < 0) { free(tmp); *res_out = fs_errno_to_result(errno); *got_out = 0; return 1; }
+    pthread_mutex_unlock(&h->lock);
+    uint64_t got = 0;
+    int err = 0;
+    while (got < len) {
+        ssize_t r = pread(fd, tmp + got, len - (size_t)got, (off_t)(off + (int64_t)got));
+        if (r < 0 && errno == EINTR) continue;
+        if (r < 0) { err = errno; break; }
+        if (r == 0) break;
+        got += (uint64_t)r;
+    }
+    close(fd);
+    pthread_mutex_lock(&h->lock);
+    if (err) {
+        free(tmp);
+        *res_out = fs_errno_to_result(err);
+        *got_out = 0;
+        return 1;
+    }
+    if (got) {
+        if (h->stopping || h->failure || !guest_bytes(h, addr, (uint32_t)got, 1) ||
+            (addr < active->tls + 0x100 && (uint64_t)addr + got > active->tls)) {
+            free(tmp);
+            return 0;
+        }
+#ifdef NX_ARM32_PREPARED
+        a32_guest_write_prepare(h->window + addr, (uint32_t)got);
+#endif
+        memcpy(h->window + addr, tmp, (size_t)got);
+    }
+    free(tmp);
+    *res_out = 0;
+    *got_out = got;
+    return 1;
+}
+
+static int fs_file_write(NxArm32 *h, FsObj *obj, const uint8_t *adesc, const uint8_t *in,
+                         uint32_t *res_out) {
+    uint32_t cap = rd(adesc), addr = rd(adesc + 4), flags = rd(adesc + 8);
+    uint32_t opt = rd(in);
+    int64_t off = (int64_t)read_u64(in + 8);
+    uint64_t n = read_u64(in + 16);
+    if ((flags != 0 && flags != 1 && flags != 3) || off < 0 || n > MAX_FILE_IO || n > cap)
+        return 0;
+    if (obj->ro || !(obj->mode & 2)) { *res_out = RES_FS_TARGET_LOCKED; return 1; }
+    if ((uint64_t)off > FS_MAX_SAVE_FILE || n > FS_MAX_SAVE_FILE - (uint64_t)off) {
+        *res_out = RES_FS_NO_SPACE;
+        return 1;
+    }
+    if (!n) { *res_out = 0; return 1; }
+    uint32_t len = (uint32_t)n;
+    if (!guest_bytes(h, addr, len, 0)) return 0;
+    uint8_t *tmp = malloc(len);
+    if (!tmp) return 0;
+    memcpy(tmp, h->window + addr, len);
+    int fd = dup(obj->fd);
+    if (fd < 0) { free(tmp); *res_out = fs_errno_to_result(errno); return 1; }
+    pthread_mutex_unlock(&h->lock);
+    uint64_t done = 0;
+    int err = 0;
+    while (done < len) {
+        ssize_t w = pwrite(fd, tmp + done, len - (size_t)done, (off_t)(off + (int64_t)done));
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) { err = w < 0 ? errno : EIO; break; }
+        done += (uint64_t)w;
+    }
+    if (!err && (opt & 1)) fsync(fd);
+    close(fd);
+    free(tmp);
+    pthread_mutex_lock(&h->lock);
+    *res_out = err ? fs_errno_to_result(err) : 0;
+    return 1;
+}
+
+static int fs_dir_read(NxArm32 *h, FsObj *obj, const uint8_t *bdesc,
+                       uint32_t *res_out, uint64_t *count_out) {
+    uint32_t cap = rd(bdesc), addr = rd(bdesc + 4), flags = rd(bdesc + 8);
+    if (flags != 0 && flags != 1 && flags != 3) return 0;
+    uint32_t max_ents = cap / FS_DIR_ENTRY_BYTES;
+    if (!max_ents) { *res_out = 0; *count_out = 0; return 1; }
+    uint32_t bytes = max_ents * FS_DIR_ENTRY_BYTES;
+    if (!guest_bytes(h, addr, bytes, 1) ||
+        (addr < active->tls + 0x100 && (uint64_t)addr + bytes > active->tls)) return 0;
+    uint8_t *buf = calloc(max_ents, FS_DIR_ENTRY_BYTES);
+    if (!buf) return 0;
+    uint64_t n = 0;
+    struct dirent *e;
+    while (n < max_ents && obj->dir && (e = readdir(obj->dir))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char full[1024];
+        if (snprintf(full, sizeof full, "%s/%s", obj->path, e->d_name) >= (int)sizeof full) continue;
+        struct stat st;
+        if (lstat(full, &st)) continue;
+        int isdir = S_ISDIR(st.st_mode);
+        if (!(obj->mode & (isdir ? 1 : 2))) continue;
+        size_t nlen = strlen(e->d_name);
+        if (nlen >= 0x301) continue;
+        uint8_t *ent = buf + n * FS_DIR_ENTRY_BYTES;
+        memcpy(ent, e->d_name, nlen + 1);
+        ent[0x304] = isdir ? 0 : 1;
+        uint64_t fsz = isdir ? 0 : (uint64_t)st.st_size;
+        memcpy(ent + 0x308, &fsz, sizeof fsz);
+        ++n;
+    }
+    if (n) {
+#ifdef NX_ARM32_PREPARED
+        a32_guest_write_prepare(h->window + addr, (uint32_t)(n * FS_DIR_ENTRY_BYTES));
+#endif
+        memcpy(h->window + addr, buf, (size_t)(n * FS_DIR_ENTRY_BYTES));
+    }
+    free(buf);
+    *res_out = 0;
+    *count_out = n;
+    return 1;
+}
+
+static uint64_t fs_dir_count(const FsObj *obj) {
+    DIR *d = opendir(obj->path);
+    if (!d) return 0;
+    uint64_t n = 0;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char full[1024];
+        if (snprintf(full, sizeof full, "%s/%s", obj->path, e->d_name) >= (int)sizeof full) continue;
+        struct stat st;
+        if (lstat(full, &st)) continue;
+        int isdir = S_ISDIR(st.st_mode);
+        if (obj->mode & (isdir ? 1 : 2)) ++n;
+    }
+    closedir(d);
+    return n;
+}
+
+static int fs_dispatch_filesystem(NxArm32 *h, FsProxy *fs, FsObj *obj, uint32_t cmd,
+                                  const uint8_t *msg, unsigned x_off, unsigned x_cnt,
+                                  unsigned a_cnt, unsigned b_cnt, const uint8_t *in,
+                                  unsigned in_bytes, uint32_t *reply, uint32_t *returned) {
+    if (a_cnt || b_cnt) return 0;
+    char gpath[0x302], hpath[1024];
+    switch (cmd) {
+    case 0: { // CreateFile(X[0]=path, u32 mode, u64 size)
+        if (x_cnt != 1 || in_bytes < 16 || !fs_read_x_path(h, msg, x_off, 0, gpath, sizeof gpath))
+            return 0;
+        if (!fs_resolve_path(obj->path, gpath, hpath, sizeof hpath)) { reply[6] = RES_FS_INVALID_PATH; return 1; }
+        uint64_t sz = read_u64(in + 8);
+        if (obj->ro) { reply[6] = RES_FS_TARGET_LOCKED; return 1; }
+        if (sz > FS_MAX_SAVE_FILE) { reply[6] = RES_FS_NO_SPACE; return 1; }
+        int fd = open(hpath, O_CREAT | O_EXCL | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600);
+        if (fd < 0) { reply[6] = fs_errno_to_result(errno); return 1; }
+        if (sz > 0 && ftruncate(fd, (off_t)sz)) {
+            int e = errno; close(fd); unlink(hpath); reply[6] = fs_errno_to_result(e); return 1;
+        }
+        close(fd);
+        return 1;
+    }
+    case 1: // DeleteFile(X[0]=path)
+    case 2: // CreateDirectory(X[0]=path)
+    case 3: // DeleteDirectory(X[0]=path)
+    case 4: // DeleteDirectoryRecursively(X[0]=path)
+    case 13: { // CleanDirectoryRecursively(X[0]=path)
+        if (x_cnt != 1 || !fs_read_x_path(h, msg, x_off, 0, gpath, sizeof gpath)) return 0;
+        if (!fs_resolve_path(obj->path, gpath, hpath, sizeof hpath)) { reply[6] = RES_FS_INVALID_PATH; return 1; }
+        if (obj->ro) { reply[6] = RES_FS_TARGET_LOCKED; return 1; }
+        int is_root = !strcmp(hpath, obj->path);
+        int rc = 0;
+        if (cmd == 1) rc = is_root ? (errno = EACCES, -1) : unlink(hpath);
+        else if (cmd == 2) rc = is_root ? (errno = EEXIST, -1) : mkdir(hpath, 0700);
+        else if (cmd == 3) rc = is_root ? (errno = EACCES, -1) : rmdir(hpath);
+        else if (cmd == 4) rc = is_root ? (errno = EACCES, -1) : (rm_children(hpath, 0) ? -1 : rmdir(hpath));
+        else rc = rm_children(hpath, 0);
+        if (rc) reply[6] = fs_errno_to_result(errno);
+        return 1;
+    }
+    case 5: // RenameFile(X[0]=old, X[1]=new)
+    case 6: { // RenameDirectory(X[0]=old, X[1]=new)
+        char gnew[0x302], hnew[1024];
+        if (x_cnt != 2 || !fs_read_x_path(h, msg, x_off, 0, gpath, sizeof gpath) ||
+            !fs_read_x_path(h, msg, x_off, 1, gnew, sizeof gnew)) return 0;
+        if (!fs_resolve_path(obj->path, gpath, hpath, sizeof hpath) ||
+            !fs_resolve_path(obj->path, gnew, hnew, sizeof hnew)) { reply[6] = RES_FS_INVALID_PATH; return 1; }
+        if (obj->ro || !strcmp(hpath, obj->path) || !strcmp(hnew, obj->path)) {
+            reply[6] = RES_FS_TARGET_LOCKED; return 1;
+        }
+        struct stat st;
+        if (!lstat(hnew, &st)) { reply[6] = RES_FS_PATH_EXISTS; return 1; }
+        if (rename(hpath, hnew)) reply[6] = fs_errno_to_result(errno);
+        return 1;
+    }
+    case 7: { // GetEntryType(X[0]=path) -> u32 (0=Dir, 1=File)
+        if (x_cnt != 1 || !fs_read_x_path(h, msg, x_off, 0, gpath, sizeof gpath)) return 0;
+        if (!fs_resolve_path(obj->path, gpath, hpath, sizeof hpath)) { reply[6] = RES_FS_INVALID_PATH; return 1; }
+        struct stat st;
+        if (lstat(hpath, &st)) { reply[6] = fs_errno_to_result(errno); return 1; }
+        reply[1] = 9;
+        reply[8] = S_ISDIR(st.st_mode) ? 0u : 1u;
+        return 1;
+    }
+    case 8: { // OpenFile(X[0]=path, u32 mode) -> IFile
+        if (x_cnt != 1 || in_bytes < 4 || !fs_read_x_path(h, msg, x_off, 0, gpath, sizeof gpath))
+            return 0;
+        if (!fs_resolve_path(obj->path, gpath, hpath, sizeof hpath)) { reply[6] = RES_FS_INVALID_PATH; return 1; }
+        uint32_t mode = rd(in);
+        if (!mode || (mode & ~7u)) { reply[6] = RES_FS_INVALID_ARG; return 1; }
+        if (obj->ro && (mode & 6u)) { reply[6] = RES_FS_TARGET_LOCKED; return 1; }
+        struct stat st;
+        if (lstat(hpath, &st)) { reply[6] = fs_errno_to_result(errno); return 1; }
+        if (S_ISDIR(st.st_mode)) { reply[6] = RES_FS_PATH_NOT_FOUND; return 1; }
+        int flags = ((mode & 2u) ? ((mode & 1u) ? O_RDWR : O_WRONLY) : O_RDONLY) | O_NOFOLLOW | O_CLOEXEC;
+        int fd = open(hpath, flags);
+        if (fd < 0) { reply[6] = fs_errno_to_result(errno); return 1; }
+        FsObj *fobj = fs_obj_alloc(fs, FS_OBJ_FILE);
+        if (!fobj) { close(fd); reply[6] = NO_RESOURCES; return 1; }
+        fobj->fd = fd;
+        fobj->mode = (int)mode;
+        fobj->ro = obj->ro;
+        *returned = fobj->id;
+        reply[1] = 9;
+        reply[8] = *returned;
+        return 1;
+    }
+    case 9: { // OpenDirectory(X[0]=path, u32 mode) -> IDirectory
+        if (x_cnt != 1 || in_bytes < 4 || !fs_read_x_path(h, msg, x_off, 0, gpath, sizeof gpath))
+            return 0;
+        if (!fs_resolve_path(obj->path, gpath, hpath, sizeof hpath)) { reply[6] = RES_FS_INVALID_PATH; return 1; }
+        uint32_t mode = rd(in);
+        if (!mode || (mode & ~3u)) { reply[6] = RES_FS_INVALID_ARG; return 1; }
+        DIR *d = opendir(hpath);
+        if (!d) { reply[6] = fs_errno_to_result(errno); return 1; }
+        FsObj *dobj = fs_obj_alloc(fs, FS_OBJ_DIR);
+        if (!dobj || strlen(hpath) >= sizeof dobj->path) {
+            closedir(d);
+            if (dobj) fs_obj_close(dobj);
+            reply[6] = NO_RESOURCES;
+            return 1;
+        }
+        dobj->dir = d;
+        dobj->mode = (int)mode;
+        snprintf(dobj->path, sizeof dobj->path, "%s", hpath);
+        *returned = dobj->id;
+        reply[1] = 9;
+        reply[8] = *returned;
+        return 1;
+    }
+    case 10: // Commit()
+        if (x_cnt) return 0;
+#ifdef NX_ARM32_PREPARED
+        fprintf(stderr, "[a32] IFileSystem Commit ok\n");
+#endif
+        return 1;
+    case 11: // GetFreeSpaceSize(X[0]=path) -> u64
+    case 12: { // GetTotalSpaceSize(X[0]=path) -> u64
+        if (x_cnt != 1 || !fs_read_x_path(h, msg, x_off, 0, gpath, sizeof gpath)) return 0;
+        uint64_t space = cmd == 11 ? (64ull << 20) : (128ull << 20);
+        reply[1] = 10;
+        reply[8] = (uint32_t)space;
+        reply[9] = (uint32_t)(space >> 32);
+        return 1;
+    }
+    case 14: { // GetFileTimeStampRaw(X[0]=path) -> 32 bytes
+        if (x_cnt != 1 || !fs_read_x_path(h, msg, x_off, 0, gpath, sizeof gpath)) return 0;
+        if (!fs_resolve_path(obj->path, gpath, hpath, sizeof hpath)) { reply[6] = RES_FS_INVALID_PATH; return 1; }
+        struct stat st;
+        if (lstat(hpath, &st)) { reply[6] = fs_errno_to_result(errno); return 1; }
+        uint64_t m = (uint64_t)st.st_mtime, a = (uint64_t)st.st_atime;
+        reply[1] = 16;
+        reply[8] = (uint32_t)m; reply[9] = (uint32_t)(m >> 32);
+        reply[10] = (uint32_t)m; reply[11] = (uint32_t)(m >> 32);
+        reply[12] = (uint32_t)a; reply[13] = (uint32_t)(a >> 32);
+        reply[14] = 1; reply[15] = 0;
+        return 1;
+    }
+    default:
+#ifdef NX_ARM32_PREPARED
+        fprintf(stderr, "[a32] IFileSystem unsupported command %u x %u in %u\n", cmd, x_cnt, in_bytes);
+#endif
+        return 0;
+    }
+}
+
+static int fs_dispatch_file(NxArm32 *h, FsObj *obj, uint32_t cmd, const uint8_t *msg,
+                            unsigned a_off, unsigned a_cnt, unsigned b_off, unsigned b_cnt,
+                            unsigned x_cnt, const uint8_t *in, unsigned in_bytes, uint32_t *reply) {
+    if (x_cnt) return 0;
+    switch (cmd) {
+    case 0: { // Read(B[0], u32 opt, s64 off, u64 size) -> u64 got
+        if (a_cnt || b_cnt != 1 || in_bytes < 24) return 0;
+        uint32_t res = 0;
+        uint64_t got = 0;
+        if (!fs_file_read(h, obj, msg + b_off, in, &res, &got)) return 0;
+        reply[6] = res;
+        if (!res) {
+            reply[1] = 10;
+            reply[8] = (uint32_t)got;
+            reply[9] = (uint32_t)(got >> 32);
+        }
+        return 1;
+    }
+    case 1: { // Write(A[0], u32 opt, s64 off, u64 size)
+        if (a_cnt != 1 || b_cnt || in_bytes < 24) return 0;
+        uint32_t res = 0;
+        if (!fs_file_write(h, obj, msg + a_off, in, &res)) return 0;
+        reply[6] = res;
+        return 1;
+    }
+    case 2: // Flush()
+        if (a_cnt || b_cnt) return 0;
+        if (fsync(obj->fd)) reply[6] = fs_errno_to_result(errno);
+        return 1;
+    case 3: { // SetSize(s64 size)
+        if (a_cnt || b_cnt || in_bytes < 8) return 0;
+        int64_t sz = (int64_t)read_u64(in);
+        if (sz < 0) { reply[6] = RES_FS_INVALID_ARG; return 1; }
+        if (obj->ro || !(obj->mode & 2)) { reply[6] = RES_FS_TARGET_LOCKED; return 1; }
+        if ((uint64_t)sz > FS_MAX_SAVE_FILE) { reply[6] = RES_FS_NO_SPACE; return 1; }
+        if (ftruncate(obj->fd, (off_t)sz)) reply[6] = fs_errno_to_result(errno);
+        return 1;
+    }
+    case 4: { // GetSize() -> s64 size
+        if (a_cnt || b_cnt) return 0;
+        struct stat st;
+        if (fstat(obj->fd, &st)) { reply[6] = fs_errno_to_result(errno); return 1; }
+        uint64_t sz = (uint64_t)st.st_size;
+        reply[1] = 10;
+        reply[8] = (uint32_t)sz;
+        reply[9] = (uint32_t)(sz >> 32);
+        return 1;
+    }
+    case 5: // OperateRange() -> QueryRangeInfo (0x40 zero bytes)
+        if (a_cnt || b_cnt) return 0;
+        reply[1] = 24;
+        return 1;
+    default:
+#ifdef NX_ARM32_PREPARED
+        fprintf(stderr, "[a32] IFile unsupported command %u a %u b %u in %u\n", cmd, a_cnt, b_cnt, in_bytes);
+#endif
+        return 0;
+    }
+}
+
+static int fs_dispatch_dir(NxArm32 *h, FsObj *obj, uint32_t cmd, const uint8_t *msg,
+                           unsigned a_cnt, unsigned b_off, unsigned b_cnt, unsigned x_cnt,
+                           uint32_t *reply) {
+    if (x_cnt || a_cnt) return 0;
+    switch (cmd) {
+    case 0: { // Read(B[0]) -> s64 count
+        if (b_cnt != 1) return 0;
+        uint32_t res = 0;
+        uint64_t count = 0;
+        if (!fs_dir_read(h, obj, msg + b_off, &res, &count)) return 0;
+        reply[6] = res;
+        if (!res) {
+            reply[1] = 10;
+            reply[8] = (uint32_t)count;
+            reply[9] = (uint32_t)(count >> 32);
+        }
+        return 1;
+    }
+    case 1: { // GetEntryCount() -> s64 count
+        if (b_cnt) return 0;
+        uint64_t count = fs_dir_count(obj);
+        reply[1] = 10;
+        reply[8] = (uint32_t)count;
+        reply[9] = (uint32_t)(count >> 32);
+        return 1;
+    }
+    default:
+#ifdef NX_ARM32_PREPARED
+        fprintf(stderr, "[a32] IDirectory unsupported command %u b %u\n", cmd, b_cnt);
+#endif
+        return 0;
+    }
+}
+
+static uint32_t audio_open_session(NxArm32 *h, AudioSession *shared, AudioObject root, uint32_t *handle);
+static int audio_request(NxArm32 *h, SmSession *s, uint32_t *r, const uint8_t *msg);
+static void audio_release(NxArm32 *h, SmSession *s);
+static void audio_memory_change(NxArm32 *h, unsigned id, const uint32_t *r);
 
 // Deliberately narrow HIPC support. Only the active thread's 0x100-byte
 // message area is accessible. Unsupported requests retain all registers
@@ -976,52 +2104,72 @@ static int send_sm(NxArm32 *h, uint32_t *r) {
     uint8_t *tls = h->window + active->tls;
     uint8_t msg[0x100];
     memcpy(msg, tls, sizeof msg);
-    uint32_t type = rd(msg), meta = rd(msg + 4), words = meta & 0x3ff;
-    if (type == 2 && !meta) {
+    uint32_t word0 = rd(msg), meta = rd(msg + 4), words = meta & 0x3ff;
+    if (word0 == 2 && !meta) {
+        if (s->audio) audio_release(h, s);
         s->closed = 1; // HIPC Close. CloseHandle still releases the slot.
         r[0] = 0xf601;
         return 1;
     }
+    if (s->audio) return audio_request(h, s, r, msg);
+    uint32_t type = word0 & 0xffffu;
+    unsigned x_cnt = (word0 >> 16) & 0xfu;
+    unsigned a_cnt = (word0 >> 20) & 0xfu;
+    unsigned b_cnt = (word0 >> 24) & 0xfu;
+    unsigned w_cnt = (word0 >> 28) & 0xfu;
     int pid = (int)(meta >> 31);
-    // A single B descriptor is legal only for a domain IStorage read.
-    int receive = (type == 0x01000004 || type == 0x01000006) && !pid &&
-                  s->fs && s->fs->domain && words == 16;
-    if (receive) type &= 0xffff;
-    unsigned raw = (pid || receive) ? 20 : 8, cm = (raw + 15u) & ~15u;
-    // No other buffers, receive list, copied or moved handles. A special header
-    // must contain exactly one PID descriptor. Ignore the guest PID value.
-    if ((type != 4 && type != 6 && type != 5 && type != 7) ||
-        (meta & 0x7ffffc00u) || (pid && rd(msg + 8) != 1) ||
-        words < 8 || words > (sizeof msg - raw) / 4) {
-#ifdef NX_ARM32_PREPARED
-        fprintf(stderr, "[a32] %s unsupported HIPC type %u words %u pid %d\n",
-                label, type & 0xffff, words, pid);
-#endif
-        return 0;
-    }
     int control = type == 5 || type == 7;
     FsProxy *fs = s->fs;
     int domain = fs && fs->domain && !control;
-    uint32_t *storage = NULL, returned = 0;
+    // Buffers are legal only on domain fsp-srv requests (IStorage / IFileSystem / IFile / IDirectory).
+    if ((x_cnt || a_cnt || b_cnt || w_cnt) && (!domain || pid || w_cnt || x_cnt > 2 || a_cnt > 1 || b_cnt > 1)) {
+#ifdef NX_ARM32_PREPARED
+        fprintf(stderr, "[a32] %s unsupported HIPC desc x=%u a=%u b=%u w=%u type %u words %u pid %d\n",
+                label, x_cnt, a_cnt, b_cnt, w_cnt, type, words, pid);
+#endif
+        return 0;
+    }
+    unsigned off = 8;
+    if (pid) {
+        if (rd(msg + off) != 1) return 0;
+        off += 12;
+    }
+    unsigned x_off = off; off += x_cnt * 8u;
+    unsigned a_off = off; off += a_cnt * 12u;
+    unsigned b_off = off; off += b_cnt * 12u;
+    unsigned raw = off, cm = (raw + 15u) & ~15u;
+    if ((type != 4 && type != 6 && type != 5 && type != 7) ||
+        (meta & 0x7ffffc00u) || words < 8 || raw + words * 4u > sizeof msg) {
+#ifdef NX_ARM32_PREPARED
+        fprintf(stderr, "[a32] %s unsupported HIPC type %u words %u pid %d\n",
+                label, type, words, pid);
+#endif
+        return 0;
+    }
+    FsObj *obj = NULL;
+    uint32_t returned = 0;
+    unsigned in_bytes = 0;
     if (domain) {
         uint32_t header = rd(msg + cm), object = rd(msg + cm + 4);
-        if (object > 1) storage = storage_slot(fs, object);
-        if (!storage && (object != 1 || fs->released || receive)) return 0;
-        if (header == 2 && !pid && words == 8) {
-            if (storage) *storage = 0;
+        if (object > 1) obj = fs_obj_find(fs, object);
+        if (!obj && (object != 1 || fs->released || x_cnt || a_cnt || b_cnt)) return 0;
+        if (header == 2 && !pid && !x_cnt && !a_cnt && !b_cnt && words == 8) {
+            if (obj) fs_obj_close(obj);
             else fs->released = 1;
             memset(tls, 0, 8);
             r[0] = 0;
             return 1;
         }
-        if (words < 12 || (header & 0xffff) != 1 || (header >> 16) != (words - 8) * 4)
+        uint32_t dlen = header >> 16;
+        if (words < 12 || (header & 0xffff) != 1 || dlen != (words - 8) * 4u || dlen < 16)
             return 0;
+        in_bytes = dlen - 16;
         cm += 16;
         words -= 4;
     }
     if (rd(msg + cm) != 0x49434653 || rd(msg + cm + 4) > 1) return 0;
     uint32_t cmd = rd(msg + cm + 8), version = rd(msg + cm + 4);
-    uint32_t reply[16] = {0, 8, 0, 0, 0x4f434653, version, 0, 0}; // SFCO
+    uint32_t reply[40] = {0, 8, 0, 0, 0x4f434653, version, 0, 0}; // SFCO
     // Special header and one moved handle add two words before the raw
     // data. The aligned CMIF header stays at byte 16 in both layouts.
     unsigned data = 8;
@@ -1030,51 +2178,102 @@ static int send_sm(NxArm32 *h, uint32_t *r) {
               !pid && words == 10;
     int get_lm = get && !memcmp(msg + cm + 16, lm_name, sizeof lm_name);
     int get_fs = get && !memcmp(msg + cm + 16, "fsp-srv", 8);
+    int get_audio = get && !memcmp(msg + cm + 16, "audren:u", 8);
+#ifdef NX_ARM32_PREPARED
+    int get_audout = get && !memcmp(msg + cm + 16, "audout:u", 8);
+#else
+    int get_audout = 0;
+#endif
     int clone_fs = fs && !fs->released && control && !pid &&
                    ((cmd == 2 && words == 8) || (cmd == 4 && words == 9));
     int open_logger = s->kind == LOG_SERVICE && !control && cmd == 0 && pid && words == 10;
-    if (storage) {
-        if (receive && !cmd) {
-            if (!storage_read(h, msg, msg + cm + 16)) {
+    if (obj) {
+        if (obj->kind == FS_OBJ_STORAGE) {
+            if (b_cnt == 1 && !x_cnt && !a_cnt && !cmd && words == 12) {
+                if (!storage_read(h, msg + b_off, msg + cm + 16)) return 0;
+            } else if (!pid && !x_cnt && !a_cnt && !b_cnt && cmd == 4 && words == 8) {
+                reply[1] = 10;
+                reply[8] = (uint32_t)h->romfs_bytes;
+                reply[9] = (uint32_t)(h->romfs_bytes >> 32);
 #ifdef NX_ARM32_PREPARED
-                fprintf(stderr, "[a32] IStorage Read rejected\n");
+                fprintf(stderr, "[a32] IStorage GetSize ok\n");
+#endif
+            } else {
+#ifdef NX_ARM32_PREPARED
+                fprintf(stderr, "[a32] IStorage unsupported command %u\n", cmd);
 #endif
                 return 0;
             }
-        } else if (!pid && !receive && cmd == 4 && words == 8) {
-            reply[1] = 10;
-            reply[8] = (uint32_t)h->romfs_bytes;
-            reply[9] = (uint32_t)(h->romfs_bytes >> 32);
-#ifdef NX_ARM32_PREPARED
-            fprintf(stderr, "[a32] IStorage GetSize ok\n");
-#endif
+        } else if (obj->kind == FS_OBJ_FILESYSTEM) {
+            if (!fs_dispatch_filesystem(h, fs, obj, cmd, msg, x_off, x_cnt, a_cnt, b_cnt,
+                                        msg + cm + 16, in_bytes, reply, &returned))
+                return 0;
+        } else if (obj->kind == FS_OBJ_FILE) {
+            if (!fs_dispatch_file(h, obj, cmd, msg, a_off, a_cnt, b_off, b_cnt, x_cnt,
+                                  msg + cm + 16, in_bytes, reply))
+                return 0;
+        } else if (obj->kind == FS_OBJ_DIR) {
+            if (!fs_dispatch_dir(h, obj, cmd, msg, a_cnt, b_off, b_cnt, x_cnt, reply))
+                return 0;
         } else {
-#ifdef NX_ARM32_PREPARED
-            fprintf(stderr, "[a32] IStorage unsupported command %u\n", cmd);
-#endif
             return 0;
         }
     } else if (domain && fs->initialized && !pid && cmd == 200 && words == 8 && h->romfs_bytes) {
-        uint32_t *slot = storage_slot(fs, 0);
-        if (!slot || fs->next_storage >= UINT32_MAX - 1) {
-            r[0] = NO_RESOURCES;
-            return 1;
-        }
-        returned = *slot = 1 + ++fs->next_storage;
+        FsObj *so = fs_obj_alloc(fs, FS_OBJ_STORAGE);
+        if (!so) { r[0] = NO_RESOURCES; return 1; }
+        returned = so->id;
         reply[1] = 9;
         reply[8] = returned;
 #ifdef NX_ARM32_PREPARED
         fprintf(stderr, "[a32] fsp-srv OpenDataStorageByCurrentProcess ok\n");
 #endif
-    } else if (get_lm || open_logger || get_fs || clone_fs) {
+    } else if (domain && fs->initialized && !pid && (cmd == 51 || cmd == 52 || cmd == 53) &&
+               in_bytes >= 72) {
+        uint64_t app_id = read_u64(msg + cm + 16 + 0x08);
+        if (cmd == 53 && app_id && app_id != h->title) {
+            // Read-only mount of another application's save (e.g. demo save transfer): not found.
+            reply[6] = 0x0007d402u;
+#ifdef NX_ARM32_PREPARED
+            fprintf(stderr, "[a32] fsp-srv OpenReadOnlySaveDataFileSystem other app 0x%016llx -> TargetNotFound\n",
+                    (unsigned long long)app_id);
+#endif
+        } else {
+            const char *base = h->save_dir[0] ? h->save_dir : getenv("DM_SAVE");
+            if (!base || !base[0]) return 0;
+            uint8_t stype = msg[cm + 16 + 0x28];
+            const char *suffix = stype == 1 ? "" : stype == 3 ? "_device" : stype == 4 ? "_tmp" :
+                                 stype == 5 ? "_cache" : stype == 2 ? "_bcat" :
+                                 stype == 0 ? "_sys" : "_other";
+            char root_path[512];
+            if (snprintf(root_path, sizeof root_path, "%s%s", base, suffix) >= (int)sizeof root_path ||
+                !mkdir_p(root_path)) {
+                reply[6] = fs_errno_to_result(errno);
+            } else {
+                FsObj *fso = fs_obj_alloc(fs, FS_OBJ_FILESYSTEM);
+                if (!fso) { r[0] = NO_RESOURCES; return 1; }
+                fso->ro = cmd == 53;
+                snprintf(fso->path, sizeof fso->path, "%s", root_path);
+                returned = fso->id;
+                reply[1] = 9;
+                reply[8] = returned;
+#ifdef NX_ARM32_PREPARED
+                fprintf(stderr, "[a32] fsp-srv OpenSaveDataFileSystem cmd %u type %u -> %s (id=%u)\n",
+                        cmd, stype, root_path, returned);
+#endif
+            }
+        }
+    } else if (get_lm || open_logger || get_fs || clone_fs || get_audio || get_audout) {
         SessionKind kind = get_lm ? LOG_SERVICE : open_logger ? LOGGER : FS_PROXY;
-        uint32_t result = new_session(h, kind, fs, &reply[3]);
+        uint32_t result = get_audio || get_audout
+            ? audio_open_session(h, NULL, (AudioObject){.kind = get_audout ? AUDIO_OUT_MANAGER : AUDIO_MANAGER}, &reply[3])
+            : new_session(h, kind, fs, &reply[3]);
         if (result) { r[0] = result; return 1; }
         reply[1] |= 0x80000000u;
         reply[2] = 1u << 5; // move count 1, no copies or PID
         data = 16;
 #ifdef NX_ARM32_PREPARED
-        fprintf(stderr, "[a32] %s ok\n", get_fs ? "sm GetService fsp-srv" :
+        fprintf(stderr, "[a32] %s ok\n", get_audio ? "sm GetService audren:u" : get_audout ? "sm GetService audout:u" :
+                get_fs ? "sm GetService fsp-srv" :
                 clone_fs ? "fsp-srv clone" : get_lm ? "sm GetService lm" : "lm OpenLogger");
 #endif
     } else if (fs && control && !pid && !cmd && words == 8 && !fs->domain) {
@@ -1101,7 +2300,8 @@ static int send_sm(NxArm32 *h, uint32_t *r) {
         fprintf(stderr, "[a32] sm RegisterClient ok\n");
 #endif
     } else if (control && cmd == 3 && !pid && words == 8) {
-        reply[1] = 9; // QueryPointerBufferSize: no pointer buffer
+        reply[1] = 9;
+        reply[8] = fs ? 0xC00u : 0u; // fsp-srv pointer buffer size for X-descriptor paths
     } else {
 #ifdef NX_ARM32_PREPARED
         fprintf(stderr, "[a32] %s unsupported %s %u words %u pid %d registered %d\n",
@@ -1113,7 +2313,8 @@ static int send_sm(NxArm32 *h, uint32_t *r) {
     }
     if (domain) {
         // Domain header, SFCO, then either output bytes or one object ID.
-        memmove(reply + 8, reply + 4, 6 * sizeof *reply);
+        unsigned out_words = (reply[1] & 0x3ffu) - 4u;
+        memmove(reply + 8, reply + 4, out_words * sizeof *reply);
         memset(reply + 4, 0, 4 * sizeof *reply);
         reply[4] = returned != 0;
         reply[1] += 4;
@@ -1132,6 +2333,30 @@ static int exclusive_memory(NxArm32 *h) {
     return 1;
 }
 
+// UnmapMemory of a stack whose thread has exited but whose handle is still open: nn::os
+// unmaps an alias stack before it closes the thread's handle, so reclaim has not let the
+// mapping go yet. Undo the move once the worker is done; the worker keeps no stack after it.
+// Refusing it left the heap pages behind the stack inaccessible, and the game wrote into them
+// when it used that heap again (Pikmin 3 Deluxe, after its opening movie's threads exited).
+static void release_exited_stack(NxArm32 *h, uint32_t dst, uint32_t src, uint32_t size) {
+    for (unsigned i = 0; i < WORKERS; ++i) {
+        Worker *w = &h->workers[i];
+        GuestThread *t = &w->thread;
+        A32Move *v = t->mapped_stack;
+        if (w->state == EMPTY || !v || v->dst != dst || v->src != src || v->size != size || !t->exited) continue;
+        while (w->state == STARTED && !t->complete) pthread_cond_wait(&h->changed, &h->lock);
+        if (w->state == STARTED) {
+            if (pthread_join(w->native, NULL)) return;
+            w->state = JOINED;
+        }
+        v->in_use = 0;
+        t->mapped_stack = NULL;
+        t->external_stack = 1; // reclaim leaves the (now unmapped) stack alone
+        fprintf(stderr, "[a32] UnmapMemory 0x%x: the stack of exited thread 0x%x released before its handle closed\n", dst, t->handle);
+        return;
+    }
+}
+
 static uint32_t memory_service(NxArm32 *h, uint32_t id, uint32_t *r) {
     if (id == 6) {
         r[1] = 0; // PageInfo
@@ -1141,7 +2366,12 @@ static uint32_t memory_service(NxArm32 *h, uint32_t id, uint32_t *r) {
     }
     // Translated loads/stores execute outside the service lock. Do not
     // revoke any page while a second guest might be accessing it.
+#ifdef NX_ARM32_PREPARED
+    // Allow heap growth and stack map/unmap while worker threads are active.
+    if (id == 1 && r[1] < h->memory.heap && !exclusive_memory(h)) return BAD_STATE;
+#else
     if (!exclusive_memory(h)) return BAD_STATE;
+#endif
     if ((id == 4 || id == 5) && !reclaim(h)) {
         fail_locked(h, "cannot release ARM32 worker memory");
         return NO_RESOURCES;
@@ -1158,7 +2388,12 @@ static uint32_t memory_service(NxArm32 *h, uint32_t id, uint32_t *r) {
     if ((id == 2 && r[2] != 3 && a32_pool_overlaps(&h->bindings, r[0], r[1])) ||
         (id == 4 && a32_pool_overlaps(&h->bindings, r[1], r[2]))) return BAD_STATE;
 #endif
+    if (id == 5) release_exited_stack(h, r[0], r[1], r[2]);
+    // The audio render thread reads queued wave buffers without this lock.
+    audio_memory_change(h, id, r);
     uint32_t status = a32_mem_change(&h->memory, id, r);
+    if (status && (id == 4 || id == 5))
+        fprintf(stderr, "[a32] %sMapMemory dst 0x%x src 0x%x size 0x%x -> 0x%x\n", id == 5 ? "Un" : "", r[0], r[1], r[2], status);
     if (h->memory.failed) fail_locked(h, "ARM32 memory protection failure");
     return status;
 }
@@ -1197,18 +2432,19 @@ static uint32_t object_handle(NxArm32 *h) {
 static uint32_t create_transfer(NxArm32 *h, uint32_t addr, uint32_t bytes, uint32_t perm, uint32_t *out) {
     *out = 0;
     if (h->object_serial >= OBJECT_LIMIT) return NO_RESOURCES;
-    if (perm != 3 && !exclusive_memory(h)) return BAD_STATE;
+    // CreateTransferMemory runs under gfx_lock -> lock and rejects NVN pool
+    // overlap, so audio/service worker threads may pin heap pages concurrently.
 #ifdef NX_ARM32_PREPARED
     if (perm != 3 && a32_pool_overlaps(&h->bindings, addr, bytes)) return BAD_STATE;
 #endif
     for (unsigned i = 0; i < TRANSFERS; ++i) {
         Transfer *v = &h->transfer[i];
-        if (v->handle) continue;
+        if (v->refs) continue;
         uint32_t rc = a32_mem_pin(&h->memory, addr, bytes, perm);
         if (h->memory.failed) fail_locked(h, "ARM32 transfer protection failure");
         if (rc) return rc;
         *out = object_handle(h);
-        *v = (Transfer){*out, addr, bytes};
+        *v = (Transfer){*out, addr, bytes, 1};
         return 0;
     }
     return NO_RESOURCES;
@@ -1237,15 +2473,17 @@ static uint32_t create_event(NxArm32 *h, uint32_t *r) {
     return NO_RESOURCES;
 }
 
-enum { VSYNC_NS = 1000000000 / 60 };
+enum { VSYNC_NS = 1000000000 / 60, AUDIO_FRAME_NS = 5000000 };
 
 #ifdef NX_ARM32_PREPARED
+static uint32_t change_event(NxArm32 *h, uint32_t id, uint32_t handle);
 // Mirror PN's hle_bind_system_event without calling the A64 guest_sym
 // path. Keep the outer CPU (including its host return frame) intact.
 // The nested SVC uses the same active thread, escape target and TLS.
-static uint32_t sdk_event_call(const arm32_ctx_t *outer, uint32_t pc) {
+static uint32_t sdk_event_call(const arm32_ctx_t *outer, uint32_t pc, uint32_t ev_addr, uint32_t clear) {
     arm32_ctx_t nested = *outer;
-    nested.r[1] = 1; // auto-clear
+    nested.r[0] = ev_addr;
+    nested.r[1] = clear; // 0 = manual-clear, 1 = auto-clear
     nested.r[2] = 1; // inter-process event
     nested.r[3] = 0;
     nested.r[14] = ARM32_RETURN_SENTINEL;
@@ -1255,8 +2493,8 @@ static uint32_t sdk_event_call(const arm32_ctx_t *outer, uint32_t pc) {
 
 static void bind_vsync(NxArm32 *h, arm32_ctx_t *c) {
     uint32_t addr = c->r[0], sp = c->r[13];
-    if (c != &active->cpu || (sp & 7) || sp > active->stack_top ||
-        active->stack_top - sp >= active->stack_bytes)
+    if (c != &active->cpu || (sp & 7) || (active->stack_bytes && (sp > active->stack_top ||
+        active->stack_top - sp >= active->stack_bytes)))
         stop("invalid ARM32 display callback context");
     if (!valid_entry(h, h->create_system_event) || !valid_entry(h, h->event_writer))
         stop("missing ARM32 SDK system event helper");
@@ -1276,8 +2514,8 @@ static void bind_vsync(NxArm32 *h, arm32_ctx_t *c) {
     h->creating_vsync = 1;
     uint32_t prior = OBJECT_BASE + h->object_serial;
     pthread_mutex_unlock(&h->lock);
-    uint32_t result = sdk_event_call(c, h->create_system_event);
-    uint32_t writer = result ? 0 : sdk_event_call(c, h->event_writer);
+    uint32_t result = sdk_event_call(c, h->create_system_event, addr, 1);
+    uint32_t writer = result ? 0 : sdk_event_call(c, h->event_writer, addr, 0);
     pthread_mutex_lock(&h->lock);
     h->creating_vsync = 0;
     GuestEvent *event = event_for(h, writer);
@@ -1292,13 +2530,84 @@ static void bind_vsync(NxArm32 *h, arm32_ctx_t *c) {
     c->r[0] = result;
     fprintf(stderr, "[a32] vi::GetDisplayVsyncEvent result 0x%x\n", result);
 }
+
+static void bind_hid_event(NxArm32 *h, arm32_ctx_t *c) {
+    uint32_t id_addr = c->r[0], ev_addr = c->r[1], clear = c->r[2] ? 1u : 0u;
+    uint32_t sp = c->r[13];
+    if ((sp & 7) || (active->stack_bytes && (sp > active->stack_top ||
+        active->stack_top - sp >= active->stack_bytes)))
+        stop("invalid ARM32 hid event context");
+    if (!valid_entry(h, h->create_system_event) || !valid_entry(h, h->event_writer))
+        stop("missing ARM32 SDK system event helper");
+    uint32_t npad_id = 0;
+    pthread_mutex_lock(&h->lock);
+    int ok_id = guest_bytes(h, id_addr, 4, 0);
+    if (ok_id) npad_id = rd(h->window + id_addr);
+    pthread_mutex_unlock(&h->lock);
+    if (!ok_id) stop("invalid ARM32 hid event id");
+    uint32_t result = sdk_event_call(c, h->create_system_event, ev_addr, clear);
+    uint32_t writer = result ? 0 : sdk_event_call(c, h->event_writer, ev_addr, 0);
+    if (!result && writer) {
+        uint32_t (*get_style)(const uint32_t *) =
+            (uint32_t (*)(const uint32_t *))a32_find_host("_ZN2nn3hid15GetNpadStyleSetERKj");
+        int connected = get_style ? get_style(&npad_id) != 0 : (npad_id == 0 || npad_id == 0x20);
+        if (connected) {
+            pthread_mutex_lock(&h->lock);
+            change_event(h, 0x11, writer);
+            pthread_mutex_unlock(&h->lock);
+        }
+    }
+    fprintf(stderr, "[a32] hid::BindNpadStyleSetUpdateEvent id 0x%x result 0x%x\n", npad_id, result);
+}
+
+static void bind_oe_msg_event(NxArm32 *h, arm32_ctx_t *c) {
+    uint32_t sp = c->r[13];
+    if ((sp & 7) || (active->stack_bytes && (sp > active->stack_top ||
+        active->stack_top - sp >= active->stack_bytes)))
+        stop("invalid ARM32 oe event context");
+    if (!valid_entry(h, h->create_system_event))
+        stop("missing ARM32 SDK system event helper");
+    pthread_mutex_lock(&h->lock);
+    uint32_t ev_addr = h->oe_msg_ev;
+    pthread_mutex_unlock(&h->lock);
+    if (!ev_addr) {
+        ev_addr = ARM32_AUX_START + 0x100u;
+        uint32_t res = sdk_event_call(c, h->create_system_event, ev_addr, 1);
+        if (res) stop("cannot create ARM32 oe notification event");
+        pthread_mutex_lock(&h->lock);
+        h->oe_msg_ev = ev_addr;
+        pthread_mutex_unlock(&h->lock);
+        fprintf(stderr, "[a32] oe::GetNotificationMessageEvent ok\n");
+    }
+    c->r[0] = ev_addr;
+}
+
+static void bind_sys_event(NxArm32 *h, arm32_ctx_t *c, uint32_t ev_addr, int signal, int ret_res) {
+    uint32_t sp = c->r[13];
+    if ((sp & 7) || (active->stack_bytes && (sp > active->stack_top ||
+        active->stack_top - sp >= active->stack_bytes)))
+        stop("invalid ARM32 system event context");
+    if (!valid_entry(h, h->create_system_event) || (signal && !valid_entry(h, h->event_writer)))
+        stop("missing ARM32 SDK system event helper");
+    uint32_t result = sdk_event_call(c, h->create_system_event, ev_addr, 0);
+    if (!result && signal) {
+        uint32_t writer = sdk_event_call(c, h->event_writer, ev_addr, 0);
+        if (writer) {
+            pthread_mutex_lock(&h->lock);
+            change_event(h, 0x11, writer);
+            pthread_mutex_unlock(&h->lock);
+        }
+    }
+    if (ret_res) c->r[0] = result;
+}
 #endif
 
 // No detached timer can outlive this instance. Materialize elapsed ticks
 // on waits and resets. A delayed consumer sees one signal, never a burst.
-static void refresh_vsync(GuestEvent *e, uint64_t now) {
+static void refresh_tick(GuestEvent *e, uint64_t now) {
     if (!e->next_tick || now < e->next_tick) return;
-    e->next_tick += (1 + (now - e->next_tick) / VSYNC_NS) * VSYNC_NS;
+    uint64_t period = e->renderer ? AUDIO_FRAME_NS : VSYNC_NS;
+    e->next_tick += (1 + (now - e->next_tick) / period) * period;
     e->signaled = 1;
     ++e->generation;
 }
@@ -1313,31 +2622,55 @@ static uint32_t change_event(NxArm32 *h, uint32_t id, uint32_t handle) {
         pthread_cond_broadcast(&h->changed);
     } else {
         if (id == 0x17 && handle != e->reader) return BAD_HANDLE;
-        if (e->next_tick) refresh_vsync(e, monotonic_ns());
+        if (e->next_tick) refresh_tick(e, monotonic_ns());
         if (id == 0x17 && !e->signaled) return BAD_STATE;
         e->signaled = 0;
     }
     return 0;
 }
 
+// A renderer owns a copy of the transfer even after the client closes its handle.
+static uint32_t release_transfer(NxArm32 *h, Transfer *v) {
+    if (v->refs > 1) { --v->refs; return 0; }
+    uint32_t rc = a32_mem_unpin(&h->memory, v->addr, v->bytes);
+    if (h->memory.failed) fail_locked(h, "ARM32 transfer restore failure");
+    if (!rc) *v = (Transfer){0};
+    return rc;
+}
+
 static uint32_t close_object(NxArm32 *h, uint32_t handle) {
     GuestEvent *e = event_for(h, handle);
     if (e) {
-        e->next_tick = 0;
-        e->vsync_addr = 0;
-        if (handle == e->writer) e->writer = 0;
-        else e->reader = 0;
+        if (handle == e->writer) {
+            e->writer = 0;
+        } else {
+            e->reader = 0;
+            e->renderer = NULL;
+            e->next_tick = 0;
+            e->vsync_addr = 0;
+        }
+        if (!e->writer && !e->reader) {
+            e->next_tick = 0;
+            e->vsync_addr = 0;
+        }
         return 0;
     }
     for (unsigned i = 0; i < TRANSFERS; ++i) {
         Transfer *v = &h->transfer[i];
-        if (handle != v->handle) continue;
-        uint32_t rc = a32_mem_unpin(&h->memory, v->addr, v->bytes);
-        if (h->memory.failed) fail_locked(h, "ARM32 transfer restore failure");
-        if (!rc) *v = (Transfer){0};
+        if (!handle || handle != v->handle) continue;
+        uint32_t rc = release_transfer(h, v);
+        if (!rc) v->handle = 0;
         return rc;
     }
     return BAD_HANDLE;
+}
+
+#include "audren_ipc.inc"
+
+static void close_session(NxArm32 *h, SmSession *session) {
+    if (session->audio) audio_release(h, session);
+    if (session->fs && !--session->fs->refs) fs_proxy_release(session->fs);
+    *session = (SmSession){0};
 }
 
 // Locked on entry and return. Retain the resolved targets even if a guest
@@ -1380,7 +2713,7 @@ static uint32_t wait_threads(NxArm32 *h, uint32_t addr, uint32_t count, int64_t 
                 uint64_t tick = e->next_tick;
                 // A late host wake must not turn a shorter timeout into a signal.
                 if (ns < 0 || tick <= start || tick - start <= (uint64_t)ns) {
-                    refresh_vsync(e, now);
+                    refresh_tick(e, now);
                     uint64_t deadline = e->next_tick - start;
                     if (limit < 0 || deadline < (uint64_t)limit) limit = (int64_t)deadline;
                 }
@@ -1667,6 +3000,30 @@ static int get_info(NxArm32 *h, uint32_t *r) {
     return 1;
 }
 
+static uint32_t cache_service(NxArm32 *h, uint32_t id, const uint32_t *r) {
+    // Horizon AArch32 64From32 ABI for Flush/Store/InvalidateProcessDataCache:
+    // r0 = process handle, r1 = size_lo, r2 = addr_lo, r3 = addr_hi, r4 = size_hi.
+    uint32_t handle = r[0];
+    uint64_t addr = r[2] | ((uint64_t)r[3] << 32);
+    uint64_t size = r[1] | ((uint64_t)r[4] << 32);
+    uint32_t rc = 0;
+    if (handle != 0xffff8001u) rc = BAD_HANDLE;
+    else if (addr + size < addr || r[3] || r[4] || addr + size > 0x100000000ull) rc = 0xd401u;
+    else if (size && !guest_bytes(h, (uint32_t)addr, (uint32_t)size, 0)) rc = 0xd401u;
+    else __atomic_thread_fence(__ATOMIC_SEQ_CST);
+#ifdef NX_ARM32_PREPARED
+    unsigned bit = 1u << (id - 0x5du);
+    if (rc || !(h->cache_seen & bit)) {
+        h->cache_seen |= bit;
+        fprintf(stderr, "[a32] SVC 0x%02x process cache h=0x%x addr=0x%llx size=0x%llx -> 0x%x\n",
+                id, handle, (unsigned long long)addr, (unsigned long long)size, rc);
+    }
+#else
+    (void)id;
+#endif
+    return rc;
+}
+
 static int thread_service(uint32_t id, uint32_t *r) {
     NxArm32 *h = active->host;
     if (id == 0x0a) {
@@ -1675,19 +3032,42 @@ static int thread_service(uint32_t id, uint32_t *r) {
     }
     int handled = 1;
     int yield = 0;
+#ifdef NX_ARM32_PREPARED
+    int gfx_guard = id == 0x01 || id == 0x02 || id == 0x04 || id == 0x05 ||
+                    id == 0x08 || id == 0x15 || id == 0x16;
+    int prev_gfx_mode = gfx_lock_mode;
+    if (gfx_guard) {
+        gfx_wrlock(h);
+        gfx_lock_mode = 2;
+    }
+#endif
     pthread_mutex_lock(&h->lock);
     switch (id) {
     case 0x01: case 0x02: case 0x04: case 0x05: case 0x06:
         r[0] = memory_service(h, id, r);
+#ifdef NX_ARM32_PREPARED
+        if (r[0]) fprintf(stderr, "[a32] SVC 0x%02x failed result 0x%x\n", id, r[0]);
+#endif
         break;
     case 0x08: {
-        uint32_t handle = 0;
+        uint32_t prio = r[0], entry = r[1], handle = 0;
         r[0] = create_worker(h, r, &handle);
         r[1] = handle;
+#ifdef NX_ARM32_PREPARED
+        static unsigned create_logs;
+        if (r[0] || create_logs++ < 8)
+            fprintf(stderr, "[a32] CreateThread prio %u entry 0x%08x sp 0x%08x core %d -> 0x%x (h=0x%x)\n",
+                    prio, entry, r[3], (int32_t)r[4], r[0], handle);
+#else
+        (void)prio; (void)entry;
+#endif
         break;
     }
     case 0x09:
         r[0] = start_worker(h, r[0]);
+#ifdef NX_ARM32_PREPARED
+        if (r[0]) fprintf(stderr, "[a32] StartThread failed result 0x%x\n", r[0]);
+#endif
         break;
     case 0x0b: {
         int64_t ns = duration_ns(r[0], r[1]);
@@ -1711,11 +3091,12 @@ static int thread_service(uint32_t id, uint32_t *r) {
         r[0] = change_event(h, id, r[0]);
         break;
     case 0x15: {
-        uint32_t handle;
-        r[0] = create_transfer(h, r[1], r[2], r[3], &handle);
+        uint32_t addr = r[1], handle;
+        r[0] = create_transfer(h, addr, r[2], r[3], &handle);
         r[1] = handle;
 #ifdef NX_ARM32_PREPARED
-        fprintf(stderr, "[a32] CreateTransferMemory bytes %u perm %u result 0x%x\n", r[2], r[3], r[0]);
+        fprintf(stderr, "[a32] CreateTransferMemory addr 0x%x bytes %u perm %u -> 0x%x (h=0x%x)\n",
+                addr, r[2], r[3], r[0], handle);
 #endif
         break;
     }
@@ -1732,8 +3113,7 @@ static int thread_service(uint32_t id, uint32_t *r) {
         }
         SmSession *session = sm_session(h, r[0]);
         if (session) {
-            if (session->fs) --session->fs->refs;
-            *session = (SmSession){0};
+            close_session(h, session);
             r[0] = 0;
             break;
         }
@@ -1775,8 +3155,82 @@ static int thread_service(uint32_t id, uint32_t *r) {
     case 0x21:
         handled = send_sm(h, r);
         break;
+#ifdef NX_ARM32_PREPARED
+    case 0x26: {
+        uint32_t reason = r[0], ptr = r[1], sz = r[2], res = 0;
+        if (ptr && sz >= 4 && guest_bytes(h, ptr, 4, 0)) res = rd(h->window + ptr);
+        fprintf(stderr, "[a32] svcBreak reason 0x%x ptr 0x%x size %u result 0x%x last_nvn %s PC 0x%08x LR 0x%08x\n",
+                reason, ptr, sz, res, a32_last_nvn_name(),
+                r[15], r[14]);
+        {
+            // The caller chain, for a symbol lookup in the game's own code: words on the guest
+            // stack that point into a module's text (ARM or Thumb), and the registers.
+            uint32_t sp = r[13], seen = 0;
+            char line[512];
+            int n = snprintf(line, sizeof line, "[a32] svcBreak stack 0x%08x code words:", sp);
+            for (uint32_t i = 0; i < 256 && seen < 16 && n < (int)sizeof line - 12; ++i) {
+                if (!guest_bytes(h, sp + 4 * i, 4, 0)) break;
+                uint32_t w = rd(h->window + sp + 4 * i), pc = w & ~1u;
+                const arm32_mod_desc_t *d = h->directory[pc >> 16];
+                if (d && pc - d->guest_base < d->text_size) {
+                    n += snprintf(line + n, sizeof line - n, " +0x%x:%08x", 4 * i, w);
+                    ++seen;
+                }
+            }
+            fprintf(stderr, "%s\n", line);
+            break_symbol(r[15]);
+            break_symbol(r[14]);
+            for (uint32_t i = 0, named = 0; i < 256 && named < 24; ++i) {
+                if (!guest_bytes(h, sp + 4 * i, 4, 0)) break;
+                uint32_t w = rd(h->window + sp + 4 * i);
+                const arm32_mod_desc_t *d = h->directory[(w & ~1u) >> 16];
+                if (d && (w & ~1u) - d->guest_base < d->text_size) {
+                    break_symbol(w);
+                    ++named;
+                }
+            }
+            fprintf(stderr, "[a32] svcBreak regs r0-r12 %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x\n",
+                    r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], r[12]);
+            // An SDK-style abort passes its condition, function and file as strings: any register
+            // that points at a short printable string is shown (at most 160 bytes, up to its NUL).
+            for (unsigned i = 0; i < 13; ++i) {
+                uint32_t p = r[i];
+                char text[161];
+                unsigned len = 0;
+                while (len < 160 && guest_bytes(h, p + len, 1, 0)) {
+                    uint8_t ch = h->window[p + len];
+                    if (!ch || ch < 0x20 || ch > 0x7e) break;
+                    text[len++] = (char)ch;
+                }
+                if (len >= 3 && guest_bytes(h, p + len, 1, 0) && !h->window[p + len]) {
+                    text[len] = 0;
+                    fprintf(stderr, "[a32] svcBreak r%u string \"%s\"\n", i, text);
+                }
+            }
+        }
+        if (reason & 0x80000000u) {
+            r[0] = 0;
+        } else {
+            handled = 0;
+        }
+        break;
+    }
+    case 0x27: {
+        uint32_t ptr = r[0], len = r[1];
+        if (ptr && len) {
+            uint32_t n = len > 256 ? 256 : len;
+            if (guest_bytes(h, ptr, n, 0))
+                fprintf(stderr, "[a32] debug: %.*s\n", (int)n, (const char *)(h->window + ptr));
+        }
+        r[0] = 0;
+        break;
+    }
+#endif
     case 0x29:
         handled = get_info(h, r);
+        break;
+    case 0x5d: case 0x5e: case 0x5f:
+        r[0] = cache_service(h, id, r);
         break;
     default:
         handled = thread_query(id, r);
@@ -1785,6 +3239,12 @@ static int thread_service(uint32_t id, uint32_t *r) {
     int interrupted = (id == 0x18 || id == 0x0b || id == 0x1a || id == 0x1c || id == 0x34) && (h->stopping || h->failure);
     int memory_failed = h->memory.failed;
     pthread_mutex_unlock(&h->lock);
+#ifdef NX_ARM32_PREPARED
+    if (gfx_guard) {
+        gfx_lock_mode = prev_gfx_mode;
+        gfx_wrunlock(h);
+    }
+#endif
     if (memory_failed) stop("ARM32 memory protection failure");
     // Do not jump out of a locked critical section or leave retained targets.
     if (interrupted) {
@@ -1804,7 +3264,21 @@ void arm32_svc_dispatch(uint32_t id, arm32_ctx_t *c) {
         c->r[1] = (uint32_t)(ticks >> 32);
         return;
     }
-    if (thread_service(id, c->r)) return;
+#ifdef NX_ARM32_PREPARED
+    A32ThreadStats *s = &active->timing;
+    uint64_t start = !active_cpu && s->start ? monotonic_ns() : 0;
+#endif
+    int handled = thread_service(id, c->r);
+#ifdef NX_ARM32_PREPARED
+    if (start) {
+        uint64_t elapsed = monotonic_ns() - start;
+        ++s->services;
+        s->svc += elapsed;
+        if (id == 0x0b || id == 0x18 || id == 0x1a || id == 0x1c || id == 0x34)
+            s->sync += elapsed;
+    }
+#endif
+    if (handled) return;
 #ifdef NX_ARM32_PREPARED
     // The prepared route has no fallback. Record only the missing service
     // and its guest call site, never an IPC buffer or a host address.
@@ -1818,7 +3292,18 @@ void arm32_svc_dispatch(uint32_t id, arm32_ctx_t *c) {
 }
 
 void arm32_bad_target(arm32_ctx_t *c) {
+#ifdef NX_ARM32_PREPARED
+    // Match hle_nvn.c cmd_cb_fault: an nn::gfx command-memory callback with no
+    // game OOM handler set branches to 0 within its prologue; return cleanly so
+    // PN lends a host segment instead of trapping.
+    if (active_cb_pc && !c->r[15] && c->r[14] >= active_cb_pc + 4 &&
+        c->r[14] - active_cb_pc <= 0x100) {
+        c->r[15] = c->r[14];
+        return;
+    }
+#else
     (void)c;
+#endif
     stop("bad ARM32 branch target");
 }
 

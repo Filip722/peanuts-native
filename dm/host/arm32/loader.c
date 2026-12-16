@@ -166,6 +166,17 @@ static int find_symbol(const A32Set *set, size_t module, const char *name, uint3
     return 0;
 }
 
+void a32_each_function(const A32Set *set, size_t module,
+                       void (*visit)(void *ctx, const char *name, uint32_t guest, uint32_t size), void *ctx) {
+    if (!set || module >= set->count || !visit) return;
+    const Module *m = &set->modules[module];
+    for (uint32_t i = 1; i < m->symbols; ++i) {
+        const uint8_t *s = symbol(m, i);
+        if ((s[12] & 15) != 2 || !(s[14] || s[15]) || !(s[12] >> 4)) continue; // defined global or weak functions
+        visit(ctx, name_of(m, s), m->base + rd(s + 4), rd(s + 8));
+    }
+}
+
 int a32_symbol(const A32Set *set, size_t module, const char *name, uint32_t *guest) {
     return find_symbol(set, module, name, guest, 0);
 }

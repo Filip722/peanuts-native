@@ -27,6 +27,8 @@ void *a32_find_host(const char *name) {
 }
 uint64_t a32_system_tick(void) { return 1; }
 uint64_t a32_entropy64(void) { return 2; }
+void a32_guest_write_prepare(void *addr, size_t len) { (void)addr; (void)len; }
+void a32_thread_fault_init(void) {}
 
 static uint32_t invoke(NxArm32 *h, uint32_t pc, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
     uint32_t args[] = {a,b,c,d}, result;
@@ -40,6 +42,7 @@ int main(void) {
     alarm(10);
     NxArm32 *h = NULL;
     assert(!nxhost_arm32_open("code/arm32.pack", &trusted, NX_A32_EXECUTE, &h));
+    assert(!((uintptr_t)h->window & 0xffff));
     A32Set *set = calloc(1, sizeof *set + sizeof(Module));
     assert(set);
     set->count = 1;
@@ -86,10 +89,13 @@ int main(void) {
     assert(!invoke(h, MAIN+0xd50, reader, 0, 0, 0));
     assert(!invoke(h, MAIN+0x500, UINT32_MAX, OUT+20, 1, UINT32_MAX));
     assert(!invoke(h, MAIN+0xd50, reader, 0, 0, 0));
+    // Closing only the writer handle keeps host-driven VSync ticks alive for the reader.
     assert(!invoke(h, MAIN+0x520, writer, 0, 0, 0));
-    assert(!e->next_tick && !e->vsync_addr);
-    assert(invoke(h, MAIN+0x500, 24000000, OUT+20, 1, 0) == TIMED_OUT);
+    assert(e->next_tick && e->vsync_addr == OUT + 16);
+    assert(!invoke(h, MAIN+0x500, 250000000, OUT+20, 1, 0));
+    assert(!invoke(h, MAIN+0xd50, reader, 0, 0, 0));
     assert(!invoke(h, MAIN+0x520, reader, 0, 0, 0));
+    assert(!e->next_tick && !e->vsync_addr);
     assert(!invoke(h, CALL, OUT+16, out[0], vi[4], 0) && out[4] != writer);
     uint32_t args[] = {OUT, out[1], vi[4], 0}, result;
     assert(nxhost_arm32_call(h, CALL, args, NULL, NULL, &result));

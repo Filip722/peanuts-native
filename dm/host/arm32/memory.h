@@ -21,6 +21,7 @@ void a32_mem_thread(A32Memory *m, uint32_t top, uint32_t size, uint32_t tls, int
 A32Move *a32_mem_stack(A32Memory *m, uint32_t top);
 int a32_mem_free(const A32Memory *m, uint32_t addr, uint32_t bytes);
 int a32_mem_access(const A32Memory *m, uint32_t addr, uint32_t bytes, int write);
+int a32_mem_fast_ok(const A32Memory *m, uint32_t addr, uint32_t bytes, int write);
 uint32_t a32_mem_change(A32Memory *m, unsigned id, uint32_t r[4]);
 // Pin an owned writable heap span until the transfer handle closes.
 uint32_t a32_mem_pin(A32Memory *m, uint32_t addr, uint32_t bytes, uint32_t permission);

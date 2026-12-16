@@ -474,6 +474,15 @@ static void test_storage(void) {
     storage_request(tls, child, packet, 0);
     expect_word(dst, last);
     expect_word(dst + 4, 0x5555);
+    // Receive buffer larger than requested read (and NonDevice flag 3) must succeed without overrunning.
+    packet[2] = 8;
+    packet[4] = 3;
+    store_word(dst, 0);
+    storage_request(tls, child, packet, 0);
+    expect_word(dst, last);
+    expect_word(dst + 4, 0x5555);
+    packet[2] = 4;
+    packet[4] = 1;
     const uint32_t bad[][2] = {{0, 0x00100004}, {1, 15}, {2, 3}, {3, MAIN}, {3, UINT32_MAX-1},
         {3, tls}, {4, 2}, {4, 0x10000000}, {4, 0x01000000}, {9, 1}, {9, 3},
         {14, 1}, {16, 0x101}, {17, UINT32_MAX}, {19, 1}};
@@ -499,6 +508,262 @@ static void test_storage(void) {
     nxhost_arm32_close(host);
     assert(!unlink(file) && !rmdir("romfs"));
     puts("PASS read-only RomFS, pinned slot, domain IDs, clones, >4 GiB, bounds, short reads and close");
+}
+
+static void write_guest_bytes(uint32_t addr, const void *src, size_t n) {
+    const uint8_t *p = src;
+    uint32_t i = 0;
+    while (i + 4 <= n) {
+        uint32_t w;
+        memcpy(&w, p + i, 4);
+        store_word(addr + i, w);
+        i += 4;
+    }
+    if (i < n) {
+        uint32_t w = 0;
+        memcpy(&w, p + i, n - i);
+        store_word(addr + i, w);
+    }
+}
+
+static void fs_send_words(uint32_t tls, uint32_t handle, const uint32_t *msg, unsigned nwords) {
+    for (unsigned i = 0; i < nwords; ++i) store_word(tls + 4 * i, msg[i]);
+    assert(!worker_call(host, SEND, handle, 0, 0, 0, 0));
+}
+
+static void test_save_fs(const char *path) {
+    char savedir[256];
+    assert(getcwd(savedir, sizeof savedir));
+    assert(strlen(savedir) + 16 < sizeof savedir);
+    strcat(savedir, "/save_test");
+    assert(!setenv("DM_SAVE", savedir, 1));
+    open_fixture(path, NX_A32_EXECUTE);
+    uint32_t tls;
+    assert(!nxhost_arm32_call(host, PORT + 32, args, NULL, NULL, &tls));
+    store_word(NAME, 0x003a6d73);
+    uint32_t sm = port_call(NAME, 0);
+    const uint32_t pid[16] = {4, 0x8000000a, 1, 0, 0, 0, 0, 0, 0x49434653};
+    const uint32_t get[16] = {4, 10, 0, 0, 0x49434653, 0, 1, 0, 0x2d707366, 0x00767273};
+    lm_send(tls, sm, pid, 0);
+    uint32_t fs = lm_move(tls, sm, get);
+    const uint32_t convert[16] = {5, 8, 0, 0, 0x49434653};
+    const uint32_t init[16] = {4, 0x8000000e, 1, 0, 0, 0, 0, 0, 0x00180001, 1, 0, 0, 0x49434653, 0, 1};
+    lm_send(tls, fs, convert, 0);
+    lm_send(tls, fs, init, 0);
+
+    // QueryPointerBufferSize on fsp-srv returns 0xC00.
+    const uint32_t qpb[16] = {5, 8, 0, 0, 0x49434653, 0, 3};
+    lm_send(tls, fs, qpb, 0);
+    expect_word(tls + 32, 0xc00);
+
+    // fsp-srv cmd 51 (OpenSaveDataFileSystem): 72B payload (space_id + 64B attr, type=1).
+    uint32_t open_save[36] = {0};
+    open_save[0] = 4;
+    open_save[1] = 30; // 8 pre+dom+post + 4 SFCI + 18 payload
+    open_save[4] = ((16 + 72) << 16) | 1;
+    open_save[5] = 1; // root domain object
+    open_save[8] = 0x49434653;
+    open_save[10] = 51;
+    open_save[12] = 1; // space_id = User
+    open_save[22] = 1; // save_data_type = Account (+0x28)
+    fs_send_words(tls, fs, open_save, 36);
+    expect_word(tls + 32, 0x4f434653);
+    expect_word(tls + 40, 0);
+    uint32_t fsid = 0;
+    assert(!nxhost_arm32_call(host, LOAD, (const uint32_t[4]){tls + 48}, NULL, NULL, &fsid));
+    assert(fsid == 2);
+
+    assert(!worker_call(host, HEAP_SIZE, 0, UNIT, 0, 0, HEAP));
+    const uint32_t pbuf1 = HEAP, pbuf2 = HEAP + 0x400, iobuf = HEAP + 0x800;
+    uint8_t p1[0x304] = {0}, p2[0x304] = {0};
+
+    // GetEntryType on missing file -> ResultPathNotFound (0x202).
+    strcpy((char *)p1, "/sub/save.dat");
+    write_guest_bytes(pbuf1, p1, sizeof p1);
+    uint32_t req[24] = {0};
+    req[0] = 0x00010004; // 1 X descriptor
+    req[1] = 12;
+    req[2] = (0x301u << 16);
+    req[3] = pbuf1;
+    req[4] = (16u << 16) | 1;
+    req[5] = fsid;
+    req[8] = 0x49434653;
+    req[10] = 7; // GetEntryType
+    fs_send_words(tls, fs, req, 16);
+    expect_word(tls + 40, 0x202);
+
+    // Path traversal rejection -> ResultInvalidPath (0x2EE602).
+    strcpy((char *)p1, "/../escape");
+    write_guest_bytes(pbuf1, p1, sizeof p1);
+    fs_send_words(tls, fs, req, 16);
+    expect_word(tls + 40, 0x2ee602);
+
+    // CreateDirectory("/sub").
+    strcpy((char *)p1, "/sub");
+    write_guest_bytes(pbuf1, p1, sizeof p1);
+    req[10] = 2; // CreateDirectory
+    fs_send_words(tls, fs, req, 16);
+    expect_word(tls + 40, 0);
+
+    // CreateFile("/sub/save.dat", mode=0, size=16).
+    strcpy((char *)p1, "/sub/save.dat");
+    write_guest_bytes(pbuf1, p1, sizeof p1);
+    memset(req, 0, sizeof req);
+    req[0] = 0x00010004;
+    req[1] = 16; // 8 + 4 SFCI + 4 payload (16B)
+    req[2] = (0x301u << 16);
+    req[3] = pbuf1;
+    req[4] = (32u << 16) | 1;
+    req[5] = fsid;
+    req[8] = 0x49434653;
+    req[10] = 0; // CreateFile
+    req[14] = 16; // size = 16
+    fs_send_words(tls, fs, req, 20);
+    expect_word(tls + 40, 0);
+
+    // OpenFile("/sub/save.dat", mode=3).
+    memset(req, 0, sizeof req);
+    req[0] = 0x00010004;
+    req[1] = 13; // 8 + 4 SFCI + 1 payload (4B)
+    req[2] = (0x301u << 16);
+    req[3] = pbuf1;
+    req[4] = (20u << 16) | 1;
+    req[5] = fsid;
+    req[8] = 0x49434653;
+    req[10] = 8; // OpenFile
+    req[12] = 3; // R|W
+    fs_send_words(tls, fs, req, 18);
+    expect_word(tls + 40, 0);
+    uint32_t fid = 0;
+    assert(!nxhost_arm32_call(host, LOAD, (const uint32_t[4]){tls + 48}, NULL, NULL, &fid));
+    assert(fid == 3);
+
+    // IFile::Write(opt=1, off=4, size=8) with A descriptor.
+    store_word(iobuf, 0xdeadbeef);
+    store_word(iobuf + 4, 0xcafebabe);
+    memset(req, 0, sizeof req);
+    req[0] = 0x00100004; // 1 A descriptor
+    req[1] = 18; // 8 + 4 SFCI + 6 payload (24B)
+    req[2] = 8; req[3] = iobuf; req[4] = 1; // A[0]
+    req[8] = (40u << 16) | 1;
+    req[9] = fid;
+    req[12] = 0x49434653;
+    req[14] = 1; // Write
+    req[16] = 1; // opt = Flush
+    req[18] = 4; // off = 4
+    req[20] = 8; // size = 8
+    fs_send_words(tls, fs, req, 24);
+    expect_word(tls + 40, 0);
+
+    // IFile::Read(opt=0, off=4, size=8) with B descriptor.
+    store_word(iobuf + 16, 0);
+    store_word(iobuf + 20, 0);
+    memset(req, 0, sizeof req);
+    req[0] = 0x01000004; // 1 B descriptor
+    req[1] = 18;
+    req[2] = 8; req[3] = iobuf + 16; req[4] = 1; // B[0]
+    req[8] = (40u << 16) | 1;
+    req[9] = fid;
+    req[12] = 0x49434653;
+    req[14] = 0; // Read
+    req[18] = 4; // off = 4
+    req[20] = 8; // size = 8
+    fs_send_words(tls, fs, req, 24);
+    expect_word(tls + 40, 0);
+    expect_word(tls + 48, 8);
+    expect_word(iobuf + 16, 0xdeadbeef);
+    expect_word(iobuf + 20, 0xcafebabe);
+
+    // IFile::SetSize(12) and GetSize() == 12.
+    memset(req, 0, sizeof req);
+    req[0] = 4; req[1] = 14;
+    req[4] = (24u << 16) | 1; req[5] = fid;
+    req[8] = 0x49434653; req[10] = 3; // SetSize
+    req[12] = 12;
+    fs_send_words(tls, fs, req, 16);
+    expect_word(tls + 40, 0);
+    memset(req, 0, sizeof req);
+    req[0] = 4; req[1] = 12;
+    req[4] = (16u << 16) | 1; req[5] = fid;
+    req[8] = 0x49434653; req[10] = 4; // GetSize
+    fs_send_words(tls, fs, req, 14);
+    expect_word(tls + 40, 0);
+    expect_word(tls + 48, 12);
+
+    // Close IFile domain object.
+    const uint32_t close_f[16] = {4, 8, 0, 0, 2, fid};
+    lm_send(tls, fs, close_f, 0);
+
+    // OpenDirectory("/sub", mode=3) -> GetEntryCount == 1 -> Read 1 entry.
+    strcpy((char *)p1, "/sub");
+    write_guest_bytes(pbuf1, p1, sizeof p1);
+    memset(req, 0, sizeof req);
+    req[0] = 0x00010004; req[1] = 13;
+    req[2] = (0x301u << 16); req[3] = pbuf1;
+    req[4] = (20u << 16) | 1; req[5] = fsid;
+    req[8] = 0x49434653; req[10] = 9; req[12] = 3;
+    fs_send_words(tls, fs, req, 18);
+    expect_word(tls + 40, 0);
+    uint32_t did = 0;
+    assert(!nxhost_arm32_call(host, LOAD, (const uint32_t[4]){tls + 48}, NULL, NULL, &did));
+    assert(did == 4);
+
+    memset(req, 0, sizeof req);
+    req[0] = 4; req[1] = 12;
+    req[4] = (16u << 16) | 1; req[5] = did;
+    req[8] = 0x49434653; req[10] = 1; // GetEntryCount
+    fs_send_words(tls, fs, req, 14);
+    expect_word(tls + 40, 0);
+    expect_word(tls + 48, 1);
+
+    memset(req, 0, sizeof req);
+    req[0] = 0x01000004; req[1] = 12;
+    req[2] = 0x310; req[3] = iobuf; req[4] = 1;
+    req[8] = (16u << 16) | 1; req[9] = did;
+    req[12] = 0x49434653; req[14] = 0; // Read
+    fs_send_words(tls, fs, req, 18);
+    expect_word(tls + 40, 0);
+    expect_word(tls + 48, 1);
+    expect_word(iobuf + 0x304, 1); // type = File
+    expect_word(iobuf + 0x308, 12); // size = 12
+    const uint32_t close_d[16] = {4, 8, 0, 0, 2, did};
+    lm_send(tls, fs, close_d, 0);
+
+    // RenameFile("/sub/save.dat", "/sub/renamed.dat") + Commit + DeleteDirectoryRecursively("/sub").
+    strcpy((char *)p1, "/sub/save.dat");
+    strcpy((char *)p2, "/sub/renamed.dat");
+    write_guest_bytes(pbuf1, p1, sizeof p1);
+    write_guest_bytes(pbuf2, p2, sizeof p2);
+    memset(req, 0, sizeof req);
+    req[0] = 0x00020004; req[1] = 12; // 2 X descriptors (off=24, cm=32 -> req[8])
+    req[2] = (0x301u << 16); req[3] = pbuf1;
+    req[4] = (0x301u << 16); req[5] = pbuf2;
+    req[8] = (16u << 16) | 1; req[9] = fsid;
+    req[12] = 0x49434653; req[14] = 5; // RenameFile
+    fs_send_words(tls, fs, req, 18);
+    expect_word(tls + 40, 0);
+
+    memset(req, 0, sizeof req);
+    req[0] = 4; req[1] = 12;
+    req[4] = (16u << 16) | 1; req[5] = fsid;
+    req[8] = 0x49434653; req[10] = 10; // Commit
+    fs_send_words(tls, fs, req, 14);
+    expect_word(tls + 40, 0);
+
+    strcpy((char *)p1, "/sub");
+    write_guest_bytes(pbuf1, p1, sizeof p1);
+    memset(req, 0, sizeof req);
+    req[0] = 0x00010004; req[1] = 12;
+    req[2] = (0x301u << 16); req[3] = pbuf1;
+    req[4] = (16u << 16) | 1; req[5] = fsid;
+    req[8] = 0x49434653; req[10] = 4; // DeleteDirectoryRecursively
+    fs_send_words(tls, fs, req, 16);
+    expect_word(tls + 40, 0);
+
+    nxhost_arm32_close(host);
+    assert(!rmdir(savedir));
+    assert(!unsetenv("DM_SAVE"));
+    puts("PASS fsp-srv save data IPC (IFileSystem, IFile, IDirectory, Rename, Commit, traversal guard)");
 }
 
 static void test_sm(const char *path) {
@@ -876,9 +1141,29 @@ static void test_transfer(const char *path) {
     }
     assert(kernel_result(XFER, 0, HEAP + BLOCK_BYTES*32, BLOCK_BYTES, 3) == 0xce01);
     for (unsigned i = 0; i < 32; ++i) assert(!kernel_result(CLOSE_HANDLE, handles[i], 0, 0, 0));
+    // Transfer memory (including perm=0/1) must succeed while another worker is live,
+    // while SetMemoryPermission / heap shrink still enforce exclusive_memory().
+    store_word(HEAP, 73);
+    assert(!worker_call(host, CREATE, 30, PARK, OUTPUT, TOP, 0));
+    assert(!worker_call(host, START, 0x1002, 0, 0, 0, 0));
+    uint32_t h0 = kernel_result(XFER, 0, HEAP, BLOCK_BYTES, 0);
+    assert(h0 > previous);
+    assert(region(host, HEAP, HEAP, BLOCK_BYTES, 5, 1, 0));
+    uint32_t h1 = kernel_result(XFER, 0, HEAP + BLOCK_BYTES, BLOCK_BYTES, 1);
+    assert(h1 > h0);
+    assert(region(host, HEAP + BLOCK_BYTES, HEAP + BLOCK_BYTES, BLOCK_BYTES, 5, 1, 1));
+    assert(kernel_result(XFER, 0, HEAP, BLOCK_BYTES, 3) == 0xd401);
+    assert(kernel_result(PERMISSION, HEAP + BLOCK_BYTES*2, BLOCK_BYTES, 1, 0) == 0xfa01);
+    assert(!kernel_result(CLOSE_HANDLE, h0, 0, 0, 0));
+    assert(!kernel_result(CLOSE_HANDLE, h1, 0, 0, 0));
+    assert(region(host, HEAP, HEAP, UNIT, 5, 0, 3));
+    expect_word(HEAP, 73);
+    assert(!worker_call(host, CANCEL, 0x1002, 0, 0, 0, 0));
+    assert(!wait_one(host, OUTPUT));
+    assert(!kernel_result(CLOSE_HANDLE, 0x1002, 0, 0, 0));
     assert(kernel_result(HEAP_SIZE, 0, 0, 0, 0) == HEAP);
     nxhost_arm32_close(host);
-    puts("PASS transfer permissions, range validation, overlap, exhaustion, close and heap restoration");
+    puts("PASS transfer permissions, concurrent worker pinning, range validation, overlap, exhaustion, close and heap restoration");
 }
 
 static void test_events(const char *path) {
@@ -1069,6 +1354,7 @@ int main(void) {
     test_lm("code/arm32.pack");
     test_fsp("code/arm32.pack");
     test_storage();
+    test_save_fs("code/arm32.pack");
     test_transfer("code/arm32.pack");
     test_events("code/arm32.pack");
     test_addresses("code/arm32.pack");

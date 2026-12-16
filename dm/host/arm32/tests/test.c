@@ -63,6 +63,14 @@ static void reject(const char *expected, size_t mocks) {
     memcpy(data, original, sizeof data);
 }
 
+typedef struct { const char *want; uint32_t addr; unsigned seen, others; } Visit;
+static void visit_function(void *ctx, const char *name, uint32_t guest, uint32_t size) {
+    Visit *v = ctx;
+    (void)size;
+    if (!strcmp(name, v->want)) { ++v->seen; v->addr = guest; }
+    else ++v->others;
+}
+
 static void link_test(void) {
     A32Set *s = load(3, 1);
     uint32_t n, addr;
@@ -79,6 +87,13 @@ static void link_test(void) {
     assert(get(c + get(table(2, 23))) == mock.address);
     assert(!a32_symbol(s, 3, "service", &addr) && !a32_image(s, 3, &n));
     assert(!a32_symbol(s, 0, "worker", &addr));
+    // The scoping listing: exported functions with their guest addresses; data symbols are not listed.
+    Visit fn = {.want = "service"}, object = {.want = "factor"};
+    a32_each_function(s, 2, visit_function, &fn);
+    a32_each_function(s, 2, visit_function, &object);
+    assert(fn.seen == 1 && fn.addr == lookup(s, 2, "service") && !object.seen);
+    a32_each_function(s, 3, visit_function, &fn);
+    assert(fn.seen == 1);
     assert(!memcmp(data, original, sizeof data));
     a32_free(s);
 }

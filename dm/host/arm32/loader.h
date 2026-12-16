@@ -27,4 +27,7 @@ const char *a32_load_nso(const A32Input *files, size_t count, const uint8_t *npd
 void a32_free(A32Set *set);
 const uint8_t *a32_image(const A32Set *set, size_t module, uint32_t *size);
 int a32_symbol(const A32Set *set, size_t module, const char *name, uint32_t *guest);
+// Every defined global or weak function a module exports, as guest address and size.
+void a32_each_function(const A32Set *set, size_t module,
+                       void (*visit)(void *ctx, const char *name, uint32_t guest, uint32_t size), void *ctx);
 int a32_index_valid(const uint8_t *index, size_t length, uint32_t text_size, uint32_t code_size);
