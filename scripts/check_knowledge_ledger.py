@@ -9,6 +9,7 @@ PEANUTS note or driver-naming comment.
   check_knowledge_ledger.py                    check every ledger against the tree
   check_knowledge_ledger.py --base REF         also: no row open at REF was removed
   check_knowledge_ledger.py --update [NAME...] write/refresh ledgers (default: all existing)
+      --all: also every source with notes; --dry-run: write nothing
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ DISPOSITIONS = {"test", "corpus", "quirk", "obsolete", "open"}
 TOKEN = re.compile(r"""//(?:\\\n|[^\n])*|/\*.*?(?:\*/|\Z)|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'""", re.S)
 PREPROC = re.compile(r"^[ \t]*#(?:\\\n|[^\n])*", re.M)
 REF = re.compile(r"https?://[^\s)]*?/(?:issues|pull)/\d+|(?:[\w.-]+/)?[\w.-]*#\d+\b|\b(?:[Ii]ssue|PR) \d+\b")
+CONDITIONAL = re.compile(r"^[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif)\b", re.M)
 MARKER = re.compile(r"PEANUTS(?!\s+end\b)")
 DRIVER = re.compile(r"\b(?:Turnip|Qualcomm|Adreno|Mali|PanVK|MoltenVK|Xclipse|PowerVR|Freedreno|qcom\w*)\b", re.I)
 
@@ -40,7 +42,7 @@ def blank(text: str) -> str:
 
 
 def parse(text: str) -> tuple[list[tuple[int, int, str, bool]], str]:
-    """Comments as (start, end, body, on its own line) and the code with everything else blanked."""
+    """Comments as (start, end, body, on its own line) and the text with comments and strings blanked."""
     text = text.replace("\r\n", "\n")
     comments: list[tuple[int, int, str, bool]] = []
     code, last, prev_line = [], 0, False
@@ -62,18 +64,40 @@ def parse(text: str) -> tuple[list[tuple[int, int, str, bool]], str]:
             comments.append((m.start(), m.end(), body, own))
         prev_line = own and line_comment
     code.append(text[last:])
-    return comments, PREPROC.sub(lambda m: blank(m.group()), "".join(code))
+    return comments, "".join(code)
 
 
-def functions(code: str) -> list[tuple[str, int, int]]:
-    """(name, header start, closing brace) of every function body at file scope."""
-    found, depth, head, name, start = [], 0, 0, "", 0
-    for m in re.finditer(r"[{};]", code):
-        c = m.group()
-        if c == "{":
+def functions(bare: str, text: str) -> list[tuple[str, int, int]]:
+    """(name, header start, closing brace) of every function body at file scope.
+
+    Each branch of a preprocessor conditional starts from the braces open at its #if, and the
+    first branch's braces count after #endif. A body made by an UPPER_CASE macro is named
+    after the macro and its first argument.
+    """
+    code = PREPROC.sub(lambda m: blank(m.group()), bare)
+    events = [(m.start(), m.end(), m.group()) for m in re.finditer(r"[{};]", code)]
+    events += [(m.start(), m.end(), m.group(1)) for m in CONDITIONAL.finditer(bare)]
+    found: list[tuple[str, int, int]] = []
+    depth, head, name, start = 0, 0, "", 0
+    stack: list[list] = []
+    for pos, end, c in sorted(events):
+        if c in ("if", "ifdef", "ifndef"):
+            stack.append([(depth, head, name, start), None])
+        elif c in ("elif", "else"):
+            if stack:
+                stack[-1][1] = stack[-1][1] or (depth, head, name, start)
+                depth, head, name, start = stack[-1][0]
+        elif c == "endif":
+            first = stack.pop()[1] if stack else None
+            if first:
+                depth, head, name, start = first
+        elif c == "{":
             if depth == 0:
-                header = re.sub(r"__attribute__\s*\(\(.*?\)\)", " ", code[head:m.start()], flags=re.S)
+                header = re.sub(r"__attribute__\s*\(\(.*?\)\)", lambda m: blank(m.group()), code[head:pos], flags=re.S)
                 header = header.rstrip()
+                if header.strip() == "extern":  # extern "C" { is not a body
+                    head = end
+                    continue
                 name = ""
                 if header.endswith(")"):
                     level = 0
@@ -81,26 +105,32 @@ def functions(code: str) -> list[tuple[str, int, int]]:
                         level += {")": 1, "(": -1}.get(header[i], 0)
                         if level == 0:
                             w = re.search(r"([A-Za-z_]\w*)\s*$", header[:i])
-                            name, start = (w.group(1) if w else ""), head
+                            name = w.group(1) if w else ""
+                            # an #else stub must not span the whole #if branch before it
+                            start = max([head] + [d.end() for d in CONDITIONAL.finditer(bare, head, head + i)])
+                            if re.fullmatch(r"[A-Z][A-Z0-9_]+", name):
+                                first_arg = re.split(r"[,)]", text[head + i + 1 : head + len(header)])[0]
+                                name = f"{name}({first_arg.strip().strip(chr(34))})"
                             break
             depth += 1
         elif c == "}":
             depth = max(depth - 1, 0)
             if depth == 0:
                 if name:
-                    found.append((name, start, m.end()))
+                    found.append((name, start, end))
                     name = ""
-                head = m.end()
+                head = end
         elif depth == 0:
-            head = m.end()
+            head = end
     return found
 
 
 def extract(text: str) -> tuple[list[dict[str, str]], set[str]]:
     """Ledger rows of one source file, and the names of the functions it defines."""
     text = text.replace("\r\n", "\n")
-    comments, code = parse(text)
-    funcs = functions(code)
+    comments, bare = parse(text)
+    funcs = functions(bare, text)
+    code = PREPROC.sub(lambda m: blank(m.group()), bare)
     newlines = [i for i, c in enumerate(text) if c == "\n"]
     rows: list[dict[str, str]] = []
     for start, end, body, own in comments:
@@ -157,10 +187,12 @@ def read(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
-def update(root: Path, names: list[str], phase: str) -> int:
+def update(root: Path, names: list[str], phase: str, every: bool = False, dry_run: bool = False) -> int:
     src = sources(root)
     ledgers = root / LEDGER_DIR
     names = [Path(n).name for n in names] or [p.stem for p in sorted(ledgers.glob("*.tsv"))]
+    if every:  # every source with notes, and every ledger there already is
+        names = sorted({*names, *(n for n, p in src.items() if extract(read(p))[0])})
     status = 0
     for name in names:
         path = ledgers / f"{name}.tsv"
@@ -193,7 +225,8 @@ def update(root: Path, names: list[str], phase: str) -> int:
         for o in old:
             o["line"] = "-"
             print(f"{name}: comment gone ({o['disposition']}): {o['ref']} {o['note'][:100]}")
-        write_ledger(path, new + old)
+        if not dry_run:
+            write_ledger(path, new + old)
         print(f"{name}: {len(new)} row(s) in the source, {len(old)} kept without a comment")
     return status
 
@@ -276,11 +309,13 @@ def main() -> int:
     parser.add_argument("names", nargs="*", help="source file names for --update")
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--update", action="store_true")
+    parser.add_argument("--all", action="store_true", help="--update every source with notes")
+    parser.add_argument("--dry-run", action="store_true", help="--update prints the counts and writes nothing")
     parser.add_argument("--phase", default="", help="phase column of new rows")
     parser.add_argument("--base", help="git ref to compare ledgers and deletions against")
     args = parser.parse_args()
     if args.update:
-        return update(args.root, args.names, args.phase)
+        return update(args.root, args.names, args.phase, args.all, args.dry_run)
     problems = check(args.root, args.base)
     if problems:
         print("check_knowledge_ledger: FAILED", file=sys.stderr)

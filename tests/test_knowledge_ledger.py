@@ -73,6 +73,41 @@ class KnowledgeLedgerTest(unittest.TestCase):
         self.assertNotIn(b"\r", self.ledger.read_bytes())
         self.assertEqual(kl.check(self.tmp), [])
 
+    def names(self, text: str) -> list[str]:
+        return [n for n, _, _ in kl.functions(kl.parse(text)[1], text)]
+
+    def test_functions_inside_extern_c(self) -> None:
+        text = '#ifdef __cplusplus\nextern "C" {\n#endif\nstatic inline int f(void) { return 0; }\n#ifdef __cplusplus\n}\n#endif\n'
+        self.assertEqual(self.names(text), ["f"])
+        self.assertEqual(self.names('extern "C" {\nint g(void) { return 0; }\n}\n'), ["g"])
+
+    def test_braces_in_both_preprocessor_branches(self) -> None:
+        text = (
+            "void f(void) {\n#if A\n    if (x) { a();\n#else\n    if (y) { b();\n#endif\n    }\n}\n"
+            "void g(void) {\n    if (z) { c(); }\n}\n"
+            "#ifdef B\nvoid h(void) { }\n#else\nvoid i(void) { }\n#endif\n"
+        )
+        self.assertEqual(self.names(text), ["f", "g", "h", "i"])
+
+    def test_else_stub_does_not_claim_the_if_branch(self) -> None:
+        text = (
+            "#ifdef __ANDROID__\n// PEANUTS: about a\nstatic void real_a(void) { x(); }\n"
+            "// PEANUTS: about b\nstatic void real_b(void) { x(); }\n#else\nstatic void stub(void) {}\n#endif\n"
+        )
+        self.assertEqual([r["function"] for r in kl.extract(text)[0]], ["real_a", "real_b"])
+
+    def test_macro_defined_functions_have_their_own_names(self) -> None:
+        text = 'HOOK(eglA, int, void) { return 0; }\nHOOK(eglB, int, void) { return 0; }\nHLE_FORCE("nvnX", "why") { }\n'
+        self.assertEqual(self.names(text), ["HOOK(eglA)", "HOOK(eglB)", "HLE_FORCE(nvnX)"])
+
+    def test_dry_run_writes_nothing(self) -> None:
+        other = "engine/gfx/nvn/other.c"
+        self.write("// PEANUTS: keep me\n", other)
+        kl.update(self.tmp, [], "1", every=True, dry_run=True)
+        self.assertFalse(self.ledger.with_name("other.c.tsv").exists())
+        kl.update(self.tmp, [], "1", every=True)
+        self.assertTrue(self.ledger.with_name("other.c.tsv").exists())
+
     def test_rerun_keeps_dispositions_and_vanished_rows(self) -> None:
         self.close("#888", "driver")
         self.write("\n\n" + SOURCE.replace("Turnip shuffles", "Turnip swaps"))
