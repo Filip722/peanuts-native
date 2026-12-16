@@ -6,7 +6,7 @@ that must survive when the C is replaced.
 | Column | Content |
 |---|---|
 | `line` | line of the comment at the last update, `-` once the comment is gone |
-| `ref` | issue reference, or `PEANUTS` / `driver` for a comment without one |
+| `ref` | issue reference, `PEANUTS` / `driver` for a comment without one, or `note` for one listed by hand |
 | `note` | the comment text |
 | `disposition` | `open`, `test`, `corpus`, `quirk` or `obsolete` |
 | `proof` | the test, corpus frame or quirk that covers it, or why it is obsolete |
@@ -18,6 +18,9 @@ carry `plan: test|corpus|quirk - ...` in `proof`; it stays open until that cover
 quirk closes a row only if it lives under `crates/`, because a test of a C header goes with the
 header. Only
 `disposition` and `proof` are edited by hand.
+
+A comment with no marker is listed by adding a row with ref `note`, its text and disposition
+`open`, then running `--update` for that file.
 
 ```sh
 python scripts/check_knowledge_ledger.py                      # check

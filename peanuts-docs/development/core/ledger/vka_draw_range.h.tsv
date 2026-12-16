@@ -1,2 +1,3 @@
 line	ref	note	disposition	proof	phase	function
 1	PEANUTS	PEANUTS: byte ranges consumed by Vulkan draw input, independent of device state.	open			vkdi_index_span
+5	note	A direct draw starts at index 0 of this binding. For an indirect draw both firstIndex and indexCount are GPU inputs: bind every complete mapped index.	open	plan: test - an indirect draw binds every complete mapped index		vkdi_index_span

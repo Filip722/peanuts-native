@@ -125,7 +125,12 @@ def functions(bare: str, text: str) -> list[tuple[str, int, int]]:
     return found
 
 
-def extract(text: str) -> tuple[list[dict[str, str]], set[str]]:
+def listed_notes(rows: list[dict[str, str]]) -> set[str]:
+    """Comments without a marker that the ledger lists by hand (ref `note`)."""
+    return {r["note"] for r in rows if r["ref"] == "note"}
+
+
+def extract(text: str, listed: set[str] = frozenset()) -> tuple[list[dict[str, str]], set[str]]:
     """Ledger rows of one source file, and the names of the functions it defines."""
     text = text.replace("\r\n", "\n")
     comments, bare = parse(text)
@@ -138,6 +143,8 @@ def extract(text: str) -> tuple[list[dict[str, str]], set[str]]:
         refs = list(dict.fromkeys(REF.findall(note)))
         if not refs:
             refs = ["PEANUTS"] if MARKER.search(note) else ["driver"] if DRIVER.search(note) else []
+        if not refs and note in listed:
+            refs = ["note"]
         if not refs:
             continue
         func = next((n for n, a, b in funcs if a <= start < b and code[a:start].strip()), "")
@@ -201,7 +208,7 @@ def update(root: Path, names: list[str], phase: str, every: bool = False, dry_ru
             status = 1
             continue
         old = read_ledger(read(path)) if path.exists() else []
-        new, funcs = extract(read(src[name]))
+        new, funcs = extract(read(src[name]), listed_notes(old))
         matched: dict[int, dict[str, str]] = {}
         old.sort(key=is_open)  # equal notes cannot be told apart: closed rows match first, an open one is reported gone
         for same_function in (True, False):
@@ -249,7 +256,7 @@ def check(root: Path, base: str | None = None) -> list[str]:
             if opened:
                 problems.append(f"{name}: file deleted or moved with {len(opened)} open row(s)")
             continue
-        found, funcs = extract(read(src[name]))
+        found, funcs = extract(read(src[name]), listed_notes(rows))
         # every listed comment of a place must still be there while one of them is open:
         # equal notes cannot be told apart, so a closed twin never stands in for an open one
         have = Counter(map(place, found))
@@ -297,7 +304,7 @@ def check_base(root: Path, base: str, ledgers: dict, src: dict[str, Path]) -> li
     for rel in git(root, "diff", "--no-renames", "--name-only", "--diff-filter=D", base, "--", *SOURCE_DIRS).splitlines():
         name = Path(rel).name
         if Path(rel).suffix in SOURCE_EXTS:
-            found = extract(git(root, "show", f"{base}:{rel}"))[0]
+            found = extract(git(root, "show", f"{base}:{rel}"), listed_notes(ledgers.get(name, [])))[0]
             unlisted = Counter(map(key, found)) - Counter(map(key, ledgers.get(name, [])))
             if unlisted:
                 problems.append(f"{rel}: deleted or moved with {sum(unlisted.values())} note(s) not in a ledger")

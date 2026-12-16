@@ -106,6 +106,17 @@ class KnowledgeLedgerTest(unittest.TestCase):
         kl.update(self.tmp, [], "", every=True)
         self.assertTrue(self.ledger.with_name("x.comp.tsv").exists())
 
+    def test_comment_without_a_marker_listed_by_hand(self) -> None:
+        self.write(SOURCE + "// the upload goes first\nint u;\n")
+        by_hand = dict.fromkeys(kl.COLUMNS, "")
+        by_hand.update(ref="note", note="the upload goes first", disposition="open")
+        kl.write_ledger(self.ledger, self.rows() + [by_hand])
+        kl.update(self.tmp, [], "1")
+        self.assertIn(("note", "open"), [(r["ref"], r["disposition"]) for r in self.rows()])
+        self.assertEqual(kl.check(self.tmp), [])
+        self.write(SOURCE)
+        self.assertTrue(any("is gone" in p for p in kl.check(self.tmp)))
+
     def test_dry_run_writes_nothing(self) -> None:
         other = "engine/gfx/nvn/other.c"
         self.write("// PEANUTS: keep me\n", other)
