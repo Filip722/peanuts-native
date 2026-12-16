@@ -1,4 +1,4 @@
-# Render Core v2 Phase 0: Capture/Replay on `ShadowBufferPool` and the Discard Census
+# Renderer Phase 0: Capture/Replay on `ShadowBufferPool` and the Discard Census
 
 Checked on 2026-12-16 on the Anbernic RG406V (`Mali-G57 MC4`, system driver `v1.r40p0`, `MaliStock` / `ShadowBufferPool`, `bcn=software`), test app `dev.peanuts.android.test` `0.3.0-core.1.5`. Captures and pictures are game data: they stayed on the device and in a local work folder.
 

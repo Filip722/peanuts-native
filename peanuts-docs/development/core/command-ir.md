@@ -65,4 +65,4 @@ Checked when the schema replaced the hand-written enum and structs: the generate
 - `segment_records(bytes)`: the records of one segment up to its `END` or `JUMP`, each checked against its op's shortest size.
 - `SubmissionView::new(handles, segments).ops()`: one submission walked as the replay walks it: `JUMP` continues in its target, `CALL` runs the named handle up to its `END` and returns (at most 16 deep), the `END` of a submitted handle ends it. Where the replay logs and goes on (a CALL nested too deep, an unknown handle), the view stops with an error. `Segments` resolves a handle to its bytes (guest memory in the recording process, a table in a capture or a test).
 - `Record::read::<T>()` copies the payload (a short record reads zeros past its end, as the C readers do); `Record::get::<T>()` gives a reference in place when the record holds the whole type and is aligned.
-- The view never dereferences a host pointer. Facts about textures and programs come from the C side through a resolver (Phase 1, `render-core-v2/04`).
+- The view never dereferences a host pointer. Facts about textures and programs come from the C side through a resolver (Phase 1).
