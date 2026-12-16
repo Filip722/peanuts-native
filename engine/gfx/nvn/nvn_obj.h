@@ -117,6 +117,8 @@ enum {
     OP_WAIT_EVENT, OP_WAIT_SYNC,   // GPU waits: the queue goes on past them once the event or sync is reached (vk_android/vka_qsched.h; the Metal replay passes them at once)
     OP_DLSS,   // NVN2's DLSS evaluation (p_dlss; hle_nvn.c "NVN2's DLSS")
     OP_PATCH_SIZE,   // PEANUTS(upstream-candidate): nvnCommandBufferSetPatchSize (p_patch_size), the control points of a tessellated draw's patches
+    OP_DISCARD,      // nvnCommandBufferDiscardColor / DiscardDepthStencil (p_discard): the target's contents are undefined from here; the replay keeps them (counted only)
+    OP_TILED_CACHE,  // nvnCommandBufferSetTiledCacheAction (p_tiled_cache): Tegra's tiled cache hint; the replay ignores it (counted only)
     OP_COUNT_
 };
 // Payload (immediately follows op_hdr)
@@ -132,6 +134,10 @@ typedef struct { int32_t x, y, w, h; } p_scissor;
 typedef struct { float n, f; } p_depth_range;
 typedef struct { uint32_t on, index; } p_prim_restart;
 typedef struct { int32_t size; } p_patch_size;   // PEANUTS(upstream-candidate): OP_PATCH_SIZE
+// 16 bytes with the header: a few per pass at most, and games size command memory by GetCommandMemoryUsed (see p_bind_state)
+typedef struct { int32_t index, kind; } p_discard;   // kind DISCARD_COLOR (index: colour target 0-7) or DISCARD_DS (index 0)
+enum { DISCARD_COLOR, DISCARD_DS };
+typedef struct { int32_t action, pad; } p_tiled_cache;   // NVNtiledCacheAction as the game gives it
 typedef struct { int32_t on; } p_depth_clamp;   // SetDepthClamp: depth outside [near, far] is clamped instead of clipped (Metal's depth clip mode)
 typedef struct { int32_t first, n; uint8_t sw[16][4]; } p_vp_swizzle;   // SetViewportSwizzles: per viewport the source of clip x, y, z, w (NVNviewportSwizzle) XOR the identity (0, 2, 4, 6), so 0 = unchanged
 typedef struct { const prog_t *prog; int32_t stages; } p_bind_program;

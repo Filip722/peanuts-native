@@ -828,7 +828,7 @@ Games read this count as a position in their own command memory and size their h
 - **Symptom:** red stub lines for NVN calls.
 - **Fix** (`hle_nvn.c`):
   - `nvnDeviceSetIntermediateShaderCache`.
-  - `nvnCommandBufferDiscardColor`: a discarded target is undefined, so keeping its content is correct.
+  - `nvnCommandBufferDiscardColor`: a discarded target is undefined, so keeping its content is correct. It is recorded as `OP_DISCARD` (as is `DiscardDepthStencil`; `SetTiledCacheAction` as `OP_TILED_CACHE`) and counted per frame by the replay; the content is still kept.
   - `nvnWindowGetCrop`: read back every few frames; before any `SetCrop` it is the whole first window texture.
   - `nvnSamplerBuilderGetLodClamp`.
   - `nvnQueueResetMemoryUsageCounts`: the host keeps no queue memory totals (it implements none of the `nvnQueueGetTotal*MemoryUsed` getters), so there is nothing to reset; the stub's red line came back every 256 calls. <!-- PEANUTS(upstream-candidate) -->

@@ -169,6 +169,7 @@ static void warm_frame(uint64_t f) {
 }
 __attribute__((visibility("default"))) int nxhost_warm_status(void) { return atomic_load_explicit(&g_warm_n, memory_order_acquire); }
 // PEANUTS end
+static void hint_stats(char *b, size_t n, double frames);
 void mtl_set_frame(uint64_t f) {
     g_frame = f; vka_ctl_frame(f);
     { if (atomic_load_explicit(&vka_synclog_n, memory_order_relaxed) > 0) VLOG("sync frame %llu begins at %.2f ms", (unsigned long long)f, (now_ns() % 1000000000000ull) / 1e6); }
@@ -191,6 +192,7 @@ void mtl_set_frame(uint64_t f) {
           { char rb[1400]; vka_rs_stats(rb, sizeof rb, n); if (rb[0]) VLOG("%s", rb); }   // PEANUTS: DM_RES_SCALE (vka_resscale.inc)
           { void vka_drv_memo_stats(char *b, size_t n); vka_drv_memo_stats(pb, sizeof pb); if (pb[0]) VLOG("%s", pb); }
           vka_memu_stats(pb, sizeof pb); if (pb[0]) VLOG("%s", pb);
+          hint_stats(pb, sizeof pb, n); if (pb[0]) VLOG("%s", pb);
           { void vka_memu_stop_stats(char *b, size_t n, double frames); vka_memu_stop_stats(pb, sizeof pb, n); if (pb[0]) VLOG("%s", pb); }
           { void vka_tbuf_stats(char *b, size_t n, double frames); vka_tbuf_stats(pb, sizeof pb, n); if (pb[0]) VLOG("%s", pb); }   // PEANUTS: texel buffer views and copies (vka_draw.c)
           { void vka_draw_unplaced(char *b, size_t n); vka_draw_unplaced(pb, sizeof pb); if (pb[0]) VRED("%s", pb); } }   // PEANUTS: draws and buffers lost to memory that is not placed, while the counts move (vka_draw.c)
@@ -2221,7 +2223,7 @@ static int memu_allowed(uint32_t op) {
     case OP_BIND_VSTREAM: case OP_BIND_VBUF: case OP_BIND_VBUF1: case OP_BIND_UBO: case OP_BIND_UBO_SMALL: case OP_BIND_SSBO: case OP_BIND_TEX: case OP_BIND_TEX1: case OP_BIND_SAMP:
     case OP_BIND_IMG: case OP_STENCIL: case OP_POLY_OFFSET: case OP_SET_TEX_POOL: case OP_SET_SAMP_POOL: case OP_BLEND_COLOR: case OP_DEPTH_CLAMP: case OP_TF_BIND: case OP_TF_STATE:
     case OP_RAST_DISCARD: case OP_VP_SWIZZLE: case OP_PRIM_RESTART: case OP_ALPHA_REF: case OP_PUSH_CONST: return 1;
-    case OP_PATCH_SIZE: return 1;   // PEANUTS(upstream-candidate)
+    case OP_PATCH_SIZE: case OP_DISCARD: case OP_TILED_CACHE: return 1;   // PEANUTS(upstream-candidate)
     default: return 0;
     }
 }
@@ -2282,6 +2284,30 @@ static int mdi_rest(uint32_t op, const void *a, uint32_t size) {   // (a multi-d
     if (op == OP_DRAW_IDX) { if (size - 8 < sizeof(p_draw_idx)) return 0; const p_draw_idx *d = a; return d->mdi_cnt && d->mdi_i > 0 && vka_mdi_gpu(1, d->prim, d->mdi_n, d->mdi_stride); }
     return 0;
 }
+// The game's discards (by target: colour 0-7, depth-stencil) and tiled cache actions (by NVNtiledCacheAction 1-6, slot 0 for any other value) as the replay meets them, and the discards met
+// inside an open render pass; the census line of the replay statistics (mtl_set_frame)
+static uint64_t g_n_discard[9], g_n_discard_inpass, g_n_tcache[7];
+static void hint_count(uint32_t op, const void *a) {
+    if (op == OP_TILED_CACHE) { int32_t act = ((const p_tiled_cache *)a)->action; g_n_tcache[act >= 1 && act <= 6 ? act : 0]++; return; }
+    const p_discard *d = a; int k = d->kind == DISCARD_DS ? 8 : d->index >= 0 && d->index < 8 ? d->index : -1;
+    if (k < 0) return;
+    g_n_discard[k]++; if (vka_rp_is_open()) g_n_discard_inpass++;
+}
+static void hint_stats(char *b, size_t n, double frames) {
+    static uint64_t d0[9], p0, t0[7]; uint64_t dn = 0, tn = 0; size_t o = 0;
+    for (int i = 0; i < 9; i++) dn += g_n_discard[i] - d0[i];
+    for (int i = 0; i < 7; i++) tn += g_n_tcache[i] - t0[i];
+    if (n) b[0] = 0;
+    if (frames > 0 && (dn || tn)) {
+        static const char *const act[7] = {"other", "enable", "disable", "flush", "flush-no-tiling", "binning-on", "binning-off"};
+        o = (size_t)snprintf(b, n, "discard census per frame: %.2f discards (%.0f %% in an open pass):", dn / frames, dn ? 100.0 * (double)(g_n_discard_inpass - p0) / (double)dn : 0.0);
+        for (int i = 0; i < 8 && o < n; i++) if (g_n_discard[i] != d0[i]) o += (size_t)snprintf(b + o, n - o, " colour %d %.2f", i, (g_n_discard[i] - d0[i]) / frames);
+        if (o < n && g_n_discard[8] != d0[8]) o += (size_t)snprintf(b + o, n - o, " depth-stencil %.2f", (g_n_discard[8] - d0[8]) / frames);
+        if (o < n) o += (size_t)snprintf(b + o, n - o, "; %.2f tiled cache actions:", tn / frames);
+        for (int i = 0; i < 7 && o < n; i++) if (g_n_tcache[i] != t0[i]) o += (size_t)snprintf(b + o, n - o, " %s %.2f", act[i], (g_n_tcache[i] - t0[i]) / frames);
+    }
+    memcpy(d0, g_n_discard, sizeof d0); p0 = g_n_discard_inpass; memcpy(t0, g_n_tcache, sizeof t0);
+}
 static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk holds where it goes on)
     for (;;) {
         op_hdr h; memcpy(&h, p, sizeof h);
@@ -2319,6 +2345,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
                          if (vka_memu_on()) { vka_memu_bar_met(bar_kept); if (!bar_kept) g_memu_cover = 0; }   // (the batch's entries past a barrier not taken in the pass go: vka_memu_draw.inc)
                          break;
         case OP_CLEAR_COLOR: case OP_CLEAR_DS: break;   // the pass is ended by the next draw over other targets, or the clear (vka_rp_clear)
+        case OP_DISCARD: case OP_TILED_CACHE: hint_count(h.op, a); break;   // counted only: the pass and the targets' contents stay as they are
         default: if (g_cb && !vka_state_op(&S.d, h.op, a)) vka_rp_end(); else if (!g_cb) vka_state_op(&S.d, h.op, a); break;
         }
         switch (h.op) {
