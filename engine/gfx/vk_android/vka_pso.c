@@ -1989,7 +1989,7 @@ static int prep_full(void) {
     FILE *f = fopen("/proc/meminfo", "r"); char line[128]; uint64_t kb = 0;
     while (f && fgets(line, sizeof line, f)) if (!strncmp(line, "MemTotal:", 9)) { kb = strtoull(line + 9, NULL, 10); break; }
     if (f) fclose(f);
-    r = VKA_ENV("DM_VK_PSO_PREP", 1) >= 2 || (kb >> 10) >= (uint64_t)10000;
+    r = vkpg_prep_full(kb >> 10, VKA_ENV("DM_VK_PSO_PREP", 1), VKA_ENV("DM_VK_PSO_DRAW_ONLY", 0));
     atomic_store(&v, r);
     return r;
 }
@@ -2188,7 +2188,7 @@ static void pcl_open(void) {
                                                           atomic_store(&g_learn_done, g_learn_main); }
     VLOG("shader parts cache %s: %zu bytes read; programs: %zu of the profile (%u prepared), %zu set by the game in earlier runs (%u prepared)%s%s", g_pcl_path[0] ? g_pcl_path : "(not kept)", n,
          g_npairs, (unsigned)atomic_load(&g_pairs_done), g_nlearn, (unsigned)atomic_load(&g_learn_done), g_pcl ? "" : "; no cache made: the parts go into the pipelines' cache",
-         prep_full() ? "" : "; under 10000 MiB of memory: only the programs whose draws missed are prepared, not the profile's lists");
+         prep_full() ? "" : "; preparing learned programs only (low memory or DM_VK_PSO_DRAW_ONLY)");
 }
 // The shader parts' cache, its stamp and the learned programs to their files: force 1 now, else when parts were made since and the last save is a minute old
 static void pcl_save(int force) {

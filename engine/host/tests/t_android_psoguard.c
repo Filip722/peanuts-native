@@ -24,6 +24,9 @@ int main(void) {
     size_t m = 0; f.magic = VKPG_MAGIC;
     for (uint64_t k = 1; k < 100; k++) { for (int i = 0; i < VKPG_SLOTS; i++) f.slot[i] = k * 100 + i; m = vkpg_absorb(&f, list, m, &added); }
     CHECK(m == VKPG_SKIP_MAX, "capped at %d, got %zu", VKPG_SKIP_MAX, m);
+    CHECK(!vkpg_prep_full(9999, 1, 0) && vkpg_prep_full(10000, 1, 0), "default follows the RAM cutoff");
+    CHECK(!vkpg_prep_full(11535, 1, 1), "draw-only avoids speculative builds even with enough RAM");
+    CHECK(vkpg_prep_full(8192, 2, 1), "explicit full preparation overrides both limits");
     // the floor: stops under it; no check at 0; unknown MemAvailable never stops
     CHECK(vkpg_warm_memory(1023, 2048, 1, 0) == VKPG_WARM_STOP, "even the first worker stops below the single-worker floor");
     CHECK(vkpg_warm_memory(1024, 2048, 1, 0) == VKPG_WARM_RUN && vkpg_warm_memory(1024, 2048, 0, 0) == VKPG_WARM_WAIT, "one worker remains at half");

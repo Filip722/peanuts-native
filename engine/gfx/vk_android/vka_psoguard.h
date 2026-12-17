@@ -33,6 +33,12 @@ static inline size_t vkpg_absorb(const vkpg_inflight *f, uint64_t *list, size_t 
     if (added) *added = a;
     return n;
 }
+// A driver compile already in progress cannot be stopped by the memory floor below. For games where
+// compiling unused programs exhausts memory, use the same draw-miss list as on a low-memory device.
+// An explicit DM_VK_PSO_PREP=2 still forces the full lists.
+static inline int vkpg_prep_full(uint64_t ram_mb, int prep, int draw_only) {
+    return prep >= 2 || (!draw_only && ram_mb >= 10000);
+}
 // 1 = stop the step: MemAvailable (MiB; 0 = not known) is under the floor (0 = no check)
 static inline int vkpg_low_mem(uint64_t avail_mb, uint64_t floor_mb) { return floor_mb && avail_mb && avail_mb < floor_mb; }
 
