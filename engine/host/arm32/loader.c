@@ -80,7 +80,11 @@ const char *a32_tables(Module *m) {
         const uint8_t *sym = symbol(m, i);
         unsigned section = sym[14] | (unsigned)sym[15] << 8;
         if (rd(sym) >= t[STRSZ]) return "bad symbol name";
-        if ((sym[12] >> 4) > 2 || (sym[12] & 15) > 2 || section >= 0xff00) return "unsupported symbol";
+        // SDK 4 also emits zero-sized global linker labels with SHN_ABS.
+        // Keep the image bounds below and never treat them as callable entries.
+        int absolute_label = section == 0xfff1 && sym[12] == 0x10 && !rd(sym + 8);
+        if ((sym[12] >> 4) > 2 || (sym[12] & 15) > 2 || (section >= 0xff00 && !absolute_label))
+            return "unsupported symbol";
         // A zero-sized STT_NOTYPE linker label can name the first address after BSS.
         // This grants no extra byte to reads or relocations.
         uint32_t value = rd(sym + 4), size = rd(sym + 8);
@@ -148,6 +152,10 @@ static const char *map_elf(Module *m, const A32Input *in, uint32_t *budget) {
     return a32_tables(m);
 }
 
+static uint32_t symbol_value(const Module *m, const uint8_t *s) {
+    return (s[14] == 0xf1 && s[15] == 0xff ? 0 : m->base) + rd(s + 4);
+}
+
 static int find_symbol(const A32Set *set, size_t module, const char *name, uint32_t *guest, int entry) {
     if (!set || module >= set->count || !name || !*name || !guest) return 0;
     const Module *m = &set->modules[module];
@@ -158,7 +166,7 @@ static int find_symbol(const A32Set *set, size_t module, const char *name, uint3
         unsigned vis = s[13] & 3;
         if ((s[14] || s[15]) && (s[12] >> 4) && (vis == 0 || vis == 3) && !strcmp(name, name_of(m, s))) {
             if (entry && ((s[12] & 15) != 2 || !a32_text_entry(m, rd(s + 4)))) return 0;
-            *guest = m->base + rd(s + 4);
+            *guest = symbol_value(m, s);
             return 1;
         }
         i = rd(b + 4 * (m->buckets + i));
@@ -194,7 +202,7 @@ static int resolve(const A32Set *set, const Module *m, const uint8_t *s, const A
             if (a32_symbol(set, j, name, value)) return 1;
     }
     if (s[14] || s[15]) {
-        *value = m->base + rd(s + 4);
+        *value = symbol_value(m, s);
         return 1;
     }
     if (!bind || vis || !*name) return 0;
