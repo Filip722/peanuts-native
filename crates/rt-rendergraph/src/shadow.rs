@@ -25,8 +25,8 @@ use crate::abi::{
     PnRenderGraph,
 };
 use crate::lower::{
-    COND_GPU, Facts, Lowered, MdiGpu, ProgramFacts, QueueState, UNCERTAIN_DROPPED, UNCERTAIN_NAMES,
-    UNCERTAIN_RENDER_COND, lower,
+    Bindings, COND_GPU, Facts, Lowered, MdiGpu, ProgramFacts, QueueState, UNCERTAIN_DROPPED,
+    UNCERTAIN_NAMES, UNCERTAIN_RENDER_COND, lower,
 };
 use crate::plan::{AttId, EndBarrier, RtSet, SkeletonConfig, SkeletonPlan};
 
@@ -185,6 +185,9 @@ struct Pending {
     uncertain: u32,
     /// Lowered with render conditions from memory: planned at done, with the replay's outcomes.
     deferred: Option<Box<(Lowered, SkeletonConfig)>>,
+    /// Lowered with inline updates in passes: planned again at done with the replay's pass ends
+    /// (each flushed its deferred updates).
+    replan: Option<Box<(Lowered, SkeletonConfig)>>,
     outcomes: Vec<u8>,
     queue: u64,
     observed: Vec<(u32, u32)>,
@@ -213,6 +216,22 @@ pub(crate) struct ShadowState {
     barriers: EndBarrierStats,
     /// Submissions whose switches split as the HAL's policy does, and those that do not.
     policy: [u64; 2],
+    updates: UpdateStats,
+}
+
+/// Inline updates of compared submissions (task 1.8, not part of the C ABI).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct UpdateStats {
+    /// Deferred inside a pass.
+    pub(crate) in_pass: u64,
+    /// Of those, hoistable before their pass.
+    pub(crate) hoistable: u64,
+    /// `ub_hazard` ends hoisting would avoid.
+    pub(crate) hazards_avoided: u64,
+    /// Task 1.9: planned passes followed by one on the same targets, by the first one's end cause
+    /// (merge candidates), and `OP_TILED_CACHE` records.
+    pub(crate) same_targets: [u64; PN_RG_CAUSES],
+    pub(crate) tiled_cache: u64,
 }
 
 /// The barriers at pass ends the plan and the replay both ended there: equal, or differing in
@@ -232,6 +251,7 @@ pub(crate) struct Snapshot {
     pub(crate) uncertain_why: [u64; UNCERTAIN_NAMES.len()],
     pub(crate) barriers: EndBarrierStats,
     pub(crate) policy: [u64; 2],
+    pub(crate) updates: UpdateStats,
 }
 
 fn att(a: &PnRgAttachment) -> Option<AttId> {
@@ -337,6 +357,8 @@ impl From<&PnRgShadowSwitches> for SkeletonConfig {
             dup_slots: false,
             absorb_clears: false,
             overwrite_candidates: false,
+            // hoisting changes what the replay records: candidates only
+            hoist_updates: false,
         }
     }
 }
@@ -437,6 +459,11 @@ impl ShadowState {
             // A queue first seen after a reset may have state the replay kept: uncertain until
             // its next OP_SET_RT.
             stale: reset_before,
+            bufs: if reset_before {
+                Bindings::unknown()
+            } else {
+                Bindings::default()
+            },
             ..QueueState::default()
         });
         let segs = HookSegments(hooks);
@@ -445,16 +472,23 @@ impl ShadowState {
             Ok(lowered) => {
                 let ops = u32::try_from(lowered.ops.len()).unwrap_or(u32::MAX);
                 let uncertain = lowered.uncertain_why;
-                let (plan, deferred) = if lowered.conds == 0 {
-                    (lowered.plan(cfg), None)
+                let (plan, deferred, replan) = if lowered.conds == 0 {
+                    let plan = lowered.plan(cfg);
+                    let replan = (plan.ub_in_pass > 0).then(|| Box::new((lowered, cfg)));
+                    (plan, None, replan)
                 } else {
-                    (SkeletonPlan::default(), Some(Box::new((lowered, cfg))))
+                    (
+                        SkeletonPlan::default(),
+                        Some(Box::new((lowered, cfg))),
+                        None,
+                    )
                 };
                 let planned = Current::Planned(Pending {
                     plan,
                     ops,
                     uncertain,
                     deferred,
+                    replan,
                     outcomes: Vec::new(),
                     queue,
                     observed: Vec::with_capacity(64),
@@ -511,12 +545,39 @@ impl ShadowState {
                         {
                             q.cond_outcome = ok.then(|| p.outcomes[c as usize]);
                         }
+                        if ok && p.plan.ub_in_pass > 0 {
+                            p.replan = Some(Box::new((l, cfg)));
+                        }
                         ok
                     }
                     None => p.outcomes.is_empty(),
                 };
                 if !paired {
                     p.uncertain |= UNCERTAIN_RENDER_COND;
+                }
+                // a pass end the plan does not have (or has for another cause) flushed the
+                // replay's deferred inline updates where the plan may not
+                let passes = &p.plan.passes;
+                let unplanned = |&(at, bits): &(u32, u32)| {
+                    let from = passes.partition_point(|x| x.last_op < at);
+                    let cause = bits & PN_RG_END_CAUSE_MASK;
+                    at != p.ops
+                        && !passes[from..]
+                            .iter()
+                            .take_while(|x| x.last_op == at)
+                            .any(|x| x.end.code() == cause)
+                };
+                if let Some(r) = p.replan.take()
+                    && p.observed.iter().any(unplanned)
+                {
+                    let (l, cfg) = *r;
+                    let mut flushes: Vec<(u32, u32)> = p
+                        .observed
+                        .iter()
+                        .map(|&(at, b)| (at, b & PN_RG_END_CAUSE_MASK))
+                        .collect();
+                    flushes.sort_by_key(|f| f.0);
+                    p.plan = l.plan_flushed(cfg, &flushes);
                 }
                 self.stats.submissions += 1;
                 if p.uncertain != 0 {
@@ -532,6 +593,16 @@ impl ShadowState {
                         &mut self.stats,
                         &mut self.barriers,
                     );
+                    self.updates.in_pass += u64::from(p.plan.ub_in_pass);
+                    self.updates.hoistable += p.plan.hoists.len() as u64;
+                    self.updates.hazards_avoided += u64::from(p.plan.ub_hazards_hoistable);
+                    self.updates.tiled_cache += u64::from(p.plan.tiled_cache);
+                    for w in p.plan.passes.windows(2) {
+                        if w[0].targets == w[1].targets {
+                            let c = (w[0].end.code() as usize).min(PN_RG_CAUSES - 1);
+                            self.updates.same_targets[c] += 1;
+                        }
+                    }
                 }
             }
         }
@@ -553,6 +624,7 @@ impl ShadowState {
             uncertain_why: self.uncertain_why,
             barriers: self.barriers,
             policy: self.policy,
+            updates: self.updates,
         }
     }
 
@@ -836,6 +908,7 @@ unsafe fn shadow_summary(rg: *mut PnRenderGraph, buf: *mut std::ffi::c_char, len
         uncertain_why,
         barriers,
         policy,
+        updates,
     } = unsafe { snapshot(rg) };
     let m: u64 = s.matched.iter().sum();
     let w: u64 = s.wrong_cause.iter().sum();
@@ -891,6 +964,19 @@ unsafe fn shadow_summary(rg: *mut PnRenderGraph, buf: *mut std::ffi::c_char, len
             barriers.matched, barriers.depth_differs, barriers.shader_differs
         );
     }
+    if updates.in_pass != 0 {
+        use std::fmt::Write;
+        let _ = write!(
+            text,
+            "; inline updates in passes {}, hoistable {}, ub_hazard ends hoisting avoids {}",
+            updates.in_pass, updates.hoistable, updates.hazards_avoided
+        );
+    }
+    append_cause_list(&mut text, "same-target next pass", &updates.same_targets);
+    if updates.tiled_cache != 0 {
+        use std::fmt::Write;
+        let _ = write!(text, "; tiled cache ops {}", updates.tiled_cache);
+    }
     let bytes = text.as_bytes();
     let n = bytes.len().min(len - 1);
     // SAFETY: `buf` is valid for `len` bytes (`n < len`).
@@ -905,8 +991,8 @@ unsafe fn shadow_summary(rg: *mut PnRenderGraph, buf: *mut std::ffi::c_char, len
 mod tests {
     use super::*;
     use crate::abi::{
-        PN_RG_END_DEPTH, PN_RG_END_TARGETS, PN_RG_END_WORK, PnRgConfig, PnRgStatsV1,
-        pn_rg_abi_version, pn_rg_create, pn_rg_destroy, pn_rg_stats,
+        PN_RG_END_DEPTH, PN_RG_END_TARGETS, PN_RG_END_UB_HAZARD, PN_RG_END_WORK, PnRgConfig,
+        PnRgStatsV1, pn_rg_abi_version, pn_rg_create, pn_rg_destroy, pn_rg_stats,
     };
     use rt_ir::{OP_DISPATCH, OP_DRAW, OP_END, OP_RENDER_COND, OP_SET_RT, PRenderCond};
 
@@ -1225,6 +1311,77 @@ mod tests {
         assert_eq!(s.extra[PN_RG_END_WORK as usize], 1);
         assert_eq!(s.missed[PN_RG_END_TARGETS as usize], 1);
         assert_eq!(s.matched[SUB as usize], 1);
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn an_update_a_later_vertex_buffer_reads_ends_the_pass_in_the_plan_too() {
+        let rg = create();
+        let mut vb: rt_ir::PBindVbuf1 = unsafe { std::mem::zeroed() };
+        vb.addr = 0x1000;
+        vb.size = 0x100;
+        // SAFETY: plain data.
+        let vb = unsafe {
+            std::slice::from_raw_parts((&vb as *const rt_ir::PBindVbuf1).cast::<u8>(), 16)
+        };
+        let mut up = vec![0u8; 32];
+        up[..8].copy_from_slice(&0x1080u64.to_le_bytes());
+        up[8..16].copy_from_slice(&16u64.to_le_bytes());
+        // 0 set_rt, 1 vbuf, 2 draw, 3 update, 4 draw; 5 records.
+        let w = world(&[
+            set_rt(1),
+            rec(rt_ir::OP_BIND_VBUF1, vb),
+            draw(),
+            rec(rt_ir::OP_UPDATE_UB, &up),
+            draw(),
+        ]);
+        assert_eq!(submit(rg, 7, &w), 0);
+        end(rg, 4, PN_RG_END_UB_HAZARD);
+        end(rg, 5, SUB);
+        done(rg);
+        let s = stats(rg);
+        assert_eq!(s.matched[PN_RG_END_UB_HAZARD as usize], 1);
+        assert_eq!(s.runtime[PN_RG_END_UB_HAZARD as usize], 0);
+        let t = summary(rg);
+        assert!(
+            t.contains(
+                "; inline updates in passes 1, hoistable 0, ub_hazard ends hoisting avoids 0"
+            ),
+            "{t}"
+        );
+        assert!(t.contains("; same-target next pass ub_hazard=1"), "{t}");
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn a_runtime_end_before_the_reading_draw_flushed_the_update() {
+        let rg = create();
+        let mut vb: rt_ir::PBindVbuf1 = unsafe { std::mem::zeroed() };
+        vb.addr = 0x1000;
+        vb.size = 0x100;
+        // SAFETY: plain data.
+        let vb = unsafe {
+            std::slice::from_raw_parts((&vb as *const rt_ir::PBindVbuf1).cast::<u8>(), 16)
+        };
+        let mut up = vec![0u8; 32];
+        up[..8].copy_from_slice(&0x1080u64.to_le_bytes());
+        up[8..16].copy_from_slice(&16u64.to_le_bytes());
+        let w = world(&[
+            set_rt(1),
+            rec(rt_ir::OP_BIND_VBUF1, vb),
+            draw(),
+            rec(rt_ir::OP_UPDATE_UB, &up),
+            draw(),
+        ]);
+        assert_eq!(submit(rg, 7, &w), 0);
+        // an image prepared for the reading draw ended the pass before its hazard test
+        end(rg, 4, crate::abi::PN_RG_END_IMAGE_PREP);
+        end(rg, 5, SUB);
+        done(rg);
+        let s = stats(rg);
+        assert_eq!(s.runtime[crate::abi::PN_RG_END_IMAGE_PREP as usize], 1);
+        assert_eq!(s.wrong_cause.iter().sum::<u64>(), 0);
+        assert_eq!(s.extra.iter().sum::<u64>(), 0);
         unsafe { pn_rg_destroy(rg) };
     }
 

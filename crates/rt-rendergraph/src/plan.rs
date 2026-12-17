@@ -7,14 +7,16 @@
 // The planner reads already resolved ops (`PlanOp`). The adapter from the command IR (crates/rt-ir)
 // and the resolver fill them in. Decisions the stream cannot show stay with the replay, which
 // reports them as pass end causes (`PN_RG_END_*` 16 and up): bindless read hazards, inline uniform
-// hazards, depth feedback, first-use image preparation, image-only colour stores, render-area crop,
+// hazards through bound UBOs and SSBOs, raw global memory or an indirect draw's index span (those
+// through vertex, index and indirect ranges the planner sees, `EndCause::UbHazard`), depth feedback, first-use image preparation, image-only colour stores, render-area crop,
 // res-scale, BC alias, mesh emulation, conditional-render skips, waits that park the submission,
 // and inline updates whose address cannot be resolved.
 
 use crate::abi::{
-    PN_RG_END_BARRIER, PN_RG_END_CLEAR, PN_RG_END_DUP_SLOT, PN_RG_END_SPLIT_BETWEEN,
-    PN_RG_END_SPLIT_IN_PASS, PN_RG_END_SUBMISSION, PN_RG_END_TARGETS, PN_RG_END_TF, PN_RG_END_UB,
-    PN_RG_END_WORK, PnSubmitPolicy,
+    PN_RG_END_AREA, PN_RG_END_BARRIER, PN_RG_END_CLEAR, PN_RG_END_COLOR_STORE, PN_RG_END_DEBUG,
+    PN_RG_END_DEPTH, PN_RG_END_DUP_SLOT, PN_RG_END_SPLIT_BETWEEN, PN_RG_END_SPLIT_IN_PASS,
+    PN_RG_END_SUBMISSION, PN_RG_END_TARGETS, PN_RG_END_TF, PN_RG_END_TITLE_QUIRK, PN_RG_END_UB,
+    PN_RG_END_UB_HAZARD, PN_RG_END_WORK, PnSubmitPolicy,
 };
 
 /// Today's in-code default of `DM_VK_CHUNK` and `DM_VK_CHUNK_PASS`.
@@ -33,6 +35,126 @@ pub(crate) const SLOT_STENCIL: usize = 9;
 pub(crate) const SLOT_DETACHED: u8 = 0xff;
 /// `PlanOp::Draw::colors` when the written colour slots are not known: every slot.
 pub(crate) const COLORS_UNKNOWN: u8 = 0xff;
+
+/// Buffer slots a draw reads (`BufRead::slot`): 16 vertex streams, then a UBO and an SSBO slot
+/// per NVN stage and index (8 stages of 16), kept from draw to draw; then ranges of the draw
+/// itself, which a draw sets anew.
+pub(crate) const READ_VBUF: u16 = 0;
+pub(crate) const READ_UBO: u16 = 16;
+pub(crate) const READ_SSBO: u16 = READ_UBO + 8 * 16;
+/// A direct indexed draw's index bytes (the replay's `ub_hazard` reads them from the start).
+pub(crate) const READ_INDEX: u16 = READ_SSBO + 8 * 16;
+/// The arguments of an indirect draw (of all records of a GPU multi-draw).
+pub(crate) const READ_INDIRECT: u16 = READ_INDEX + 1;
+/// The count of a GPU multi-draw.
+pub(crate) const READ_COUNT: u16 = READ_INDIRECT + 1;
+/// An indirect indexed draw's index buffer from its start on (the GPU picks the span). Only for
+/// hoisting; the replay's own test depends on its memory map.
+pub(crate) const READ_INDEX_GPU: u16 = READ_COUNT + 1;
+/// The arguments of an indirect draw the replay reads on the CPU (quads, line loops): only for
+/// hoisting, its `ub_hazard` sees no indirect address then.
+pub(crate) const READ_ARGS_CPU: u16 = READ_INDEX_GPU + 1;
+pub(crate) const READ_SLOTS: usize = READ_ARGS_CPU as usize + 1;
+/// Ends the replay takes at a draw after its `ub_hazard` test (vka_draw.c `vka_draw`, `rp_begin`).
+const FLUSH_AFTER_HAZARD: [u32; 7] = [
+    PN_RG_END_UB_HAZARD,
+    PN_RG_END_DEPTH,
+    PN_RG_END_DEBUG,
+    PN_RG_END_AREA,
+    PN_RG_END_COLOR_STORE,
+    PN_RG_END_TITLE_QUIRK,
+    PN_RG_END_TARGETS,
+];
+/// Disjoint ranges a pass keeps per kind before it takes them as unknown.
+const RANGES_CAP: usize = 256;
+
+/// Guest memory `lo..hi`.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ByteRange {
+    pub lo: u64,
+    pub hi: u64,
+}
+
+impl ByteRange {
+    pub fn at(addr: u64, size: u64) -> Self {
+        Self {
+            lo: addr,
+            hi: addr.saturating_add(size),
+        }
+    }
+    pub(crate) fn is_empty(&self) -> bool {
+        self.hi <= self.lo
+    }
+    /// The replay's `vka_ub_overlaps` for one entry.
+    fn overlaps(&self, o: &ByteRange) -> bool {
+        self.lo < o.hi && o.lo < self.hi
+    }
+}
+
+/// Ranges kept merged (overlapping or touching ones join, as the replay coalesces its deferred
+/// updates); past `RANGES_CAP` disjoint ones `full` says they are no longer known.
+#[derive(Clone, Debug, Default)]
+struct Ranges {
+    r: Vec<ByteRange>,
+    full: bool,
+}
+
+impl Ranges {
+    fn add(&mut self, x: ByteRange) {
+        if self.full || x.is_empty() {
+            return;
+        }
+        let mut x = x;
+        loop {
+            let n = self.r.len();
+            self.r.retain(|y| {
+                let touch = y.lo <= x.hi && x.lo <= y.hi;
+                if touch {
+                    x = ByteRange {
+                        lo: x.lo.min(y.lo),
+                        hi: x.hi.max(y.hi),
+                    };
+                }
+                !touch
+            });
+            if self.r.len() == n {
+                break;
+            }
+        }
+        if self.r.len() >= RANGES_CAP {
+            self.r.clear();
+            self.full = true;
+        } else {
+            self.r.push(x);
+        }
+    }
+    fn overlaps(&self, x: &ByteRange) -> bool {
+        self.r.iter().any(|y| y.overlaps(x))
+    }
+    fn is_empty(&self) -> bool {
+        self.r.is_empty() && !self.full
+    }
+}
+
+/// One buffer binding a draw reads: what changed since the submission's draw before (all bound
+/// ranges at its first draw), and the draw's own ranges. An empty range unbinds the slot.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct BufRead {
+    pub slot: u16,
+    pub range: ByteRange,
+}
+
+/// A draw's reads: `n` entries of the submission's `BufRead` table from `first`.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct DrawReads {
+    pub first: u32,
+    pub n: u16,
+    /// The vertex streams whose bindings are the replay's (none for a mesh draw, whose vertex
+    /// inputs the replay does not test, and none bound unseen since a malformed walk).
+    pub vbuf_known: u16,
+    /// Every binding is known (for hoisting).
+    pub complete: bool,
+}
 
 /// One attachment as the resolver identifies it.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default)]
@@ -138,15 +260,18 @@ pub enum PlanOp {
     /// and stencil tests off, no discard or sample mask, no alpha to coverage, no logic op, no read of
     /// the target as a texture or input attachment, primitives that do not overlap); 0 when not
     /// known.
+    /// `reads`: the buffers it reads, for the inline update hazard and hoisting (task 1.8).
     Draw {
         storage_writes: bool,
         colors: u8,
         overwrites: u8,
+        reads: DrawReads,
     },
     /// `OP_BARRIER`.
     Barrier,
-    /// `OP_UPDATE_UB` with its byte count; deferred by the replay up to `UB_DEFER_MAX`.
-    UpdateUb { len: u32 },
+    /// `OP_UPDATE_UB` with its address and byte count; deferred by the replay up to
+    /// `UB_DEFER_MAX`.
+    UpdateUb { dst: u64, len: u32 },
     /// Ops the replay's `vka_state_op` refuses, which end a pass: dispatch, DLSS, clear_tex,
     /// clear_buf, the B2B/B2T/T2B/T2T copies, draw_tex.
     Work,
@@ -203,6 +328,9 @@ pub enum EndCause {
     Submission,
     /// Rule C1: another slot of a duplicate colour group is written.
     DupSlot,
+    /// A draw reads a vertex, index or indirect range an inline update deferred in the pass wrote
+    /// (the replay's `ub_hazard`, as far as the stream shows it).
+    UbHazard,
 }
 
 impl EndCause {
@@ -218,6 +346,7 @@ impl EndCause {
             EndCause::SplitInPass => PN_RG_END_SPLIT_IN_PASS,
             EndCause::Submission => PN_RG_END_SUBMISSION,
             EndCause::DupSlot => PN_RG_END_DUP_SLOT,
+            EndCause::UbHazard => PN_RG_END_UB_HAZARD,
         }
     }
 }
@@ -262,6 +391,19 @@ pub struct SkeletonPlan {
     /// Rule C1: writes through two slots of one duplicate group, per group and draw or clear (the
     /// group then stays attached, as today).
     pub dup_conflicts: u32,
+    /// Inline updates deferred inside a pass.
+    pub ub_in_pass: u32,
+    /// Task 1.8: op indices of the inline updates in a pass that can run before the pass begins
+    /// instead (no earlier draw of the pass reads their range, no earlier update of the pass that
+    /// stays deferred writes it). Applied with `SkeletonConfig::hoist_updates`.
+    /// shortcut: a draw's reads are its vertex, index and indirect ranges and every bound UBO and
+    /// SSBO; raw global memory and buffer textures read through pools are not seen, so hoisting
+    /// stays a candidate until the program facts (ABI 1.3) say a program reads neither.
+    pub hoists: Vec<u32>,
+    /// `UbHazard` ends that hoisting would have avoided (every update the draw meets is hoistable).
+    pub ub_hazards_hoistable: u32,
+    /// `OP_TILED_CACHE` records (task 1.9: where a tiler may split).
+    pub tiled_cache: u32,
 }
 
 /// Switches the skeleton depends on, with today's defaults.
@@ -291,6 +433,9 @@ pub struct SkeletonConfig {
     /// clear runs at the begin, after the clears that go outside the pass and before the late ones. (The replay folds only clears of
     /// a pass-sized attachment, and none after a partial one.)
     pub absorb_clears: bool,
+    /// Task 1.8: hoisted inline updates (`SkeletonPlan::hoists`) run before their pass, so a draw
+    /// that reads them no longer ends it.
+    pub hoist_updates: bool,
 }
 
 impl Default for SkeletonConfig {
@@ -305,6 +450,7 @@ impl Default for SkeletonConfig {
             dup_slots: false,
             absorb_clears: false,
             overwrite_candidates: false,
+            hoist_updates: false,
         }
     }
 }
@@ -354,6 +500,13 @@ struct Open {
     conflict: [bool; 8],
     /// Rule L6 candidates of the pass (set at its first draw).
     overwrite: u8,
+    /// Inline updates deferred in the pass that stay deferred, and those hoisted; `full`: too many
+    /// to follow (no prediction, no hoisting).
+    kept: Ranges,
+    hoisted: Ranges,
+    /// Every range a draw of the pass read so far (for hoisting); `full` also when a draw's
+    /// bindings were not all known.
+    read: Ranges,
 }
 
 /// Colour slot i's duplicate group: the lowest attached slot whose attachment names the same
@@ -373,6 +526,9 @@ fn dup_groups(rt: &RtSet) -> [u8; 8] {
 struct Planner<'t> {
     cfg: SkeletonConfig,
     targets: &'t [RtSet],
+    reads: &'t [BufRead],
+    /// The buffer ranges bound now, by `BufRead::slot`.
+    bound: Vec<ByteRange>,
     plan: SkeletonPlan,
     current: RtSet,
     open: Option<Open>,
@@ -551,7 +707,15 @@ impl Planner<'_> {
             written: [None; 8],
             conflict: [false; 8],
             overwrite: 0,
+            kept: Ranges::default(),
+            hoisted: Ranges::default(),
+            read: Ranges::default(),
         });
+        if let Some(o) = self.open.as_mut() {
+            for &r in &self.bound {
+                o.read.add(r);
+            }
+        }
         if self.cfg.dup_slots {
             // a clear folded into the begin, or done in the pass, writes its slot
             self.dup_note(wrote, true);
@@ -570,8 +734,26 @@ impl Planner<'_> {
         (self.plan.splits.len() as u32) < self.cfg.max_parts
     }
 
-    fn draw(&mut self, op: u32, storage_writes: bool, colors: u8, overwrites: u8) {
+    fn draw(
+        &mut self,
+        op: u32,
+        storage_writes: bool,
+        colors: u8,
+        overwrites: u8,
+        reads: DrawReads,
+    ) {
         let targets = self.current;
+        let first = reads.first as usize;
+        let own = self
+            .reads
+            .get(first..first + usize::from(reads.n))
+            .unwrap_or(&[]);
+        self.bound[usize::from(READ_INDEX)..].fill(ByteRange::default());
+        for r in own {
+            if let Some(b) = self.bound.get_mut(usize::from(r.slot)) {
+                *b = r.range;
+            }
+        }
         // chunk_check before the draw; `draws_in_part` counts earlier draws only.
         let open_same = self.open.as_ref().is_some_and(|o| o.targets == targets);
         let queued_same = !self.queued.is_empty() && self.queued_for == Some(targets);
@@ -603,7 +785,17 @@ impl Planner<'_> {
             }
             self.dup_note(colors, false);
         }
+        if self.ub_hazard(reads.vbuf_known) {
+            self.end(EndCause::UbHazard);
+            self.begin(op, targets);
+        }
         if let Some(o) = self.open.as_mut() {
+            if o.draws > 0 {
+                for r in own {
+                    o.read.add(r.range);
+                }
+            }
+            o.read.full |= !reads.complete;
             if self.cfg.overwrite_candidates && o.draws == 0 && o.late_clears == 0 {
                 // a cleared slot needs no load anyway; a late clear before the draw is kept
                 let attached = usize::from(o.targets.n_colors).min(8);
@@ -624,6 +816,63 @@ impl Planner<'_> {
         }
         self.last_pass_discardable = false;
         self.draws_in_part = self.draws_in_part.saturating_add(1);
+    }
+
+    /// The replay's `ub_hazard` as far as the stream shows it: a vertex buffer, the index bytes of
+    /// a direct draw, the indirect arguments or the multi-draw count overlap an inline update
+    /// deferred in the open pass. With `hoist_updates` hoisted updates are no longer there.
+    /// Bound UBOs and SSBOs, raw global memory and an indirect draw's index span stay the
+    /// replay's (`PN_RG_END_UB_HAZARD` as a runtime end).
+    fn ub_hazard(&mut self, vbuf_known: u16) -> bool {
+        let Some(o) = self.open.as_ref() else {
+            return false;
+        };
+        if o.kept.full || o.hoisted.full || (o.kept.is_empty() && o.hoisted.is_empty()) {
+            return false;
+        }
+        let vbufs = (0..16u16)
+            .filter(|s| vbuf_known >> s & 1 != 0)
+            .map(|s| READ_VBUF + s);
+        let read = vbufs
+            .chain([READ_INDEX, READ_INDIRECT, READ_COUNT])
+            .map(|s| self.bound[usize::from(s)]);
+        let (mut kept, mut hoisted) = (false, false);
+        for r in read.filter(|r| !r.is_empty()) {
+            kept |= o.kept.overlaps(&r);
+            hoisted |= o.hoisted.overlaps(&r);
+        }
+        if self.cfg.hoist_updates {
+            return kept;
+        }
+        self.plan.ub_hazards_hoistable += u32::from(hoisted && !kept);
+        kept || hoisted
+    }
+
+    /// The replay ended a pass here (an end the plan may not see): it flushed its deferred updates.
+    fn flush_updates(&mut self) {
+        if let Some(o) = self.open.as_mut() {
+            o.kept = Ranges::default();
+            o.hoisted = Ranges::default();
+        }
+    }
+
+    /// An inline update the replay defers in the open pass; hoistable when no draw of the pass
+    /// read its range yet and no update of the pass that stays deferred overlaps it.
+    fn update_in_pass(&mut self, op: u32, range: ByteRange) {
+        let Some(o) = self.open.as_mut() else {
+            return;
+        };
+        let hoist =
+            !o.read.full && !o.kept.full && !o.read.overlaps(&range) && !o.kept.overlaps(&range);
+        if hoist {
+            o.hoisted.add(range);
+        } else {
+            o.kept.add(range);
+        }
+        self.plan.ub_in_pass += 1;
+        if hoist {
+            self.plan.hoists.push(op);
+        }
     }
 
     /// Rule C1: the duplicate groups (members as a slot mask, by group) of the open pass.
@@ -764,15 +1013,18 @@ impl Planner<'_> {
                 storage_writes,
                 colors,
                 overwrites,
-            } => self.draw(i, storage_writes, colors, overwrites),
+                reads,
+            } => self.draw(i, storage_writes, colors, overwrites, reads),
             PlanOp::Barrier => {
                 self.barrier();
                 self.last_pass_discardable = false;
             }
-            PlanOp::UpdateUb { len } => {
+            PlanOp::UpdateUb { dst, len } => {
                 if len > UB_DEFER_MAX {
                     self.end_and_flush(EndCause::Ub);
                     self.last_pass_discardable = false;
+                } else if len > 0 {
+                    self.update_in_pass(i, ByteRange::at(dst, len.into()));
                 }
             }
             PlanOp::Work => {
@@ -814,7 +1066,8 @@ impl Planner<'_> {
                     }
                 }
             }
-            PlanOp::State | PlanOp::TiledCache => {}
+            PlanOp::TiledCache => self.plan.tiled_cache += 1,
+            PlanOp::State => {}
         }
     }
 }
@@ -827,9 +1080,38 @@ pub fn plan_skeleton(
     initial: Option<u32>,
     cfg: SkeletonConfig,
 ) -> SkeletonPlan {
+    plan_with_reads(ops, targets, &[], initial, cfg)
+}
+
+/// `plan_skeleton` with the submission's buffer reads (`PlanOp::Draw::reads` index them).
+pub fn plan_with_reads(
+    ops: &[PlanOp],
+    targets: &[RtSet],
+    reads: &[BufRead],
+    initial: Option<u32>,
+    cfg: SkeletonConfig,
+) -> SkeletonPlan {
+    plan_flushed(ops, targets, reads, initial, &[], cfg)
+}
+
+/// `plan_with_reads` that knows where the replay ended passes (`(op, PN_RG_END_* cause)`, in
+/// record order): each end flushed the replay's deferred updates, also where the plan's pass
+/// goes on. At a draw the replay tests `ub_hazard` after splits, image preparation, barrier
+/// hazards, res-scale, BC alias, mesh, query and gate ends and before the others
+/// (`FLUSH_AFTER_HAZARD`); an end at an update it could not defer leaves that update out.
+pub fn plan_flushed(
+    ops: &[PlanOp],
+    targets: &[RtSet],
+    reads: &[BufRead],
+    initial: Option<u32>,
+    flushes: &[(u32, u32)],
+    cfg: SkeletonConfig,
+) -> SkeletonPlan {
     let mut p = Planner {
         cfg,
         targets,
+        reads,
+        bound: vec![ByteRange::default(); READ_SLOTS],
         plan: SkeletonPlan::default(),
         current: initial
             .and_then(|i| targets.get(i as usize).copied())
@@ -841,8 +1123,34 @@ pub fn plan_skeleton(
         last_op: 0,
         last_pass_discardable: false,
     };
+    let mut f = 0;
     for (i, op) in ops.iter().enumerate() {
-        p.op(u32::try_from(i).unwrap_or(u32::MAX), op);
+        let i = u32::try_from(i).unwrap_or(u32::MAX);
+        let mut after = false;
+        let mut refused = false;
+        while let Some(&(at, cause)) = flushes.get(f).filter(|e| e.0 <= i) {
+            if at == i {
+                match op {
+                    PlanOp::Draw { .. } if !FLUSH_AFTER_HAZARD.contains(&cause) => {
+                        p.flush_updates()
+                    }
+                    PlanOp::UpdateUb { .. } if cause == PN_RG_END_UB => {
+                        p.flush_updates();
+                        refused = true;
+                    }
+                    _ => after = true,
+                }
+            }
+            f += 1;
+        }
+        if refused {
+            p.last_op = i;
+            continue;
+        }
+        p.op(i, op);
+        if after {
+            p.flush_updates();
+        }
     }
     p.end_and_flush(EndCause::Submission);
     p.plan
@@ -851,6 +1159,14 @@ pub fn plan_skeleton(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A draw that reads no buffers.
+    const NO_READS: DrawReads = DrawReads {
+        first: 0,
+        n: 0,
+        vbuf_known: 0,
+        complete: true,
+    };
 
     const W: u32 = 1280;
     const H: u32 = 720;
@@ -913,6 +1229,7 @@ mod tests {
         storage_writes: false,
         colors: COLORS_UNKNOWN,
         overwrites: 0,
+        reads: NO_READS,
     };
 
     fn full() -> Rect {
@@ -1062,6 +1379,7 @@ mod tests {
             storage_writes: true,
             colors: COLORS_UNKNOWN,
             overwrites: 0,
+            reads: NO_READS,
         };
         let p = plan(&[set(1), store, PlanOp::Barrier, DRAW], turnip());
         assert_eq!(p.passes.len(), 2);
@@ -1094,8 +1412,14 @@ mod tests {
             set(1),
             DRAW,
             PlanOp::State,
-            PlanOp::UpdateUb { len: 256 },
-            PlanOp::UpdateUb { len: 0 },
+            PlanOp::UpdateUb {
+                dst: 0x1000,
+                len: 256,
+            },
+            PlanOp::UpdateUb {
+                dst: 0x1000,
+                len: 0,
+            },
             PlanOp::TiledCache,
             PlanOp::Discard(DiscardTarget::None),
             DRAW,
@@ -1115,6 +1439,7 @@ mod tests {
             set(1),
             DRAW,
             PlanOp::UpdateUb {
+                dst: 0x1000,
                 len: UB_DEFER_MAX + 1,
             },
             DRAW,
@@ -1334,6 +1659,7 @@ mod tests {
             storage_writes: false,
             colors,
             overwrites: 0,
+            reads: NO_READS,
         }
     }
 
@@ -1616,6 +1942,7 @@ mod tests {
             storage_writes: false,
             colors: COLORS_UNKNOWN,
             overwrites,
+            reads: NO_READS,
         }
     }
 
@@ -1669,6 +1996,7 @@ mod tests {
             storage_writes: true,
             colors: COLORS_UNKNOWN,
             overwrites: 0,
+            reads: NO_READS,
         };
         let p = plan(&[set(1), DRAW, set(2), store], turnip());
         assert_eq!(
@@ -1713,5 +2041,207 @@ mod tests {
             turnip(),
         );
         assert_eq!(p.passes[0].store[0], Store::Store);
+    }
+
+    fn rdraw(first: u32, n: u16, vertex_known: bool) -> PlanOp {
+        PlanOp::Draw {
+            storage_writes: false,
+            colors: COLORS_UNKNOWN,
+            overwrites: 0,
+            reads: DrawReads {
+                first,
+                n,
+                vbuf_known: if vertex_known { 0xffff } else { 0 },
+                complete: true,
+            },
+        }
+    }
+
+    fn read(slot: u16, addr: u64, size: u64) -> BufRead {
+        BufRead {
+            slot,
+            range: ByteRange::at(addr, size),
+        }
+    }
+
+    fn update(dst: u64, len: u32) -> PlanOp {
+        PlanOp::UpdateUb { dst, len }
+    }
+
+    #[test]
+    fn a_draw_reading_a_vertex_range_an_update_in_its_pass_wrote_ends_it() {
+        let reads = [
+            read(READ_VBUF, 0x1000, 0x100),
+            read(READ_UBO, 0x2000, 0x100),
+        ];
+        let ops = [
+            set(1),
+            rdraw(0, 2, true),
+            update(0x2000, 16), // a bound UBO: the replay's shadow copy, no end
+            rdraw(2, 0, true),
+            update(0x1080, 16),
+            rdraw(2, 0, true), // the vertex buffer overlaps it
+            rdraw(2, 0, true),
+        ];
+        let p = plan_with_reads(&ops, &table(), &reads, None, turnip());
+        assert_eq!(p.passes.len(), 2);
+        assert_eq!(p.passes[0].end, EndCause::UbHazard);
+        assert_eq!(p.passes[0].end.code(), PN_RG_END_UB_HAZARD);
+        assert_eq!((p.passes[0].last_op, p.passes[1].first_op), (5, 5));
+        // both ranges were read in the pass before: neither could run before it
+        assert_eq!(
+            (p.ub_in_pass, p.hoists.len(), p.ub_hazards_hoistable),
+            (2, 0, 0)
+        );
+        // the replay flushed the update at the end: the next pass starts without it
+        assert_eq!(p.passes[1].end, EndCause::Submission);
+    }
+
+    #[test]
+    fn without_known_vertex_inputs_only_the_draws_own_ranges_count() {
+        let reads = [
+            read(READ_VBUF, 0x1000, 0x100),
+            read(READ_INDIRECT, 0x9000, 16),
+        ];
+        let ops = [
+            set(1),
+            rdraw(0, 1, false),
+            update(0x1000, 16),
+            update(0x9000, 4),
+            rdraw(1, 0, false), // a mesh draw or bindings not known: no vertex buffer test
+            rdraw(1, 1, false), // its indirect arguments overlap
+        ];
+        let p = plan_with_reads(&ops, &table(), &reads, None, turnip());
+        assert_eq!(p.passes.len(), 2);
+        assert_eq!(p.passes[0].last_op, 5);
+        // the arguments of the draw before do not carry over
+        let ops = [
+            set(1),
+            rdraw(1, 1, false),
+            update(0x9000, 4),
+            rdraw(2, 0, false),
+        ];
+        let p = plan_with_reads(&ops, &table(), &reads, None, turnip());
+        assert_eq!(p.passes.len(), 1);
+    }
+
+    #[test]
+    fn an_update_no_draw_of_its_pass_read_yet_is_hoistable() {
+        let reads = [
+            read(READ_VBUF, 0x1000, 0x100),
+            read(READ_VBUF, 0x5000, 0x100),
+        ];
+        let ops = [
+            set(1),
+            rdraw(0, 1, true),
+            update(0x5000, 16), // nothing in the pass read it so far
+            rdraw(1, 1, true),  // the next draw takes it as vertex input
+            rdraw(2, 0, true),
+        ];
+        let p = plan_with_reads(&ops, &table(), &reads, None, turnip());
+        assert_eq!(p.hoists, vec![2]);
+        assert_eq!(p.passes.len(), 2);
+        assert_eq!(p.ub_hazards_hoistable, 1);
+        // hoisted, the update runs before the pass and the draw no longer ends it
+        let hoist = SkeletonConfig {
+            hoist_updates: true,
+            ..turnip()
+        };
+        let p = plan_with_reads(&ops, &table(), &reads, None, hoist);
+        assert_eq!(p.passes.len(), 1);
+        assert_eq!((p.hoists.len(), p.ub_hazards_hoistable), (1, 0));
+    }
+
+    #[test]
+    fn an_update_after_a_deferred_one_it_overlaps_stays_deferred() {
+        let reads = [read(READ_VBUF, 0x1000, 8)];
+        let ops = [
+            set(1),
+            rdraw(0, 1, true),
+            update(0x1000, 16), // read by the draw before: deferred
+            update(0x1008, 16), // not read, but must land after the one before
+            update(0x1100, 16), // free
+        ];
+        let p = plan_with_reads(&ops, &table(), &reads, None, turnip());
+        assert_eq!(p.hoists, vec![4]);
+        assert_eq!(p.ub_in_pass, 3);
+        // outside a pass an update is no pass's
+        let p = plan_with_reads(&[update(0x1000, 16)], &table(), &reads, None, turnip());
+        assert_eq!(p.ub_in_pass, 0);
+    }
+
+    #[test]
+    fn bindings_seen_before_a_pass_count_as_read_by_it() {
+        // the UBO was bound at the first draw (another pass); the second pass's first draw
+        // reads it without binding it again
+        let reads = [read(READ_UBO, 0x2000, 0x100)];
+        let ops = [
+            set(1),
+            rdraw(0, 1, true),
+            set(2),
+            rdraw(1, 0, true),
+            update(0x2000, 16),
+        ];
+        let p = plan_with_reads(&ops, &table(), &reads, None, turnip());
+        assert_eq!(p.passes.len(), 2);
+        assert_eq!((p.ub_in_pass, p.hoists.len()), (1, 0));
+    }
+
+    #[test]
+    fn a_pass_end_the_plan_does_not_have_flushes_the_deferred_updates() {
+        let reads = [read(READ_VBUF, 0x1000, 0x100)];
+        let ops = [
+            set(1),
+            rdraw(0, 1, true),
+            update(0x1080, 16),
+            rdraw(1, 0, true),
+            rdraw(1, 0, true),
+        ];
+        let p = plan_flushed(&ops, &table(), &reads, None, &[], turnip());
+        assert_eq!(p.passes[0].last_op, 3);
+        // the replay prepared an image at the draw: its queue was flushed before the test
+        let prep = (3, crate::abi::PN_RG_END_IMAGE_PREP);
+        let p = plan_flushed(&ops, &table(), &reads, None, &[prep], turnip());
+        assert_eq!(p.passes.len(), 1);
+        // depth feedback is tested after the hazard: the hazard stays predicted
+        let depth = (3, PN_RG_END_DEPTH);
+        let p = plan_flushed(&ops, &table(), &reads, None, &[depth], turnip());
+        assert_eq!(p.passes[0].end, EndCause::UbHazard);
+        // an end for the hazard itself flushes after the draw's own test
+        let hazard = (3, PN_RG_END_UB_HAZARD);
+        let p = plan_flushed(&ops, &table(), &reads, None, &[hazard], turnip());
+        assert_eq!(p.passes[0].end, EndCause::UbHazard);
+        // an end at an update (its address did not resolve): that update is not deferred
+        let ub = (2, crate::abi::PN_RG_END_UB);
+        let p = plan_flushed(&ops, &table(), &reads, None, &[ub], turnip());
+        assert_eq!((p.passes.len(), p.ub_in_pass), (1, 0));
+    }
+
+    #[test]
+    fn ranges_coalesce_and_give_up_past_their_cap() {
+        let mut r = Ranges::default();
+        r.add(ByteRange::at(0x10, 0x10));
+        r.add(ByteRange::at(0x30, 0x10));
+        r.add(ByteRange::at(0x20, 0x10)); // touches both: one range
+        assert_eq!(r.r, vec![ByteRange { lo: 0x10, hi: 0x40 }]);
+        assert!(r.overlaps(&ByteRange::at(0x3f, 1)) && !r.overlaps(&ByteRange::at(0x40, 1)));
+        for i in 0..RANGES_CAP as u64 {
+            r.add(ByteRange::at(0x1000 + i * 0x100, 0x10));
+        }
+        assert!(r.full && !r.is_empty());
+        // reads not all known: no hoisting in the pass
+        let reads = [read(READ_VBUF, 0x1000, 0x100)];
+        let mut d = rdraw(0, 1, true);
+        if let PlanOp::Draw { reads, .. } = &mut d {
+            reads.complete = false;
+        }
+        let p = plan_with_reads(
+            &[set(1), d, update(0x5000, 16)],
+            &table(),
+            &reads,
+            None,
+            turnip(),
+        );
+        assert_eq!((p.ub_in_pass, p.hoists.len()), (1, 0));
     }
 }
