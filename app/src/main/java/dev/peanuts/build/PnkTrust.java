@@ -48,7 +48,7 @@ public final class PnkTrust {
                     .putLong("delegations_serial", Math.max(minDelegations, o.optLong("delegations_serial", 0)))
                     .putLong("revocations_serial", Math.max(minRevocations, o.optLong("revocations_serial", 0)))
                     .commit();
-        } catch (JSONException e) {
+        } catch (JSONException | RuntimeException e) {   // a null answer as well: every kit then counts as unsigned
             Log.w("PnkTrust", "kit trust: unreadable answer " + json);
         }
     }

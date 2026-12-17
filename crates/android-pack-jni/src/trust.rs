@@ -45,7 +45,13 @@ impl TrustStore {
             .transpose()?;
         let revocations_serial = revocations.as_ref().map_or(0, |d| d.serial);
         check_serial_not_rolled_back(revocations_serial, min_revocations_serial, "revocations.toml")?;
-        let revoked = revocations.map(|d| d.key_id_set()).unwrap_or_default();
+        let revoked = revocations.as_ref().map(|d| d.key_id_set()).unwrap_or_default();
+        // The list was checked against no revocations; a list whose only signers it revokes cannot vouch for itself.
+        if let Some(d) = &revocations
+            && d.signed_by_root_key_ids.iter().all(|id| revoked.contains(id))
+        {
+            return Err(PnkError::new("revoked", "revocations.toml is signed only by root keys it revokes"));
+        }
 
         let delegations = delegations
             .map(|b| parse_and_verify_delegations(b, &root_keys, &revoked))
@@ -352,6 +358,9 @@ mod tests {
         assert_eq!(TrustStore::load(&root, Some(&d), Some(&r), 3, 0).unwrap_err().code, "rollback");
         assert_eq!(TrustStore::load(&root, Some(&d), Some(&r), 0, 2).unwrap_err().code, "rollback");
         assert_eq!(TrustStore::load(&root, None, Some(&r), 1, 0).unwrap_err().code, "rollback");
+
+        let self_revoking = revocations(3, &[&ROOT]);
+        assert_eq!(TrustStore::load(&root, None, Some(&self_revoking), 0, 0).unwrap_err().code, "revoked");
 
         let foreign = sign_signed_toml(&[0x99; 32], format_delegations_toml(5, &[]).as_bytes()).unwrap();
         assert_eq!(TrustStore::load(&root, Some(&foreign), None, 0, 0).unwrap_err().code, "signature");
