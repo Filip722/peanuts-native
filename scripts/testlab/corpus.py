@@ -14,7 +14,7 @@ profile <title_id> <file>, from the same tree): needed when the test app's own p
 Paths and values in --variant cannot hold commas. The device's work folder (/data/local/tmp/testlab-corpus) is removed after a run.
 
 Per frame and variant the run records nxreplay's exit (0 equal to the live frame, 1 differs, 2 cannot replay), the largest
-pixel difference, and the median over the fresh processes of each process's warm GPU and CPU summary (median or legacy best), with their spread
+pixel difference, and the median over the fresh processes of each process's median warm GPU and CPU time (its best-of line where it printed no replay line), with their spread
 ((max - min) / median). The judgement fails a variant on a frame when it exits worse than the baseline (1 differs, 2 cannot replay), draws
 another frame than the baseline (its digest differs from the baseline's single digest: the gate, old path against new path) or differs in more
 pixels, fails the run when the baseline cannot replay a frame, and flags a GPU spread above --max-spread percent. A variant run with the pass
@@ -28,6 +28,7 @@ import hashlib
 import json
 import re
 import shlex
+import statistics
 import math
 import subprocess
 import sys
@@ -131,14 +132,34 @@ _SHADOW = re.compile(r"render graph comparison: (.*)")
 _ONE = re.compile(r"replay \d+: submits CPU ([\d.]+) ms \(recording[^)]*\), GPU (-?[\d.]+) ms")
 
 
+def warm_per_process(text: str) -> list[tuple[float, float]]:
+    """(CPU ms, GPU ms) per process: the median of its warm replays' lines (its first replay, cold, left out when it made more), else its "best of" line.
+    A process starts at its "capture ...:" line and ends at its "best of" line (one that failed prints none); --warm 1 prints none, so each of its
+    one-replay processes is one line"""
+    if not _BEST.search(text):
+        return [(float(c), float(g)) for c, g in _ONE.findall(text)]
+    out, cur = [], []
+    for ln in text.splitlines():
+        one, best = _ONE.search(ln), _BEST.search(ln)
+        if ln.startswith("capture "):
+            cur = []
+        elif one:
+            cur.append((float(one.group(1)), float(one.group(2))))
+        elif best:
+            warm = cur[1:] if len(cur) > 1 else cur
+            gpu = [g for _, g in warm if g > 0]
+            out.append((statistics.median(c for c, _ in warm), statistics.median(gpu) if gpu else -1.0) if warm else (float(best.group(1)), float(best.group(2))))
+            cur = []
+    return out
+
+
 def parse_replay(text: str, frame: str, variant: str) -> Result:
     """nxreplay's output for one frame (--repeat n --warm m, then `echo exit=$?`)"""
     m = _EXIT.search(text)
     res = Result(frame, variant, int(m.group(1)) if m else 2)
-    summaries = _MEDIAN.findall(text) or _BEST.findall(text)
-    samples = summaries or _ONE.findall(text)
+    samples = [(float(c), float(g)) for c, g in _MEDIAN.findall(text)] or warm_per_process(text)   # a process's typical warm replay, not its fastest
     if samples:
-        times = _judge_json(["corpus-times"], payload=[(float(c), float(g)) for c, g in samples])
+        times = _judge_json(["corpus-times"], payload=samples)
         res.gpu_ms = times["gpu_ms"]
         res.gpu_spread_pct = times["gpu_spread_pct"]
         res.cpu_ms = times["cpu_ms"]
@@ -151,7 +172,7 @@ def parse_replay(text: str, frame: str, variant: str) -> Result:
     if mm:
         res.matched, res.processes = int(mm.group(1)), int(mm.group(2))
     else:
-        res.processes = len(summaries) or (1 if m else 0)
+        res.processes = len(_MEDIAN.findall(text) or _BEST.findall(text)) or (1 if m else 0)
         res.matched = res.processes if res.exit == 0 else 0
     red = [ln for ln in text.splitlines() if "[RED] nxreplay:" in ln or ln.startswith("profile:") or ln.startswith("[RED] ")]
     if res.exit not in (0, 1):   # anything but "equal" or "differs" (2, a timeout 124, not runnable 126 / 127, a signal 128+) cannot be compared

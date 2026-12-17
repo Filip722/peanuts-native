@@ -101,6 +101,20 @@ class Parse(unittest.TestCase):
         self.assertIsNone(z.gpu_ms)
 
 
+class WarmMedian(unittest.TestCase):
+    def test_median_of_the_warm_replays_not_the_best(self):
+        line = "replay {}: submits CPU {} ms (recording, 2 submits), GPU {} ms, wall 30 ms to the last fence; 10 draws (0 skipped)"
+        proc = lambda k, vals: "\n".join(line.format(k + i, c, g) for i, (c, g) in enumerate(vals)) + "\nbest of the warm replays: submits CPU 0.10 ms, GPU 9.00 ms, wall 30.00 ms\n"
+        text = proc(1, [(9.0, 99.0), (0.1, 9.0), (0.3, 20.0), (0.2, 21.0)]) + proc(2, [(9.0, 99.0), (0.2, 19.0), (0.2, 22.0), (0.4, 20.5)]) + "exit=0\n"
+        self.assertEqual(corpus.warm_per_process(text), [(0.2, 20.0), (0.2, 20.5)])   # the cold first replay (99 ms) left out, the lucky 9 ms not taken
+        r = corpus.parse_replay(text, "a", "new")
+        self.assertEqual((r.gpu_ms, r.cpu_ms, r.processes), (20.25, 0.2, 2))
+        failed = "capture /x/a.nvncap: t frame 1\n" + line.format(1, 9.0, 99.0) + "\n" + line.format(2, 0.1, 30.0) + "\n"   # a child that stopped without its best-of line
+        self.assertEqual(corpus.warm_per_process(failed + "capture /x/a.nvncap: t frame 1\n" + proc(2, [(9.0, 99.0), (0.2, 19.0), (0.2, 21.0)])), [(0.2, 20.0)])
+        self.assertEqual(corpus.warm_per_process(OUT_MATCH), [(0.1, 20.0), (0.2, 20.4), (0.3, 20.2)])   # best-of lines alone: their values, as before
+        self.assertEqual(corpus.warm_per_process(proc(1, [(9.0, -1.0), (0.1, -1.0)])), [(0.1, -1.0)])   # no GPU time: none, not 0
+
+
 class Judge(unittest.TestCase):
     def test_new_failure_fails_and_shared_failure_does_not(self):
         res = [corpus.parse_replay(OUT_MATCH, "a", "old"), corpus.parse_replay(OUT_DIFF, "a", "new"),
