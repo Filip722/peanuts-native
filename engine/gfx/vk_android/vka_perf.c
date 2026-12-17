@@ -317,9 +317,9 @@ static void pace_tick(double period_s) {
         static uint64_t sh_b0, sh_ns0; static int sh_seen; uint64_t b = 0, ns = 0; vka_shadow_cost(&b, &ns);
         if (!sh_seen) { sh_seen = 1; sh_sync0 = syncs; sh_skip0 = fast_skips; sh_pg0 = pages_copied; sh_b0 = b; sh_ns0 = ns; dsyncs = dskips = dpages = 0; }   // the first window counts from here, not from the start of the process
         if (dsyncs > 0 || slabs > 0) {
-            VLOG("shadow pool (%.1f s): slabs=%llu syncs=%llu fast_skips=%llu (%.1f%%) pages_copied=%llu hot_chunks=%llu; a frame: copied %.2f MB, sync %.2f ms",
+            VLOG("shadow pool (%.1f s): slabs=%llu syncs=%llu fast_skips=%llu (%.1f slabs a sync) pages_copied=%llu hot_chunks=%llu; a frame: copied %.2f MB, sync %.2f ms",
                  s, (unsigned long long)slabs, (unsigned long long)dsyncs, (unsigned long long)dskips,
-                 dsyncs ? 100.0 * (double)dskips / (double)dsyncs : 0.0,
+                 dsyncs ? (double)dskips / (double)dsyncs : 0.0,   // clean slabs passed over in O(1): a count per sync, not a share
                  (unsigned long long)dpages, (unsigned long long)hot_chunks,
                  nf ? (double)(b - sh_b0) / 1e6 / nf : 0.0, nf ? (double)(ns - sh_ns0) / 1e6 / nf : 0.0);
         }

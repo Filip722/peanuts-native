@@ -341,7 +341,7 @@ class Telemetry(unittest.TestCase):
 
     def test_shadow_copies(self):   # vka_perf.c's "shadow pool" line after each pace line: MB copied and time in the syncs a frame, the window's median
         log = ''.join(f'[dm] [vk] pace up to frame {f} (5.0 s): interval 2 100 %; 30.0 fps; GPU busy p50/p90 20.0/30.0 ms\n'
-                      f'[dm] [vk] shadow pool (5.0 s): slabs=3 syncs=150 fast_skips=10 (6.7%) pages_copied=900 hot_chunks=2; a frame: copied {mb} MB, sync {ms} ms\n'
+                      f'[dm] [vk] shadow pool (5.0 s): slabs=3 syncs=150 fast_skips=10 (0.1 slabs a sync) pages_copied=900 hot_chunks=2; a frame: copied {mb} MB, sync {ms} ms\n'
                       for f, mb, ms in ((3500, 9.0, 0.9), (3800, 2.0, 0.2), (4100, 2.4, 0.3), (4400, 2.2, 0.25)))
         x = ds.read_log(log)
         self.assertEqual(x['shadow'][0], (3500, 9.0, 0.9))

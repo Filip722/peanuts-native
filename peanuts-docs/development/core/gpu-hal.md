@@ -247,7 +247,7 @@ Four implementation details make `ShadowBufferPool` safe and fast under heavy ga
 - **Retired `dirty_span` invalidation**: Before evaluating fast-skip masks or calling `nvn_dirty_protect()`, `vka_shadow.c` re-checks `nvn_dirty_span((const void *)s->lo, (size_t)(s->hi - s->lo))` once per `g_sub_epoch` (`span_check_epoch`). If an underlying NVN pool was destroyed and unmapped, stale `dirty_span` pointers are cleared immediately instead of dereferencing retired tracking slots.
 - **256 KiB hot-chunk hysteresis**: Uniform rings and dynamic vertex buffers change every frame. Repeatedly `mprotect`-ing and faulting on them causes `SIGSEGV` storms in `nvn_dirty`. Promoting a chunk after `SH_HOT_THRESH = 4` consecutive dirty submissions eliminates fault overhead while `SH_COOL_THRESH = 60` restores protection once a buffer goes idle.
 - **Safe unmapped-page copies**: `copy_guest_to_shadow` and `copy_shadow_to_guest` check `dm_guest_unmapped()` and split page-by-page across `4096`-byte boundaries via `dm_guest_read_mapped()` if any guest sub-range is unmapped, preventing host `SIGSEGV` during partial pool reads or GPU-to-CPU write-backs.
-- **Periodic efficiency telemetry (`vka_perf.c`)**: Every 5-second performance tick when `vka_shadow_on()` is active, `vka_perf.c` queries `vka_shadow_stats(&slabs, &syncs, &fast_skips, &pages_copied, &hot_chunks)` and logs `shadow pool (...): slabs=... syncs=... fast_skips=... (...%) pages_copied=... hot_chunks=...`.
+- **Periodic efficiency telemetry (`vka_perf.c`)**: Every 5-second performance tick when `vka_shadow_on()` is active, `vka_perf.c` queries `vka_shadow_stats(&slabs, &syncs, &fast_skips, &pages_copied, &hot_chunks)` and logs `shadow pool (...): slabs=... syncs=... fast_skips=... (... slabs a sync) pages_copied=... hot_chunks=...`.
 
 On Samsung Galaxy S24 FE (`SM-S731B`, Exynos 2400 Xclipse 940, SPAL `25.3.3`), `ShadowBufferPool` eliminated the `116+ ms` CPU stalls observed with full-slab scanning during *Batman: Arkham Asylum* gameplay.
 
@@ -361,7 +361,7 @@ Real ARM Mali (`MaliStock`, `MaliPanVk`) and PowerVR devices should achieve equi
 
 | Observed Symptom | Likely HAL Cause | Diagnostic Check / Resolution |
 |---|---|---|
-| Severe `100+ ms` CPU frame spikes on non-placed driver | `ShadowBufferPool` fallback or disabled `nvn_dirty` write-protect | Check `shadow pool` telemetry in `vka_perf.c` for `fast_skips %` and `hot_chunks` |
+| Severe `100+ ms` CPU frame spikes on non-placed driver | `ShadowBufferPool` fallback or disabled `nvn_dirty` write-protect | Check `shadow pool` telemetry in `vka_perf.c` for `fast_skips` (clean slabs passed over a sync) and `hot_chunks` |
 | Black or missing UI/Scaleform shapes on Qualcomm Stock | Driver omits `USCALED`/`SSCALED` vertex buffer formats | Inspect `scaled_vertex_missing_count` in `hal.probe` or set `DM_VK_VIN_SCALED_CVT=1` |
 | Missing `BC4`-`BC7` normal/HDR maps on partial BCn driver | Driver rejected coarse `textureCompressionBC` or omitted upper BCn bits | Verify `bcn_native_mask` in `hal:` init log (`mask=0x07` routes `BC4`-`BC7` to `bcn.rs`) |
 | 2-second boot stall or timeline timeout warning on RADV | Host-event timeline probe triggered unnecessarily | Confirm `V.driver_id == 3` (`VK_DRIVER_ID_MESA_RADV`) skips `tl_zero_query_waits` |
