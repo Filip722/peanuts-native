@@ -129,6 +129,8 @@ One topic per crate, and dependencies point one way (`scripts/check_crate_layers
 | tool | `nvn-ir-gen`, `conformance` | base crates only |
 
 A new crate takes its layer in the script's table, or the check fails; dev-dependencies are no layers (tests may use any crate). A runtime part that needs another one (a draw or pipeline crate on `rt-memory`, say) moves the shared piece down into a base crate instead. Every C header cbindgen writes into `engine/include/` has a test in its crate that compares it with cbindgen's output.
+| `rt-memory` | `crates/rt-memory` | Image and view lifetime by generation-checked handles retired after their last fence (`Lifetimes`), the texture cache's limit and eviction rules (`texlimit`, the replay's only copy: `vka_tex.c` calls `pn_mem_tl_*`), the guest memory strategy from the startup probes (`PnMemChoice`, incl. the AHardwareBuffer alias), C ABI `engine/include/pn_memory.h` | Linked into every host (`PN_HAS_RT_MEMORY`); `DM_VK_MEM_SHADOW` follows `vka_tex.c`'s image and view lifetime beside it |
+| `rt-pso` | `crates/rt-pso` | The SPIR-V rewrites the Vulkan replay makes when it creates a shader module, each writing the same bytes as its C function in `vka_spvpatch.c` (`spec_freeze`, `pn_pso_spec_freeze`); kept out of `spv-passes`, whose source hash is part of every game's shader library | Replaces `vka_spvpatch.c` one rewrite at a time (parity: `tests/test_pso_spec_freeze_parity.py`) |
 
 ## Build and runtime pipelines end-to-end
 

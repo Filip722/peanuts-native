@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 davdxpx
+//! Pipelines and shaders for the Vulkan replay. Today: the SPIR-V rewrites the replay makes when it creates a
+//! shader module (`engine/gfx/vk_android/vka_spvpatch.c`), one at a time, each byte for byte as the C one, so the
+//! replay can compare both before it takes the Rust one. They live here and not in `spv-passes`: a change there
+//! moves the build's shader chain (its source hash is part of every game's library), a change here does not.
+
+pub mod spec_freeze;
+
+pub use spec_freeze::{pn_pso_spec_freeze, spec_freeze};
