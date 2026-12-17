@@ -725,6 +725,7 @@ void vka_rp_end_stats(char *b, size_t n, uint64_t *ends) {
     }
     *ends = sum;
 }
+_Static_assert(PN_RG_STAGE_COMPUTE_SHADER == VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT && PN_RG_STAGE_ALL_COMMANDS == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT && PN_RG_ACC_SHADER_WRITE == VK_ACCESS_SHADER_WRITE_BIT && PN_RG_ACC_MEM_READ == VK_ACCESS_MEMORY_READ_BIT && PN_RG_ACC_MEM_WRITE == VK_ACCESS_MEMORY_WRITE_BIT, "the render graph's barrier bits are Vulkan's (rp_end, vka_gbar.c)");
 static void rp_end(void) {
     vka_rcg_close();   // PEANUTS: DM_VK_RC_GPU: a conditional rendering begun in the pass ends in it, before the pending clears (which no render condition covers)
     if (PC.n) pc_flush();

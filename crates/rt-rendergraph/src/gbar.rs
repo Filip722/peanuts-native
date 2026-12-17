@@ -2,7 +2,8 @@
 // Copyright (C) 2026 davdxpx
 // The game's barriers outside draw passes, as the narrowest Vulkan barrier that keeps NVN's
 // ordering: the rule of engine/gfx/vk_android/vka_gbar.h, ported with its test
-// (engine/host/tests/t_android_gbar.c). The replay still runs the C; this is the planner's copy.
+// (engine/host/tests/t_android_gbar.c). The replay's hook (vka_gbar.c) runs it through the
+// `pn_rg_gbar_*` functions on a `PnRgGbar` it keeps.
 //
 // NVN orders the work before a barrier against the work after it. A full barrier (every stage,
 // every write to every read) drains a tiler's whole GPU; between two small compute dispatches
@@ -249,6 +250,183 @@ impl HostBarrier {
         } else {
             HostBarrier::SinceNone
         }
+    }
+}
+
+/// A command's kind for `pn_rg_gbar_cmd` (`Cmd`).
+pub const PN_RG_GBAR_C_STATE: u32 = 0;
+pub const PN_RG_GBAR_C_DISPATCH: u32 = 1;
+pub const PN_RG_GBAR_C_DISPATCH_IND: u32 = 2;
+pub const PN_RG_GBAR_C_WORK: u32 = 3;
+pub const PN_RG_GBAR_C_FULL: u32 = 4;
+/// The barrier to record before it (`Barrier`): none, compute to compute (with indirect reads
+/// when `pn_rg_gbar_cmd` says so), compute to indirect reads, compute to every later command.
+pub const PN_RG_GBAR_B_NONE: u32 = 0;
+pub const PN_RG_GBAR_B_NARROW: u32 = 1;
+pub const PN_RG_GBAR_B_INDIRECT: u32 = 2;
+pub const PN_RG_GBAR_B_SETTLE: u32 = 3;
+/// A host barrier's kind (`HostBarrier`).
+pub const PN_RG_GBAR_H_WORK: u32 = 0;
+pub const PN_RG_GBAR_H_FULL: u32 = 1;
+pub const PN_RG_GBAR_H_SINCE_NONE: u32 = 2;
+
+/// `GameBarrierStats` as the replay keeps them.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct PnRgGbarStats {
+    pub full: u64,
+    pub narrow: u64,
+    pub merged: u64,
+    pub settled: u64,
+    pub owed: u64,
+    pub indirect: u64,
+}
+
+/// `GameBarriers` as the replay keeps it (one, for the command buffer it records). All zero is
+/// a valid state (nothing recorded since a barrier); `pn_rg_gbar_reset` starts a command buffer.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct PnRgGbar {
+    /// 0 nothing, 1 dispatches only, 2 other work or not known.
+    pub since: u8,
+    pub pending: bool,
+    pub owed: bool,
+    pub owed_indirect: bool,
+    pub bits: u32,
+    pub stats: PnRgGbarStats,
+}
+
+impl From<&PnRgGbar> for GameBarriers {
+    fn from(g: &PnRgGbar) -> Self {
+        let s = g.stats;
+        Self {
+            since: match g.since {
+                0 => Since::Nothing,
+                1 => Since::Compute,
+                _ => Since::Other,
+            },
+            pending: g.pending,
+            owed: g.owed,
+            owed_indirect: g.owed_indirect,
+            bits: g.bits,
+            stats: GameBarrierStats {
+                full: s.full,
+                narrow: s.narrow,
+                merged: s.merged,
+                settled: s.settled,
+                owed: s.owed,
+                indirect: s.indirect,
+            },
+        }
+    }
+}
+
+impl From<&GameBarriers> for PnRgGbar {
+    fn from(g: &GameBarriers) -> Self {
+        let s = g.stats;
+        Self {
+            since: match g.since {
+                Since::Nothing => 0,
+                Since::Compute => 1,
+                Since::Other => 2,
+            },
+            pending: g.pending,
+            owed: g.owed,
+            owed_indirect: g.owed_indirect,
+            bits: g.bits,
+            stats: PnRgGbarStats {
+                full: s.full,
+                narrow: s.narrow,
+                merged: s.merged,
+                settled: s.settled,
+                owed: s.owed,
+                indirect: s.indirect,
+            },
+        }
+    }
+}
+
+/// Runs `f` on the replay's state at `g` (nothing when null).
+fn with_gbar<R: Default>(g: *mut PnRgGbar, f: impl FnOnce(&mut GameBarriers) -> R) -> R {
+    // SAFETY: the callers' contract: `g` null or a valid, exclusively used `PnRgGbar`.
+    let Some(g) = (unsafe { g.as_mut() }) else {
+        return R::default();
+    };
+    let mut s = GameBarriers::from(&*g);
+    let r = f(&mut s);
+    *g = PnRgGbar::from(&s);
+    r
+}
+
+/// A new command buffer: what came before it is not known (the counters stay).
+///
+/// # Safety
+/// `g` null or a valid `PnRgGbar` no other call uses meanwhile.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_gbar_reset(g: *mut PnRgGbar) {
+    with_gbar(g, |s| s.reset());
+}
+
+/// A game barrier outside a draw pass (`GameBarriers::game`). true: taken; false: the caller
+/// records a full barrier now (also its answer when `narrow` is off, which counts it full).
+///
+/// # Safety
+/// As `pn_rg_gbar_reset`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_gbar_game(g: *mut PnRgGbar, bits: u32, narrow: bool) -> bool {
+    with_gbar(g, |s| s.game(bits, narrow))
+}
+
+/// A command of kind `PN_RG_GBAR_C_*` about to be recorded: the `PN_RG_GBAR_B_*` barrier to
+/// record before it; `*indirect` (when not null): a narrow one also covers indirect reads.
+///
+/// # Safety
+/// As `pn_rg_gbar_reset`; `indirect` null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_gbar_cmd(g: *mut PnRgGbar, kind: u32, indirect: *mut bool) -> u32 {
+    let cmd = match kind {
+        PN_RG_GBAR_C_STATE => Cmd::State,
+        PN_RG_GBAR_C_DISPATCH => Cmd::Dispatch,
+        PN_RG_GBAR_C_DISPATCH_IND => Cmd::DispatchIndirect,
+        PN_RG_GBAR_C_FULL => Cmd::Full,
+        _ => Cmd::Work,
+    };
+    let (b, ind) = with_gbar(g, |s| match s.cmd(cmd) {
+        Barrier::None => (PN_RG_GBAR_B_NONE, false),
+        Barrier::Narrow { indirect } => (PN_RG_GBAR_B_NARROW, indirect),
+        Barrier::Indirect => (PN_RG_GBAR_B_INDIRECT, true),
+        Barrier::Settle => (PN_RG_GBAR_B_SETTLE, false),
+    });
+    // SAFETY: null or writable per this function's contract.
+    if let Some(i) = unsafe { indirect.as_mut() } {
+        *i = ind;
+    }
+    b
+}
+
+/// After a host barrier classified `PN_RG_GBAR_H_SINCE_NONE` was recorded.
+///
+/// # Safety
+/// As `pn_rg_gbar_reset`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_gbar_since_nothing(g: *mut PnRgGbar) {
+    with_gbar(g, |s| s.since_nothing());
+}
+
+/// A host pipeline barrier's kind (`HostBarrier::classify`): `PN_RG_GBAR_H_*`.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_rg_gbar_host(
+    src: u32,
+    dst: u32,
+    src_acc: u32,
+    dst_acc: u32,
+    others: bool,
+    scoped: bool,
+) -> u32 {
+    match HostBarrier::classify(src, dst, src_acc, dst_acc, others, scoped) {
+        HostBarrier::Work => PN_RG_GBAR_H_WORK,
+        HostBarrier::Full => PN_RG_GBAR_H_FULL,
+        HostBarrier::SinceNone => PN_RG_GBAR_H_SINCE_NONE,
     }
 }
 
@@ -571,5 +749,69 @@ mod tests {
             }
         }
         assert_eq!(total, 2 * (1..=7).map(|n| 7usize.pow(n)).sum::<usize>());
+    }
+
+    #[test]
+    fn the_replays_state_runs_the_same_rule() {
+        // a command buffer's sequence through the C entry points against the methods
+        let mut g = PnRgGbar::default();
+        let mut m = GameBarriers::default();
+        unsafe { pn_rg_gbar_reset(&mut g) };
+        m.reset();
+        let mut ind = false;
+        let seq = [
+            PN_RG_GBAR_C_FULL,
+            PN_RG_GBAR_C_DISPATCH,
+            PN_RG_GBAR_C_DISPATCH_IND,
+            PN_RG_GBAR_C_WORK,
+        ];
+        for (k, &c) in seq.iter().enumerate() {
+            if k == 2 {
+                assert!(unsafe { pn_rg_gbar_game(&mut g, NVN_ORDER_INDIRECT_DATA, true) });
+                assert!(m.game(NVN_ORDER_INDIRECT_DATA, true));
+            }
+            let b = unsafe { pn_rg_gbar_cmd(&mut g, c, &mut ind) };
+            let want = match m.cmd(match c {
+                PN_RG_GBAR_C_FULL => Cmd::Full,
+                PN_RG_GBAR_C_DISPATCH => Cmd::Dispatch,
+                PN_RG_GBAR_C_DISPATCH_IND => Cmd::DispatchIndirect,
+                _ => Cmd::Work,
+            }) {
+                Barrier::None => (PN_RG_GBAR_B_NONE, false),
+                Barrier::Narrow { indirect } => (PN_RG_GBAR_B_NARROW, indirect),
+                Barrier::Indirect => (PN_RG_GBAR_B_INDIRECT, true),
+                Barrier::Settle => (PN_RG_GBAR_B_SETTLE, false),
+            };
+            assert_eq!((b, ind), want, "step {k}");
+            assert_eq!(GameBarriers::from(&g), m);
+        }
+        assert_eq!((g.stats.narrow, g.stats.owed), (1, 1));
+        // narrow off: counted full, the state untouched
+        let before = g;
+        assert!(!unsafe { pn_rg_gbar_game(&mut g, 0, false) });
+        assert_eq!(
+            (g.stats.full, g.since),
+            (before.stats.full + 1, before.since)
+        );
+        // all zero is nothing since a barrier; null is no state
+        assert_eq!(
+            GameBarriers::from(&PnRgGbar::default()).since,
+            Since::Nothing
+        );
+        assert_eq!(
+            unsafe { pn_rg_gbar_cmd(std::ptr::null_mut(), PN_RG_GBAR_C_WORK, &mut ind) },
+            0
+        );
+        assert_eq!(
+            pn_rg_gbar_host(
+                STAGE_ALL,
+                STAGE_ALL,
+                ACC_MEM_WRITE,
+                ACC_MEM_READ | ACC_MEM_WRITE,
+                false,
+                true
+            ),
+            PN_RG_GBAR_H_FULL
+        );
     }
 }

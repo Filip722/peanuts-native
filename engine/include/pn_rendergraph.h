@@ -191,6 +191,40 @@
 #define PN_RG_NO_PLAN UINT32_MAX
 
 /**
+ * A command's kind for `pn_rg_gbar_cmd` (`Cmd`).
+ */
+#define PN_RG_GBAR_C_STATE 0
+
+#define PN_RG_GBAR_C_DISPATCH 1
+
+#define PN_RG_GBAR_C_DISPATCH_IND 2
+
+#define PN_RG_GBAR_C_WORK 3
+
+#define PN_RG_GBAR_C_FULL 4
+
+/**
+ * The barrier to record before it (`Barrier`): none, compute to compute (with indirect reads
+ * when `pn_rg_gbar_cmd` says so), compute to indirect reads, compute to every later command.
+ */
+#define PN_RG_GBAR_B_NONE 0
+
+#define PN_RG_GBAR_B_NARROW 1
+
+#define PN_RG_GBAR_B_INDIRECT 2
+
+#define PN_RG_GBAR_B_SETTLE 3
+
+/**
+ * A host barrier's kind (`HostBarrier`).
+ */
+#define PN_RG_GBAR_H_WORK 0
+
+#define PN_RG_GBAR_H_FULL 1
+
+#define PN_RG_GBAR_H_SINCE_NONE 2
+
+/**
  * Cause codes are below this (`PN_RG_END_*`); larger ones count as `other`.
  */
 #define PN_RG_CAUSES 32
@@ -566,6 +600,34 @@ typedef struct PnRgProgramFacts {
 } PnRgProgramFacts;
 
 /**
+ * `GameBarrierStats` as the replay keeps them.
+ */
+typedef struct PnRgGbarStats {
+    uint64_t full;
+    uint64_t narrow;
+    uint64_t merged;
+    uint64_t settled;
+    uint64_t owed;
+    uint64_t indirect;
+} PnRgGbarStats;
+
+/**
+ * `GameBarriers` as the replay keeps it (one, for the command buffer it records). All zero is
+ * a valid state (nothing recorded since a barrier); `pn_rg_gbar_reset` starts a command buffer.
+ */
+typedef struct PnRgGbar {
+    /**
+     * 0 nothing, 1 dispatches only, 2 other work or not known.
+     */
+    uint8_t since;
+    bool pending;
+    bool owed;
+    bool owed_indirect;
+    uint32_t bits;
+    struct PnRgGbarStats stats;
+} PnRgGbar;
+
+/**
  * One attachment as the replay resolves it (`present` false: no attachment in this slot).
  */
 typedef struct PnRgAttachment {
@@ -920,6 +982,50 @@ int32_t pn_rg_plan_pass_at(struct PnRenderGraph *rg,
  * `rg` from `pn_rg_create` or null.
  */
 bool pn_rg_plan_is_split(struct PnRenderGraph *rg, uint64_t sub, uint32_t op_seq);
+
+/**
+ * A new command buffer: what came before it is not known (the counters stay).
+ *
+ * # Safety
+ * `g` null or a valid `PnRgGbar` no other call uses meanwhile.
+ */
+void pn_rg_gbar_reset(struct PnRgGbar *g);
+
+/**
+ * A game barrier outside a draw pass (`GameBarriers::game`). true: taken; false: the caller
+ * records a full barrier now (also its answer when `narrow` is off, which counts it full).
+ *
+ * # Safety
+ * As `pn_rg_gbar_reset`.
+ */
+bool pn_rg_gbar_game(struct PnRgGbar *g, uint32_t bits, bool narrow);
+
+/**
+ * A command of kind `PN_RG_GBAR_C_*` about to be recorded: the `PN_RG_GBAR_B_*` barrier to
+ * record before it; `*indirect` (when not null): a narrow one also covers indirect reads.
+ *
+ * # Safety
+ * As `pn_rg_gbar_reset`; `indirect` null or writable.
+ */
+uint32_t pn_rg_gbar_cmd(struct PnRgGbar *g, uint32_t kind, bool *indirect);
+
+/**
+ * After a host barrier classified `PN_RG_GBAR_H_SINCE_NONE` was recorded.
+ *
+ * # Safety
+ * As `pn_rg_gbar_reset`.
+ */
+void pn_rg_gbar_since_nothing(struct PnRgGbar *g);
+
+/**
+ * A host pipeline barrier's kind (`HostBarrier::classify`): `PN_RG_GBAR_H_*`.
+ */
+uint32_t pn_rg_gbar_host(uint32_t src,
+                         uint32_t dst,
+                         uint32_t src_acc,
+                         uint32_t dst_acc,
+                         bool others,
+                         bool scoped);
 
 /**
  * Lowers and plans submission `sub` (a key unique while it is open, such as its fence) for `queue`
