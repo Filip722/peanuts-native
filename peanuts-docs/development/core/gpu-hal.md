@@ -42,7 +42,7 @@ Prior to `crates/rt-gpu-hal`, Vulkan replay code in `engine/gfx/vk_android/` ass
 
 Centralizing classification and policy evaluation in `crates/rt-gpu-hal` guarantees zero overhead on `TurnipAdreno` while routing fallback strategies cleanly for `QualcommStock`, `MaliStock`, `MaliPanVk`, `XclipseRadv`, and `GenericFallback`.
 
-`vka_hal.c` has a single path: it forwards to the `pn_hal_*` functions and keeps no C copy of the classification, quirk, tier, or adaptive logic. Every host links the eight Rust core libraries (`librt_config.a`, `librt_gpu_hal.a`, `librt_framegen.a`, `librt_companion.a`, `librt_rendergraph.a`, `librt_memory.a`, `librt_scheduler.a`, `librt_pso.a`): `app/host/CMakeLists.txt` stops at configure with a `FATAL_ERROR` naming any `PN_RT_*_LIB` that is empty or missing, and `app/build.gradle` always runs `nxRustAndroid` and passes all eight (`-PnxRust=false` fails the build).
+`vka_hal.c` has a single path: it forwards to the `pn_hal_*` functions and keeps no C copy of the classification, quirk, tier, or adaptive logic. Every host links the Rust core as one static library, `librt_host.a` (`crates/rt-host`, which holds `rt-gpu-hal` and the other runtime crates): `app/host/CMakeLists.txt` stops at configure with a `FATAL_ERROR` when `PN_RT_HOST_LIB` is empty or missing, and `app/build.gradle` always runs `nxRustAndroid` and passes it (`-PnxRust=false` fails the build).
 
 ## Backend classification (`PnGpuBackend`)
 
@@ -177,7 +177,7 @@ Switches whose unset value depends on the driver read a typed field of `PnBacken
 
 No code outside `vka_dev.c` and the HAL tests the driver: `vka_readiness.c` (which probes before device setup) takes its backend and memory strategy from `vka_hal_backend_name_of` and `vka_hal_mem_strategy_name_of`, and the conformance report its Vulkan implementation from `vka_hal_vulkan_impl` (`scripts/check_driver_branches.py`, baseline empty). `vka_auto.h` builds the `[auto]` log lines from the same fields.
 
-"Qualcomm's driver before 512.800" (`qcom_old`) is driver ID 8 with version 512.x, x below 800 (`qcom_driver_before_512_800`). The table test (`crates/rt-gpu-hal/tests/defaults_tests.rs`) checks every field against the driver-ID expressions the call sites used before, for every backend, Qualcomm driver age and unknown driver ID. `vka_hal_defaults_init` classifies by the driver ID alone, so a driver ID the HAL does not know gets the generic values whatever the vendor, as before. Without `librt_gpu_hal.a` (host tests, `-PnxRust=false`) `vka_hal.c` applies the same rules in C until the Rust HAL is mandatory.
+"Qualcomm's driver before 512.800" (`qcom_old`) is driver ID 8 with version 512.x, x below 800 (`qcom_driver_before_512_800`). The table test (`crates/rt-gpu-hal/tests/defaults_tests.rs`) checks every field against the driver-ID expressions the call sites used before, for every backend, Qualcomm driver age and unknown driver ID. `vka_hal_defaults_init` classifies by the driver ID alone, so a driver ID the HAL does not know gets the generic values whatever the vendor, as before.
 
 ### Dynamic `USCALED` / `SSCALED` vertex format probing (`vka_dev.c`)
 

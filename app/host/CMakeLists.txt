@@ -1,9 +1,7 @@
 # libnxhost.so: the Horizon host (engine/host) and the parts of engine/gfx that are not Metal, for Android arm64-v8a, API 33+ (peanuts-docs/development/android/PORTING.md).
 # Configure with the NDK's toolchain file and a game profile (there is no default game, as in engine/host/Makefile):
 #   cmake -S app/host -B <build> -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=33 -DGAME=<title ID>
-#         -DPN_RT_CONFIG_LIB=<librt_config.a> -DPN_RT_GPU_HAL_LIB=<librt_gpu_hal.a> -DPN_RT_FRAMEGEN_LIB=<librt_framegen.a> -DPN_RT_COMPANION_LIB=<librt_companion.a>
-#         -DPN_RT_RENDERGRAPH_LIB=<librt_rendergraph.a> -DPN_RT_MEMORY_LIB=<librt_memory.a>
-#         -DPN_RT_SCHEDULER_LIB=<librt_scheduler.a> -DPN_RT_PSO_LIB=<librt_pso.a>
+#         -DPN_RT_HOST_LIB=<librt_host.a>
 #   cmake --build <build>
 # The launcher APK builds one host per game instead: -DNX_GAMES=<title ID>,<title ID>,… makes libnxhost_<title ID>.so for each (the same sources, each with its own
 # profile header), and no plain nxhost or nxreplay (app/src/main/cpp/CMakeLists.txt links a libnxlaunch_<title ID>.so to each)
@@ -65,30 +63,24 @@ list(APPEND HOST_C ${HOST}/plat/plat_android.c ${HOST}/plat/movie_avc_android.c 
 # Tested dependency: Dittobyte/Recompia runtime/third_party/pokopia-coop at 75dae2f2ccdada74e6b8ba12ea7de30560a84221.
 # Preserve the MIT originals' notices and Recompia extension attribution. Vendoring/licence changes are a separate maintainer-owned version bump.
 set(NX_COOP_VENDOR_DIR "${ROOT}/engine/peanuts/coop" CACHE PATH "The portable co-op module's sources (coop.h and its .c files)")   # PEANUTS: Peanuts Co-op
-# The Rust core (crates/rt-*): eight static libraries every host links. Gradle's nxRustAndroid task builds them (app/build.gradle) and scripts/testlab's device build
-# passes them too; a configure without one of them stops here instead of building a host without the Rust core
-set(PN_RT_CONFIG_LIB "" CACHE FILEPATH "Static Rust librt_config.a for arm64-v8a (required)")
-set(PN_RT_GPU_HAL_LIB "" CACHE FILEPATH "Static Rust librt_gpu_hal.a for arm64-v8a (required)")
-set(PN_RT_FRAMEGEN_LIB "" CACHE FILEPATH "Static Rust librt_framegen.a for arm64-v8a (required)")
-set(PN_RT_COMPANION_LIB "" CACHE FILEPATH "Static Rust librt_companion.a for arm64-v8a (required)")
-set(PN_RT_RENDERGRAPH_LIB "" CACHE FILEPATH "Static Rust librt_rendergraph.a for arm64-v8a (required)")
-set(PN_RT_MEMORY_LIB "" CACHE FILEPATH "Static Rust librt_memory.a for arm64-v8a (required)")
-set(PN_RT_SCHEDULER_LIB "" CACHE FILEPATH "Static Rust librt_scheduler.a for arm64-v8a (required)")
-set(PN_RT_PSO_LIB "" CACHE FILEPATH "Static Rust librt_pso.a for arm64-v8a (required)")
-foreach(rt CONFIG GPU_HAL FRAMEGEN COMPANION RENDERGRAPH MEMORY SCHEDULER PSO)
-  if(NOT PN_RT_${rt}_LIB OR NOT EXISTS "${PN_RT_${rt}_LIB}")
-    string(TOLOWER ${rt} rt_name)
-    message(FATAL_ERROR "PN_RT_${rt}_LIB: librt_${rt_name}.a is required and was not found ('${PN_RT_${rt}_LIB}'). "
-      "Gradle's nxRustAndroid task builds it (cargo build --release --target aarch64-linux-android, crates/), as does the scripts/testlab device build; "
-      "pass -DPN_RT_${rt}_LIB=<path to librt_${rt_name}.a>")
-  endif()
-endforeach()
-# Links the eight Rust libraries into <tgt> and turns on their C bridges (PN_HAS_RT_*)
+# The Rust core (crates/rt-*) in one static library every host links: librt_host.a (crates/rt-host), which holds each runtime crate and one copy of std and of the
+# crates they share (a static library per crate brought its own std, allocator and panic handler, and the linker kept whichever it met first). Gradle's nxRustAndroid
+# task builds it (app/build.gradle), as do scripts/testlab's device build and tools/android_replay.py; a configure without it stops here instead of building a host
+# without the Rust core
+set(PN_RT_HOST_LIB "" CACHE FILEPATH "Static Rust librt_host.a for arm64-v8a (required)")
+if(NOT PN_RT_HOST_LIB OR NOT EXISTS "${PN_RT_HOST_LIB}")
+  message(FATAL_ERROR "PN_RT_HOST_LIB: librt_host.a is required and was not found ('${PN_RT_HOST_LIB}'). "
+    "Gradle's nxRustAndroid task builds it (cargo build --release --target aarch64-linux-android -p rt-host, crates/), as does the scripts/testlab device build; "
+    "pass -DPN_RT_HOST_LIB=<path to librt_host.a>")
+endif()
+# The runtime crates in librt_host.a, whose C bridges a host turns on (PN_HAS_RT_<NAME>); a crate that joins crates/rt-host joins here
+set(PN_RT_PARTS CONFIG GPU_HAL FRAMEGEN COMPANION RENDERGRAPH MEMORY SCHEDULER PSO)
+# Links the Rust core into <tgt> and turns on its C bridges (PN_HAS_RT_*)
 function(pn_rt_link tgt)
-  foreach(rt CONFIG GPU_HAL FRAMEGEN COMPANION RENDERGRAPH MEMORY SCHEDULER PSO)
+  foreach(rt ${PN_RT_PARTS})
     target_compile_definitions(${tgt} PRIVATE PN_HAS_RT_${rt}=1)
-    target_link_libraries(${tgt} PRIVATE "${PN_RT_${rt}_LIB}")
   endforeach()
+  target_link_libraries(${tgt} PRIVATE "${PN_RT_HOST_LIB}")
 endfunction()
 if(NOT EXISTS "${NX_COOP_VENDOR_DIR}/coop.h" AND EXISTS "${ROOT}/engine/peanuts/coop/coop.h")   # PEANUTS: a build tree configured with an earlier default
   set(NX_COOP_VENDOR_DIR "${ROOT}/engine/peanuts/coop" CACHE PATH "The portable co-op module's sources (coop.h and its .c files)" FORCE)   # PEANUTS

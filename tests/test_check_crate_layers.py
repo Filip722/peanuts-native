@@ -20,10 +20,13 @@ class CheckCrateLayersTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         (self.tmp / "engine" / "include").mkdir(parents=True)
 
-    def crate(self, name: str, deps: dict | None = None, dev: dict | None = None, files: dict | None = None) -> None:
+    def crate(self, name: str, deps: dict | None = None, dev: dict | None = None, files: dict | None = None, kinds: list | None = None) -> None:
         d = self.tmp / "crates" / name
         (d / "src").mkdir(parents=True)
-        lines = [f'[package]\nname = "{name}"\n', "[dependencies]"]
+        lines = [f'[package]\nname = "{name}"\n']
+        if kinds:
+            lines += ["[lib]", "crate-type = [" + ", ".join(f'"{k}"' for k in kinds) + "]"]
+        lines += ["[dependencies]"]
         lines += [f'{k} = {{ path = "../{v}" }}' for k, v in (deps or {}).items()]
         if dev:
             lines += ["[dev-dependencies]"] + [f'{k} = {{ path = "../{v}" }}' for k, v in dev.items()]
@@ -87,6 +90,13 @@ class CheckCrateLayersTest(unittest.TestCase):
         self.crate("rt-nvn", {"rt-vk-backend": "rt-vk-backend"})
         with mock.patch.dict(ccl.HEADER_GAPS, {}, clear=True):
             self.assertEqual(ccl.problems(self.tmp), ["crates/rt-nvn (backend) depends on rt-vk-backend (backend): against the crate layers"])
+
+    def test_one_static_library(self) -> None:
+        self.crate("rt-config", kinds=["rlib"])
+        self.crate("rt-memory", kinds=["staticlib", "rlib"])
+        self.crate("rt-host", {"rt-config": "rt-config", "rt-memory": "rt-memory"}, kinds=["staticlib"])
+        with mock.patch.dict(ccl.HEADER_GAPS, {}, clear=True):
+            self.assertEqual(ccl.problems(self.tmp), ["crates/rt-memory (runtime) is a static library: only a link crate (rt-host) is; a host links that one"])
 
     def test_repository(self) -> None:
         self.assertEqual(ccl.problems(ROOT), [])

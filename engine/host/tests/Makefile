@@ -15,25 +15,25 @@ GAME_H = ../gen/$(GAME)/game_profile.h
 # hle_movie.c and android/av_android.h ask the Vulkan replay whether the swapchain swaps red and blue (vka_swap_rb, a weak reference the Android host defines); Mach-O links a weak
 # reference to an undefined symbol only when it is named as allowed to stay undefined
 WEAK_HOST = -Wl,-U,_vka_swap_rb
-# PEANUTS begin: the Rust core (crates/rt-*) in host tests, so that a C rule can be checked against its Rust replacement before the C goes. $(call RT_LINK,<names>)
-# gives the flags that link those static libraries and turn on their C bridges as the Android host does (PN_HAS_RT_<NAME>=1, headers in engine/include); a test
-# lists $(call RT_LIBS,<names>) among its prerequisites, and cargo builds them for this computer (the first time, then when their sources change) in RT_TARGET, apart
-# from crates/target, which Windows and Android builds use. Names: config gpu_hal memory rendergraph scheduler framegen companion. Example: t_rt_link (make rt-link).
+# PEANUTS begin: the Rust core (crates/rt-*) in host tests, so that a C rule can be checked against its Rust replacement before the C goes. Every host links it as one
+# static library, librt_host.a (crates/rt-host: all runtime crates, one std), and turns on the C bridges it uses. $(call RT_LINK,<names>) gives the flags that link
+# it and turn on those bridges as the Android host does (PN_HAS_RT_<NAME>=1, headers in engine/include); a test lists $(RT_LIB) among its prerequisites, and cargo
+# builds it for this computer (the first time, then when its sources change) in RT_TARGET, apart from crates/target, which Windows and Android builds use.
+# Names: config gpu_hal memory rendergraph scheduler framegen companion pso. Example: t_rt_link (make rt-link).
 CARGO ?= cargo
 RT_CRATES = $(abspath ../../../crates)
 RT_TARGET ?= $(RT_CRATES)/target/host-tests
-RT_LIBS = $(foreach n,$(1),$(RT_TARGET)/release/librt_$(n).a)
-RT_LINK = -I../../include $(patsubst %,-DPN_HAS_RT_%=1,$(shell echo $(1) | tr a-z A-Z)) $(call RT_LIBS,$(1)) -lpthread -ldl -lm
-RT_ALL = config gpu_hal memory rendergraph scheduler framegen companion
-# one cargo run for all of them (per library, each run would resolve the shared crates' features anew and rebuild them)
-$(RT_TARGET)/release/librt_%.a: rt-cargo ;
+RT_LIB = $(RT_TARGET)/release/librt_host.a
+RT_LINK = -I../../include $(patsubst %,-DPN_HAS_RT_%=1,$(shell echo $(1) | tr a-z A-Z)) $(RT_LIB) -lpthread -ldl -lm
+RT_ALL = config gpu_hal memory rendergraph scheduler framegen companion pso
+$(RT_LIB): rt-cargo ;
 .PHONY: rt-cargo
 rt-cargo:
-	$(CARGO) build --release --locked --quiet --manifest-path $(RT_CRATES)/Cargo.toml --target-dir $(RT_TARGET) $(foreach n,$(RT_ALL),-p rt-$(subst _,-,$(n)))
+	$(CARGO) build --release --locked --quiet --manifest-path $(RT_CRATES)/Cargo.toml --target-dir $(RT_TARGET) -p rt-host
 .PHONY: rt-link
 rt-link: $(B)/t_rt_link
 	$(B)/t_rt_link
-$(B)/t_rt_link: t_rt_link.c $(call RT_LIBS,$(RT_ALL)) | $(B)
+$(B)/t_rt_link: t_rt_link.c $(RT_LIB) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -o $@ t_rt_link.c $(call RT_LINK,$(RT_ALL))
 # PEANUTS end
 

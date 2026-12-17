@@ -126,10 +126,11 @@ One topic per crate, and dependencies point one way (`scripts/check_crate_layers
 | base | `rt-config` (switches), `rt-gpu-hal` (backend facts and defaults), `rt-ir` (the command format) | no workspace crate |
 | runtime | `rt-memory`, `rt-rendergraph`, `rt-scheduler`, `rt-pso`, `rt-texture`, `rt-framegen`, `rt-companion` | base crates only, never another runtime crate |
 | backend | `rt-vk-backend` (the Vulkan output), `rt-nvn` (the NVN front end) | base and runtime crates, never each other |
+| link | `rt-host` (the one static library a host binary links, `librt_host.a`) | base, runtime and backend crates |
 | build | `archives`, `shader-split`, `spv-passes`, `rewriter`, `android-pack-jni`, `peanuts-pack`, `golden` | build crates and `rt-config` |
 | tool | `nvn-ir-gen`, `conformance` | base crates only |
 
-A new crate takes its layer in the script's table, or the check fails; dev-dependencies are no layers (tests may use any crate). A runtime part that needs another one (a draw or pipeline crate on `rt-memory`, say) moves the shared piece down into a base crate instead. Every C header cbindgen writes into `engine/include/` has a test in its crate that compares it with cbindgen's output.
+A new crate takes its layer in the script's table, or the check fails; dev-dependencies are no layers (tests may use any crate). A runtime part that needs another one (a draw or pipeline crate on `rt-memory`, say) moves the shared piece down into a base crate instead. Every C header cbindgen writes into `engine/include/` has a test in its crate that compares it with cbindgen's output. Only `rt-host` is a static library (no other crate builds one), so a host binary carries one copy of `std` and of each crate (static libraries per crate each brought their own `std`, allocator and panic handler, and the linker kept whichever it met first). A runtime crate the host needs joins `crates/rt-host` and `PN_RT_PARTS` in `app/host/CMakeLists.txt`.
 
 ## Build and runtime pipelines end-to-end
 

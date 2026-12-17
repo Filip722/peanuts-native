@@ -203,7 +203,7 @@ def build_device_cli(
             ),
         }
     )
-    _write_log(log_path, "\n=== cargo rust static libs (aarch64-linux-android) ===\n")
+    _write_log(log_path, "\n=== cargo rust static lib (aarch64-linux-android) ===\n")
     proc = _run_logged(
         [
             cargo,
@@ -214,21 +214,7 @@ def build_device_cli(
             "--target",
             "aarch64-linux-android",
             "-p",
-            "rt-config",
-            "-p",
-            "rt-gpu-hal",
-            "-p",
-            "rt-framegen",
-            "-p",
-            "rt-companion",
-            "-p",
-            "rt-rendergraph",
-            "-p",
-            "rt-memory",
-            "-p",
-            "rt-scheduler",
-            "-p",
-            "rt-pso",
+            "rt-host",
             "--locked",
         ],
         log_path,
@@ -237,18 +223,9 @@ def build_device_cli(
         timeout=1800,
     )
     if proc.returncode != 0:
-        return False, None, None, "rust static libs build failed"
+        return False, None, None, "rust static lib build failed"
     release = repo / "crates" / "target" / "aarch64-linux-android" / "release"
-    libs = {
-        "rt_config": release / "librt_config.a",
-        "rt_gpu_hal": release / "librt_gpu_hal.a",
-        "rt_framegen": release / "librt_framegen.a",
-        "rt_companion": release / "librt_companion.a",
-        "rt_rendergraph": release / "librt_rendergraph.a",
-        "rt_memory": release / "librt_memory.a",
-        "rt_scheduler": release / "librt_scheduler.a",
-        "rt_pso": release / "librt_pso.a",
-    }
+    libs = {"rt_host": release / "librt_host.a"}   # the Rust core in one static library (app/host/CMakeLists.txt PN_RT_HOST_LIB)
     missing = [name for name, path in libs.items() if not path.is_file()]
     if missing:
         return False, None, None, f"rust static lib missing: {missing[0]}"
@@ -270,14 +247,7 @@ def build_device_cli(
         "-DNX_GENERIC_HOST=ON",
         "-DNX_LSFG=ON",
         "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
-        f"-DPN_RT_CONFIG_LIB={libs['rt_config'].as_posix()}",
-        f"-DPN_RT_GPU_HAL_LIB={libs['rt_gpu_hal'].as_posix()}",
-        f"-DPN_RT_FRAMEGEN_LIB={libs['rt_framegen'].as_posix()}",
-        f"-DPN_RT_COMPANION_LIB={libs['rt_companion'].as_posix()}",
-        f"-DPN_RT_RENDERGRAPH_LIB={libs['rt_rendergraph'].as_posix()}",
-        f"-DPN_RT_MEMORY_LIB={libs['rt_memory'].as_posix()}",
-        f"-DPN_RT_SCHEDULER_LIB={libs['rt_scheduler'].as_posix()}",
-        f"-DPN_RT_PSO_LIB={libs['rt_pso'].as_posix()}",
+        f"-DPN_RT_HOST_LIB={libs['rt_host'].as_posix()}",
         f"-DTESTLAB_INJECT={inject}",
     ]
     _write_log(log_path, "\n=== cmake configure ===\n")

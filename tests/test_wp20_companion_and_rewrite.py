@@ -364,14 +364,16 @@ class Wp20CompanionAndRewriteTests(unittest.TestCase):
             self.assertIn(sym, header)
 
         gradle = BUILD_GRADLE.read_text(encoding="utf-8")
-        self.assertIn("librt_companion.a", gradle)
-        self.assertIn("PN_RT_COMPANION_LIB", gradle)
-        self.assertIn("'-p', 'rt-companion'", gradle)
+        self.assertIn("librt_host.a", gradle)
+        self.assertIn("PN_RT_HOST_LIB", gradle)
+        self.assertIn("'-p', 'rt-host'", gradle)
+        self.assertIn("rt-companion", (ROOT / "crates" / "rt-host" / "Cargo.toml").read_text(encoding="utf-8"))   # the companion is in the host's one Rust library
 
         cmake = HOST_CMAKE.read_text(encoding="utf-8")
-        self.assertIn("PN_RT_COMPANION_LIB", cmake)
-        # Every host links the eight Rust libraries through pn_rt_link, which turns on PN_HAS_RT_<lib>=1 for each (COMPANION among them)
-        self.assertRegex(cmake, r"foreach\(rt CONFIG GPU_HAL FRAMEGEN COMPANION RENDERGRAPH MEMORY SCHEDULER PSO\)\s*\n\s*target_compile_definitions\(\$\{tgt\} PRIVATE PN_HAS_RT_\$\{rt\}=1\)")
+        self.assertIn("PN_RT_HOST_LIB", cmake)
+        # Every host links the Rust core through pn_rt_link, which turns on PN_HAS_RT_<part>=1 for each part (COMPANION among them)
+        self.assertRegex(cmake, r"set\(PN_RT_PARTS [A-Z_ ]*\bCOMPANION\b")
+        self.assertRegex(cmake, r"foreach\(rt \$\{PN_RT_PARTS\}\)\s*\n\s*target_compile_definitions\(\$\{tgt\} PRIVATE PN_HAS_RT_\$\{rt\}=1\)")
         self.assertGreaterEqual(cmake.count("pn_rt_link(${tgt})"), 2)
 
     def test_peanuts_c_and_services_c_wire_companion_abi(self) -> None:

@@ -7,6 +7,6 @@ license = "GPL-3.0-only"
 description = "Pipelines and shaders for the Vulkan replay: the SPIR-V rewrites made when a module is created"
 
 [lib]
-crate-type = ["staticlib", "rlib"]
+crate-type = ["rlib"]
 
 [dependencies]

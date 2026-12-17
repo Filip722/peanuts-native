@@ -588,6 +588,20 @@ name = "rt-gpu-hal"
 version = "0.3.0-alpha.1"
 
 [[package]]
+name = "rt-host"
+version = "0.3.0-alpha.1"
+dependencies = [
+ "rt-companion",
+ "rt-config",
+ "rt-framegen",
+ "rt-gpu-hal",
+ "rt-memory",
+ "rt-pso",
+ "rt-rendergraph",
+ "rt-scheduler",
+]
+
+[[package]]
 name = "rt-ir"
 version = "0.3.0-alpha.1"
 

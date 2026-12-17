@@ -1,0 +1,20 @@
+[package]
+name = "rt-host"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license = "GPL-3.0-only"
+description = "The one static library a host binary links: every runtime crate once, with its C ABI"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+rt-config = { path = "../rt-config" }
+rt-gpu-hal = { path = "../rt-gpu-hal" }
+rt-memory = { path = "../rt-memory" }
+rt-rendergraph = { path = "../rt-rendergraph" }
+rt-scheduler = { path = "../rt-scheduler" }
+rt-framegen = { path = "../rt-framegen" }
+rt-companion = { path = "../rt-companion" }
+rt-pso = { path = "../rt-pso" }

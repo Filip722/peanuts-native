@@ -7,6 +7,6 @@ license = "GPL-3.0-only"
 description = "Guest memory and resource lifetime for the Vulkan replay: fence-retired images and views, the texture cache's limit and eviction policy, the memory strategy choice"
 
 [lib]
-crate-type = ["staticlib", "rlib"]
+crate-type = ["rlib"]
 
 [dependencies]

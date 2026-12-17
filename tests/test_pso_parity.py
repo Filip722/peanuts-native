@@ -2,7 +2,7 @@
 # Copyright (C) 2026 davdxpx
 """Parity: rt-pso's rewrites (crates/rt-pso) write the same bytes as their C functions in engine/gfx/vk_android/vka_spvpatch.c, or leave the same
 modules alone (dual_src: with the same reason; fout_comps: the same masks; precise_depth: the same decorations; vin_retype: with the same reason), on small modules of every kind each rewrite tells apart and on the SPIR-V fixtures in tests/fixtures/spvn.
-spec_freeze is run for several SpecIds and values. One host program links both (the C file and rt-pso's static library for the host). Skipped without a
+spec_freeze is run for several SpecIds and values. One host program links both (the C file and the Rust core's static library for the host, librt_host.a, which holds rt-pso). Skipped without a
 host C compiler or cargo."""
 from __future__ import annotations
 
@@ -204,12 +204,12 @@ def vert(chain=None, call=False, switch64=False, extra_loc=None):
 def host_rt_pso_lib() -> Path:
     cargo = shutil.which("cargo")
     if cargo is None:
-        raise unittest.SkipTest("cargo not found: the parity test links rt-pso")
-    res = subprocess.run([cargo, "build", "--manifest-path", str(ROOT / "crates" / "Cargo.toml"), "-p", "rt-pso", "--locked"],
+        raise unittest.SkipTest("cargo not found: the parity test links rt-pso (in rt-host)")
+    res = subprocess.run([cargo, "build", "--manifest-path", str(ROOT / "crates" / "Cargo.toml"), "-p", "rt-host", "--locked"],
                          capture_output=True, text=True, check=False)
     if res.returncode != 0:
-        raise AssertionError(f"cargo build -p rt-pso failed:\n{res.stdout}\n{res.stderr}")
-    lib = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "crates" / "target") / "debug" / "librt_pso.a"
+        raise AssertionError(f"cargo build -p rt-host failed:\n{res.stdout}\n{res.stderr}")
+    lib = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "crates" / "target") / "debug" / "librt_host.a"   # rt-pso in the Rust core's one static library (crates/rt-host)
     if not lib.is_file():
         raise AssertionError(f"missing {lib}")
     return lib

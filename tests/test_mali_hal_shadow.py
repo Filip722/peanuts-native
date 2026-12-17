@@ -29,19 +29,19 @@ HOST_CC = _find_host_cc()
 
 
 def _host_rt_gpu_hal_lib() -> Path:
-    """Builds rt-gpu-hal's static library for the host (cargo's default target) and returns its path."""
+    """Builds the Rust core's static library (rt-host, which holds rt-gpu-hal) for the host (cargo's default target) and returns its path."""
     cargo = shutil.which("cargo")
     if cargo is None:
         raise unittest.SkipTest("cargo not found: the host HAL test links rt-gpu-hal")
     res = subprocess.run(
-        [cargo, "build", "--manifest-path", str(ROOT / "crates" / "Cargo.toml"), "-p", "rt-gpu-hal", "--locked"],
+        [cargo, "build", "--manifest-path", str(ROOT / "crates" / "Cargo.toml"), "-p", "rt-host", "--locked"],
         capture_output=True,
         text=True,
         check=False,
     )
     if res.returncode != 0:
-        raise AssertionError(f"cargo build -p rt-gpu-hal failed:\n{res.stdout}\n{res.stderr}")
-    lib = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "crates" / "target") / "debug" / "librt_gpu_hal.a"
+        raise AssertionError(f"cargo build -p rt-host failed:\n{res.stdout}\n{res.stderr}")
+    lib = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "crates" / "target") / "debug" / "librt_host.a"
     if not lib.is_file():
         raise AssertionError(f"missing {lib}")
     return lib
@@ -421,7 +421,7 @@ int main(void) {
             test_c = tmp_dir / "host_test.c"
             exe = tmp_dir / ("host_test.exe" if os.name == "nt" else "host_test")
             test_c.write_text(c_test, encoding="utf-8")
-            # vka_hal.c has no C classification of its own: link the host build of rt-gpu-hal
+            # vka_hal.c has no C classification of its own: link the host build of the Rust core (rt-gpu-hal in rt-host)
             hal_lib = _host_rt_gpu_hal_lib()
             cmd = [
                 HOST_CC,

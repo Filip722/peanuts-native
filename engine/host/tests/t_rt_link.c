@@ -1,6 +1,6 @@
-// The Rust core's static libraries (crates/rt-*) link into one host test, as they do into the Android host, and each answers through its C entry points: rt-config's
+// The Rust core (crates/rt-host: every runtime crate in one static library) links into a host test as into the Android host, and each part answers: rt-config's
 // environment snapshot (an override read back), rt-gpu-hal's BCn format range, rt-memory's and rt-rendergraph's ABI versions, rt-scheduler's watchdog slice,
-// rt-framegen's PE check (no image) and rt-companion's host API table. Built and run by make rt-link (Makefile, RT_LINK).
+// rt-framegen's PE check (no image), rt-companion's host API table, rt-pso's answer to a null module. Built and run by make rt-link (Makefile, RT_LINK).
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -10,6 +10,7 @@
 #include "pn_framegen.h"
 #include "pn_gpu_hal.h"
 #include "pn_memory.h"
+#include "pn_pso.h"
 #include "pn_rendergraph.h"
 #include "pn_scheduler.h"
 
@@ -28,7 +29,8 @@ int main(void) {
     CHECK(pn_sched_watchdog_slice_ms(false, false) == PN_WATCHDOG_IDLE_SLICE_MS);
     CHECK(pn_fg_validate_pe_bytes(NULL, 0) != PnPeStatus_Ok);
     CHECK(pn_core_host_api_v1().api_version == PN_CORE_HOST_API_VERSION_1);
+    CHECK(pn_pso_dual_src(NULL, 0, NULL, 0, NULL, NULL, 0) == -1);
     if (fails) return 1;
-    printf("t_rt_link: ok (all seven rt libraries linked and answering)\n");
+    printf("t_rt_link: ok (librt_host.a: all eight parts linked and answering)\n");
     return 0;
 }

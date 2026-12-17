@@ -8,6 +8,10 @@
   backend  rt-vk-backend, rt-nvn (the Vulkan output and the NVN front end, which put the runtime parts together): base and runtime
   build    the build engine (archives, shader-split, spv-passes, rewriter, android-pack-jni, peanuts-pack, golden): build crates and rt-config
   tool     generators and test runners (nvn-ir-gen, conformance): base only
+  link     rt-host (the one static library a host binary links): base, runtime and backend crates
+
+Only a link crate is a static library (crate-type "staticlib"; the others are rlibs, or a cdylib of their own): a host binary carries one copy of std and of each crate
+(separate static libraries each brought their own std, allocator and panic handler, and the linker kept whichever it met first).
 
 A crate that is not in LAYERS fails: a new crate takes its layer here. Every C header cbindgen writes into engine/include from a crate is
 checked against cbindgen by a test in that crate (code, not a comment, that names the header as a string and runs cbindgen with Command::new);
@@ -30,6 +34,7 @@ LAYERS = {
     "archives": "build", "shader-split": "build", "spv-passes": "build", "rewriter": "build", "android-pack-jni": "build",
     "peanuts-pack": "build", "golden": "build",
     "nvn-ir-gen": "tool", "conformance": "tool",
+    "rt-host": "link",
 }
 HEADER_GAPS: dict[str, str] = {}
 
@@ -44,6 +49,8 @@ def allowed(layer: str, dep: str) -> bool:
         return d in ("base", "runtime")
     if layer == "build":
         return d == "build" or dep == "rt-config"
+    if layer == "link":
+        return d in ("base", "runtime", "backend")
     return False
 
 
@@ -79,7 +86,10 @@ def problems(root: Path) -> list[str]:
         if name not in LAYERS:
             out.append(f"crates/{name}: no layer; add it to LAYERS in scripts/check_crate_layers.py")
             continue
-        for dep in sorted(path_deps(tomllib.loads((c / "Cargo.toml").read_text(encoding="utf-8")), workspace)):
+        manifest = tomllib.loads((c / "Cargo.toml").read_text(encoding="utf-8"))
+        if "staticlib" in manifest.get("lib", {}).get("crate-type", []) and LAYERS[name] != "link":
+            out.append(f"crates/{name} ({LAYERS[name]}) is a static library: only a link crate (rt-host) is; a host links that one")
+        for dep in sorted(path_deps(manifest, workspace)):
             if not allowed(LAYERS[name], dep):
                 out.append(f"crates/{name} ({LAYERS[name]}) depends on {dep} ({LAYERS.get(dep, 'no layer')}): against the crate layers")
     for h in sorted((root / "engine" / "include").glob("pn_*.h")):

@@ -501,7 +501,7 @@
     "engine/host/tests/t_pollwait.c": 113,
     "engine/host/tests/t_preempt.c": 644,
     "engine/host/tests/t_resolution.c": 52,
-    "engine/host/tests/t_rt_link.c": {"ceiling": 34, "exception": "host test infrastructure: the Rust core libraries linked into a C host test (Makefile RT_LINK), no engine logic"},
+    "engine/host/tests/t_rt_link.c": {"ceiling": 36, "exception": "host test infrastructure: the Rust core libraries linked into a C host test (Makefile RT_LINK), no engine logic"},
     "engine/host/tests/t_sa_align.c": 42,
     "engine/host/tests/t_save_sync.c": 223,
     "engine/host/tests/t_save_sync_metadata.c": 103,

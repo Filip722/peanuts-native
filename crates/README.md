@@ -18,7 +18,7 @@ This Cargo workspace is the shared Rust foundation for Peanuts Native: modular `
 
 ### Planned Next Crates (Follow the Same Strict Boundaries)
 - **Build Engine:** `archives` (streaming RomFS/.nup/UnityFS/UE PAK), `shader-split` (replaces `packer/shader_split.py`), `spv-passes`, `reuse` (`vk_delta`), `pack` (`peanuts-pack` CLI).
-- **Runtime Core (Strangler-Fig behind `cbindgen` C ABI):** `rt-gpu-hal` (`GpuBackend` for Turnip / Qualcomm Stock / Mali Stock / Mali PanVK / Xclipse), `rt-gpu-mem`, `rt-gpu-tex`, `rt-rendergraph`, `rt-gpu-draw`, `rt-gpu-pso`, `rt-nvn`, `rt-host-*`, `rt-companion` (`CoreHostApi`).
+- **Runtime Core (Strangler-Fig behind `cbindgen` C ABI):** `rt-gpu-hal` (`GpuBackend` for Turnip / Qualcomm Stock / Mali Stock / Mali PanVK / Xclipse), `rt-gpu-mem`, `rt-gpu-tex`, `rt-rendergraph`, `rt-gpu-draw`, `rt-gpu-pso`, `rt-nvn`, `rt-companion` (`CoreHostApi`); `rt-host` puts them into the one static library a host links.
 
 ---
 

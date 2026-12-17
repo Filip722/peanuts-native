@@ -7,6 +7,6 @@ license = "GPL-3.0-only"
 description = "LSFG readiness evaluator, lifetime-aliased slab planner, closed-loop pacer, and safe Lossless.dll PE parser"
 
 [lib]
-crate-type = ["staticlib", "rlib"]
+crate-type = ["rlib"]
 
 [dependencies]

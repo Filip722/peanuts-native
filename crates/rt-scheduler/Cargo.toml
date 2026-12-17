@@ -7,6 +7,6 @@ license = "GPL-3.0-only"
 description = "Thread and clock decisions of the runtime: the audio renderer's update and catch-up rule and update boost, the stall watchdog's episodes, and (new) the output's buffer depth and underrun concealment"
 
 [lib]
-crate-type = ["staticlib", "rlib"]
+crate-type = ["rlib"]
 
 [dependencies]

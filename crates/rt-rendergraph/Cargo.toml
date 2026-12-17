@@ -7,7 +7,7 @@ license = "GPL-3.0-only"
 description = "Render graph for the Vulkan replay: pass-level barriers and planning for tile-based GPUs"
 
 [lib]
-crate-type = ["staticlib", "rlib"]
+crate-type = ["rlib"]
 
 [dependencies]
 rt-ir = { path = "../rt-ir" }

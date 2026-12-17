@@ -111,8 +111,7 @@ class BuildInjectionTests(unittest.TestCase):
         (llvm / "llvm-ar").write_text("#!/bin/sh\n", encoding="utf-8")
         release = repo / "crates" / "target" / "aarch64-linux-android" / "release"
         release.mkdir(parents=True)
-        for name in ("librt_config.a", "librt_gpu_hal.a", "librt_framegen.a", "librt_companion.a", "librt_rendergraph.a", "librt_memory.a", "librt_scheduler.a", "librt_pso.a"):
-            (release / name).write_bytes(b"")
+        (release / "librt_host.a").write_bytes(b"")
         return repo, ndk
 
     def test_build_device_cli_uses_separate_dir_and_define(self):
@@ -572,13 +571,12 @@ class CMakeInjectionTests(unittest.TestCase):
             "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
             "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
         ]
-        # configure only checks that the eight required Rust libraries exist (nothing is linked here)
+        # configure only checks that the Rust core's static library exists (nothing is linked here)
         rt_dir = build_dir / "rt-libs"
         rt_dir.mkdir(parents=True, exist_ok=True)
-        for name in ("config", "gpu_hal", "framegen", "companion", "rendergraph", "memory", "scheduler", "pso"):
-            lib = rt_dir / f"librt_{name}.a"
-            lib.touch()
-            cmd.append(f"-DPN_RT_{name.upper()}_LIB={lib.as_posix()}")
+        lib = rt_dir / "librt_host.a"
+        lib.touch()
+        cmd.append(f"-DPN_RT_HOST_LIB={lib.as_posix()}")
         if inject:
             cmd.append(f"-DTESTLAB_INJECT={inject}")
         res = subprocess.run(cmd, capture_output=True, text=True, check=False)

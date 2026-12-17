@@ -24,21 +24,17 @@ def sh(cmd, **kw):
     return subprocess.run(cmd, **kw)
 
 
-RUST_LIBS = ('config', 'gpu_hal', 'framegen', 'companion', 'rendergraph', 'memory', 'scheduler', 'pso')   # app/host/CMakeLists.txt requires all eight (PN_RT_*_LIB)
-
-
 def rust_libs():
-    # As scripts/testlab/device.py: the static libraries for arm64 Android, linked with the NDK's clang
+    # As scripts/testlab/device.py: the Rust core's static library for arm64 Android, linked with the NDK's clang
     host = 'darwin-x86_64' if sys.platform == 'darwin' else 'windows-x86_64' if os.name == 'nt' else 'linux-x86_64'
     tools = os.path.join(NDK, 'toolchains', 'llvm', 'prebuilt', host, 'bin')
     cc = os.path.join(tools, 'aarch64-linux-android33-clang' + ('.cmd' if os.name == 'nt' else ''))
     ar = os.path.join(tools, 'llvm-ar' + ('.exe' if os.name == 'nt' else ''))
     env = dict(os.environ, CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=cc, CARGO_TARGET_AARCH64_LINUX_ANDROID_AR=ar, CC_aarch64_linux_android=cc, AR_aarch64_linux_android=ar,
                CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS='-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384')
-    pkgs = [x for n in RUST_LIBS for x in ('-p', 'rt-' + n.replace('_', '-'))]
-    sh(['cargo', 'build', '--manifest-path', os.path.join(ROOT, 'crates', 'Cargo.toml'), '--release', '--target', 'aarch64-linux-android', '--locked'] + pkgs, check=True, env=env)
+    sh(['cargo', 'build', '--manifest-path', os.path.join(ROOT, 'crates', 'Cargo.toml'), '--release', '--target', 'aarch64-linux-android', '--locked', '-p', 'rt-host'], check=True, env=env)
     rel = os.path.join(ROOT, 'crates', 'target', 'aarch64-linux-android', 'release')
-    return ['-DPN_RT_%s_LIB=%s' % (n.upper(), os.path.join(rel, 'librt_%s.a' % n)) for n in RUST_LIBS]
+    return ['-DPN_RT_HOST_LIB=' + os.path.join(rel, 'librt_host.a')]   # app/host/CMakeLists.txt: the Rust core in one static library
 
 
 def build(a):
