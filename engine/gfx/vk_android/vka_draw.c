@@ -2861,8 +2861,15 @@ static void dloop_keep_note(const vka_shader *fs) {
     }
 }
 // PEANUTS end
-// When inline updates are deferred in UB: a draw with raw global memory access, or whose storage, vertex, index or indirect buffer overlaps UB, or whose overlapping UBO has an uncompleted opaque GPU write, ends the pass first
-static int ub_hazard(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int mesh, const p_draw *dw, const p_draw_idx *di, uint32_t mdi_n, uint32_t mdi_st) {   // PEANUTS: bounded draw ranges
+// A buffer texture's elements in guest memory overlap a deferred update: views in place and copies the GPU makes read guest memory, which has it only after the copy
+static int tbuf_overlaps(const vka_res *r) {
+    uint64_t addr, bytes; VkFormat f; uint32_t texel, elems; int nf;
+    int want = r->dim & DMSH_VK_DIM_SINT ? 2 : r->dim & DMSH_VK_DIM_UINT ? 1 : 0;
+    if (vka_tex_id_tbuf_rec(r->tid, want, r->desc == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER, &addr, &bytes, &f, &texel)) return ub_overlaps(addr, bytes);
+    return vka_tex_id_buffer(r->tid, &addr, &elems, &nf) && ub_overlaps(addr, 16ull * elems);   // (the fallback view, vka_tbuf_view: at most 16 bytes an element)
+}
+// When inline updates are deferred in UB: a draw with raw global memory access, or whose storage, vertex, index or indirect buffer (or buffer texture, under rule B2) overlaps UB, or whose overlapping UBO has an uncompleted opaque GPU write, ends the pass first
+static int ub_hazard(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int mesh, const p_draw *dw, const p_draw_idx *di, uint32_t mdi_n, uint32_t mdi_st, int keep) {   // PEANUTS: bounded draw ranges
     for (int st = 0; st < VKA_NSTAGE; st++) {
         if (!sh[st] || (st == 1 && d->rast_discard)) continue;
         if (g_wk.n[st] < 0) return 1;
@@ -2874,6 +2881,9 @@ static int ub_hazard(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int 
             return 1;
         }
         for (int i = 0; i < g_wk.n[st]; i++) {
+            int texel = r[i].desc == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER || r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER;
+            if (keep && texel && r[i].tid && tbuf_overlaps(&r[i]))   // (rule B2's queue lasts several passes)
+                return 1;
             if (r[i].what != VKA_R_BUF) continue;
             if (r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
                 if (ub_overlaps(r[i].addr, r[i].size ? r[i].size : V.sb_range)) return 1;
@@ -2897,12 +2907,7 @@ static int ub_hazard(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int 
                 VkBuffer b; VkDeviceSize o;
                 bytes = vka_addr_run(di->ibuf, UINT64_MAX, &b, &o);
                 if (!bytes) {
-                    uint64_t cap = 0;
-                    for (int i = 0; i < UB.q.n; i++) {
-                        uint64_t end = UB.q.e[i].dst + UB.q.e[i].n;
-                        if (UB.q.e[i].n && end > di->ibuf && end - di->ibuf > cap) cap = end - di->ibuf;
-                    }
-                    if (cap > (64ull << 20)) cap = 64ull << 20;
+                    uint64_t cap = pn_rg_ub_reach((const PnRgUbEntry *)UB.q.e, (uint32_t)UB.q.n, di->ibuf);   // (at most 64 MiB)
                     if (cap) bytes = vka_gpu_addr_run(di->ibuf, cap, &b, &o);
                 }
             }
@@ -3743,7 +3748,12 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
         bc_sync_reads(sh, !images_pending && rp_keeps(rt, has_rt, sc, has_sc, d), "draw sampled texture");   // (images_pending: the pass ends below anyway, so its targets are copied too)
         if (!g_cb) { g_skipped++; return; }
     }
-    if (images_pending) { vka_rp_end_why(PN_RG_END_IMAGE_PREP); if (!g_cb) { g_skipped++; return; } make_images(d, sh, 0); }
+    if (images_pending) {
+        vka_rp_end_why(PN_RG_END_IMAGE_PREP);
+        if (!g_cb) { g_skipped++; return; }
+        vka_ub_flush();   // (B2: updates deferred outside a pass go before the images' copies of guest memory)
+        make_images(d, sh, 0);
+    }
     // PEANUTS end
     if (vka_rs_on()) { rs_fetch_fix(sh, d); if (!g_cb) { g_skipped++; return; } }   // PEANUTS: DM_RES_SCALE: a shader that fetches by pixel sees its 2D textures at one scale
     // PEANUTS(upstream-candidate) begin: reuse the attachment comparison and depth scan if the pass stays open
@@ -3751,7 +3761,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     if (same_targets && R.bar_pending && bar_hazard(sh, d)) { g_bar_late++; vka_rp_end_why(PN_RG_END_BAR_HAZARD); same_targets = 0; if (!g_cb) { g_skipped++; return; } }   // the game barrier taken inside the pass is needed here: the pass ends (its full barrier) first
     ubs_tick();   // PEANUTS: DM_VK_UB_STATS
     int ub_keep = UB.q.n && pn_rg_rule_on(DRAW_LIVE_I32(rg_rules, -1), PN_RG_RULE_B2_UB_KEEP);   // B2: updates deferred past a pass end meet a draw of another pass too
-    if ((same_targets || ub_keep) && UB.q.n && ub_hazard(d, sh, mesh, dw, di, mdi_n, mdi_st)) {   // PEANUTS: bounded draw ranges
+    if ((same_targets || ub_keep) && UB.q.n && ub_hazard(d, sh, mesh, dw, di, mdi_n, mdi_st, ub_keep)) {   // PEANUTS: bounded draw ranges
         if (R.on) vka_rp_end_why(same_targets ? PN_RG_END_UB_HAZARD : PN_RG_END_TARGETS);
         same_targets = 0;
         if (!g_cb) { g_skipped++; return; }

@@ -33,8 +33,8 @@ pub const PN_RG_RULE_B1_UB_BARRIER: u32 = 1 << 7;
 /// Inline updates deferred in a pass stay deferred past a pass end a draw causes (other targets,
 /// render area or colour stores). They are copied at any other pass end, before other GPU work
 /// outside a pass, before any draw while mesh shaders run (their look-ahead reads memory), before
-/// a draw whose vertex, index, indirect or storage ranges or raw global memory read them, and at
-/// a part's or the submission's end (`pn_rg_rule_on`).
+/// a draw whose vertex, index, indirect or storage ranges, buffer textures or raw global memory
+/// read them, and at a part's or the submission's end (`pn_rg_rule_on`).
 pub const PN_RG_RULE_B2_UB_KEEP: u32 = 1 << 8;
 
 /// Flags for `PnRgConfig::flags`.

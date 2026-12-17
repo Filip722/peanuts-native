@@ -249,6 +249,25 @@ pub unsafe extern "C" fn pn_rg_ubtrk_prebar(
     u32::from(need) | u32::from(started) << 1
 }
 
+/// How far past `from` the deferred updates `q` reach (the largest end beyond it), at most 64 MiB:
+/// the span an indirect indexed draw's index buffer is probed over (the replay's `ub_hazard`).
+///
+/// # Safety
+/// `q` null or valid for `n` entries.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_ub_reach(q: *const PnRgUbEntry, n: u32, from: u64) -> u64 {
+    // SAFETY: as this function's contract.
+    let q = unsafe { queue(q, n) };
+    q.iter()
+        .filter(|u| u.n != 0)
+        .map(|u| u.dst.wrapping_add(u.n))
+        .filter(|&end| end > from)
+        .map(|end| end - from)
+        .max()
+        .unwrap_or(0)
+        .min(64 << 20)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -343,6 +362,19 @@ mod tests {
         let mut t2 = t;
         unsafe { pn_rg_ubtrk_set_mode(&mut t2, 2) };
         assert_eq!(t2.backoff, 0);
+    }
+
+    #[test]
+    fn the_queue_reaches_past_an_address_up_to_64_mib() {
+        let q = [ent(0x1000, 0x100), ent(0x5000, 0x10), ent(0x9000, 0)];
+        assert_eq!(
+            unsafe { pn_rg_ub_reach(q.as_ptr(), 3, 0x1080) },
+            0x5010 - 0x1080
+        );
+        assert_eq!(unsafe { pn_rg_ub_reach(q.as_ptr(), 3, 0x6000) }, 0);
+        let far = [ent(0x1000, 1 << 30)];
+        assert_eq!(unsafe { pn_rg_ub_reach(far.as_ptr(), 1, 0x1000) }, 64 << 20);
+        assert_eq!(unsafe { pn_rg_ub_reach(std::ptr::null(), 0, 0) }, 0);
     }
 
     #[test]

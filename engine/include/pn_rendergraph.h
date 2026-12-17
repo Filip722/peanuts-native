@@ -39,8 +39,8 @@
  * Inline updates deferred in a pass stay deferred past a pass end a draw causes (other targets,
  * render area or colour stores). They are copied at any other pass end, before other GPU work
  * outside a pass, before any draw while mesh shaders run (their look-ahead reads memory), before
- * a draw whose vertex, index, indirect or storage ranges or raw global memory read them, and at
- * a part's or the submission's end (`pn_rg_rule_on`).
+ * a draw whose vertex, index, indirect or storage ranges, buffer textures or raw global memory
+ * read them, and at a part's or the submission's end (`pn_rg_rule_on`).
  */
 #define PN_RG_RULE_B2_UB_KEEP (1 << 8)
 
@@ -1234,6 +1234,15 @@ uint32_t pn_rg_ubtrk_prebar(struct PnRgUbTracker *t,
                             uint32_t n,
                             uint64_t lo,
                             uint64_t hi);
+
+/**
+ * How far past `from` the deferred updates `q` reach (the largest end beyond it), at most 64 MiB:
+ * the span an indirect indexed draw's index buffer is probed over (the replay's `ub_hazard`).
+ *
+ * # Safety
+ * `q` null or valid for `n` entries.
+ */
+uint64_t pn_rg_ub_reach(const struct PnRgUbEntry *q, uint32_t n, uint64_t from);
 
 #ifdef __cplusplus
 }  // extern "C"
