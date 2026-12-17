@@ -24,6 +24,7 @@
 #include <unistd.h>
 #include "vka_zshare.h"
 #include "vka_gml.h"
+#include "../../include/pn_texture.h"   // the format plan (pn_tex_*, crates/rt-texture format.rs)
 #include "../../include/pn_memory.h"   // the cache's limit and eviction rules (pn_mem_tl_*, crates/rt-memory texlimit.rs) and DM_VK_MEM_SHADOW (MEM_SH)
 #include "vka_linger.h"   // PEANUTS
 #include "vka_spvpatch.h"
@@ -55,68 +56,6 @@ __attribute__((weak)) int dm_movie_playing(void) { return 0; }
 uint64_t vka_frame(void);
 
 // ---------- Formats ----------
-typedef struct { VkFormat vk; uint8_t kind, srgb; } fmt_ent;
-static fmt_ent fmt_ent_of(int f) {
-#define C(v) (fmt_ent){VK_FORMAT_##v, 0, 0}
-#define U(v) (fmt_ent){VK_FORMAT_##v, 1, 0}
-#define S(v) (fmt_ent){VK_FORMAT_##v, 2, 0}
-#define SRGB(v) (fmt_ent){VK_FORMAT_##v, 0, 1}
-    if (f >= 0x79 && f <= 0x86) return (fmt_ent){(VkFormat)(VK_FORMAT_ASTC_4x4_UNORM_BLOCK + 2 * (f - 0x79)), 0, 0};   // the 14 ASTC block sizes are in the same order in both enums
-    if (f >= 0x87 && f <= 0x94) return (fmt_ent){(VkFormat)(VK_FORMAT_ASTC_4x4_UNORM_BLOCK + 2 * (f - 0x87)), 0, 1};
-    switch (f) {
-    case 0x01: case 0x51: case 0x52: return f == 0x01 ? C(R8_UNORM) : f == 0x51 ? U(R8_UINT) : S(R8_SINT);
-    case 0x02: return C(R8_SNORM); case 0x03: return U(R8_UINT); case 0x04: return S(R8_SINT);
-    case 0x05: return C(R16_SFLOAT); case 0x06: return C(R16_UNORM); case 0x07: return C(R16_SNORM); case 0x08: case 0x53: return U(R16_UINT); case 0x09: case 0x54: return S(R16_SINT);
-    case 0x0A: return C(R32_SFLOAT); case 0x0B: case 0x55: return U(R32_UINT); case 0x0C: case 0x56: return S(R32_SINT);
-    case 0x0D: return C(R8G8_UNORM); case 0x0E: return C(R8G8_SNORM); case 0x0F: case 0x57: return U(R8G8_UINT); case 0x10: case 0x58: return S(R8G8_SINT);
-    case 0x11: return C(R16G16_SFLOAT); case 0x12: return C(R16G16_UNORM); case 0x13: return C(R16G16_SNORM); case 0x14: case 0x59: return U(R16G16_UINT); case 0x15: case 0x5A: return S(R16G16_SINT);
-    case 0x16: return C(R32G32_SFLOAT); case 0x17: case 0x5B: return U(R32G32_UINT); case 0x18: case 0x5C: return S(R32G32_SINT);
-    case 0x22: return C(R32G32B32_SFLOAT); case 0x23: case 0x61: return U(R32G32B32_UINT); case 0x24: case 0x62: return S(R32G32B32_SINT);
-    case 0x25: case 0x6D: return C(R8G8B8A8_UNORM); case 0x26: case 0x6E: return C(R8G8B8A8_SNORM); case 0x27: case 0x6F: case 0x63: return U(R8G8B8A8_UINT); case 0x28: case 0x70: case 0x64: return S(R8G8B8A8_SINT);
-    case 0x29: case 0x71: return C(R16G16B16A16_SFLOAT); case 0x2A: case 0x72: return C(R16G16B16A16_UNORM); case 0x2B: case 0x73: return C(R16G16B16A16_SNORM);
-    case 0x2C: case 0x74: case 0x65: return U(R16G16B16A16_UINT); case 0x2D: case 0x75: case 0x66: return S(R16G16B16A16_SINT);
-    case 0x2E: case 0x76: return C(R32G32B32A32_SFLOAT); case 0x2F: case 0x77: case 0x67: return U(R32G32B32A32_UINT); case 0x30: case 0x78: case 0x68: return S(R32G32B32A32_SINT);
-    case 0x31: return (fmt_ent){VK_FORMAT_S8_UINT, 4, 0};
-    case 0x32: return (fmt_ent){VK_FORMAT_D16_UNORM, 3, 0};
-    case 0x33: return (fmt_ent){VK_FORMAT_X8_D24_UNORM_PACK32, 3, 0};
-    case 0x34: return (fmt_ent){VK_FORMAT_D32_SFLOAT, 3, 0};
-    case 0x35: return (fmt_ent){VK_FORMAT_D24_UNORM_S8_UINT, 5, 0};
-    case 0x36: return (fmt_ent){VK_FORMAT_D32_SFLOAT_S8_UINT, 5, 0};
-    case 0x37: case 0x38: return SRGB(R8G8B8A8_UNORM);
-    case 0x39: return C(A4B4G4R4_UNORM_PACK16);   // Maxwell's packed formats start with R in the low bits
-    case 0x3A: case 0x3B: return C(A1B5G5R5_UNORM_PACK16);
-    case 0x3C: return C(B5G6R5_UNORM_PACK16); case 0x95: return C(R5G6B5_UNORM_PACK16);
-    case 0x97: return C(A1R5G5B5_UNORM_PACK16);   // PEANUTS: BGR5A1, blue in the low bits and alpha in the top one (Naruto x Boruto Ultimate Ninja Storm Connections)
-    case 0x3D: return C(A2B10G10R10_UNORM_PACK32); case 0x3E: case 0x6B: return U(A2B10G10R10_UINT_PACK32); case 0x69: return C(A2B10G10R10_SNORM_PACK32); case 0x6A: case 0x6C: return S(A2B10G10R10_SINT_PACK32);
-    case 0x3F: return C(B10G11R11_UFLOAT_PACK32); case 0x40: return C(E5B9G9R9_UFLOAT_PACK32);
-    case 0x41: return C(BC1_RGB_UNORM_BLOCK); case 0x42: return C(BC1_RGBA_UNORM_BLOCK); case 0x43: return C(BC2_UNORM_BLOCK); case 0x44: return C(BC3_UNORM_BLOCK);
-    case 0x45: return SRGB(BC1_RGB_UNORM_BLOCK); case 0x46: return SRGB(BC1_RGBA_UNORM_BLOCK); case 0x47: return SRGB(BC2_UNORM_BLOCK); case 0x48: return SRGB(BC3_UNORM_BLOCK);
-    case 0x49: return C(BC4_UNORM_BLOCK); case 0x4A: return C(BC4_SNORM_BLOCK); case 0x4B: return C(BC5_UNORM_BLOCK); case 0x4C: return C(BC5_SNORM_BLOCK);
-    case 0x4D: return C(BC7_UNORM_BLOCK); case 0x4E: return SRGB(BC7_UNORM_BLOCK); case 0x4F: return C(BC6H_SFLOAT_BLOCK); case 0x50: return C(BC6H_UFLOAT_BLOCK);
-    case 0x99: case 0x9A: return C(B8G8R8A8_UNORM); case 0x9B: case 0x9C: return SRGB(B8G8R8A8_UNORM);
-    }
-#undef C
-#undef U
-#undef S
-#undef SRGB
-    return (fmt_ent){VK_FORMAT_UNDEFINED, 0, 0};
-}
-static VkFormat srgb_twin(VkFormat f) {
-    switch (f) {
-    case VK_FORMAT_R8G8B8A8_UNORM: return VK_FORMAT_R8G8B8A8_SRGB; case VK_FORMAT_B8G8R8A8_UNORM: return VK_FORMAT_B8G8R8A8_SRGB;
-    case VK_FORMAT_BC1_RGB_UNORM_BLOCK: return VK_FORMAT_BC1_RGB_SRGB_BLOCK; case VK_FORMAT_BC1_RGBA_UNORM_BLOCK: return VK_FORMAT_BC1_RGBA_SRGB_BLOCK;
-    case VK_FORMAT_BC2_UNORM_BLOCK: return VK_FORMAT_BC2_SRGB_BLOCK; case VK_FORMAT_BC3_UNORM_BLOCK: return VK_FORMAT_BC3_SRGB_BLOCK; case VK_FORMAT_BC7_UNORM_BLOCK: return VK_FORMAT_BC7_SRGB_BLOCK;
-    default: return f >= VK_FORMAT_ASTC_4x4_UNORM_BLOCK && f <= VK_FORMAT_ASTC_12x12_SRGB_BLOCK ? (VkFormat)(f + 1) : f;
-    }
-}
-static VkFormat raw_unorm_twin(VkFormat f) {
-    switch (f) {
-    case VK_FORMAT_R8G8B8A8_SRGB: return VK_FORMAT_R8G8B8A8_UNORM;
-    case VK_FORMAT_B8G8R8A8_SRGB: return VK_FORMAT_B8G8R8A8_UNORM;
-    case VK_FORMAT_A8B8G8R8_SRGB_PACK32: return VK_FORMAT_A8B8G8R8_UNORM_PACK32;
-    default: return f;
-    }
-}
 static VkFormatFeatureFlags feats(VkFormat f) {
     static struct { VkFormat f; VkFormatFeatureFlags ff; } cache[128]; static int n; static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
     pthread_mutex_lock(&mu);
@@ -209,25 +148,16 @@ int vka_fmt_of(int nf, vka_fmt *o) {
     }
     return fmt_of_slow(nf, o);
 }
+static uint32_t fmt_feats(void *ctx, int32_t f) { (void)ctx; return (uint32_t)feats((VkFormat)f); }
 static int fmt_of_slow(int nf, vka_fmt *o) {
-    fmt_ent e = fmt_ent_of(nf); int bw, bh, bpb = nvn_fmt_bpb(nf, &bw, &bh);
-    if (e.vk == VK_FORMAT_D24_UNORM_S8_UINT && !(feats(e.vk) & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)) e.vk = VK_FORMAT_D32_SFLOAT_S8_UINT;
-    if (e.vk == VK_FORMAT_X8_D24_UNORM_PACK32 && !(feats(e.vk) & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)) e.vk = VK_FORMAT_D32_SFLOAT;
-    const VkFormatFeatureFlags bcn_req = VK_FORMAT_FEATURE_TRANSFER_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
     int bcn_fb_need = vka_hal_bcn_needs_fallback(nf) || ((vka_hal_quirks() & PN_QUIRK_NO_NATIVE_BCN) && !vka_hal_bcn_native());
-    if (vka_bcn_is_nvn(nf) && (bcn_fb_need || e.vk == VK_FORMAT_UNDEFINED || (feats(e.vk) & bcn_req) != bcn_req)) {
-        VkFormat fvk = VK_FORMAT_UNDEFINED, fview = VK_FORMAT_UNDEFINED; uint8_t fsrgb = 0, fbpb = 0;
-        if (vka_bcn_fallback_vkfmt(nf, &fvk, &fview, &fsrgb, &fbpb) && (feats(fvk) & (VK_FORMAT_FEATURE_TRANSFER_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT))) {
-            *o = (vka_fmt){fvk, fview, e.kind, fsrgb, fbpb, 1, 1};
-            return 1;
-        }
-    }
-    if (e.vk == VK_FORMAT_UNDEFINED || !bpb || !(feats(e.vk) & (VK_FORMAT_FEATURE_TRANSFER_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT))) {
+    PnFormatPlan p;
+    if (!pn_tex_format_plan(nf, bcn_fb_need, fmt_feats, NULL, &p)) {
         static uint64_t logged[4]; unsigned b = (unsigned)nf & 255;
-        if (!(__atomic_fetch_or(&logged[b >> 6], 1ull << (b & 63), __ATOMIC_RELAXED) >> (b & 63) & 1)) VRED("NVN format %#x has no Vulkan format on this device (VkFormat %d)", nf, e.vk);
+        if (!(__atomic_fetch_or(&logged[b >> 6], 1ull << (b & 63), __ATOMIC_RELAXED) >> (b & 63) & 1)) VRED("NVN format %#x has no Vulkan format on this device (VkFormat %d)", nf, p.vk);
         return 0;
     }
-    *o = (vka_fmt){e.vk, e.srgb ? srgb_twin(e.vk) : e.vk, e.kind, e.srgb, (uint8_t)bpb, (uint8_t)bw, (uint8_t)bh};
+    *o = (vka_fmt){(VkFormat)p.vk, (VkFormat)p.view, p.kind, p.srgb, p.bpb, p.bw, p.bh};
     return 1;
 }
 static VkImageAspectFlags aspect_of(int kind) { return kind == 3 ? VK_IMAGE_ASPECT_DEPTH_BIT : kind == 4 ? VK_IMAGE_ASPECT_STENCIL_BIT : kind == 5 ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_COLOR_BIT; }
@@ -501,14 +431,7 @@ typedef struct { VkFormat a, b; uint32_t w, h; uint8_t run; } vlearn;   // PEANU
 enum { NVL = 64 };
 static vlearn g_vl[NVL]; static int g_nvl, g_vl_loaded; static char g_vl_path[1024]; static pthread_mutex_t g_vlmu = PTHREAD_MUTEX_INITIALIZER;
 enum { VL_PER_IMAGE = VKFL_MAX };   // learned formats one image takes at most (vka_img.fl.x)   // under g_vlmu
-static int vl_bytes(VkFormat v) {   // bytes per texel of an uncompressed colour (kind 0..2) format of the textures (an image's own format or its sRGB view format), else 0
-    for (int nf = 1; nf < 0x100; nf++) {
-        fmt_ent e = fmt_ent_of(nf); int bw = 0, bh = 0, bpb;
-        if (e.vk == VK_FORMAT_UNDEFINED || !(e.vk == v || (e.srgb && srgb_twin(e.vk) == v) || raw_unorm_twin(e.vk) == v)) continue;
-        return e.kind <= 2 && (bpb = nvn_fmt_bpb(nf, &bw, &bh)) && bw == 1 && bh == 1 ? bpb : 0;
-    }
-    return 0;
-}
+static int vl_bytes(VkFormat v) { return pn_tex_texel_bytes(v); }   // bytes per texel of an uncompressed colour (kind 0..2) format of the textures (an image's own format or its sRGB view format), else 0
 static int vl_pair_ok(VkFormat a, VkFormat b) { int n = vl_bytes(a); return n && a != b && n == vl_bytes(b); }
 static void vl_save(void) {   // caller holds g_vlmu
     if (!g_vl_path[0]) return;
@@ -739,8 +662,8 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     // takes views of its own format only
     // DM_VK_UBWC=0: every colour image MUTABLE_FORMAT without a list, as before (any view format; no UBWC on Adreno)
     int ubwc = TEX_LIVE_BOOL(ubwc, 1);   // live: images made from now on
-    VkFormat alt = f->kind == 0 && srgb_twin(f->vk) != f->vk ? srgb_twin(f->vk) :
-                   f->kind == 0 && raw_unorm_twin(f->vk) != f->vk ? raw_unorm_twin(f->vk) : VK_FORMAT_UNDEFINED;
+    VkFormat alt = f->kind == 0 && pn_tex_srgb_twin(f->vk) != f->vk ? pn_tex_srgb_twin(f->vk) :
+                   f->kind == 0 && pn_tex_raw_unorm_twin(f->vk) != f->vk ? pn_tex_raw_unorm_twin(f->vk) : VK_FORMAT_UNDEFINED;
     im->fl = (vkfl){0};
     if (ubwc && f->kind <= 2) { VkFormat x[VKFL_MAX]; pthread_mutex_lock(&g_vlmu); im->fl.nx = vl_formats(f->vk, im->w, im->h, (d->flags & NVN_TEXTURE_FLAGS_IMAGE) != 0, x, VL_PER_IMAGE); pthread_mutex_unlock(&g_vlmu); for (int k = 0; k < im->fl.nx; k++) im->fl.x[k] = (uint32_t)x[k]; }   // learned view formats
     if (ubwc) im->fl.alt = (uint32_t)alt; else im->fl.any = f->kind <= 2;
@@ -754,7 +677,7 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     // reinterpretations were meant to go without UBWC (DM_VK_VIEW_LEARN). On for every game; DM_VK_UBWC_RAWVIEW=0: compressed as the driver decides, as before
     int rawv = 0;
     if (nfl > 1 && f->kind <= 2 && rawview_on())
-        for (int k = 0; k < nfl; k++) { VkFormat x = (VkFormat)fls[k]; if (x != f->vk && x != srgb_twin(f->vk) && x != raw_unorm_twin(f->vk) && srgb_twin(x) != f->vk) rawv = 1; }
+        for (int k = 0; k < nfl; k++) { VkFormat x = (VkFormat)fls[k]; if (x != f->vk && x != pn_tex_srgb_twin(f->vk) && x != pn_tex_raw_unorm_twin(f->vk) && pn_tex_srgb_twin(x) != f->vk) rawv = 1; }
     if (rawv && V.comp_ctl) {   // (the GPU cost to compare with DM_VK_UBWC_RAWVIEW=0: how many images go without UBWC, the first ones and then at each power of two)
         static _Atomic unsigned n_unc; unsigned c = atomic_fetch_add(&n_unc, 1) + 1;
         if (c <= 8 || !(c & (c - 1))) VLOG("UBWC_RAWVIEW: a %ux%u image of format %d made uncompressed (its view list holds another texel layout); %u so far", im->w, im->h, (int)f->vk, c);
@@ -2986,7 +2909,7 @@ void vka_tex_drop_pool(const void *pool) {
 static VkImageView image_view(vka_img *im, VkFormat fmt, VkImageViewType type, VkImageAspectFlags asp, uint32_t level, uint32_t nlevels, uint32_t layer, uint32_t nlayers, const VkComponentMapping *swz, int strict, VkFormat *actual) {
     VkComponentMapping id = {0}; if (!swz) swz = &id;
     pthread_mutex_lock(&g_tmu);
-    int listed = img_lists(im, fmt) || fmt == raw_unorm_twin(im->f.vk);
+    int listed = img_lists(im, fmt) || fmt == pn_tex_raw_unorm_twin(im->f.vk);
     if (!listed) {   // a format outside the image's format list (img_create): its own format instead; the pair is learned for the images made from now on (Learned view formats)
         int learned = 0;   // (only uncompressed colour formats of one texel size: vl_learn checks the pair)
         if (im->f.kind <= 2 && !compressed(&im->f)) { pthread_mutex_lock(&g_vlmu); learned = vl_learn(im->f.vk, fmt, im->rsc ? (uint32_t)im->d.width : im->w, im->rsc ? (uint32_t)im->d.height : im->h); /* PEANUTS: by the texture's size for a scaled image (DM_RES_SCALE) */ pthread_mutex_unlock(&g_vlmu); }
@@ -5203,7 +5126,7 @@ static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage,
     int strict = ovr != VK_FORMAT_UNDEFINED || (storage && vf.vk != im->f.vk);
     {   // a sampled view in a format the image's list lacks: the image remade with it first (img_relist); the lock only when such a view is asked or a remake waits
         VkFormat rv = storage ? VK_FORMAT_UNDEFINED : ovr ? ovr : e.img ? vf.vk : vf.view;
-        if (rv == im->f.vk || rv == raw_unorm_twin(im->f.vk)) rv = VK_FORMAT_UNDEFINED;
+        if (rv == im->f.vk || rv == pn_tex_raw_unorm_twin(im->f.vk)) rv = VK_FORMAT_UNDEFINED;
         if ((rv != VK_FORMAT_UNDEFINED || atomic_load_explicit(&g_rl_npend, memory_order_relaxed)) && relist_on()) { pthread_mutex_lock(&g_tmu); relist_step(im, cb, rv); pthread_mutex_unlock(&g_tmu); }
     }
     VkImageView vw = view_of(&e, im, vt, storage, ovr, strict, actual);   // PEANUTS

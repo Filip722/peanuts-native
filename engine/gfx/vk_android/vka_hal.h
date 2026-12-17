@@ -233,10 +233,6 @@ static inline int vka_bcn_decode_class(int nvn_format) {
     return f == 0x41 ? 0x42 : f;
 }
 
-#if defined(__ANDROID__)
-int vka_bcn_fallback_vkfmt(int nvn_format, VkFormat *vk_out, VkFormat *view_out, uint8_t *srgb_out, uint8_t *bpb_out);
-#endif
-
 #if defined(__ANDROID__) || defined(VKA_SHADOW_HOST_TEST)
 // ShadowBufferPool (vka_shadow.c): zero overhead when vka_hal_mem_strategy() != VKA_MEM_SHADOW.
 void vka_shadow_init(void);

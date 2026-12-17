@@ -28,43 +28,6 @@ int vka_bcn_is_nvn(int f) {
     return pn_bcn_is_nvn_format(f) ? 1 : 0;
 }
 
-#if defined(__ANDROID__)
-int vka_bcn_fallback_vkfmt(int nf, VkFormat *vk_out, VkFormat *view_out, uint8_t *srgb_out, uint8_t *bpb_out) {
-    PnBcnFormatInfo info;
-    if (!pn_bcn_format_info(nf, &info)) return 0;
-    VkFormat vk = VK_FORMAT_R8G8B8A8_UNORM, view = VK_FORMAT_R8G8B8A8_UNORM;
-    switch (info.target_format) {
-    case PnBcnTargetFormat_Rgba8Srgb:
-        vk = VK_FORMAT_R8G8B8A8_UNORM;
-        view = VK_FORMAT_R8G8B8A8_SRGB;
-        break;
-    case PnBcnTargetFormat_R8Unorm:
-        vk = view = VK_FORMAT_R8_UNORM;
-        break;
-    case PnBcnTargetFormat_R8Snorm:
-        vk = view = VK_FORMAT_R8_SNORM;
-        break;
-    case PnBcnTargetFormat_Rg8Unorm:
-        vk = view = VK_FORMAT_R8G8_UNORM;
-        break;
-    case PnBcnTargetFormat_Rg8Snorm:
-        vk = view = VK_FORMAT_R8G8_SNORM;
-        break;
-    case PnBcnTargetFormat_Rgba16Sfloat:
-        vk = view = VK_FORMAT_R16G16B16A16_SFLOAT;
-        break;
-    case PnBcnTargetFormat_Rgba8Unorm:
-    default:
-        break;
-    }
-    if (vk_out) *vk_out = vk;
-    if (view_out) *view_out = view;
-    if (srgb_out) *srgb_out = info.is_srgb ? 1 : 0;
-    if (bpb_out) *bpb_out = info.bytes_per_pixel;
-    return 1;
-}
-#endif
-
 int vka_bcn_fallback_decode(int nf, uint32_t w, uint32_t h, uint32_t d,
                             const uint8_t *src, size_t src_row_bytes,
                             uint8_t *dst, size_t dst_row_bytes) {
@@ -93,47 +56,6 @@ int vka_bcn_fallback_decode(int nf, uint32_t w, uint32_t h, uint32_t d,
 int vka_bcn_is_nvn(int f) {
     return f >= 0x41 && f <= 0x50;
 }
-
-#if defined(__ANDROID__)
-int vka_bcn_fallback_vkfmt(int nf, VkFormat *vk_out, VkFormat *view_out, uint8_t *srgb_out, uint8_t *bpb_out) {
-    if (!vka_bcn_is_nvn(nf)) return 0;
-    VkFormat vk = VK_FORMAT_R8G8B8A8_UNORM, view = VK_FORMAT_R8G8B8A8_UNORM;
-    uint8_t srgb = 0, bpb = 4;
-    switch (nf) {
-    case 0x45: case 0x46: case 0x47: case 0x48: case 0x4E:
-        srgb = 1;
-        view = VK_FORMAT_R8G8B8A8_SRGB;
-        break;
-    case 0x49:
-        vk = view = VK_FORMAT_R8_UNORM;
-        bpb = 1;
-        break;
-    case 0x4A:
-        vk = view = VK_FORMAT_R8_SNORM;
-        bpb = 1;
-        break;
-    case 0x4B:
-        vk = view = VK_FORMAT_R8G8_UNORM;
-        bpb = 2;
-        break;
-    case 0x4C:
-        vk = view = VK_FORMAT_R8G8_SNORM;
-        bpb = 2;
-        break;
-    case 0x4F: case 0x50:
-        vk = view = VK_FORMAT_R16G16B16A16_SFLOAT;
-        bpb = 8;
-        break;
-    default:
-        break;
-    }
-    if (vk_out) *vk_out = vk;
-    if (view_out) *view_out = view;
-    if (srgb_out) *srgb_out = srgb;
-    if (bpb_out) *bpb_out = bpb;
-    return 1;
-}
-#endif
 
 static uint16_t rd16(const uint8_t *p) {
     return (uint16_t)p[0] | ((uint16_t)p[1] << 8);

@@ -9,7 +9,7 @@ line	ref	note	disposition	proof	phase	function
 41	PEANUTS	PEANUTS(upstream-candidate): a cube view's layers, NVN cubes as Vulkan faces (view_of, storage_subres)	open			
 43	PEANUTS	PEANUTS: profile sparse_plain_all, on by default (storage_mode, mirror_mip_storage, vka_tex_mirror_mip)	open			
 44	PEANUTS	PEANUTS: the block-linear write-back shader (block_linear.comp)	open			
-89	PEANUTS	PEANUTS: BGR5A1, blue in the low bits and alpha in the top one (Naruto x Boruto Ultimate Ninja Storm Connections)	open			fmt_ent_of
+-	PEANUTS	PEANUTS: BGR5A1, blue in the low bits and alpha in the top one (Naruto x Boruto Ultimate Ninja Storm Connections)	test	crates/rt-texture format.rs nvn_vk 0x97; tests/format_tests.rs tables_answer_what_the_c_tables_answered (tests/data/nvn_formats.tsv)		fmt_ent_of
 237	PEANUTS	PEANUTS: stage-scoped barriers recorded (vka_exec.c replay statistics)	open			
 238	driver	DM_VK_XP_TS=mask (experiment, live): a bottom-of-pipe timestamp (Turnip: a wait for idle) at chosen sites, to find which one the Turnip LRZ hang needs (peanuts-docs/reference/rendering.md "Turnip hangs in the first 3D frame of a cold run"): 1 after a pass end's barrier, 2 at an upload batch's end, 4 before a depth pass begins, 8 after every other full barrier	open			vka_xp_ts
 264	#505	PEANUTS begin: stage-scoped memory barrier (avoids ALL_COMMANDS -> ALL_COMMANDS drain when src/dst are narrower) DM_VK_BAR_SCOPED=0 (live): the full barrier instead, at every site (the pass end, clears outside a pass, the dispatch settle, inline uniform copies, transform feedback copies), as before #505/#562; the two sites that had no barrier before (the copies' first barrier, transform feedback's) get a full one too	open			vka_bar_scoped

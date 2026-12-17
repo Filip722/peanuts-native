@@ -16,3 +16,4 @@ pub use rt_memory;
 pub use rt_pso;
 pub use rt_rendergraph;
 pub use rt_scheduler;
+pub use rt_texture;

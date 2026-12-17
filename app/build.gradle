@@ -588,6 +588,7 @@ def nxRustAndroid = tasks.register('nxRustAndroid') {
     inputs.dir(new File(cratesDir, 'rt-memory/src'))
     inputs.dir(new File(cratesDir, 'rt-scheduler/src'))
     inputs.dir(new File(cratesDir, 'rt-pso/src'))
+    inputs.dir(new File(cratesDir, 'rt-texture/src'))
     inputs.dir(new File(cratesDir, 'rt-host/src'))
     inputs.dir(new File(cratesDir, 'android-pack-jni/src'))
     inputs.files(new File(cratesDir, 'Cargo.toml'), new File(cratesDir, 'Cargo.lock'), new File(cratesDir, 'archives/build.rs'), new File(repo, 'third_party/zstd/zstddeclib.c'))
