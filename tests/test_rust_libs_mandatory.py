@@ -1,7 +1,7 @@
 # Peanuts Native — Rust core libraries are mandatory
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 davdxpx
-"""Pins that every host build needs the six Rust core libraries: app/host/CMakeLists.txt stops at configure
+"""Pins that every host build needs the seven Rust core libraries: app/host/CMakeLists.txt stops at configure
 without any of them, app/build.gradle has no -PnxRust=false escape, and vka_hal.c keeps no C classification."""
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CMAKE = ROOT / "app" / "host" / "CMakeLists.txt"
 GRADLE = ROOT / "app" / "build.gradle"
 HAL_C = ROOT / "engine" / "gfx" / "vk_android" / "vka_hal.c"
-RT_LIBS = ("CONFIG", "GPU_HAL", "FRAMEGEN", "COMPANION", "RENDERGRAPH", "MEMORY")
+RT_LIBS = ("CONFIG", "GPU_HAL", "FRAMEGEN", "COMPANION", "RENDERGRAPH", "MEMORY", "SCHEDULER")
 
 
 class RustLibsMandatoryTests(unittest.TestCase):

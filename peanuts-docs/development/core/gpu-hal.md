@@ -42,7 +42,7 @@ Prior to `crates/rt-gpu-hal`, Vulkan replay code in `engine/gfx/vk_android/` ass
 
 Centralizing classification and policy evaluation in `crates/rt-gpu-hal` guarantees zero overhead on `TurnipAdreno` while routing fallback strategies cleanly for `QualcommStock`, `MaliStock`, `MaliPanVk`, `XclipseRadv`, and `GenericFallback`.
 
-`vka_hal.c` has a single path: it forwards to the `pn_hal_*` functions and keeps no C copy of the classification, quirk, tier, or adaptive logic. Every host links the six Rust core libraries (`librt_config.a`, `librt_gpu_hal.a`, `librt_framegen.a`, `librt_companion.a`, `librt_rendergraph.a`, `librt_memory.a`): `app/host/CMakeLists.txt` stops at configure with a `FATAL_ERROR` naming any `PN_RT_*_LIB` that is empty or missing, and `app/build.gradle` always runs `nxRustAndroid` and passes all six (`-PnxRust=false` fails the build).
+`vka_hal.c` has a single path: it forwards to the `pn_hal_*` functions and keeps no C copy of the classification, quirk, tier, or adaptive logic. Every host links the seven Rust core libraries (`librt_config.a`, `librt_gpu_hal.a`, `librt_framegen.a`, `librt_companion.a`, `librt_rendergraph.a`, `librt_memory.a`, `librt_scheduler.a`): `app/host/CMakeLists.txt` stops at configure with a `FATAL_ERROR` naming any `PN_RT_*_LIB` that is empty or missing, and `app/build.gradle` always runs `nxRustAndroid` and passes all seven (`-PnxRust=false` fails the build).
 
 ## Backend classification (`PnGpuBackend`)
 

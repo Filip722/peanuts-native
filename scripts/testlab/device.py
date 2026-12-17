@@ -225,6 +225,8 @@ def build_device_cli(
             "rt-rendergraph",
             "-p",
             "rt-memory",
+            "-p",
+            "rt-scheduler",
             "--locked",
         ],
         log_path,
@@ -242,6 +244,7 @@ def build_device_cli(
         "rt_companion": release / "librt_companion.a",
         "rt_rendergraph": release / "librt_rendergraph.a",
         "rt_memory": release / "librt_memory.a",
+        "rt_scheduler": release / "librt_scheduler.a",
     }
     missing = [name for name, path in libs.items() if not path.is_file()]
     if missing:
@@ -270,6 +273,7 @@ def build_device_cli(
         f"-DPN_RT_COMPANION_LIB={libs['rt_companion'].as_posix()}",
         f"-DPN_RT_RENDERGRAPH_LIB={libs['rt_rendergraph'].as_posix()}",
         f"-DPN_RT_MEMORY_LIB={libs['rt_memory'].as_posix()}",
+        f"-DPN_RT_SCHEDULER_LIB={libs['rt_scheduler'].as_posix()}",
         f"-DTESTLAB_INJECT={inject}",
     ]
     _write_log(log_path, "\n=== cmake configure ===\n")

@@ -114,6 +114,7 @@ Every crate, C bridge, Java module, and pull request must uphold six engineering
 | `nvn-ir-gen` | `crates/nvn-ir-gen` | Host tool: writes the command IR's C header (`nvn_ir_gen.h`) and Rust types from `engine/gfx/nvn/ir/ops.toml` ([command-ir.md](command-ir.md)) | Replaces the hand-written op enum and payload structs in `nvn_obj.h` |
 | `rt-ir` | `crates/rt-ir` | Read-only view over the NVN command records (`segment_records`, `SubmissionView`, generated payload types) | Input of the Phase 1 pass planner |
 | `rt-memory` | `crates/rt-memory` | Image and view lifetime by generation-checked handles retired after their last fence (`Lifetimes`), the texture cache's limit and eviction rules (`texlimit`, the replay's only copy: `vka_tex.c` calls `pn_mem_tl_*`), the guest memory strategy from the startup probes (`PnMemChoice`, incl. the AHardwareBuffer alias), C ABI `engine/include/pn_memory.h` | Linked into every host (`PN_HAS_RT_MEMORY`); `DM_VK_MEM_SHADOW` follows `vka_tex.c`'s image and view lifetime beside it, `DM_VK_MEM_LIFETIME` lets it decide retire fences and stale views |
+| `rt-scheduler` | `crates/rt-scheduler` | Thread and clock decisions: the audio renderer's update and catch-up rule and update boost, the output's buffer depth (a recommendation), underrun concealment, the stall watchdog's look and episode rule; C ABI `engine/include/pn_scheduler.h` | Linked into every host (`PN_HAS_RT_SCHEDULER`) |
 
 ### Crate layers
 
