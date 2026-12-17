@@ -2628,6 +2628,11 @@ typedef struct PnShaderConfig {
      * `DM_VK_GS_CLAIM`: wrap geometry shader memory writes in per-primitive claim (default `true`).
      */
     bool gs_claim;
+    /**
+     * `DM_VK_SPV_RT`: the replay's SPIR-V rewrites (`crates/rt-pso`): `0` = C (default), `1` = C, with the Rust
+     * twin made too and compared (shadow), `2` = Rust.
+     */
+    int32_t spv_rt;
 } PnShaderConfig;
 
 /**

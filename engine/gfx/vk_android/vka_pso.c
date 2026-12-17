@@ -473,7 +473,7 @@ void mtl_pso_line(char *out, size_t n) {
                      (unsigned long long)g_nfail, (unsigned long long)g_ncs_over, (unsigned long long)g_frame_made, (unsigned long long)g_nlayouts, g_create_ms);
     if (V.gpl && k > 0 && (size_t)k + 3 < n) { memcpy(out + k, "; ", 3); vka_gpl_line(out + k + 2, n - (size_t)k - 2); }
     size_t o = strlen(out); char a[960]; vka_pso_async_line(a, sizeof a);   // PEANUTS: 960, was 200: the line was cut before the counts of the draws not skipped (vka_gfx_pipeline_now)
-    if (a[0] && o + 2 < n) snprintf(out + o, n - o, "; %s", a);
+    if (a[0] && o + 2 < n) snprintf(out + o, n - o, "; %s", a); o = strlen(out); { size_t pn_pso_shadow_line(char *, size_t); pn_pso_shadow_line(out + o, n - o); }
     // PEANUTS: the prefetch and the frame path's links on a line of their own, when they changed (the line above is already cut by some callers)
     // PEANUTS: 1024, was 520: the misses by part and by list, the state fills (2026-12-06)
     { static char last[1024]; char b[1024]; vka_pso_prefetch_line(b, sizeof b); if (b[0] && strcmp(b, last)) { memcpy(last, b, sizeof last); VLOG("%s", b); } }

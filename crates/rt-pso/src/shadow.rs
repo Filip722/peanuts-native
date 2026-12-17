@@ -1,0 +1,389 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 davdxpx
+//! The replay's SPIR-V rewrites with their Rust twins beside them. Each `pn_pso_sh_*` takes the C function (from
+//! `engine/gfx/vk_android/vka_spvpatch.c`) and a mode:
+//! - 0: the C function alone, as before;
+//! - 1: shadow: the C function's result is used, the Rust one is made too and compared byte for byte (and the
+//!   reason of a refusal), each difference counted per rewrite;
+//! - 2: the Rust function alone; its result is copied into `malloc`'d memory, so the caller frees it with `free` as
+//!   it frees the C function's.
+//!
+//! The counts are read by [`pn_pso_shadow_line`] for the replay's pipeline summary.
+
+use core::ffi::{c_char, c_int, c_void};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+unsafe extern "C" {
+    fn malloc(size: usize) -> *mut c_void;
+}
+
+const NAMES: [&str; 5] = [
+    "spec_freeze",
+    "dual_src",
+    "fout_comps",
+    "precise_depth",
+    "vin_retype",
+];
+static COMPARED: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+static DIFFER: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+static USED_RUST: AtomicU64 = AtomicU64::new(0);
+
+fn count(pass: usize, same: bool) {
+    COMPARED[pass].fetch_add(1, Ordering::Relaxed);
+    if !same {
+        DIFFER[pass].fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// `words` copied into `malloc`'d memory (null when empty or out of memory), its length into `*out_nw`.
+///
+/// # Safety
+/// `out_nw` must be null or point to a writable `usize`.
+unsafe fn to_c(words: &[u32], out_nw: *mut usize) -> *mut u32 {
+    if words.is_empty() {
+        return core::ptr::null_mut();
+    }
+    // SAFETY: plain allocation; checked for null below.
+    let p = unsafe { malloc(words.len() * 4) }.cast::<u32>();
+    if p.is_null() {
+        return core::ptr::null_mut();
+    }
+    // SAFETY: `p` has room for `words.len()` words and does not overlap `words`.
+    unsafe { core::ptr::copy_nonoverlapping(words.as_ptr(), p, words.len()) };
+    if !out_nw.is_null() {
+        // SAFETY: non-null and writable per contract.
+        unsafe { *out_nw = words.len() };
+    }
+    USED_RUST.fetch_add(1, Ordering::Relaxed);
+    p
+}
+
+/// The C result as words (empty for null).
+///
+/// # Safety
+/// `p` must be null or point to `n` readable words.
+unsafe fn c_words<'a>(p: *const u32, n: usize) -> &'a [u32] {
+    if p.is_null() {
+        &[]
+    } else {
+        // SAFETY: per contract.
+        unsafe { core::slice::from_raw_parts(p, n) }
+    }
+}
+
+/// The text the C function wrote into `err` on a refusal: up to its NUL, at most `errn` bytes (empty when null).
+///
+/// # Safety
+/// `err` must be null or point to `errn` readable bytes.
+unsafe fn c_text<'a>(err: *const c_char, errn: usize) -> &'a [u8] {
+    if err.is_null() || errn == 0 {
+        return b"";
+    }
+    // SAFETY: per contract.
+    let b = unsafe { core::slice::from_raw_parts(err.cast::<u8>(), errn) };
+    &b[..b.iter().position(|&c| c == 0).unwrap_or(errn)]
+}
+
+/// The C result's words: `*out_nw` of them when the result and `out_nw` are not null, else none.
+///
+/// # Safety
+/// `o` must be null or the C function's result with `*out_nw` words.
+unsafe fn c_result<'a>(o: *const u32, out_nw: *const usize) -> &'a [u32] {
+    if o.is_null() || out_nw.is_null() {
+        &[]
+    } else {
+        // SAFETY: per contract.
+        unsafe { c_words(o, *out_nw) }
+    }
+}
+
+/// `why` into `err` as `snprintf` would.
+///
+/// # Safety
+/// `err` must be null or point to `errn` writable bytes.
+unsafe fn put_text(err: *mut c_char, errn: usize, why: &str) {
+    if err.is_null() || errn == 0 {
+        return;
+    }
+    let n = why.len().min(errn - 1);
+    // SAFETY: `err` has room for `errn` > `n` bytes.
+    unsafe {
+        core::ptr::copy_nonoverlapping(why.as_ptr(), err.cast::<u8>(), n);
+        *err.add(n) = 0;
+    }
+}
+
+/// Whether `why`, cut to `errn` bytes with its NUL as `snprintf` cuts it, is the C function's text `ce`.
+fn same_text(why: &str, ce: &[u8], errn: usize) -> bool {
+    errn == 0 || why.as_bytes()[..why.len().min(errn - 1)] == *ce
+}
+
+/// The words of a module given as C words.
+///
+/// # Safety
+/// `w` must be null or point to `nw` readable words.
+unsafe fn input<'a>(w: *const u32, nw: usize) -> &'a [u32] {
+    // SAFETY: per contract.
+    unsafe { c_words(w, nw) }
+}
+
+pub type PnPsoSpecFreezeFn =
+    unsafe extern "C" fn(*const u32, usize, u32, u32, *mut usize) -> *mut u32;
+pub type PnPsoDualSrcFn =
+    unsafe extern "C" fn(*const u32, usize, *mut usize, *mut c_char, usize) -> *mut u32;
+pub type PnPsoFoutCompsFn = unsafe extern "C" fn(*const u32, usize, *mut u8) -> c_int;
+pub type PnPsoPreciseDepthFn = unsafe extern "C" fn(*const u32, usize, *mut usize) -> *mut u32;
+pub type PnPsoVinRetypeFn =
+    unsafe extern "C" fn(*const u32, usize, u32, u32, *mut usize, *mut c_char, usize) -> *mut u32;
+
+/// `vka_spv_spec_freeze` (`c`) in `mode` 0, 1 or 2.
+///
+/// # Safety
+/// The arguments are those of `vka_spv_spec_freeze`; `c` must be that function.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_pso_sh_spec_freeze(
+    c: PnPsoSpecFreezeFn,
+    w: *const u32,
+    nw: usize,
+    spec_id: u32,
+    value: u32,
+    out_nw: *mut usize,
+    mode: c_int,
+) -> *mut u32 {
+    if mode == 2 {
+        // SAFETY: per contract.
+        let r = std::panic::catch_unwind(|| {
+            crate::spec_freeze(unsafe { input(w, nw) }, spec_id, value)
+        });
+        // SAFETY: `out_nw` per contract.
+        return match r {
+            Ok(Some(o)) => unsafe { to_c(&o, out_nw) },
+            _ => core::ptr::null_mut(),
+        };
+    }
+    // SAFETY: the C function with its own arguments.
+    let o = unsafe { c(w, nw, spec_id, value, out_nw) };
+    if mode == 1 {
+        // SAFETY: per contract; the C result has `*out_nw` words when not null.
+        let (module, cw) = unsafe { (input(w, nw), c_result(o, out_nw)) };
+        let same = std::panic::catch_unwind(|| crate::spec_freeze(module, spec_id, value))
+            .is_ok_and(|r| match r {
+                Some(r) => !o.is_null() && r == cw,
+                None => o.is_null(),
+            });
+        count(0, same);
+    }
+    o
+}
+
+/// `vka_spv_dual_src` (`c`) in `mode` 0, 1 or 2.
+///
+/// # Safety
+/// The arguments are those of `vka_spv_dual_src`; `c` must be that function.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_pso_sh_dual_src(
+    c: PnPsoDualSrcFn,
+    w: *const u32,
+    nw: usize,
+    out_nw: *mut usize,
+    err: *mut c_char,
+    errn: usize,
+    mode: c_int,
+) -> *mut u32 {
+    if mode == 2 {
+        // SAFETY: per contract.
+        let r = std::panic::catch_unwind(|| crate::dual_src(unsafe { input(w, nw) }));
+        // SAFETY: `out_nw`, `err` per contract.
+        return match r {
+            Ok(Ok(o)) => unsafe { to_c(&o, out_nw) },
+            Ok(Err(why)) => {
+                unsafe { put_text(err, errn, &why) };
+                core::ptr::null_mut()
+            }
+            Err(_) => {
+                unsafe { put_text(err, errn, "rt-pso panicked") };
+                core::ptr::null_mut()
+            }
+        };
+    }
+    // SAFETY: the C function with its own arguments.
+    let o = unsafe { c(w, nw, out_nw, err, errn) };
+    if mode == 1 {
+        // SAFETY: per contract.
+        let (module, cw, ce) = unsafe {
+            (
+                input(w, nw),
+                c_result(o, out_nw),
+                if o.is_null() { c_text(err, errn) } else { b"" },
+            )
+        };
+        let same = std::panic::catch_unwind(|| crate::dual_src(module)).is_ok_and(|r| match r {
+            Ok(r) => !o.is_null() && r == cw,
+            Err(why) => o.is_null() && same_text(&why, ce, errn),
+        });
+        count(1, same);
+    }
+    o
+}
+
+/// `vka_spv_fout_comps` (`c`) in `mode` 0, 1 or 2.
+///
+/// # Safety
+/// The arguments are those of `vka_spv_fout_comps`; `c` must be that function.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_pso_sh_fout_comps(
+    c: PnPsoFoutCompsFn,
+    w: *const u32,
+    nw: usize,
+    comp: *mut u8,
+    mode: c_int,
+) -> c_int {
+    if mode == 2 {
+        // SAFETY: per contract.
+        return unsafe { crate::pn_pso_fout_comps(w, nw, comp) };
+    }
+    // SAFETY: the C function with its own arguments.
+    let r = unsafe { c(w, nw, comp) };
+    if mode == 1 {
+        // SAFETY: per contract; `comp` holds 8 bytes.
+        let (module, cm) = unsafe { (input(w, nw), core::slice::from_raw_parts(comp, 8)) };
+        let same = std::panic::catch_unwind(|| crate::fout_comps(module)).is_ok_and(|m| match m {
+            Some(m) => r == 0 && m[..] == cm[..],
+            None => r != 0, // (on -1 the caller takes the full mask)
+        });
+        count(2, same);
+    }
+    r
+}
+
+/// `vka_spv_precise_depth` (`c`) in `mode` 0, 1 or 2.
+///
+/// # Safety
+/// The arguments are those of `vka_spv_precise_depth`; `c` must be that function.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_pso_sh_precise_depth(
+    c: PnPsoPreciseDepthFn,
+    w: *const u32,
+    nw: usize,
+    out_nw: *mut usize,
+    mode: c_int,
+) -> *mut u32 {
+    if mode == 2 {
+        // SAFETY: per contract.
+        let r = std::panic::catch_unwind(|| crate::precise_depth(unsafe { input(w, nw) }));
+        // SAFETY: `out_nw` per contract.
+        return match r {
+            Ok(Some(o)) => unsafe { to_c(&o, out_nw) },
+            _ => core::ptr::null_mut(),
+        };
+    }
+    // SAFETY: the C function with its own arguments.
+    let o = unsafe { c(w, nw, out_nw) };
+    if mode == 1 {
+        // SAFETY: per contract.
+        let (module, cw) = unsafe { (input(w, nw), c_result(o, out_nw)) };
+        let same =
+            std::panic::catch_unwind(|| crate::precise_depth(module)).is_ok_and(|r| match r {
+                Some(r) => !o.is_null() && r == cw,
+                None => o.is_null(),
+            });
+        count(3, same);
+    }
+    o
+}
+
+/// `vka_spv_vin_retype` (`c`) in `mode` 0, 1 or 2.
+///
+/// # Safety
+/// The arguments are those of `vka_spv_vin_retype`; `c` must be that function.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn pn_pso_sh_vin_retype(
+    c: PnPsoVinRetypeFn,
+    w: *const u32,
+    nw: usize,
+    umask: u32,
+    smask: u32,
+    out_nw: *mut usize,
+    err: *mut c_char,
+    errn: usize,
+    mode: c_int,
+) -> *mut u32 {
+    if mode == 2 {
+        // SAFETY: per contract.
+        let r =
+            std::panic::catch_unwind(|| crate::vin_retype(unsafe { input(w, nw) }, umask, smask));
+        // SAFETY: `out_nw`, `err` per contract.
+        return match r {
+            Ok(Ok(o)) => unsafe { to_c(&o, out_nw) },
+            Ok(Err(why)) => {
+                unsafe { put_text(err, errn, &why) };
+                core::ptr::null_mut()
+            }
+            Err(_) => {
+                unsafe { put_text(err, errn, "rt-pso panicked") };
+                core::ptr::null_mut()
+            }
+        };
+    }
+    // SAFETY: the C function with its own arguments.
+    let o = unsafe { c(w, nw, umask, smask, out_nw, err, errn) };
+    if mode == 1 {
+        // SAFETY: per contract.
+        let (module, cw, ce) = unsafe {
+            (
+                input(w, nw),
+                c_result(o, out_nw),
+                if o.is_null() { c_text(err, errn) } else { b"" },
+            )
+        };
+        let same =
+            std::panic::catch_unwind(|| crate::vin_retype(module, umask, smask)).is_ok_and(|r| {
+                match r {
+                    Ok(r) => !o.is_null() && r == cw,
+                    Err(why) => o.is_null() && same_text(&why, ce, errn),
+                }
+            });
+        count(4, same);
+    }
+    o
+}
+
+/// The shadow's counts as one line for the replay's pipeline summary, into `out` (`n` bytes, NUL-terminated, cut to
+/// fit); an empty string when nothing was compared or made in Rust. Returns the length written.
+///
+/// # Safety
+/// `out` must be null or point to `n` writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_pso_shadow_line(out: *mut c_char, n: usize) -> usize {
+    let mut s = String::new();
+    let total: u64 = COMPARED.iter().map(|c| c.load(Ordering::Relaxed)).sum();
+    if total > 0 {
+        let differ: u64 = DIFFER.iter().map(|c| c.load(Ordering::Relaxed)).sum();
+        s = format!(
+            "; shader rewrites compared with Rust (DM_VK_SPV_RT=1): {total}, {differ} differ"
+        );
+        for (k, name) in NAMES.iter().enumerate() {
+            let d = DIFFER[k].load(Ordering::Relaxed);
+            if d > 0 {
+                s.push_str(&format!(
+                    " ({name} {d} of {})",
+                    COMPARED[k].load(Ordering::Relaxed)
+                ));
+            }
+        }
+    }
+    let rust = USED_RUST.load(Ordering::Relaxed);
+    if rust > 0 {
+        s.push_str(&format!(
+            "; {rust} shader module rewrite(s) made in Rust (DM_VK_SPV_RT=2)"
+        ));
+    }
+    // SAFETY: per contract.
+    unsafe { put_text(out, n, &s) };
+    if out.is_null() {
+        0
+    } else {
+        s.len().min(n.saturating_sub(1))
+    }
+}

@@ -6,6 +6,22 @@
 #include <stddef.h>
 #include <stdint.h>
 
+typedef uint32_t *(*PnPsoSpecFreezeFn)(const uint32_t*, size_t, uint32_t, uint32_t, size_t*);
+
+typedef uint32_t *(*PnPsoDualSrcFn)(const uint32_t*, size_t, size_t*, char*, size_t);
+
+typedef int (*PnPsoFoutCompsFn)(const uint32_t*, size_t, uint8_t*);
+
+typedef uint32_t *(*PnPsoPreciseDepthFn)(const uint32_t*, size_t, size_t*);
+
+typedef uint32_t *(*PnPsoVinRetypeFn)(const uint32_t*,
+                                      size_t,
+                                      uint32_t,
+                                      uint32_t,
+                                      size_t*,
+                                      char*,
+                                      size_t);
+
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
@@ -52,6 +68,80 @@ int32_t pn_pso_precise_depth(const uint32_t *w,
                              uint32_t *out,
                              size_t out_cap,
                              size_t *out_nw);
+
+/**
+ * `vka_spv_spec_freeze` (`c`) in `mode` 0, 1 or 2.
+ *
+ * # Safety
+ * The arguments are those of `vka_spv_spec_freeze`; `c` must be that function.
+ */
+uint32_t *pn_pso_sh_spec_freeze(PnPsoSpecFreezeFn c,
+                                const uint32_t *w,
+                                size_t nw,
+                                uint32_t spec_id,
+                                uint32_t value,
+                                size_t *out_nw,
+                                int mode);
+
+/**
+ * `vka_spv_dual_src` (`c`) in `mode` 0, 1 or 2.
+ *
+ * # Safety
+ * The arguments are those of `vka_spv_dual_src`; `c` must be that function.
+ */
+uint32_t *pn_pso_sh_dual_src(PnPsoDualSrcFn c,
+                             const uint32_t *w,
+                             size_t nw,
+                             size_t *out_nw,
+                             char *err,
+                             size_t errn,
+                             int mode);
+
+/**
+ * `vka_spv_fout_comps` (`c`) in `mode` 0, 1 or 2.
+ *
+ * # Safety
+ * The arguments are those of `vka_spv_fout_comps`; `c` must be that function.
+ */
+int pn_pso_sh_fout_comps(PnPsoFoutCompsFn c, const uint32_t *w, size_t nw, uint8_t *comp, int mode);
+
+/**
+ * `vka_spv_precise_depth` (`c`) in `mode` 0, 1 or 2.
+ *
+ * # Safety
+ * The arguments are those of `vka_spv_precise_depth`; `c` must be that function.
+ */
+uint32_t *pn_pso_sh_precise_depth(PnPsoPreciseDepthFn c,
+                                  const uint32_t *w,
+                                  size_t nw,
+                                  size_t *out_nw,
+                                  int mode);
+
+/**
+ * `vka_spv_vin_retype` (`c`) in `mode` 0, 1 or 2.
+ *
+ * # Safety
+ * The arguments are those of `vka_spv_vin_retype`; `c` must be that function.
+ */
+uint32_t *pn_pso_sh_vin_retype(PnPsoVinRetypeFn c,
+                               const uint32_t *w,
+                               size_t nw,
+                               uint32_t umask,
+                               uint32_t smask,
+                               size_t *out_nw,
+                               char *err,
+                               size_t errn,
+                               int mode);
+
+/**
+ * The shadow's counts as one line for the replay's pipeline summary, into `out` (`n` bytes, NUL-terminated, cut to
+ * fit); an empty string when nothing was compared or made in Rust. Returns the length written.
+ *
+ * # Safety
+ * `out` must be null or point to `n` writable bytes.
+ */
+size_t pn_pso_shadow_line(char *out,
+                          size_t n);
 
 /**
  * C ABI of [`spec_freeze`]. Writes the rewritten module into `out` (room for `out_cap` words; the result is never

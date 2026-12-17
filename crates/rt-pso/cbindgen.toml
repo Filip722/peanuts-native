@@ -8,3 +8,6 @@ sys_includes = ["stddef.h", "stdint.h"]
 tab_width = 4
 style = "both"
 usize_is_size_t = true
+
+[export]
+exclude = ["malloc"]   # libc's, declared for the shadow's results; C has it from <stdlib.h>

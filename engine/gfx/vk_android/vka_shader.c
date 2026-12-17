@@ -13,6 +13,7 @@
 #include "../nvn/dmsh_chain_vk.h"
 #include "game_profile.h"
 #include "vka_spvpatch.h"
+#include "../../include/pn_pso.h"
 #include "vka_dynsrc.h"
 #include "vka_hal.h"
 #include "plat/plat.h"
@@ -23,7 +24,6 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <time.h>
-
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
 #include "../../include/pn_engine_config.h"
 #define SHADER_CFG_GET(field, def) ({ const struct PnEngineConfig *c_ = vka_rt_cfg(); c_ ? c_->shader.field : (def); })
@@ -537,7 +537,7 @@ static void quad_shfl(uint64_t key, int stage, uint32_t **w, size_t *nb) {
 static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_t *nb) {
     if (e->stage == DMSH_VK_STAGE_FS) {   // PEANUTS(upstream-candidate): apply depth precision to existing packs and every derived pixel module.
         size_t count = 0;
-        uint32_t *precise = vka_spv_precise_depth(*w, *nb / sizeof **w, &count);
+        uint32_t *precise = pn_pso_sh_precise_depth(vka_spv_precise_depth, *w, *nb / sizeof **w, &count, SHADER_CFG_GET(spv_rt, 0));
         if (precise) { free(*w); *w = precise; *nb = count * sizeof **w; }
     }
     if (e->flags & DMSH_VK_F_SUBGROUP) single_lane(key, e->stage, w, nb);
@@ -783,7 +783,7 @@ static VkShaderModule spv_module(const vka_shlib *L, const dmsh_vk_entry *e, con
     if (variant == VKA_MOD_TERRAIN_NORMAL && !terrain_normal_centroid(&w, &nb)) { // PEANUTS (PR #164)
         free(w); *why = "terrain normal centroid variant could not be made"; return VK_NULL_HANDLE;
     }
-    if (fcomp && vka_spv_fout_comps(w, nb / 4, fcomp)) memset(fcomp, 0xf, 8);   // a pixel shader's output components (the colour write mask: vka_draw.c)
+    if (fcomp && pn_pso_sh_fout_comps(vka_spv_fout_comps, w, nb / 4, fcomp, SHADER_CFG_GET(spv_rt, 0))) memset(fcomp, 0xf, 8);   // a pixel shader's output components (the colour write mask: vka_draw.c)
     prep_words(e, key, &w, &nb);
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = nb, .pCode = w};
     VkShaderModule mod = VK_NULL_HANDLE; VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod);
@@ -853,7 +853,7 @@ VkShaderModule vka_shader_module(vka_shader *s, int variant) {
         uint32_t *w = bm ? lib_words(s->lib, s->e, bm, &nb, err, sizeof err) : NULL;
         if (w) prep_words(s->e, s->key, &w, &nb);
         size_t on = 0;
-        uint32_t *o = w ? vka_spv_dual_src(w, nb / 4, &on, err, sizeof err) : NULL;
+        uint32_t *o = w ? pn_pso_sh_dual_src(vka_spv_dual_src, w, nb / 4, &on, err, sizeof err, SHADER_CFG_GET(spv_rt, 0)) : NULL;
         free(w);
         VkShaderModule mod = VK_NULL_HANDLE;
         if (o) {
@@ -939,7 +939,7 @@ VkShaderModule vka_shader_spec_module(vka_shader *s, int gl) {
     const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
     size_t nb = 0; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, sizeof err) : NULL;
     if (w) prep_words(s->e, s->key, &w, &nb);
-    size_t on = 0; uint32_t *o = w ? vka_spv_spec_freeze(w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)gl, &on) : NULL;
+    size_t on = 0; uint32_t *o = w ? pn_pso_sh_spec_freeze(vka_spv_spec_freeze, w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)gl, &on, SHADER_CFG_GET(spv_rt, 0)) : NULL;
     free(w);
     if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
              VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); free(o);
@@ -995,7 +995,7 @@ VkShaderModule vka_shader_vin_module(vka_shader *s, uint32_t umask, uint32_t sma
     const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
     size_t nb = 0; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, sizeof err) : NULL;
     if (w) prep_words(s->e, s->key, &w, &nb);
-    size_t on = 0; uint32_t *o = w ? vka_spv_vin_retype(w, nb / 4, umask, smask, &on, err, sizeof err) : NULL;
+    size_t on = 0; uint32_t *o = w ? pn_pso_sh_vin_retype(vka_spv_vin_retype, w, nb / 4, umask, smask, &on, err, sizeof err, SHADER_CFG_GET(spv_rt, 0)) : NULL;
     if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
              VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); if (r) { snprintf(err, sizeof err, "vkCreateShaderModule %d", r); mod = VK_NULL_HANDLE; } else own = 1; }
     free(w); free(o);
@@ -1110,7 +1110,7 @@ VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *key) {
         if (w) {
             prep_words(s->e, s->key, &w, &nb);
             size_t dn = 0;
-            uint32_t *dw = vka_spv_dual_src(w, nb / 4, &dn, err, sizeof err);
+            uint32_t *dw = pn_pso_sh_dual_src(vka_spv_dual_src, w, nb / 4, &dn, err, sizeof err, SHADER_CFG_GET(spv_rt, 0));
             free(w); w = dw; nb = dn * 4;
         }
     } else {
@@ -1118,9 +1118,9 @@ VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *key) {
         if (w) prep_words(s->e, s->key, &w, &nb);
     }
     size_t on = 0; uint32_t *o;
-    if (w && (k.vin_u | k.vin_s)) { o = vka_spv_vin_retype(w, nb / 4, k.vin_u, k.vin_s, &on, err, sizeof err); free(w); w = o; nb = on * 4; }
+    if (w && (k.vin_u | k.vin_s)) { o = pn_pso_sh_vin_retype(vka_spv_vin_retype, w, nb / 4, k.vin_u, k.vin_s, &on, err, sizeof err, SHADER_CFG_GET(spv_rt, 0)); free(w); w = o; nb = on * 4; }
     if (w && (k.fout_u | k.fout_s)) { o = vka_spv_fout_retype(w, nb / 4, k.fout_u, k.fout_s, &on, err, sizeof err); free(w); w = o; nb = on * 4; }
-    if (w && k.frz >= 0) { o = vka_spv_spec_freeze(w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)k.frz, &on); if (o) { free(w); w = o; nb = on * 4; } }
+    if (w && k.frz >= 0) { o = pn_pso_sh_spec_freeze(vka_spv_spec_freeze, w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)k.frz, &on, SHADER_CFG_GET(spv_rt, 0)); if (o) { free(w); w = o; nb = on * 4; } }
     o = w ? vka_spv_img_retype(w, nb / 4, (uint32_t)vka_shader_tex_range(s) * DMSH_VK_STAGE_BINDINGS, k.tex_u, k.tex_s, &on, err, sizeof err) : NULL;
     if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
              VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); if (r) { snprintf(err, sizeof err, "vkCreateShaderModule %d", r); mod = VK_NULL_HANDLE; } }
