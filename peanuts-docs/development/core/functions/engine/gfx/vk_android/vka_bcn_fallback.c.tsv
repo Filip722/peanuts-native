@@ -1,2 +1,2 @@
 kind	name	function	commit	fate	where	test	why
-function	vka_bcn_fallback_vkfmt		fa304891fb	open			
+function	vka_bcn_fallback_vkfmt		fa304891fb	moved	crates/rt-texture/src/format.rs::bcn_decoded	crates/rt-texture/tests/format_tests.rs::bcn_is_decoded_when_the_profile_or_the_device_says_so	
