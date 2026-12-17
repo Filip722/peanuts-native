@@ -1,2 +1,2 @@
 kind	name	function	commit	fate	where	test	why
-function	view_hash		142133112d	open			
+function	view_hash		142133112d	moved	crates/rt-rendergraph/src/shadow.rs::view_identity	crates/rt-rendergraph/src/shadow.rs::a_view_is_told_by_the_fields_its_flags_name	
