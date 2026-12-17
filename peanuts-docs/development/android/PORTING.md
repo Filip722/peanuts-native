@@ -23,13 +23,13 @@ NDK=$HOME/Library/Android/sdk/ndk/28.2.13676358
 CC=$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android33-clang
 CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$CC CC_aarch64_linux_android=$CC \
   cargo build --manifest-path crates/Cargo.toml --release --target aarch64-linux-android --locked \
-  -p rt-config -p rt-gpu-hal -p rt-framegen -p rt-companion -p rt-rendergraph
+  -p rt-config -p rt-gpu-hal -p rt-framegen -p rt-companion -p rt-rendergraph -p rt-memory
 RT=crates/target/aarch64-linux-android/release
 cmake -S app/host -B <build folder> -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake \
       -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=33 -DGAME=040074A01BF12000 \
       -DPN_RT_CONFIG_LIB=$PWD/$RT/librt_config.a -DPN_RT_GPU_HAL_LIB=$PWD/$RT/librt_gpu_hal.a \
       -DPN_RT_FRAMEGEN_LIB=$PWD/$RT/librt_framegen.a -DPN_RT_COMPANION_LIB=$PWD/$RT/librt_companion.a \
-      -DPN_RT_RENDERGRAPH_LIB=$PWD/$RT/librt_rendergraph.a
+      -DPN_RT_RENDERGRAPH_LIB=$PWD/$RT/librt_rendergraph.a -DPN_RT_MEMORY_LIB=$PWD/$RT/librt_memory.a
 cmake --build <build folder>          # → <build folder>/libnxhost.so
 ```
 

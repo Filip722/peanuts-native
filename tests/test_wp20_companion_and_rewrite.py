@@ -370,8 +370,8 @@ class Wp20CompanionAndRewriteTests(unittest.TestCase):
 
         cmake = HOST_CMAKE.read_text(encoding="utf-8")
         self.assertIn("PN_RT_COMPANION_LIB", cmake)
-        # Every host links the five Rust libraries through pn_rt_link, which turns on PN_HAS_RT_<lib>=1 for each (COMPANION among them)
-        self.assertRegex(cmake, r"foreach\(rt CONFIG GPU_HAL FRAMEGEN COMPANION RENDERGRAPH\)\s*\n\s*target_compile_definitions\(\$\{tgt\} PRIVATE PN_HAS_RT_\$\{rt\}=1\)")
+        # Every host links the six Rust libraries through pn_rt_link, which turns on PN_HAS_RT_<lib>=1 for each (COMPANION among them)
+        self.assertRegex(cmake, r"foreach\(rt CONFIG GPU_HAL FRAMEGEN COMPANION RENDERGRAPH MEMORY\)\s*\n\s*target_compile_definitions\(\$\{tgt\} PRIVATE PN_HAS_RT_\$\{rt\}=1\)")
         self.assertGreaterEqual(cmake.count("pn_rt_link(${tgt})"), 2)
 
     def test_peanuts_c_and_services_c_wire_companion_abi(self) -> None:
