@@ -289,6 +289,9 @@ def check_base(root: Path, base: str, ledgers: dict, src: dict[str, Path]) -> li
         # all rows of a note that had an open one, so a closed twin cannot hide a removed row
         keys = set(map(key, opened))
         lost = Counter(k for k in map(key, before) if k in keys) - Counter(map(key, now))
+        # a closed twin's note may be told apart afterwards while every open row of it stays
+        still_open, was_open = Counter(key(r) for r in now if is_open(r)), Counter(map(key, opened))
+        lost = Counter({k: n for k, n in lost.items() if still_open[k] < was_open[k]})
         if lost:
             problems.append(f"{name}: {sum(lost.values())} row(s) open at {base} were removed or rewritten")
         if name not in src:

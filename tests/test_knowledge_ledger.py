@@ -229,6 +229,17 @@ class KnowledgeLedgerTest(unittest.TestCase):
         kl.write_ledger(self.ledger, [closed])
         self.assertIn("were removed", "\n".join(kl.check(self.tmp, "HEAD")))
 
+    def test_base_closed_twin_told_apart_while_the_open_row_stays(self) -> None:
+        rows = self.rows()
+        closed = dict(rows[0], line="-", disposition="obsolete", proof="reworded in place")
+        kl.write_ledger(self.ledger, [*rows, closed])
+        self.commit()
+        apart = dict(closed, note=closed["note"] + " (earlier wording)")
+        kl.write_ledger(self.ledger, [*rows, apart])
+        self.assertEqual(kl.check(self.tmp, "HEAD"), [])
+        kl.write_ledger(self.ledger, [*rows[1:], apart])  # the open row itself removed
+        self.assertIn("were removed", "\n".join(kl.check(self.tmp, "HEAD")))
+
     def test_base_catches_removed_rows_and_unlisted_files(self) -> None:
         other = "engine/gfx/nvn/other.c"
         self.write("// PEANUTS: keep me\n", other)
