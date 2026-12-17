@@ -1,0 +1,2 @@
+kind	name	function	commit	fate	where	test	why
+function	holes_copy		5613228e6b	moved	crates/rt-memory/src/ffi.rs::pn_mem_holes_copy	crates/rt-memory/tests/abi_tests.rs::the_hole_table_through_the_abi	
