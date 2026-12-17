@@ -98,3 +98,24 @@ Checked on `2026-12-16` from a run log of the rebuilt `0.3.0-core.1.5-dev` test 
 2. **Where.** The tombstone of the `core-0.1.5` run, symbolized against the matching `libnxhost.so` (build ID `07b38d0c06685e68…`), shows the replay thread (`vk-replay`) in `vkUpdateDescriptorSets` called from `sets_push` (`vka_draw.c`), through `bind_sets`, `draw_body`, `exec` and `vka_rp_exec_pk` (`vka_exec.c`) and the worker queue (`vka_worker.c`). That call writes a descriptor set for a layout with more descriptors than the `32` push descriptors of this device (`vka_pso.c` pushes only up to that count); the log reports `push descriptors yes (32)` and `null descriptors no`.
 3. **State before the crash.** In both runs the image cache is above its `768 MiB` limit (about `1,860–1,890` live images) and logs `image cache pruned … unused for 9+ frames` repeatedly in the last frames before the crash; the `core-0.1.5` run logs `21` dead-image lines, `3` of them evicted under memory pressure (`DM_VK_IMG_DEAD=1`); the `core-0.1.3` run logs `11`, all kept (`DM_VK_IMG_DEAD=0`).
 4. **Texture uploads.** Both runs log `8` `[RED] vk: buffer → texture copy source … is not in placed guest RAM` lines (the per-process cap) and the same `16` `not mirrored into its storage` lines for formats `0x25` and `0x27`; neither logs a `staged … from unplaced/virtual source` line. The tester reported black streaks over a player model in the match preview menu; the log has no line that names that image.
+
+### *EA Sports FC 27* re-check plan for Mali-G720 testers
+
+No Mali-G720 is in my own device set, so this check runs on testers' phones. It is passed when a Mali-G720 on its system driver plays *EA Sports FC 27* for `10` minutes from the main menu through the match preview into a match without the crash above, on a build that keeps destroyed images out of descriptor writes (the path in point 2 above; no such fix exists yet). A run on another Mali GPU helps, but does not close the check: its driver crashes, if at all, at other offsets. Until then the image-aliasing quirk (`PN_QUIRK_NO_IMAGE_ALIASING`) does not count as the fix: `core-0.1.5` crashes with it on.
+
+Each run changes one thing, in the game's **Extra environment** (hold the game's cover › **Advanced** › **Extra environment**), and ends with the run's log, shared before the game starts again (Settings › Help › **Share log**, or the **Share log** button of "The game stopped unexpectedly"):
+
+| Run | Extra environment | What it tells |
+|---|---|---|
+| 1 | none | The baseline: frames reached, the crash signature, the image cache state before it |
+| 2 | `DM_VK_IMG_DEAD=0` | Whether the black streaks over player models come from the dead-image eviction new in `core-0.1.5` (gone). If they stay, the log tells the other two causes apart: GPU-written images the cache evicted under memory pressure, or texture copies without a placed source |
+| 3, only if run 1 crashed | `DM_VK_IMG_LIMIT_MB=512` | Whether a smaller image cache brings the crash sooner, which ties it to the cache's evictions; a larger limit is left out on phones with `8` GB or less, where earlier runs were ended by Android's memory killer |
+
+A screenshot of the streaks with the time it was taken helps to match them to the log.
+
+How I read the logs:
+
+1. **Crash or not.** The tombstone or log ends in `SIGSEGV` at `libGLES_mali.so+0x93e664` (read of `0x100000001`), or the run reaches `10` minutes of play. Each run keeps the frame rate cap of the crash run (that run played at `49`–`64` fps with the cap at `60`; the game's own default is `30`), and the report names it.
+2. **Image cache.** The lines `image cache pruned … unused for 9+ frames`, the dead-image lines and `image cache: GPU-written image serial … evicted under memory pressure` in the last frames before the end, and the number of live images against the limit. With `DM_VK_IMG_LIMIT_MB` set the cache also evicts after `2` unused frames instead of its measured rule, so run 3 changes how it evicts as well as its size.
+3. **Copies.** `[RED] vk: buffer → texture copy source … is not in placed guest RAM` and `staged … from unplaced/virtual source` lines, for the streaks in run 2.
+4. **Driver and build.** The `[vk] driver:` line (system driver, version), `quirks=`, and the app's version code, so a result is never matched to the wrong build.
