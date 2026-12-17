@@ -404,7 +404,7 @@ class CoreRtStructuralTests(unittest.TestCase):
         )
         self.assertIsNotNone(m, "dt_on / dc_op guard missing in vka_draw.c")
         block = m.group(0)
-        self.assertIn("!dt_on ? (uint32_t)VK_COMPARE_OP_ALWAYS", block)
+        self.assertIn("!dt_on && DRAW_LIVE_I32(depth_off_op, -1) != 0 ? (uint32_t)VK_COMPARE_OP_ALWAYS", block)   # DM_VK_DEPTH_OFF_OP=0: the game's op
         self.assertIn("DY_SET1(dt, dt_on,", block)
         self.assertIn("DY_SET1(dw, (uint32_t)(dt_on && d->ds.dw),", block)
 

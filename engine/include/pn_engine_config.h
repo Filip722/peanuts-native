@@ -1844,6 +1844,10 @@ typedef struct PnLiveControls {
      * `DM_VK_MEM_LIFETIME`: `crates/rt-memory`'s lifetime table decides with the texture cache: an image is destroyed no earlier than the table's retire fence, and a view of an image the table released is not handed out: `-1` = HAL default (`mem_lifetime`), `0` = off, `1` = on.
      */
     PN_ATOMIC(int32_t) mem_lifetime;
+    /**
+     * `DM_VK_DEPTH_OFF_OP`: the depth compare op a draw with depth testing off gets: `-1` the default (`ALWAYS`), `0` the game's own op (as before 0.1.5), `1` `ALWAYS`.
+     */
+    PN_ATOMIC(int32_t) depth_off_op;
 } PnLiveControls;
 
 /**

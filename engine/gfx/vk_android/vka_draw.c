@@ -4030,7 +4030,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     // PEANUTS: when depth testing is disabled (or the pass has no depth attachment), emit
     // VK_COMPARE_OP_ALWAYS: older Arm Mali Vulkan 1.3 drivers (e.g. Mali-G57 r40p0) still evaluate
     // dynamic depthCompareOp with depthTestEnable == VK_FALSE, culling draws against z = 0.0.
-    uint32_t dc_op = !dt_on ? (uint32_t)VK_COMPARE_OP_ALWAYS
+    uint32_t dc_op = !dt_on && DRAW_LIVE_I32(depth_off_op, -1) != 0 ? (uint32_t)VK_COMPARE_OP_ALWAYS   // (DM_VK_DEPTH_OFF_OP=0: the game's op)
                             : (uint32_t)(dfv >= 1 && dfv <= 8 ? (VkCompareOp)(dfv - 1) : VK_COMPARE_OP_ALWAYS);
     DY_SET1(dc, dc_op, vk.vkCmdSetDepthCompareOp(g_cb, DY.dc));
     DY_SET1(dbt, (uint32_t)(VK_FALSE), vk.vkCmdSetDepthBoundsTestEnable(g_cb, DY.dbt));
