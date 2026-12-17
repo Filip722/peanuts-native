@@ -307,9 +307,8 @@ def run(frames: list[Frame], variants: list[Variant], serial: str, package: str,
         if results:
             (out / "corpus-results.partial.json").write_text(json.dumps([asdict(r) for r in results], indent=1), encoding="utf-8")
         try:   # replays a timeout left behind (--repeat children), then the work folder; never hides the error that got here
-            # the bracket keeps the pattern from matching this shell's own command line, which pkill -f would kill before rm ran
-            pat = REMOTE.replace("testlab-corpus", "[t]estlab-corpus")
-            _adb(serial, "shell", f"pkill -9 -f '{pat}/' ; rm -rf {REMOTE}", timeout=30)
+            # by process name: pkill -f matched this shell's own command line on the RG406V (adb rc 137) and killed it before rm ran
+            _adb(serial, "shell", f"pkill -9 -x nxreplay ; rm -rf {REMOTE}", timeout=30)
         except (EnvironmentProblem, OSError):
             pass
     return results
