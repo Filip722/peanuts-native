@@ -3,11 +3,12 @@
 //! The C ABI (`engine/include/pn_memory.h`). Every function checks its pointers and catches
 //! panics; a failure answers with the safe value named on each function and never aborts the game.
 
-use core::ffi::c_void;
+use core::ffi::{c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
 
 use crate::lifetime::{Lifetimes, PnResHandle, ReleaseError};
+use crate::shadow::{MemShadow, PnMemShadowStats};
 use crate::strategy::{self, PnMemChoice, PnMemProbe};
 use crate::texlimit::{self, PnEvictCand, PnTexLimitCfg, PnTexLimitIn, PsiState};
 
@@ -329,4 +330,165 @@ pub unsafe extern "C" fn pn_mem_choose(probe: *const PnMemProbe) -> PnMemChoice 
 pub unsafe extern "C" fn pn_mem_ahb_probe_due(probe: *const PnMemProbe) -> bool {
     // SAFETY: the caller passes null or a valid pointer.
     unsafe { probe.as_ref() }.is_some_and(strategy::ahb_probe_due)
+}
+
+// ---------- the texture cache's shadow (DM_VK_MEM_SHADOW) ----------
+
+static SHADOW: Mutex<Option<MemShadow>> = Mutex::new(None);
+
+/// Runs `f` on the process's shadow, made on first use. A panic poisons it: later calls refuse.
+fn shadow<R>(fallback: R, f: impl FnOnce(&mut MemShadow) -> R) -> R {
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut g = SHADOW.lock().ok()?;
+        Some(f(g.get_or_insert_with(MemShadow::new)))
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(fallback)
+}
+
+/// A view (`view`, the Vulkan handle) of the image `image` (the cache's pointer) was made.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_sh_view(view: u64, image: u64) {
+    shadow((), |s| s.view(view, image))
+}
+
+/// The view was handed out for GPU work in submission `fence`; `false` when its image was released
+/// already (counted).
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_sh_use(view: u64, fence: u64) -> bool {
+    shadow(true, |s| s.use_view(view, fence))
+}
+
+/// The cache let `image` go while `recorded` was being recorded, to be destroyed after `c_fence`.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_sh_release(image: u64, recorded: u64, c_fence: u64) {
+    shadow((), |s| s.release(image, recorded, c_fence))
+}
+
+/// The cache destroys `image` (and its views) now; `done` is the newest finished submission.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_sh_destroyed(image: u64, done: u64) {
+    shadow((), |s| s.destroyed(image, done))
+}
+
+/// The cache's texture limit `c_limit` for these inputs (compared with `texlimit::limit`).
+///
+/// # Safety
+/// `input` and `cfg` are null or valid pointers (null: nothing compared).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_sh_limit(
+    input: *const PnTexLimitIn,
+    cfg: *const PnTexLimitCfg,
+    pressed: bool,
+    c_limit: u64,
+) {
+    // SAFETY: the caller passes null or valid pointers.
+    let (Some(i), Some(c)) = (unsafe { input.as_ref() }, unsafe { cfg.as_ref() }) else {
+        return;
+    };
+    shadow((), |s| s.limit(i, c, pressed, c_limit))
+}
+
+/// The candidates the cache's prune took, `c_order[..nc]` (indices into `cands[..n]`, in its
+/// order), compared with `texlimit::evict_order`.
+///
+/// # Safety
+/// `cands` holds `n` candidates and `c_order` `nc` indices (either may be null with its count 0);
+/// `cfg` is null (nothing compared) or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_sh_order(
+    cands: *const PnEvictCand,
+    n: usize,
+    cur_frame: u64,
+    done_fence: u64,
+    cfg: *const PnTexLimitCfg,
+    pinned: bool,
+    c_order: *const u32,
+    nc: usize,
+) {
+    // SAFETY: the caller passes null or a valid pointer.
+    let Some(c) = (unsafe { cfg.as_ref() }) else {
+        return;
+    };
+    if (n > 0 && cands.is_null()) || (nc > 0 && c_order.is_null()) {
+        return;
+    }
+    // SAFETY: counts checked against null above; the caller guarantees the lengths.
+    let cands = if n == 0 {
+        &[][..]
+    } else {
+        unsafe { core::slice::from_raw_parts(cands, n) }
+    };
+    let order = if nc == 0 {
+        &[][..]
+    } else {
+        unsafe { core::slice::from_raw_parts(c_order, nc) }
+    };
+    shadow((), |s| {
+        s.order(cands, cur_frame, done_fence, c, pinned, order)
+    })
+}
+
+/// The counts into `*out` (when not null); returns the number of differences.
+///
+/// # Safety
+/// `out` is null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_sh_stats(out: *mut PnMemShadowStats) -> u64 {
+    let st = shadow(PnMemShadowStats::default(), |s| s.stats);
+    // SAFETY: the caller passes null or a valid pointer.
+    if let Some(o) = unsafe { out.as_mut() } {
+        *o = st;
+    }
+    st.differences()
+}
+
+/// The counts as one log line into `buf` (NUL-terminated, cut to `cap`); returns the number of
+/// differences.
+///
+/// # Safety
+/// `buf` is null or holds `cap` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_sh_line(buf: *mut c_char, cap: usize) -> u64 {
+    let (line, diff) = shadow((String::new(), 0), |s| (s.line(), s.stats.differences()));
+    if !buf.is_null() && cap > 0 {
+        let n = line.len().min(cap - 1);
+        // SAFETY: `buf` holds `cap` > n bytes.
+        unsafe {
+            core::ptr::copy_nonoverlapping(line.as_ptr(), buf.cast::<u8>(), n);
+            *buf.add(n) = 0;
+        }
+    }
+    diff
+}
+
+/// The views of image `from` went to image `to`, which holds its old storage and is destroyed
+/// later (a swap in place).
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_sh_move(from: u64, to: u64) {
+    shadow((), |s| s.move_views(from, to))
+}
+
+/// Once per texture limit update, whether the switch is on or not. Off: the shadow forgets
+/// everything (made again when next on). On: `true` every 30th call, when the cache logs the line.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_sh_tick(on: bool) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut g = SHADOW.lock().ok()?;
+        if !on {
+            *g = None;
+            return Some(false);
+        }
+        Some(g.get_or_insert_with(MemShadow::new).tick(true))
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(false)
+}
+
+/// Forgets everything the shadow followed and its counts (the switch was turned off).
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_sh_reset() {
+    shadow((), |s| *s = MemShadow::new())
 }

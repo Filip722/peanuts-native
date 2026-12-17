@@ -311,6 +311,23 @@ impl<T> Lifetimes<T> {
         ready.len()
     }
 
+    /// Frees the retiring slot `index` at once, for an owner that destroyed the payload itself
+    /// (a shadow following another allocator). Returns the payload.
+    pub fn forget(&mut self, index: u32) -> Option<T> {
+        let s = self.slots.get_mut(index as usize)?;
+        if !matches!(s.state, State::Retiring { .. }) {
+            return None;
+        }
+        let State::Retiring { payload, .. } = core::mem::replace(&mut s.state, State::Free) else {
+            unreachable!("checked retiring");
+        };
+        if s.generation != u32::MAX {
+            self.free.push(index);
+        }
+        self.retiring.retain(|&i| i != index);
+        Some(payload)
+    }
+
     pub fn live_count(&self) -> usize {
         self.live
     }

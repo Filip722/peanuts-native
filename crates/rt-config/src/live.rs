@@ -552,6 +552,8 @@ pub struct PnLiveControls {
     pub watchdog_s_bits: AtomicU32,
     /// `DM_VK_RG_SHADOW`: plan each submission's passes in the render graph next to the replay and count where the two end passes differently (default `false`).
     pub rg_shadow: AtomicBool,
+    /// `DM_VK_MEM_SHADOW`: the texture cache tells `crates/rt-memory` about its views and images and its limit and eviction choices, and counts where the two differ (default `false`).
+    pub mem_shadow: AtomicBool,
 }
 
 impl PnLiveControls {
@@ -823,6 +825,7 @@ impl PnLiveControls {
             gar_memo: AtomicBool::new(true),
             watchdog_s_bits: AtomicU32::new(0.0f32.to_bits()),
             rg_shadow: AtomicBool::new(false),
+            mem_shadow: AtomicBool::new(false),
         }
     }
 
@@ -1497,6 +1500,9 @@ impl PnLiveControls {
             "DM_VK_RG_SHADOW" => {
                 self.rg_shadow.store(v.and_then(parse_c_bool).unwrap_or(false), Ordering::Release);
             }
+            "DM_VK_MEM_SHADOW" => {
+                self.mem_shadow.store(v.and_then(parse_c_bool).unwrap_or(false), Ordering::Release);
+            }
             "DM_VK_MEMLOG" => {
                 let secs = v.and_then(|s| parse_opt_f32(s, "img")).unwrap_or(0.0);
                 self.memlog_img_s_bits.store(secs.to_bits(), Ordering::Release);
@@ -2048,6 +2054,7 @@ pub const ALL_LIVE_KEYS: &[&str] = &[
     "DM_VK_PSO_MISS_BUDGET_MS",
     "DM_VK_GAR_MEMO",
     "DM_VK_RG_SHADOW",
+    "DM_VK_MEM_SHADOW",
     "DM_VK_READBACK_LOG",
 ];
 

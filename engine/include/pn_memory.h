@@ -188,6 +188,29 @@ typedef struct PnMemProbe {
     bool ahb_ok;
 } PnMemProbe;
 
+/**
+ * The counts so far. `stale_uses`, `retire_short`, `destroy_early`, `limit_diffs` and
+ * `order_diffs` are differences; the rest say how much the shadow saw.
+ */
+typedef struct PnMemShadowStats {
+    uint64_t views;
+    uint64_t uses;
+    /**
+     * Uses of a view the shadow never saw made (made before the switch was on, or by a path it
+     * does not follow).
+     */
+    uint64_t unknown_uses;
+    uint64_t stale_uses;
+    uint64_t releases;
+    uint64_t retire_short;
+    uint64_t destroys;
+    uint64_t destroy_early;
+    uint64_t limit_checks;
+    uint64_t limit_diffs;
+    uint64_t order_checks;
+    uint64_t order_diffs;
+} PnMemShadowStats;
+
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
@@ -345,8 +368,99 @@ enum PnMemChoice pn_mem_choose(const struct PnMemProbe *probe);
  */
 bool pn_mem_ahb_probe_due(const struct PnMemProbe *probe);
 
+/**
+ * A view (`view`, the Vulkan handle) of the image `image` (the cache's pointer) was made.
+ */
+void pn_mem_sh_view(uint64_t view, uint64_t image);
+
+/**
+ * The view was handed out for GPU work in submission `fence`; `false` when its image was released
+ * already (counted).
+ */
+bool pn_mem_sh_use(uint64_t view, uint64_t fence);
+
+/**
+ * The cache let `image` go while `recorded` was being recorded, to be destroyed after `c_fence`.
+ */
+void pn_mem_sh_release(uint64_t image, uint64_t recorded, uint64_t c_fence);
+
+/**
+ * The cache destroys `image` (and its views) now; `done` is the newest finished submission.
+ */
+void pn_mem_sh_destroyed(uint64_t image, uint64_t done);
+
+/**
+ * The cache's texture limit `c_limit` for these inputs (compared with `texlimit::limit`).
+ *
+ * # Safety
+ * `input` and `cfg` are null or valid pointers (null: nothing compared).
+ */
+void pn_mem_sh_limit(const struct PnTexLimitIn *input,
+                     const struct PnTexLimitCfg *cfg,
+                     bool pressed,
+                     uint64_t c_limit);
+
+/**
+ * The candidates the cache's prune took, `c_order[..nc]` (indices into `cands[..n]`, in its
+ * order), compared with `texlimit::evict_order`.
+ *
+ * # Safety
+ * `cands` holds `n` candidates and `c_order` `nc` indices (either may be null with its count 0);
+ * `cfg` is null (nothing compared) or valid.
+ */
+void pn_mem_sh_order(const struct PnEvictCand *cands,
+                     size_t n,
+                     uint64_t cur_frame,
+                     uint64_t done_fence,
+                     const struct PnTexLimitCfg *cfg,
+                     bool pinned,
+                     const uint32_t *c_order,
+                     size_t nc);
+
+/**
+ * The counts into `*out` (when not null); returns the number of differences.
+ *
+ * # Safety
+ * `out` is null or valid.
+ */
+uint64_t pn_mem_sh_stats(struct PnMemShadowStats *out);
+
+/**
+ * The counts as one log line into `buf` (NUL-terminated, cut to `cap`); returns the number of
+ * differences.
+ *
+ * # Safety
+ * `buf` is null or holds `cap` bytes.
+ */
+uint64_t pn_mem_sh_line(char *buf, size_t cap);
+
+/**
+ * The views of image `from` went to image `to`, which holds its old storage and is destroyed
+ * later (a swap in place).
+ */
+void pn_mem_sh_move(uint64_t from, uint64_t to);
+
+/**
+ * Once per texture limit update, whether the switch is on or not. Off: the shadow forgets
+ * everything (made again when next on). On: `true` every 30th call, when the cache logs the line.
+ */
+bool pn_mem_sh_tick(bool on);
+
+/**
+ * Forgets everything the shadow followed and its counts (the switch was turned off).
+ */
+void pn_mem_sh_reset(void);
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif  // __cplusplus
 
 #endif  /* PN_MEMORY_H */
+
+/* The texture cache's shadow calls (DM_VK_MEM_SHADOW): PN_MEM_SH_IF(on, statements...) runs them when on is
+ * true, and is nothing in a build without librt_memory.a (PN_HAS_RT_MEMORY unset), so nothing is linked. */
+#if defined(PN_HAS_RT_MEMORY) && PN_HAS_RT_MEMORY
+#define PN_MEM_SH_IF(on, ...) do { if (on) { __VA_ARGS__; } } while (0)
+#else
+#define PN_MEM_SH_IF(on, ...) do { } while (0)
+#endif

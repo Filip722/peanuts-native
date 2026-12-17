@@ -7,15 +7,19 @@
 //! - [`texlimit`]: the texture cache's limit and which images it may evict, in which order.
 //! - [`strategy`]: placed maps, the exported alias, the AHardwareBuffer alias or shadow buffers,
 //!   from the startup probes.
+//! - [`shadow`]: follows the C texture cache (`DM_VK_MEM_SHADOW`) and counts where the rules
+//!   here would have decided otherwise.
 //! - [`ffi`]: the C ABI (`engine/include/pn_memory.h`), called per resource lifetime event, per
 //!   prune and once at device setup.
 
 pub mod ffi;
 pub mod lifetime;
+pub mod shadow;
 pub mod strategy;
 pub mod texlimit;
 
 pub use ffi::*;
 pub use lifetime::{Fence, Lifetimes, PnResHandle, ReleaseError};
+pub use shadow::{MemShadow, PnMemShadowStats};
 pub use strategy::{PnMemChoice, PnMemProbe, ahb_probe_due, choose};
 pub use texlimit::{PnEvictCand, PnTexLimitCfg, PnTexLimitIn};

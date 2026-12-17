@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 davdxpx
+//! The shadow of the replay's texture cache (`DM_VK_MEM_SHADOW`): the C cache stays in charge and
+//! tells this module what it does; the module runs the same events through [`Lifetimes`] and the
+//! [`texlimit`] rules and counts every place where they would have decided otherwise.
+//!
+//! Lifetime, keyed by the C cache's own values (an image's pointer, a view's handle):
+//! - `view`: a view of an image was made (the image is registered with its first view).
+//! - `use_view`: a view was handed out for GPU work in submission `fence`. A view of an image the
+//!   cache had destroyed, or released with a retire fence older than `fence`, counts as a stale
+//!   use: the case that crashed Mali's driver in `vkUpdateDescriptorSets`.
+//! - `move_views`: an image's views went to the image that holds its old storage (a swap); they
+//!   are destroyed with that one.
+//! - `release`: the cache let the image go with retire fence `c_fence`; shorter than the newest
+//!   use the shadow saw counts as a short retire.
+//! - `destroyed`: the cache destroys the image now, `done` being the newest finished submission;
+//!   before the image's newest use is done counts as an early destroy.
+//!
+//! Eviction: `limit` and `order` compare the cache's texture limit and the candidates it took, in
+//! order, with [`texlimit::limit`] and [`texlimit::evict_order`].
+
+use std::collections::{HashMap, VecDeque};
+use std::fmt::Write as _;
+
+use crate::lifetime::{Fence, Lifetimes, PnResHandle};
+use crate::texlimit::{self, PnEvictCand, PnTexLimitCfg, PnTexLimitIn};
+
+/// The counts so far. `stale_uses`, `retire_short`, `destroy_early`, `limit_diffs` and
+/// `order_diffs` are differences; the rest say how much the shadow saw.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PnMemShadowStats {
+    pub views: u64,
+    pub uses: u64,
+    /// Uses of a view the shadow never saw made (made before the switch was on, or by a path it
+    /// does not follow).
+    pub unknown_uses: u64,
+    pub stale_uses: u64,
+    pub releases: u64,
+    pub retire_short: u64,
+    pub destroys: u64,
+    pub destroy_early: u64,
+    pub limit_checks: u64,
+    pub limit_diffs: u64,
+    pub order_checks: u64,
+    pub order_diffs: u64,
+}
+
+impl PnMemShadowStats {
+    pub fn differences(&self) -> u64 {
+        self.stale_uses
+            + self.retire_short
+            + self.destroy_early
+            + self.limit_diffs
+            + self.order_diffs
+    }
+}
+
+#[derive(Debug, Default)]
+struct Released {
+    image: u32,
+    at: Fence,
+    /// The newest use of one of its views after the release (no later than `c_fence`).
+    late: Fence,
+    views: Vec<(u64, u32)>,
+}
+
+/// Destroyed views kept to catch a use of one: at most this many (a handle the driver gives out
+/// again is a new view anyway).
+const GONE_CAP: usize = 1 << 16;
+
+/// The shadow's state. One per process behind the C ABI; tests make their own.
+#[derive(Debug, Default)]
+pub struct MemShadow {
+    lt: Lifetimes<u64>,
+    images: HashMap<u64, PnResHandle>,
+    /// View key -> its handle and its image's key.
+    views: HashMap<u64, (PnResHandle, u64)>,
+    image_views: HashMap<u64, Vec<u64>>,
+    released: HashMap<u64, Released>,
+    /// View key -> its released image's key, the cache's retire fence and whether it is destroyed.
+    stale: HashMap<u64, (u64, Fence, bool)>,
+    gone: VecDeque<u64>,
+    ticks: u64,
+    pub stats: PnMemShadowStats,
+}
+
+impl MemShadow {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn image(&mut self, image: u64) -> Option<PnResHandle> {
+        if let Some(&h) = self.images.get(&image) {
+            return Some(h);
+        }
+        let h = self.lt.create(image, None)?;
+        self.images.insert(image, h);
+        Some(h)
+    }
+
+    pub fn view(&mut self, view: u64, image: u64) {
+        self.stats.views += 1;
+        if let Some((old, _)) = self.views.remove(&view) {
+            // the cache made the handle again without the shadow seeing its image go: forget the old
+            let _ = self.lt.release(old, 0);
+            self.lt.forget(old.index);
+        }
+        self.stale.remove(&view);
+        let Some(ih) = self.image(image) else {
+            return;
+        };
+        if let Some(h) = self.lt.create(view, Some(ih)) {
+            self.views.insert(view, (h, image));
+            self.image_views.entry(image).or_default().push(view);
+        }
+    }
+
+    /// `false` for a stale use.
+    pub fn use_view(&mut self, view: u64, fence: Fence) -> bool {
+        self.stats.uses += 1;
+        if let Some(&(h, _)) = self.views.get(&view) {
+            self.lt.use_at(h, fence);
+            return true;
+        }
+        if let Some(&(image, c_fence, gone)) = self.stale.get(&view) {
+            if gone || fence > c_fence {
+                self.stats.stale_uses += 1;
+                return false;
+            }
+            // released, but this submission is one the cache's retire fence covers
+            if let Some(r) = self.released.get_mut(&image) {
+                r.late = r.late.max(fence);
+            }
+            return true;
+        }
+        self.stats.unknown_uses += 1;
+        true
+    }
+
+    pub fn release(&mut self, image: u64, recorded: Fence, c_fence: Fence) {
+        let Some(h) = self.images.remove(&image) else {
+            return;
+        };
+        self.stats.releases += 1;
+        let keys = self.image_views.remove(&image).unwrap_or_default();
+        let mut views = Vec::with_capacity(keys.len());
+        for k in keys {
+            // (a key made again for another image since belongs to that one now)
+            if let Some(&(vh, owner)) = self.views.get(&k) {
+                if owner == image {
+                    self.views.remove(&k);
+                    views.push((k, vh.index));
+                }
+            }
+        }
+        let Ok(at) = self.lt.release(h, recorded) else {
+            return;
+        };
+        if c_fence < at {
+            self.stats.retire_short += 1;
+        }
+        for (k, _) in &views {
+            self.stale.insert(*k, (image, c_fence, false));
+        }
+        self.released.insert(
+            image,
+            Released {
+                image: h.index,
+                at,
+                late: 0,
+                views,
+            },
+        );
+    }
+
+    pub fn destroyed(&mut self, image: u64, done: Fence) {
+        if self.images.contains_key(&image) {
+            // destroyed without a release (an image swapped out in place): its views go with it,
+            // retired at their newest use
+            self.release(image, 0, Fence::MAX);
+            self.stats.releases -= 1;
+        }
+        let Some(r) = self.released.remove(&image) else {
+            return;
+        };
+        self.stats.destroys += 1;
+        if done < r.at.max(r.late) {
+            self.stats.destroy_early += 1;
+        }
+        for (k, idx) in r.views {
+            self.lt.forget(idx);
+            if let Some(e) = self.stale.get_mut(&k) {
+                if e.0 == image && !e.2 {
+                    e.2 = true; // destroyed: any use from now on is stale
+                    self.gone.push_back(k);
+                }
+            }
+        }
+        while self.gone.len() > GONE_CAP {
+            if let Some(k) = self.gone.pop_front() {
+                if self.stale.get(&k).is_some_and(|e| e.2) {
+                    self.stale.remove(&k);
+                }
+            }
+        }
+        self.lt.forget(r.image);
+    }
+
+    /// The views of image `from` now belong to image `to` (the old storage after a swap), and are
+    /// destroyed with it; `from` keeps living with none.
+    pub fn move_views(&mut self, from: u64, to: u64) {
+        let Some(keys) = self.image_views.remove(&from) else {
+            return;
+        };
+        let moved: Vec<(u64, Fence)> = keys
+            .into_iter()
+            .filter_map(|k| match self.views.get(&k) {
+                Some(&(vh, owner)) if owner == from => Some((k, self.lt.last_use(vh).unwrap_or(0))),
+                _ => None,
+            })
+            .collect();
+        for (k, _) in &moved {
+            if let Some((vh, _)) = self.views.remove(k) {
+                let _ = self.lt.release(vh, 0);
+                self.lt.forget(vh.index);
+            }
+        }
+        for (k, last) in moved {
+            self.view(k, to);
+            self.stats.views -= 1;
+            self.use_view(k, last);
+            self.stats.uses -= 1;
+        }
+    }
+
+    /// Once per limit update. Off: forgets everything (so a later run starts clean) and answers
+    /// `false`; on: `true` every 30th call, when the cache logs the counts.
+    pub fn tick(&mut self, on: bool) -> bool {
+        if !on {
+            *self = Self::new();
+            return false;
+        }
+        self.ticks += 1;
+        self.ticks % 30 == 0
+    }
+
+    pub fn limit(&mut self, i: &PnTexLimitIn, c: &PnTexLimitCfg, pressed: bool, c_limit: u64) {
+        self.stats.limit_checks += 1;
+        if texlimit::limit(i, c, pressed) != c_limit {
+            self.stats.limit_diffs += 1;
+        }
+    }
+
+    /// `c_order`: the indices into `cands` the cache took as candidates, in its order.
+    #[allow(clippy::too_many_arguments)]
+    pub fn order(
+        &mut self,
+        cands: &[PnEvictCand],
+        cur_frame: u64,
+        done_fence: u64,
+        c: &PnTexLimitCfg,
+        pinned: bool,
+        c_order: &[u32],
+    ) {
+        self.stats.order_checks += 1;
+        let mut mine = Vec::new();
+        texlimit::evict_order(cands, cur_frame, done_fence, c, pinned, &mut mine);
+        let key = |i: &u32| cands.get(*i as usize).map(|e| (e.gpu_owned, e.last_frame));
+        let same_keys =
+            mine.len() == c_order.len() && mine.iter().map(key).eq(c_order.iter().map(key));
+        let (mut a, mut b) = (mine, c_order.to_vec());
+        a.sort_unstable();
+        b.sort_unstable();
+        if !same_keys || a != b {
+            self.stats.order_diffs += 1;
+        }
+    }
+
+    /// One line for the log.
+    pub fn line(&self) -> String {
+        let s = &self.stats;
+        let mut t = String::new();
+        let _ = write!(
+            t,
+            "memory shadow (DM_VK_MEM_SHADOW): {} differences; views {}, uses {} ({} unknown, {} of a released image), releases {} ({} with a shorter fence than the newest use), destroys {} ({} before the newest use was done), limits {} ({} other), eviction orders {} ({} other); {} live, {} retiring",
+            s.differences(),
+            s.views,
+            s.uses,
+            s.unknown_uses,
+            s.stale_uses,
+            s.releases,
+            s.retire_short,
+            s.destroys,
+            s.destroy_early,
+            s.limit_checks,
+            s.limit_diffs,
+            s.order_checks,
+            s.order_diffs,
+            self.lt.live_count(),
+            self.lt.retiring_count(),
+        );
+        t
+    }
+}

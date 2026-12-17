@@ -1073,7 +1073,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert_eq!(live.debug_flags.load(Ordering::Acquire), 0);
     assert!(live.overlay_visible.load(Ordering::Acquire));
 
-    let overrides: [(&str, &str); 224] = [
+    let overrides: [(&str, &str); 225] = [
         ("DM_FPS_LIMIT", "45"),
         ("DM_FPS_TARGET", "60"),
         ("DM_FPS_HOLD", "0"),
@@ -1297,6 +1297,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
         ("DM_VK_PSO_MISS_BUDGET_MS", "8"),
         ("DM_VK_GAR_MEMO", "0"),
         ("DM_VK_RG_SHADOW", "1"),
+        ("DM_VK_MEM_SHADOW", "1"),
         ("DM_VK_READBACK_LOG", "1"),
     ];
 
@@ -1438,6 +1439,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert_eq!(live.pso_miss_budget_ms.load(Ordering::Acquire), 8);
     assert!(!live.gar_memo.load(Ordering::Acquire));
     assert!(live.rg_shadow.load(Ordering::Acquire));
+    assert!(live.mem_shadow.load(Ordering::Acquire));
     assert_eq!(live.readback_log.load(Ordering::Acquire), 1);
 
     // Unknown keys return false
@@ -1473,6 +1475,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert!(live.ubm_hash.load(Ordering::Acquire));
     assert!(live.gar_memo.load(Ordering::Acquire));
     assert!(!live.rg_shadow.load(Ordering::Acquire));
+    assert!(!live.mem_shadow.load(Ordering::Acquire));
     assert_eq!(live.readback_log.load(Ordering::Acquire), 0);
 
     // Verify FFI live control helpers and generation increments
