@@ -2,8 +2,8 @@
 // nxhost_replay; peanuts-docs/development/android/TESTING.md "Frame capture and replay") to replay against the Vulkan replay without the game. It is engine/gfx/nvn/nvn_capture.inc (the Mac's) with the Vulkan
 // replay's tables: the pools (vka_mem.c), the texture and sampler registries and the images by serial (vka_tex.c), and the shader library's binding records for the interface hash.
 // The file format is nvn_capture.h's, written uncompressed (no LZFSE here). What a frame holds, and how each later submit adds what changed, is described in nvn_capture.inc.
-// Images whose content only the GPU has (render targets, copy and clear destinations, and images filled once from storage that may have changed since) are read back; images that
-// follow their storage (tracked) are made again from the pools at replay. Each capture step waits for the GPU first; that changes the frame's timing, not what it renders.
+// The images the frame can reach are read back as the GPU has them: render targets, copy and clear destinations, images filled once from storage, and images that follow their
+// storage too (the CPU may write one, a video frame, while the frame is in flight). Each capture step waits for the GPU first; that changes the frame's timing, not what it renders.
 //   DM_NVN_CAPTURE=<frame>:1:<path>      the frame-th present (counted from the first, as DM_NVN_SHOT counts them)
 //   DM_NVN_CAPTURE=@<seconds>:1:<path>   the first frame that starts after that many seconds of the host's run (scripted runs on the phone, whose frame rate varies)
 // The path's folder is made when missing. A capture is game data: it stays on the phone or in the game's work folder, never in the repository
@@ -405,10 +405,10 @@ static void cap_seg_write(uint32_t idx) {
     cap_put(&g_cap_w, CAP_SEGM, g_cap_cur_submit, b, 8 + n, 0); free(b); g_cap_segs++;
 }
 
-// ---------- Images whose content only the GPU has ----------
-// The images of textures the frame can reach (registered, or named by a record: rec). An image that follows its storage (tracked, not written by the GPU) is made again from
-// the pools at replay, as the live run made it; one the CPU wrote is marked so (CAP_TK_CPU) to take the same path. Every other image's content is read back now (CAP_TPIX,
-// pixfmt a VkFormat, pad bit 0 = the GPU wrote it): render targets, copy destinations, images filled once from storage. A texture without an image that would share a live
+// ---------- Images as the GPU has them ----------
+// The images of textures the frame can reach (registered, or named by a record: rec); one the CPU wrote is marked so (CAP_TK_CPU). Every image's content is read back now
+// (CAP_TPIX, pixfmt a VkFormat, pad bit 0 = the GPU wrote it), also one that follows its storage: the pool bytes at capture time are not what the GPU sampled, so a video frame
+// written in flight replayed differently. Read once per capture: a CPU rewrite between the frame's submits is not seen. A texture without an image that would share a live
 // one's (same storage and shape, vka_tex_get) takes that image's content
 static void cap_tex_read(const tex_t *t, int rec) {
     if (g_cap_no_read || !t || !t->serial || t->magic != MAGIC('T', 'E', 'X', 0)) return;
@@ -423,7 +423,7 @@ static void cap_tex_read(const tex_t *t, int rec) {
         if (k.kind) { cap_tex_enc(&k.t, "texture kind"); cap_buf_put(&g_cap_kind, &k, sizeof k); }
     }
     if (!im) return;
-    if (!im->inited || (im->track && !im->gpu_owned)) { vka_tex_drop(im); return; }
+    if (!im->inited) { vka_tex_drop(im); return; }
     uint64_t key = (uint64_t)(uintptr_t)im;
     if (nvn_hm_get(&g_cap_img, &key)) { vka_tex_drop(im); return; }
     nvn_hm_put(&g_cap_img, &key, (void *)1);

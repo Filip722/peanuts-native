@@ -28,11 +28,34 @@ Capture itself works: 7 captures, 0 addresses outside the pools, 0 textures not 
 | *Mario vs. Donkey Kong* (`census-mvdk`, with `OP_DISCARD` support) | - | 534,559 | one digest | 4.63 / 4.68 / 4.82 | 4.1 % |
 | *Super Mario Bros. Wonder* (`census-wonder`, with `OP_DISCARD` support) | - | 174,999 | one digest | 26.01 / 23.17 / 35.74 | 48.3 % |
 
-Spread = (max - min) / median of the per-process values. Every run exits 1 (`[RED] MISMATCH`). The 0.T1 exit check (exit 0 on 5 captures, GPU spread at most 3 %) is not met.
+Spread = (max - min) / median of the per-process values. Every run exits 1 (`[RED] MISMATCH`).
+
+### Every replay equals the live frame (2026-12-17)
+
+Three causes, each fixed:
+
+| Cause | Seen | Fix |
+|---|---|---|
+| Images that follow their storage (a video frame the CPU writes while the frame is in flight) were made again at replay from the pool bytes at capture time, which are not what the GPU sampled | moving content differed in every replay | the capture reads every image back as the GPU has it (`vka_capture.c`; on a *Super Mario Bros. Wonder* course frame the images read back grew from 297.6 to 313.2 MB) |
+| The capture keeps the live run's `DM_VK_PSO_ASYNC=2`, so the replayer made pipelines in the background and skipped their draws | the first replay of each process differed (`N draws (M skipped)`) | `nxreplay` makes every pipeline on the frame path |
+| Shader stores (compute dispatches) stay in the shadow pool's copy, not in guest RAM, so the warm restore found nothing to restore | warm replays of gameplay frames with dispatches alternated between two wrong pictures | before each warm replay the shadow copy takes guest RAM again, outside the timing (`vka_replay.c`) |
+
+`nxreplay --warm 3 --repeat 2`, profiles made from the same tree (`gen_runtime_profile.py profile`); every one of the 12 replays per capture has the live frame's digest:
+
+| Capture | Exit | GPU ms per replay (range) |
+|---|---|---|
+| *Mario vs. Donkey Kong*, intro @40 s (read back) | 0 | 5.3-6.3 |
+| *Super Mario Bros. Wonder*, title @40 s (read back) | 0 | 22.3-42.2 |
+| *Super Mario Bros. Wonder*, course @48 s (read back) | 0 | 42.8-76.0 |
+| *Super Mario Bros. Wonder*, course @57 s (read back) | 0 | 41.5-86.7 |
+| *Mario vs. Donkey Kong*, level @58 s (read back) | 0 | 2.3-6.0 |
+| the same scenes captured before the change (course @48 / @57, level @46 / @58) | 0 each | |
+
+Pixel parity, the first half of the 0.T1 exit check, holds on all of them. The second half, a GPU spread of at most 3 %, does not (see Open).
 
 ### Open
 
-1. **The replay is stable but not the live frame.** The difference sits in content that moves from frame to frame (a video frame, an animated logo, a scrolling background). Next check: whether the CPU-written textures (`CAP_TK_CPU`, made again from the pools at replay) and the pool bytes are taken at the same moment as the GPU's inputs of the live frame; on the shadow pool the GPU's copy is synced later than the capture's snapshot.
+1. Fixed: see "Every replay equals the live frame". A tracked texture is read back once per capture, so a CPU rewrite between two submits of the captured frame is not seen (every capture so far has one submit).
 2. **GPU time is not stable on this device.** The Mali clock follows load (no `VK_QCOM_queue_perf_hint`), and single warm replays range from 20 to 43 ms for the same frame. A 3 % gate needs a longer warm-up and the median instead of the best value, or a clock the replay can hold.
 3. `submits CPU` reads 0.00-0.01 ms because recording runs on the worker thread; `DM_VK_WORKER=0` gives the recording time.
 4. The generic host's `nxreplay` needs `DM_PROFILE_PATH`. The profile lives in the app's private folder, so a replay job copies it with `run-as` first.

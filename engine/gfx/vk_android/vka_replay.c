@@ -85,7 +85,7 @@ static const char *head_get(const char *head, size_t n, const char *key, char *o
 // The live run's DM_* settings, so the replay takes the same paths; a setting given to the replayer wins. The app's own folders, input and watchdogs stay out
 static void apply_env(const char *head, size_t n) {
     static const char *const skip[] = {"DM_NVN_SHOT", "DM_NVN_TSV", "DM_KEYS", "DM_CTL", "DM_WINDOW", "DM_TEMP", "DM_SAVE", "DM_ROOT", "DM_ROMFS", "DM_AOC_DIR", "DM_WATCH",
-                                       "DM_VK_PCACHE", "DM_VK_SHLIB", "DM_BUILD_COMMIT", "DM_REC", "DM_OVERLAY", "DM_VK_FG", "DM_LSFG"};
+                                       "DM_VK_PCACHE", "DM_VK_SHLIB", "DM_BUILD_COMMIT", "DM_REC", "DM_OVERLAY", "DM_VK_FG", "DM_LSFG", "DM_VK_PSO_ASYNC"};
     for (size_t i = 0; i < n;) {
         const char *e = memchr(head + i, '\n', n - i); size_t ln = e ? (size_t)(e - head - i) : n - i;
         if (ln > 4 && !memcmp(head + i, "env\t", 4)) {
@@ -172,7 +172,7 @@ static void fill_tex(const uint8_t *d, size_t n) {
     }
     vcap_img_copy(cb, im, subs, ns, hb.b, 1);
     if (!vcap_cb_run(cb)) RFAIL("texture ser=%llu: the upload did not finish", (unsigned long long)h.t.serial);
-    im->track = 0; if (h.pad & 1) im->gpu_owned = 1;   // as the live image: not following its storage
+    im->track = 0; if (h.pad & 1) im->gpu_owned = 1;   // the captured pixels stay: no upload from the pools over them, also for an image that followed its storage live
     vcap_hbuf_free(&hb); free(subs);
     g_fill_n++; g_fill_bytes += total;
 }
@@ -285,7 +285,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     printf("capture %s: %s frame %s, build %s, host %s, chain %s (this build: chain %s)\n", path, title, frame, build, commit, chain, DMSH_CHAIN);
     apply_env(head, hn);
     setenv("DM_VK_STATS", "0", 0);   // frame numbers jump between replays: no every-300-frames lines
-    setenv("DM_VK_PREWARM", "0", 0);   // no background pipeline making beside the replay's timings (vka_pso.c prewarm list)
+    setenv("DM_VK_PREWARM", "0", 0); setenv("DM_VK_PSO_ASYNC", "0", 0);   // no background pipeline making: the first replay skipped the draws whose pipeline was still being made
     if (!getenv("DM_VK_SHLIB") && head_get(head, hn, "vk_shlib", v, sizeof v)) setenv("DM_VK_SHLIB", v, 1);
     if (!getenv("DM_VK_PCACHE")) {   // a cache of this replayer's own beside it, seeded once from the live run's (read only: the app's file is left alone)
         char self[1024], pc[1100]; ssize_t sl = readlink("/proc/self/exe", self, sizeof self - 1);
@@ -374,9 +374,9 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
         if (rep) for (uint32_t r = 0; r < rp_nrg; r++) if (rp_rg[r].mem)   // back to the state at the first submit: runs of the blocks that changed, their pages unprotected first (the dirty tracker's)
             for (uint64_t o = 0; o < rp_rg[r].size;) {
                 uint64_t e = o; while (e < rp_rg[r].size) { size_t l = (size_t)MIN(4096, rp_rg[r].size - e); if (!memcmp(rp_rg[r].mem + e, rp_rg[r].orig + e, l)) break; e += l; }
-                if (e > o) { dm_guest_write_prepare(rp_rg[r].mem + o, (size_t)(e - o)); memcpy(rp_rg[r].mem + o, rp_rg[r].orig + o, (size_t)(e - o)); restored += e - o; o = e; }
-                else o += 4096;
-            }
+                if (e > o) { dm_guest_write_prepare(rp_rg[r].mem + o, (size_t)(e - o)); memcpy(rp_rg[r].mem + o, rp_rg[r].orig + o, (size_t)(e - o)); restored += e - o; o = e; } else o += 4096; }
+        { int vka_shadow_on(void); void vka_shadow_sync_pre(void); if (rep && vka_shadow_on()) {   // shader stores stay in the shadow pool's copy, unseen above: the pages it holds from guest RAM again, before the timing
+            for (uint32_t r = 0; r < rp_nrg; r++) if (rp_rg[r].mem) dm_guest_write_prepare(rp_rg[r].mem, (size_t)rp_rg[r].size); vka_shadow_sync_pre(); } }
         if (rep) printf("replay %d: %.1f MB of pool memory restored to the capture's in %.0f ms\n", index + rep, restored / 1048576.0, (mono() - tr0) / 1e6);
         uint64_t fill0 = g_fill_n, prep_ns = 0, tw0 = 0;
         for (uint32_t s = 1; s <= nsub; s++) {
