@@ -223,6 +223,7 @@ class CtlTest(unittest.TestCase):
         self.assertEqual(self.request('cmd=reimport', 'title_id=' + TITLE), 'ok reimport null true ' + TITLE)   # the question (needs_confirm) is answered where the plan is known
         self.assertEqual(self.request('cmd=reimport', 'title_id=' + TITLE, 'confirm=true', 'delete_first=no'), 'ok reimport null true ' + TITLE)
         self.assertEqual(self.request('cmd=play', 'title_id=' + TITLE, 'id=p1'), 'ok play p1 true ' + TITLE)
+        self.assertEqual(self.request('cmd=play', 'title_id=' + TITLE, 'driver_notice=accept'), 'ok play null true ' + TITLE)
         self.assertEqual(self.request('cmd=nav', 'to=home', 'filter=ready', 'find=zelda'), 'ok nav null true null')
         self.assertEqual(self.request('cmd=nav', 'to=settings', 'section=System'), 'ok nav null true null')
         self.assertEqual(self.request('cmd=nav', 'to=game', 'title_id=' + TITLE, 'tab=storage'), 'ok nav null true ' + TITLE)
@@ -296,6 +297,7 @@ class CtlTest(unittest.TestCase):
         self.assertEqual(self.request('cmd=reimport', 'title_id=' + TITLE, 'delete_first=2'), 'bad bad_args')
         self.assertEqual(self.request('cmd=build', 'title_id=0100F2C0115B600'), 'bad bad_args')
         self.assertEqual(self.request('cmd=play', 'title_id=../../../../etc/pw'), 'bad bad_args')
+        self.assertEqual(self.request('cmd=play', 'title_id=' + TITLE, 'driver_notice=yes'), 'bad bad_args')   # only accept
         self.assertEqual(self.request('cmd=nav'), 'bad bad_args')
         self.assertEqual(self.request('cmd=nav', 'to=sheet'), 'bad bad_args')
         self.assertEqual(self.request('cmd=nav', 'to=home', 'filter=hidden'), 'bad bad_args')
@@ -412,6 +414,25 @@ class CtlTest(unittest.TestCase):
                          ['ok display true %d next_start' % i for i in (0, 1, 2, 0)])   # default is Fit (GameSettings.setDisplay's 0)
         self.assertEqual(self.set('display', 'fit'), 'bad bad_args')   # one game's only
         self.assertEqual(self.set('display', 'zoom', own=True), 'bad bad_value')
+
+    def test_play_driver_notice_wiring(self):
+        """-e driver_notice accept skips the driver notices for one start: Ctl.play sets it only around its own Up.launch (a later start, after the shader update,
+        sees them), MainActivity.start reads it once before both notices, and nothing else in the launcher sets it"""
+        ctl = (CTL / 'Ctl.java').read_text(encoding='utf-8')
+        main = (REPO / 'app/src/main/java/dev/peanuts/app/MainActivity.java').read_text(encoding='utf-8')
+        body = ctl[ctl.index('private static void play('):]; body = body[:body.index('\n    }')]
+        self.assertIn('driverNotice = "accept".equalsIgnoreCase(r.str("driver_notice"));', body)
+        on, call, off = body.index('driverNotice = "accept"'), body.index('Up.launch(a, g.raw)'), body.index('driverNotice = false;')
+        self.assertLess(on, call); self.assertLess(call, off)
+        self.assertIn('} finally {\n            driverNotice = false;', body, 'cleared also when the launch throws')
+        start = main[main.index('    private void start(Game g) {'):]; start = start[:start.index('\n    }')]
+        self.assertEqual(start.count('Ctl.driverNoticeAccepted()'), 1)
+        self.assertLess(start.index('Ctl.driverNoticeAccepted()'), start.index('"Turnip recommended"'))
+        self.assertIn('if (noticed && GpuDriver.launchesSystem(', start)
+        self.assertIn('= !noticed || GpuDriver.launchesSystem(', start, 'the known bad build notice too')
+        app = REPO / 'app/src'
+        arms = [f for f in app.rglob('*.java') if 'driverNotice = ' in f.read_text(encoding='utf-8', errors='replace')]
+        self.assertEqual([f.name for f in arms], ['Ctl.java'])
 
     def test_set_wiring(self):
         """What Ctl.set and Up do with the new keys, read from the source: the setters the launcher's rows use, Fill only for a game that has it, hold60 only where

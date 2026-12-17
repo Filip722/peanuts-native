@@ -138,6 +138,7 @@ public final class Request {
                 String local = word("local", Arrays.asList("host", "join"));
                 if ("join".equals(local)) need("room");
                 else if (str("room") != null) throw new Bad("bad_args", "room is for -e local join only");
+                word("driver_notice", Arrays.asList("accept"));   // -e driver_notice accept: this one start past the driver notice (Ctl.driverNoticeAccepted)
                 break;
             }
             case "rooms": {   // Peanuts Local: what Rooms nearby lists for a game, browsed for -e secs (1 to 60, default 5)

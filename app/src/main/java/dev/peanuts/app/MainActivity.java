@@ -1649,7 +1649,8 @@ public final class MainActivity extends Activity {
         String listId = listIdFor(g);
         String fallbackId = listId.equalsIgnoreCase(g.titleId) ? null : listId;
         // PEANUTS begin: recommend Turnip before a system-driver launch, or warn before a known bad driver build's, each with a one-launch bypass.
-        if (GpuDriver.launchesSystem(this, g.titleId, fallbackId) && Readiness.customDriversFit(Prefs.facts(this, Recommend.SYSTEM))) {   // only where a custom driver can load: a Mali, Xclipse or PowerVR GPU has its system driver alone
+        boolean noticed = !dev.peanuts.ctl.Ctl.driverNoticeAccepted();   // a control command's Play with -e driver_notice accept starts without them, this once
+        if (noticed && GpuDriver.launchesSystem(this, g.titleId, fallbackId) && Readiness.customDriversFit(Prefs.facts(this, Recommend.SYSTEM))) {   // only where a custom driver can load: a Mali, Xclipse or PowerVR GPU has its system driver alone
             new dev.peanuts.ui.Sheet(this).setTitle("Turnip recommended")
                     .setMessage("You're about to play with the system GPU driver. We recommend Turnip for better game compatibility and stability."
                             + (GpuDriver.selected(this, g.titleId, fallbackId) != null ? "\n\nAn extra driver setting is forcing the system driver. Change that setting to use your selected driver." : ""))
@@ -1662,7 +1663,7 @@ public final class MainActivity extends Activity {
             return;
         }
         // A known bad build (KnownDrivers) on this GPU: asked at each start, the player decides
-        KnownDrivers.Bad bad = GpuDriver.launchesSystem(this, g.titleId, fallbackId) ? null : GpuDriver.problem(this, GpuDriver.selected(this, g.titleId, fallbackId));
+        KnownDrivers.Bad bad = !noticed || GpuDriver.launchesSystem(this, g.titleId, fallbackId) ? null : GpuDriver.problem(this, GpuDriver.selected(this, g.titleId, fallbackId));
         if (bad != null) {
             new dev.peanuts.ui.Sheet(this).setTitle(KnownDrivers.NOTICE_TITLE)
                     .setMessage(KnownDrivers.notice(bad))
