@@ -566,7 +566,7 @@ public final class TouchPage extends Activity {
                     java.util.Set<String> kept = new java.util.TreeSet<>();
                     edits = Pnc.kitEdits(edits, now, kitGame, kept);
                     if (!kept.isEmpty()) b.left.add("your own " + String.join(", ", kept));
-                }
+                } else for (String id : b.games.keySet()) edits.put(KitLayouts.choiceKey(id), KitLayouts.OWN);   // the player's imported layout of a game is drawn, not a kit's it chose before
                 if (b.backdrop != null && !EditorBackdrop.own(c, b.backdrop) && EditorBackdrop.OWN.equals(edits.get(EditorBackdrop.PREF)))
                     edits.put(EditorBackdrop.PREF, EditorBackdrop.GAME);   // its picture did not decode: the last game played instead
                 SharedPreferences.Editor e = p.edit();
@@ -630,6 +630,8 @@ public final class TouchPage extends Activity {
             String why = keep(c, rest, null, id);   // no layout for all games in it: all is not read
             if (why != null) notes.add("its controller settings were not kept: " + why);
         }
+        if (layouts.isEmpty() && !notes.isEmpty())   // its files could not be read: the kit's layouts before stay rather than go with a broken update
+            return "its controller layouts were not changed; " + String.join("; ", notes);
         synchronized (Skins.class) {   // as keep: one writer of the controller prefs at a time
             SharedPreferences p = Prefs.open(c, "touch_controls");
             SharedPreferences.Editor e = p.edit();

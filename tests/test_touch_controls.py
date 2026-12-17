@@ -70,6 +70,9 @@ class Wiring(unittest.TestCase):
         self.assertIn('List<ControlsDoc> layouts = KitLayouts.collect(games, id);', page)
         self.assertIn('KitLayouts.install(p.getAll(), id, kitName, layouts)', page)
         self.assertNotIn('ux/controls.pnc"', page)   # every ux/*.pnc, never the game's own layout
+        # the player's own import of a game's layout is drawn; a kit update whose files cannot be read keeps the kit's layouts before
+        self.assertIn('} else for (String id : b.games.keySet()) edits.put(KitLayouts.choiceKey(id), KitLayouts.OWN);', page)
+        self.assertIn('if (layouts.isEmpty() && !notes.isEmpty())', page)
         settings = (VIEW.parent / 'GameSettings.java').read_text(encoding='utf-8')
         self.assertIn('if (dev.peanuts.touch.KitLayouts.offered(touch, id))', settings)
         self.assertIn('p.edit().putString(dev.peanuts.touch.KitLayouts.choiceKey(g.titleId), choices.get(w)).commit();', settings)

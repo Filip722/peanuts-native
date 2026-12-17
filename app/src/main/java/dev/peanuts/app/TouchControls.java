@@ -601,7 +601,7 @@ final class TouchControls extends View {
         if (kitChoice == null || game == null) return readDoc(gameKey);
         Presets.Set s = Presets.saveAs(presets(), game, game.name);
         String others = Presets.write(s.others);
-        if (others != null) prefs().edit().putString(Presets.key(titleId), others).commit();   // never null: saveAs adds, it never takes one away
+        if (others != null) prefs().edit().putString(Presets.key(titleId), others).commit();   // null only when the game had no own layout to keep
         kitChoice = null;
         return s.active;
     }
