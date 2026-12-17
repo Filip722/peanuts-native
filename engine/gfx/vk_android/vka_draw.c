@@ -287,55 +287,19 @@ static void rp_miss_reset(void);   // g_miss_n, below: a submission's draws star
 static void tbc_reset(void);   // PEANUTS: (below)
 static int g_tbs_on; static uint64_t g_tbs_sub = 1;   // PEANUTS: static texel buffers (tbuf_static): DM_VK_TBUF_STATIC as this submission read it, and the submissions recorded with it on
 // PEANUTS: track placed guest memory ranges read/written by GPU work since the last full barrier so ub_flush() can elide its pre-copy WAR barrier when untouched.
-enum { UB_TRK_MAX = 128 };
-static struct {
-    struct { uint64_t lo, hi; } e[UB_TRK_MAX];
-    int n, overflow;
-    uint64_t lo, hi, elided;
-    uint32_t win_flushes, win_elided, backoff;
-} g_ub_trk;
+static PnRgUbTracker g_ub_trk;   // (crates/rt-rendergraph ubtrk.rs; its mode is DM_VK_UB_PREBAR_ELIDE, set at each submission's begin)
 static _Atomic(VkCommandBuffer) g_ub_trk_cb;
-static int g_ub_prebar_elide = 1;
-static void ub_trk_reset_local(void) {
-    g_ub_trk.n = 0; g_ub_trk.overflow = (g_ub_prebar_elide == 1 && g_ub_trk.backoff > 0u) ? 1 : 0; g_ub_trk.lo = UINT64_MAX; g_ub_trk.hi = 0;
-}
+_Static_assert(sizeof(vka_ub_ent) == sizeof(PnRgUbEntry) && offsetof(vka_ub_ent, n) == offsetof(PnRgUbEntry, n), "the tracker reads the deferred updates' queue");
+static void ub_trk_reset_local(void) { pn_rg_ubtrk_reset(&g_ub_trk); }
 void vka_ub_trk_clear(VkCommandBuffer cb) {
     if (cb && cb == atomic_load_explicit(&g_ub_trk_cb, memory_order_acquire)) ub_trk_reset_local();
 }
-void vka_ub_trk_mark_all(void) { g_ub_trk.overflow = 1; }
-static void ub_trk_add(uint64_t addr, uint64_t size) {
-    if (!size) { g_ub_trk.overflow = 1; return; }
-    if (g_ub_trk.overflow) return;
-    uint64_t hi = size <= UINT64_MAX - addr ? addr + size : UINT64_MAX;
-    if (addr < g_ub_trk.lo) g_ub_trk.lo = addr;
-    if (hi > g_ub_trk.hi) g_ub_trk.hi = hi;
-    for (int i = 0; i < g_ub_trk.n; i++) {
-        if (g_ub_trk.e[i].lo <= hi && addr <= g_ub_trk.e[i].hi) {
-            if (addr < g_ub_trk.e[i].lo) g_ub_trk.e[i].lo = addr;
-            if (hi > g_ub_trk.e[i].hi) g_ub_trk.e[i].hi = hi;
-            return;
-        }
-    }
-    if (g_ub_trk.n >= UB_TRK_MAX) { g_ub_trk.overflow = 1; return; }
-    g_ub_trk.e[g_ub_trk.n++] = (typeof(g_ub_trk.e[0])){addr, hi};
-}
-static int ub_trk_overlaps_q(const vka_ub_q *q) {
-    if (g_ub_trk.overflow) return 1;
-    if (!g_ub_trk.n || !q->n || q->hi <= g_ub_trk.lo || q->lo >= g_ub_trk.hi) return 0;
-    for (int qi = 0; qi < q->n; qi++) {
-        uint64_t a = q->e[qi].dst, sz = q->e[qi].n;
-        if (!sz) continue;
-        uint64_t b = sz <= UINT64_MAX - a ? a + sz : UINT64_MAX;
-        for (int ti = 0; ti < g_ub_trk.n; ti++) {
-            if (g_ub_trk.e[ti].lo < b && a < g_ub_trk.e[ti].hi) return 1;
-        }
-    }
-    return 0;
-}
+void vka_ub_trk_mark_all(void) { pn_rg_ubtrk_mark_all(&g_ub_trk); }
+static void ub_trk_add(uint64_t addr, uint64_t size) { pn_rg_ubtrk_add(&g_ub_trk, addr, size); }
 void vka_draw_sub_begin(VkCommandBuffer cb, unsigned slot) {
     g_cb = cb; g_slot = slot % NSLOT; vka_dyn_invalidate();
     atomic_store_explicit(&g_ub_trk_cb, cb, memory_order_release);
-    { const char *s = pn_env_get("DM_VK_UB_PREBAR_ELIDE"); g_ub_prebar_elide = !s ? 1 : atoi(s); if (g_ub_prebar_elide != 1) g_ub_trk.backoff = 0; }
+    { const char *s = pn_env_get("DM_VK_UB_PREBAR_ELIDE"); pn_rg_ubtrk_set_mode(&g_ub_trk, !s ? 1 : atoi(s)); }
     ub_trk_reset_local();
     rp_miss_reset();
     { void vka_mem_rec_thread(void); vka_mem_rec_thread(); }   // the address lookups' cache outside TLS for the recording thread (vka_mem.c)
@@ -406,31 +370,10 @@ static void ub_apply(uint64_t addr, void *out, size_t size) { vka_ub_apply(&UB.q
 static void ub_flush(void) {
     if (!UB.q.n) return;
     // PEANUTS: deferred uniform updates keep several shadows (vka_ub_defer.h)
-    int elide_on = g_ub_prebar_elide > 0 && vka_bar_scoped();
-    int need_pre = 1;
-    if (elide_on) {
-        if (g_ub_prebar_elide == 1 && g_ub_trk.backoff > 0u) {
-            g_ub_trk.backoff--;
-            need_pre = 1;
-        } else {
-            need_pre = ub_trk_overlaps_q(&UB.q);
-            if (g_ub_prebar_elide == 1) {
-                g_ub_trk.win_flushes++;
-                if (!need_pre) g_ub_trk.win_elided++;
-                if (g_ub_trk.win_flushes >= 256u) {
-                    if (g_ub_trk.win_elided * 10u < g_ub_trk.win_flushes) {
-                        g_ub_trk.backoff = 4096u;
-                        g_ub_trk.overflow = 1;
-                        static _Atomic int nbo;
-                        if (!atomic_exchange(&nbo, 1))
-                            VLOG("ub_flush: auto-backoff enabled (%u/%u elided in probe window; re-probing every 4096 flushes)", g_ub_trk.win_elided, g_ub_trk.win_flushes);
-                    }
-                    g_ub_trk.win_flushes = 0;
-                    g_ub_trk.win_elided = 0;
-                }
-            }
-        }
-    }
+    uint32_t pre = pn_rg_ubtrk_prebar(&g_ub_trk, vka_bar_scoped(), (const PnRgUbEntry *)UB.q.e, (uint32_t)UB.q.n, UB.q.lo, UB.q.hi);   // (ubtrk.rs) bit 0: a barrier first
+    static _Atomic int nbo;
+    if ((pre & 2) && !atomic_exchange(&nbo, 1)) VLOG("ub_flush: auto-backoff enabled (under a tenth of 256 copies could skip their barrier; re-probing every 4096 copies)");
+    int need_pre = pre & 1;
     int n = UB.q.n; vka_ub_reset(&UB.q);
     uint64_t last_d = 0, last_n = 0;
     // PEANUTS begin: stage-scoped barriers and batched staging for inline uniform buffer copies; elide pre-copy WAR barrier when untouched since last full barrier
@@ -438,7 +381,7 @@ static void ub_flush(void) {
         vka_barrier_stages(g_cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
                            VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
         ub_trk_reset_local();
-    } else g_ub_trk.elided++;
+    }
     vka_rw_pre(g_cb);
     uint64_t total_sz = 0; vka_span batch = {0}; int batched = 0;
     if (n > 1) {
@@ -736,7 +679,7 @@ static void rp_end(void) {
     if (R.classic) vk.vkCmdEndRenderPass(g_cb); else vk.vkCmdEndRendering(g_cb);
     // PEANUTS: the pass end's barrier, scoped to what wrote in the pass (crates/rt-rendergraph pn_rg_end_barrier). With DM_VK_RG_RULES B1 and inline updates
     // to copy next, it waits for every stage: nothing before it is left unordered, and ub_flush records no barrier before the copy
-    int ub_bar = UB.q.n && g_ub_prebar_elide > 0 && vka_bar_scoped() && !(g_ub_prebar_elide == 1 && g_ub_trk.backoff) && ub_trk_overlaps_q(&UB.q);   // ub_flush's barrier, which this one can take
+    int ub_bar = UB.q.n && pn_rg_ubtrk_reset_skips(&g_ub_trk, vka_bar_scoped(), (const PnRgUbEntry *)UB.q.e, (uint32_t)UB.q.n, UB.q.lo, UB.q.hi);   // ub_flush's barrier, which this one can take
     PnRgBarrier eb = pn_rg_end_barrier(R.df || R.sf, R.swrite, ub_bar, DRAW_LIVE_I32(rg_rules, -1));
     vka_barrier_stages(g_cb, eb.src_stage, eb.src_access, eb.dst_stage, eb.dst_access);
     if (eb.src_stage == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT) ub_trk_reset_local();

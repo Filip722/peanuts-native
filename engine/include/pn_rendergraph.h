@@ -779,6 +779,47 @@ typedef struct PnRgShadowStats {
 } PnRgShadowStats;
 
 /**
+ * A range `lo..hi` of guest memory.
+ */
+typedef struct PnRgUbRange {
+    uint64_t lo;
+    uint64_t hi;
+} PnRgUbRange;
+
+/**
+ * The replay's tracker for the command buffer it records (zeroed is a tracker of mode 0 that
+ * tracks nothing; `pn_rg_ubtrk_set_mode` and `pn_rg_ubtrk_reset` start a submission).
+ */
+typedef struct PnRgUbTracker {
+    struct PnRgUbRange e[128];
+    int32_t n;
+    bool overflow;
+    /**
+     * `DM_VK_UB_PREBAR_ELIDE` (`pn_rg_ubtrk_set_mode`).
+     */
+    int32_t mode;
+    uint64_t lo;
+    uint64_t hi;
+    /**
+     * Copies that recorded no barrier before them.
+     */
+    uint64_t elided;
+    uint32_t win_flushes;
+    uint32_t win_elided;
+    uint32_t backoff;
+} PnRgUbTracker;
+
+/**
+ * One deferred update as the replay queues it (`vka_ub_ent` in vka_ub_defer.h).
+ */
+typedef struct PnRgUbEntry {
+    uint64_t dst;
+    uint64_t n;
+    uint64_t cap;
+    uint8_t *data;
+} PnRgUbEntry;
+
+/**
  * A barrier that orders everything before it against everything after it.
  */
 #define PN_RG_FULL_BARRIER (PnRgBarrier){ .src_stage = PN_RG_STAGE_ALL_COMMANDS, .src_access = PN_RG_ACC_MEM_WRITE, .dst_stage = PN_RG_STAGE_ALL_COMMANDS, .dst_access = (PN_RG_ACC_MEM_READ | PN_RG_ACC_MEM_WRITE), .emit = true }
@@ -1116,6 +1157,68 @@ void pn_rg_shadow_stats(struct PnRenderGraph *rg, struct PnRgShadowStats *out);
  * `rg` from `pn_rg_create` or null; `buf` valid for `len` bytes when `len > 0`.
  */
 size_t pn_rg_shadow_summary(struct PnRenderGraph *rg, char *buf, size_t len);
+
+/**
+ * After a full barrier of the command buffer the tracker follows.
+ *
+ * # Safety
+ * `t` null or a valid `PnRgUbTracker` no other call uses meanwhile (also for the functions
+ * below).
+ */
+void pn_rg_ubtrk_reset(struct PnRgUbTracker *t);
+
+/**
+ * `DM_VK_UB_PREBAR_ELIDE` as a submission reads it (another mode than 1 drops the back-off).
+ *
+ * # Safety
+ * As `pn_rg_ubtrk_reset`.
+ */
+void pn_rg_ubtrk_set_mode(struct PnRgUbTracker *t, int32_t mode);
+
+/**
+ * GPU work of unknown extent (dispatches, indirect draws, raw global memory, copies to buffers).
+ *
+ * # Safety
+ * As `pn_rg_ubtrk_reset`.
+ */
+void pn_rg_ubtrk_mark_all(struct PnRgUbTracker *t);
+
+/**
+ * GPU work reads or writes `addr..addr + size` (size 0: unknown extent).
+ *
+ * # Safety
+ * As `pn_rg_ubtrk_reset`.
+ */
+void pn_rg_ubtrk_add(struct PnRgUbTracker *t, uint64_t addr, uint64_t size);
+
+/**
+ * Whether the copy of the queue `q` (`n` entries within `lo..hi`) would record its barrier only
+ * because tracked work touched its ranges: a full barrier before it (the pass end's, rule B1)
+ * and `pn_rg_ubtrk_reset` then let it skip the barrier. Changes nothing.
+ *
+ * # Safety
+ * As `pn_rg_ubtrk_reset`; `q` null or valid for `n` entries.
+ */
+bool pn_rg_ubtrk_reset_skips(const struct PnRgUbTracker *t,
+                             bool scoped,
+                             const struct PnRgUbEntry *q,
+                             uint32_t n,
+                             uint64_t lo,
+                             uint64_t hi);
+
+/**
+ * The copy of the queue `q` about to be recorded: bit 0, it records its barrier (also with no
+ * tracker); bit 1, the back-off started (skipping was rare in the window just ended).
+ *
+ * # Safety
+ * As `pn_rg_ubtrk_reset_skips`.
+ */
+uint32_t pn_rg_ubtrk_prebar(struct PnRgUbTracker *t,
+                            bool scoped,
+                            const struct PnRgUbEntry *q,
+                            uint32_t n,
+                            uint64_t lo,
+                            uint64_t hi);
 
 #ifdef __cplusplus
 }  // extern "C"

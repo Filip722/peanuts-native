@@ -11,6 +11,7 @@ pub mod lower;
 pub mod overwrite;
 pub mod plan;
 pub mod shadow;
+pub mod ubtrk;
 pub mod vk_bits;
 
 pub use abi::*;
