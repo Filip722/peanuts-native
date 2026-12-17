@@ -298,6 +298,7 @@ static void tv_swizzle(NVNtextureView *v, NVNtextureSwizzle r, NVNtextureSwizzle
     w->swz[0] = (uint8_t)r; w->swz[1] = (uint8_t)g; w->swz[2] = (uint8_t)bl; w->swz[3] = (uint8_t)a;
 }
 static void tp_reg(const NVNtexturePool *p, int id, const NVNtexture *t, const NVNtextureView *v) {
+    if (!t) { assert(p == texture && id == 254 && !v); ++tex_regs; return; }
     assert(p == texture && id == 255 && ((const tex_t *)t)->magic == MAGIC('T', 'E', 'X', 0));
     if (v) assert(((const view_t *)v)->swz[3] == 5);
     ++tex_regs;
@@ -635,6 +636,7 @@ static void *resolve_test(const char *name) {
     if (!strcmp(name, "nvnTextureBuilderGetStorageAlignment")) return (void *)tb_align;
     if (!strcmp(name, "nvnTextureInitialize")) return (void *)t_init;
     if (!strcmp(name, "nvnTextureFinalize")) return (void *)t_fini;
+    if (!strcmp(name, "nvnTextureGetFlags")) return (void *)abort;
     if (!strcmp(name, "nvnTextureGetWidth")) return (void *)t_width;
     if (!strcmp(name, "nvnTextureGetHeight")) return (void *)t_height;
     if (!strcmp(name, "nvnTextureGetTextureAddress")) return (void *)t_addr;
@@ -985,6 +987,11 @@ static void test_textures(NxArm32 *h) {
     invoke5("nvnTextureViewSetSwizzle", TV, 2, 3, 4, 5, 1);
     invoke4("nvnTexturePoolRegisterTexture", TP, 255, T0, TV, 1);
     assert(tex_regs == 1);
+    invoke4("nvnTexturePoolRegisterTexture", TP, 254, T0 + 4, 0, -1);
+    invoke4("nvnTexturePoolRegisterTexture", TP, 254, 0, 0, 1);
+    assert(tex_regs == 2);
+    assert(!invoke("nvnTextureGetFlags", 0, 0, 0, 1));
+    invoke("nvnTextureGetFlags", T0 + 4, 0, 0, -1);
     // Window builder & WindowInitialize: native token translation, texture array marshaling, 5-arg SetCrop.
     invoke("nvnWindowBuilderSetDevice", WB, DEVICE, 0, 1);
     invoke("nvnWindowBuilderSetDefaults", WB, 0, 0, 1);
