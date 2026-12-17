@@ -751,7 +751,8 @@ static inline void vka_rg_rec(uint32_t op) { if (vka_rg_n && op != OP_JUMP && op
 int vka_rg_begin(uint64_t queue, uint64_t sub, const uint64_t *h, uint32_t n);   // the submission's first run, after vka_rp_sub_begin: 1 = compared
 void vka_rg_enter(uint64_t sub, uint32_t *count);   // each run of a compared submission (the first and each resume): its record count
 void vka_rg_commit(int parked);                    // before its commit
-void vka_rg_leave(int parked); void vka_rg_log_summary(void);   // after its commit: the final one compares; the comparison line now (nothing without DM_VK_RG_SHADOW)
+void vka_rg_leave(int parked);                     // after its commit: the final one compares
+void vka_rg_log_summary(void);                     // the comparison line now (nothing without DM_VK_RG_SHADOW)
 void vka_rg_end(uint32_t bits); void vka_rg_flush_wait(VkCommandBuffer cb); void vka_rg_cond(uint32_t outcome);   // a pass ended (vka_draw.c): its PN_RG_END_* cause and flags; flush-wait barrier; a render condition decided from memory: bit 0 draws run, bit 1 clears run, bit 2 the GPU decides
 struct PnRgShadowSwitches; int vka_rg_switches(struct PnRgShadowSwitches *s);   // vka_exec.c: the part and pass switches this submission is replayed with; 0 = no command buffer
 uint32_t vka_fmt_chan_mask(VkFormat v);           // vka_exec.c: the channels a colour format has (bit 0 red .. 3 alpha)
@@ -774,7 +775,8 @@ void vka_rp_bar_stats(char *b, size_t n, double frames);
 void vka_rp_dfeed_stats(char *b, size_t n, double frames);   // PEANUTS: depth feedback splits (vka_dloop.h vka_dfeed_split), with the replay statistics
 void vka_rp_prep_clear(const p_set_rt *rt, int has_rt); // before a clear of these targets: a pass or pending clears of other targets end
 // A clear of a bound target: everything the clear outside a pass needs (vka_clear_outside, vka_exec.c), and the value for the attachment inside one
-typedef struct { int ci; vka_img *im; VkFormat fmt; VkImageAspectFlags asp; uint32_t lv, l0, nl; VkRect2D rc; int whole; VkClearValue out, in; } vka_pclear; int vka_rg_fold(const vka_pclear *c, int n, uint32_t w, uint32_t h);   // (vka_rg_facts.c: DM_VK_RG_RULES L2, the queued clears the plan folds into the begin at this record, -1: none planned)
+typedef struct { int ci; vka_img *im; VkFormat fmt; VkImageAspectFlags asp; uint32_t lv, l0, nl; VkRect2D rc; int whole; VkClearValue out, in; } vka_pclear;
+int vka_rg_fold(const vka_pclear *c, int n, uint32_t w, uint32_t h);   // vka_rg_facts.c: DM_VK_RG_RULES L2, the queued clears the plan folds into the begin at this record, -1: none planned
 void vka_clear_outside(const vka_pclear *c);         // the clear on the image, outside any pass, then a barrier
 // A clear of bound target c->ci (< 0: depth / stencil) into the render pass over those targets: an open one takes it as vkCmdClearAttachments; with none open it waits for
 // the next draw's pass (loadOp CLEAR), or is done outside when anything else comes first (vka_rp_end). 0 = not taken: the caller ends the pass and clears outside

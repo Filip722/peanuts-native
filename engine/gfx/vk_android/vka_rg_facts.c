@@ -29,28 +29,21 @@ uint32_t *vka_rg_n;
 uint32_t vka_rg_at;
 
 #if defined(PN_HAS_RT_RENDERGRAPH) && PN_HAS_RT_RENDERGRAPH
-_Static_assert(sizeof(const uint8_t *) == sizeof(uint64_t), "command handles are handed over as 64-bit values"); _Static_assert(offsetof(view_t, base_level) == 2 && offsetof(view_t, format) == 4 && offsetof(view_t, min_layer) == 6 && offsetof(view_t, nlayers) == 8, "the render graph reads a view as 16-bit words");
+_Static_assert(sizeof(const uint8_t *) == sizeof(uint64_t), "command handles are handed over as 64-bit values");
+_Static_assert(offsetof(view_t, base_level) == 2 && offsetof(view_t, format) == 4 && offsetof(view_t, min_layer) == 6 && offsetof(view_t, nlayers) == 8, "the render graph reads a view as 16-bit words");
 static PnRenderGraph *g_rg;
-static int g_rg_was_on, g_rg_refused; static uint32_t g_rules;   // (g_rules: the rules the render graph was made with)
+static int g_rg_was_on, g_rg_refused;
+static uint32_t g_rules;   // the rules the render graph was made with
 static uint64_t g_sub;     // the submission being replayed, while vka_rg_n is set
 static uint64_t g_ndone;   // compared submissions, for the summary line
 
 // ---------- Callbacks (inside pn_rg_shadow_submit only) ----------
-// A command segment from addr to its END or JUMP, as the replay walks it; NULL for a record that cannot be one (the render graph then plans nothing for the
-// submission)
+// A command segment at addr, NULL for a record the replay would not read (the render graph then plans nothing for the submission). *len stays 0: the render
+// graph walks the segment itself to its END or JUMP, with the replay's bounds
 static const uint8_t *seg_cb(void *ctx, uint64_t addr, size_t *len) {
-    (void)ctx;
-    const uint8_t *p = (const uint8_t *)(uintptr_t)addr; size_t n = 0;
-    if (!p || vka_cmd_bad(p)) return NULL;
-    for (;;) {
-        op_hdr h; memcpy(&h, p + n, sizeof h);
-        if (h.size < 8 || (h.size & 7) || h.size > (64u << 20) || h.op >= OP_COUNT_) return NULL;
-        n += h.size;
-        if (h.op == OP_END || h.op == OP_JUMP) break;
-        if (n > (256u << 20)) return NULL;
-    }
-    *len = n;
-    return p;
+    (void)ctx; (void)len;
+    const uint8_t *p = (const uint8_t *)(uintptr_t)addr;
+    return p && !vka_cmd_bad(p) ? p : NULL;
 }
 // One attachment as the pass begin attaches it (vka_draw.c): a colour target through its view's format when that is a colour format, the depth target in its
 // texture's own format when that is a depth or stencil format (the render graph tells the view from the record itself). kind out: that format's vka_fmt kind, -1 when it
@@ -108,10 +101,13 @@ static uint32_t bind_cb(void *ctx, uint64_t prog, uint32_t stages, PnRgProgramFa
     vka_progsh ps = {0}; int known = p->serial && vka_prog_shaders_peek(p, &ps) && !(ps.bad & VKA_BAD_MISSING);
     if (m & 1) m = vka_bindprog_mask(m, 1, known, known && (ps.sh[0] || (ps.bad & 1)), known && (ps.sh[6] || ps.sh[7] || (ps.bad & 0xc0)));
     else m &= ~VKA_BINDPROG_COMPUTE;
-    out->key = p->serial; out->bound = true; out->known = known;
+    out->key = p->serial;
+    out->bound = true;
+    out->known = known;
     if (!known) return m;
-    PnPsoFsFacts ff; const vka_shader *fs = ps.sh[1];   // the pixel shader's facts (crates/rt-pso, scanned when its base module was made) and its colour output locations
-    if (fs && fs->e && pn_pso_facts_get(fs->key, &ff)) { *out = (PnRgProgramFacts){.key = out->key, .bound = true, .known = true, .facts_known = true, .fs_discard = ff.discard, .fs_sample_mask = ff.sample_mask, .fs_depth_write = ff.depth_write, .unbounded_reads = ff.unbounded_reads}; out->fs_outputs = fs->e->fout_mask; }   // (all output locations: a blended target is written even where fcomp has no component)
+    const vka_shader *fs = ps.sh[1];   // the pixel shader's facts (crates/rt-pso, scanned when its base module was made) and its colour output locations
+    PnPsoFsFacts ff;
+    if (fs && fs->e && pn_pso_facts_get(fs->key, &ff)) pn_rg_fs_facts(out, ff.discard, ff.sample_mask, ff.depth_write, ff.unbounded_reads, fs->e->fout_mask);
     for (int st = 0; st < VKA_NSTAGE; st++) {
         const vka_shader *s = ps.sh[st];
         if (s && ((st == 2 && s->gs_fx > 0) || sh_writes(s))) out->writing_stages |= 1u << st;
@@ -127,7 +123,8 @@ int vka_rg_begin(uint64_t queue, uint64_t sub, const uint64_t *h, uint32_t n) {
     if (!on || g_rg_refused) return 0;
     if (g_rg && (!was || rules != g_rules)) { pn_rg_destroy(g_rg); g_rg = NULL; }   // on again: what it knew of the queues before the gap is stale; other rules: made again
     if (!g_rg) {
-        PnRgConfig c = {.abi_version = (uint32_t)PN_RG_ABI_MAJOR << 16 | PN_RG_ABI_MINOR, .rule_mask = g_rules = rules, .policy = {.split_inside_pass = !vka_hal_no_midpass_split()}};   // (the HAL's split policy)
+        PnRgConfig c = {.abi_version = (uint32_t)PN_RG_ABI_MAJOR << 16 | PN_RG_ABI_MINOR, .rule_mask = rules, .policy = {.split_inside_pass = !vka_hal_no_midpass_split()}};   // (the HAL's split policy)
+        g_rules = rules;
         if (!(g_rg = pn_rg_create(&c))) { g_rg_refused = 1; VRED("render graph comparison: the render graph refused this build's header (ABI %u.%u): off", PN_RG_ABI_MAJOR, PN_RG_ABI_MINOR); return 0; }
     }
     PnRgShadowSwitches sw;
@@ -148,21 +145,23 @@ void vka_rg_leave(int parked) {
 void vka_rg_log_summary(void) { char b[1024]; if (g_rg && RG_LIVE_ON() && pn_rg_shadow_summary(g_rg, b, sizeof b)) VLOG("render graph comparison: %s", b); }   // also at a replay's end (vka_replay.c)
 void vka_rg_end(uint32_t bits) { if (vka_rg_n) pn_rg_shadow_end(g_rg, g_sub, vka_rg_at, bits); }
 void vka_rg_cond(uint32_t outcome) { if (vka_rg_n) pn_rg_shadow_cond(g_rg, g_sub, outcome); }
-// L2: the queued clears the plan folds into the pass beginning at this record (bit k: c[k]), each covering exactly the area w x h, and only where every queued
-// clear of its image folds (one image's clears keep their order even if the queues differ); -1: the replay decides (no such pass, or another queue length)
+// L2: the queued clears to fold into the pass beginning at the record being replayed (bit k: c[k]), -1: the replay decides (pn_rg_plan_fold)
 int vka_rg_fold(const vka_pclear *c, int n, uint32_t w, uint32_t h) {
-    PnRgPlanPass p; int m = 0, m0; if (!vka_rg_n || !g_rules || pn_rg_plan_pass_at(g_rg, g_sub, vka_rg_at, &p) || p.clears_queued != n) return -1;
-    for (int k = 0; k < n; k++) m |= (p.clear_fold >> k & 1) && !c[k].rc.offset.x && !c[k].rc.offset.y && c[k].rc.extent.width == w && c[k].rc.extent.height == h ? 1 << k : 0;
-    m0 = m; for (int k = 0; k < n; k++) for (int j = 0; j < n; j++) if (c[j].im == c[k].im && !(m0 >> j & 1)) m &= ~(1 << k);
-    return m; }
+    PnRgQueuedClear q[16];
+    if (!vka_rg_n || !g_rules || n > 16) return -1;
+    for (int k = 0; k < n; k++) q[k] = (PnRgQueuedClear){(uint64_t)(uintptr_t)c[k].im, c[k].rc.offset.x, c[k].rc.offset.y, c[k].rc.extent.width, c[k].rc.extent.height};
+    return pn_rg_plan_fold(g_rg, g_sub, vka_rg_at, q, (uint32_t)n, w, h);
+}
 void vka_rg_flush_wait(VkCommandBuffer cb) { PnRgBarrier b; if (vka_rg_n && g_rg && cb && !pn_rg_cb_switch(g_rg, PN_RG_CB_FLUSH_WAIT, &b) && b.emit) vka_barrier_stages(cb, b.src_stage, b.src_access, b.dst_stage, b.dst_access); }   // (the tracker is not fed in the comparison: no barrier until passes are planned)
 #else
 int vka_rg_begin(uint64_t queue, uint64_t sub, const uint64_t *h, uint32_t n) { (void)queue; (void)sub; (void)h; (void)n; return 0; }
 void vka_rg_enter(uint64_t sub, uint32_t *count) { (void)sub; (void)count; }
 void vka_rg_commit(int parked) { (void)parked; }
-void vka_rg_leave(int parked) { (void)parked; } void vka_rg_log_summary(void) {}
+void vka_rg_leave(int parked) { (void)parked; }
+void vka_rg_log_summary(void) {}
 void vka_rg_end(uint32_t bits) { (void)bits; }
-void vka_rg_cond(uint32_t outcome) { (void)outcome; } int vka_rg_fold(const vka_pclear *c, int n, uint32_t w, uint32_t h) { (void)c; (void)n; (void)w; (void)h; return -1; }
+void vka_rg_cond(uint32_t outcome) { (void)outcome; }
+int vka_rg_fold(const vka_pclear *c, int n, uint32_t w, uint32_t h) { (void)c; (void)n; (void)w; (void)h; return -1; }
 void vka_rg_flush_wait(VkCommandBuffer cb) { (void)cb; }
 #endif
 #endif

@@ -507,43 +507,16 @@ typedef struct PnRgPlanPass {
 } PnRgPlanPass;
 
 /**
- * One attachment as the replay resolves it (`present` false: no attachment in this slot).
+ * A clear queued for a pass begin (`pn_rg_plan_fold`): the image it writes (the replay's
+ * identity) and its rectangle.
  */
-typedef struct PnRgAttachment {
-    uint64_t serial;
-    /**
-     * Not read: the render graph takes the view from the record itself (`view_identity`).
-     */
-    uint64_t view;
-    /**
-     * Extent at the view's level, layers of the view, colour format channels (bit 0 red .. 3 alpha).
-     */
-    uint32_t width;
-    uint32_t height;
-    uint32_t layers;
-    uint32_t channels;
-    bool present;
-} PnRgAttachment;
-
-/**
- * A render-target record resolved by the replay.
- */
-typedef struct PnRgTargets {
-    struct PnRgAttachment colors[8];
-    struct PnRgAttachment depth;
-    /**
-     * The record's colour count.
-     */
-    uint8_t n_colors;
-    bool depth_aspect;
-    bool stencil_aspect;
-    /**
-     * The pass extent: the smallest attachment's (with no attachment, the viewport's).
-     */
-    uint32_t width;
-    uint32_t height;
-    uint32_t layers;
-} PnRgTargets;
+typedef struct PnRgQueuedClear {
+    uint64_t image;
+    int32_t x;
+    int32_t y;
+    uint32_t w;
+    uint32_t h;
+} PnRgQueuedClear;
 
 /**
  * A program bound for draws, as the replay knows it.
@@ -583,14 +556,54 @@ typedef struct PnRgProgramFacts {
 } PnRgProgramFacts;
 
 /**
+ * One attachment as the replay resolves it (`present` false: no attachment in this slot).
+ */
+typedef struct PnRgAttachment {
+    uint64_t serial;
+    /**
+     * Not read: the render graph takes the view from the record itself (`view_identity`).
+     */
+    uint64_t view;
+    /**
+     * Extent at the view's level, layers of the view, colour format channels (bit 0 red .. 3 alpha).
+     */
+    uint32_t width;
+    uint32_t height;
+    uint32_t layers;
+    uint32_t channels;
+    bool present;
+} PnRgAttachment;
+
+/**
+ * A render-target record resolved by the replay.
+ */
+typedef struct PnRgTargets {
+    struct PnRgAttachment colors[8];
+    struct PnRgAttachment depth;
+    /**
+     * The record's colour count.
+     */
+    uint8_t n_colors;
+    bool depth_aspect;
+    bool stencil_aspect;
+    /**
+     * The pass extent: the smallest attachment's (with no attachment, the viewport's).
+     */
+    uint32_t width;
+    uint32_t height;
+    uint32_t layers;
+} PnRgTargets;
+
+/**
  * Callbacks into the replay, used only during `pn_rg_shadow_submit`. All three are required.
- * A callback must not call any `pn_rg_*` function.
+ * A callback must not call a `pn_rg_*` function that takes a render graph.
  */
 typedef struct PnRgShadowHooks {
     void *ctx;
     /**
      * The bytes from a command handle to the end of its segment, or null. They must stay valid
-     * and unchanged during the call to `pn_rg_shadow_submit`.
+     * and unchanged during the call to `pn_rg_shadow_submit`. Leaving the length 0 has the render
+     * graph walk the segment itself to its END or JUMP, with the replay's bounds.
      */
     const uint8_t *(*segment)(void*, uint64_t, size_t*);
     /**
@@ -828,6 +841,41 @@ int32_t pn_rg_plan_pass_info(struct PnRenderGraph *rg,
                              uint64_t sub,
                              uint32_t pass_idx,
                              struct PnRgPlanPass *out);
+
+/**
+ * ABI 1.3, rule L2 applied: of the `n` clears queued for the pass beginning at record `op_seq`
+ * (render area `w` x `h`), those to fold into its load ops (bit k: `clears[k]`), or -1 when the
+ * replay decides itself: L2 is not among the rules, the plan has no pass beginning there, or
+ * another number of clears waits for it. A clear folds only when the plan folds it, it covers
+ * exactly the render area, and every queued clear of its image folds too, so one image's clears
+ * keep their order even where the replay's queue and the plan's differ.
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null; `clears` valid for `n` entries (or null with `n` 0).
+ */
+int32_t pn_rg_plan_fold(struct PnRenderGraph *rg,
+                        uint64_t sub,
+                        uint32_t op_seq,
+                        const struct PnRgQueuedClear *clears,
+                        uint32_t n,
+                        uint32_t w,
+                        uint32_t h);
+
+/**
+ * ABI 1.3: fills the pixel shader's facts of a program bind (`PnRgProgramFacts`), as the
+ * replay's side read them from crates/rt-pso (`pn_pso_facts_get`) and its shader entry
+ * (`fout_mask`, the colour output locations: a blended target is written whatever components
+ * the shader stores).
+ *
+ * # Safety
+ * `out` null or a writable `PnRgProgramFacts`.
+ */
+void pn_rg_fs_facts(struct PnRgProgramFacts *out,
+                    bool discard,
+                    bool sample_mask,
+                    bool depth_write,
+                    uint8_t unbounded_reads,
+                    uint8_t fout_mask);
 
 /**
  * ABI 1.3: as `pn_rg_plan_pass_info` for the planned pass of `sub` that begins at record

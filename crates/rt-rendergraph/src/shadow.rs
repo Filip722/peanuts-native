@@ -99,13 +99,14 @@ pub struct PnRgProgramFacts {
 }
 
 /// Callbacks into the replay, used only during `pn_rg_shadow_submit`. All three are required.
-/// A callback must not call any `pn_rg_*` function.
+/// A callback must not call a `pn_rg_*` function that takes a render graph.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct PnRgShadowHooks {
     pub ctx: *mut c_void,
     /// The bytes from a command handle to the end of its segment, or null. They must stay valid
-    /// and unchanged during the call to `pn_rg_shadow_submit`.
+    /// and unchanged during the call to `pn_rg_shadow_submit`. Leaving the length 0 has the render
+    /// graph walk the segment itself to its END or JUMP, with the replay's bounds.
     pub segment: Option<unsafe extern "C" fn(*mut c_void, u64, *mut usize) -> *const u8>,
     /// Resolves an `OP_SET_RT` payload (a `p_set_rt`).
     pub targets: Option<unsafe extern "C" fn(*mut c_void, *const c_void, *mut PnRgTargets)>,
@@ -226,7 +227,8 @@ pub(crate) struct ShadowState {
     /// Submissions whose switches split as the HAL's policy does, and those that do not.
     policy: [u64; 2],
     updates: UpdateStats,
-    /// Pass begins the replay asked the plan about (`pn_rg_plan_pass_at`): found, not found.
+    /// Pass begins the replay asked the plan about (`pn_rg_plan_pass_at`, `pn_rg_plan_fold` under
+    /// rule L2): found, not found.
     plan_asks: [u64; 2],
 }
 
@@ -392,7 +394,43 @@ impl<'h> Segments<'h> for HookSegments<'h> {
         // SAFETY: the hook contract: the bytes stay valid and unchanged during the submit call,
         // which outlives every use of this slice (nothing keeps it after `lower` returns).
         let p = unsafe { (self.0.segment)(self.0.ctx, handle, &mut len) };
-        (!p.is_null()).then(|| unsafe { std::slice::from_raw_parts(p, len) })
+        if p.is_null() {
+            return None;
+        }
+        if len == 0 {
+            // SAFETY: the hook contract: the segment is readable to its END or JUMP.
+            len = unsafe { segment_len(p) }?;
+        }
+        // SAFETY: as above.
+        Some(unsafe { std::slice::from_raw_parts(p, len) })
+    }
+}
+
+/// A record larger than this, or a segment past this, is not one the replay walks.
+const SEG_RECORD_MAX: u32 = 64 << 20;
+const SEG_MAX: usize = 256 << 20;
+
+/// The bytes of the segment at `p` up to and with its END or JUMP, walked as the replay walks it
+/// (records of 8 bytes and up, in steps of 8, of an op it knows); `None` for a record that
+/// cannot be one.
+///
+/// # Safety
+/// `p` must be readable to the segment's END or JUMP, or to the first record that cannot be one.
+unsafe fn segment_len(p: *const u8) -> Option<usize> {
+    let mut n = 0usize;
+    loop {
+        // SAFETY: a record header lies before the segment's end (the contract).
+        let [op, size] = unsafe { std::ptr::read_unaligned(p.add(n).cast::<[u32; 2]>()) };
+        if size < 8 || size & 7 != 0 || size > SEG_RECORD_MAX || op >= rt_ir::OP_COUNT {
+            return None;
+        }
+        n += size as usize;
+        if op == rt_ir::OP_END || op == rt_ir::OP_JUMP {
+            return Some(n);
+        }
+        if n > SEG_MAX {
+            return None;
+        }
     }
 }
 
@@ -1454,6 +1492,21 @@ mod tests {
         assert_eq!(s.wrong_cause.iter().sum::<u64>(), 0);
         assert_eq!(s.extra.iter().sum::<u64>(), 0);
         unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn a_segment_is_walked_to_its_end_or_jump() {
+        let seg = [rec(OP_DRAW, &[0u8; 8]), rec(OP_END, &[])].concat();
+        assert_eq!(unsafe { segment_len(seg.as_ptr()) }, Some(seg.len()));
+        let jump = [rec(OP_DRAW, &[0u8; 8]), rec(rt_ir::OP_JUMP, &[0u8; 8])].concat();
+        assert_eq!(unsafe { segment_len(jump.as_ptr()) }, Some(jump.len()));
+        // a size that is not a step of 8, or an op the replay does not know
+        let mut bad = seg.clone();
+        bad[4] = 12;
+        assert_eq!(unsafe { segment_len(bad.as_ptr()) }, None);
+        let mut bad = seg.clone();
+        bad[0] = rt_ir::OP_COUNT as u8;
+        assert_eq!(unsafe { segment_len(bad.as_ptr()) }, None);
     }
 
     #[test]

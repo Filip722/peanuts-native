@@ -78,7 +78,7 @@
     "engine/gfx/vk_android/lsfg/lsfg_dll.c": 260,
     "engine/gfx/vk_android/lsfg/lsfg_pacer.c": 147,
     "engine/gfx/vk_android/vk_android.h": 59,
-    "engine/gfx/vk_android/vka.h": 900,
+    "engine/gfx/vk_android/vka.h": 902,
     "engine/gfx/vk_android/vka_abi_compat.h": 49,
     "engine/gfx/vk_android/vka_acqwait.h": 18,
     "engine/gfx/vk_android/vka_auto.h": 71,
