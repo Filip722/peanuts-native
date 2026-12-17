@@ -205,8 +205,9 @@ pub struct PnHalProfile {
     /// `DM_VK_GW_ROWS` overrides it at run time.
     pub gw_rows: bool,
     /// Guest memory pools as AHardwareBuffers imported as buffer memory and mapped over the guest
-    /// range, on a driver without placed maps or an exportable fd, when the startup probe passes. Off
-    /// on every backend until a device A/B turns it on; `DM_VK_AHB_ALIAS` overrides it.
+    /// range, on a driver without placed maps or an exportable fd, when the startup probe passes. On
+    /// for `MaliStock` (measured on the Mali-G57: conformance unchanged, replay CPU time halved, no
+    /// shadow copies), off elsewhere; `DM_VK_AHB_ALIAS` overrides it.
     pub ahb_alias: bool,
 }
 
@@ -461,7 +462,7 @@ pub fn evaluate_hal(input: &PnHalProbeInput) -> PnHalProfile {
         shadow_cached: false,
         dirty_chunk: false,
         gw_rows: false,
-        ahb_alias: false,
+        ahb_alias: backend == PnGpuBackend::MaliStock,
     }
 }
 

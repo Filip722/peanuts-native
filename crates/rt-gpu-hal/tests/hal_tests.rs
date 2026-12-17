@@ -949,11 +949,12 @@ fn reserved_quirks_are_never_set() {
 }
 
 #[test]
-fn early_memory_switches_are_off_on_every_backend_by_default() {
+fn early_memory_switches_are_off_by_default_except_ahb_alias_on_mali_stock() {
     let drivers = [
         (VK_DRIVER_ID_MESA_TURNIP, VK_VENDOR_QUALCOMM, true),
         (VK_DRIVER_ID_QUALCOMM_PROPRIETARY, VK_VENDOR_QUALCOMM, false),
         (VK_DRIVER_ID_ARM_PROPRIETARY, VK_VENDOR_ARM, false),
+        (0, VK_VENDOR_ARM, false),
         (VK_DRIVER_ID_MESA_PANVK, VK_VENDOR_ARM, true),
         (VK_DRIVER_ID_SAMSUNG_PROPRIETARY, VK_VENDOR_SAMSUNG, false),
         (VK_DRIVER_ID_IMAGINATION_PROPRIETARY, VK_VENDOR_IMG, false),
@@ -971,7 +972,12 @@ fn early_memory_switches_are_off_on_every_backend_by_default() {
             assert!(!p.shadow_cached, "{:?} force_shadow={force_shadow}", p.backend);
             assert!(!p.dirty_chunk, "{:?} force_shadow={force_shadow}", p.backend);
             assert!(!p.gw_rows, "{:?} force_shadow={force_shadow}", p.backend);
-            assert!(!p.ahb_alias, "{:?} force_shadow={force_shadow}", p.backend);
+            assert_eq!(
+                p.ahb_alias,
+                p.backend == PnGpuBackend::MaliStock,
+                "{:?} force_shadow={force_shadow}",
+                p.backend
+            );
         }
     }
 }

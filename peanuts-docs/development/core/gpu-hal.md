@@ -52,7 +52,7 @@ Centralizing classification and policy evaluation in `crates/rt-gpu-hal` guarant
 |---|---|---|---|---|
 | `TurnipAdreno` (`0`) | `VK_DRIVER_ID_MESA_TURNIP` (`18`) | `PlacedMap` | probed capability quirks only | `75%` flow, async compute on |
 | `QualcommStock` (`1`) | `VK_DRIVER_ID_QUALCOMM_PROPRIETARY` (`8`) or vendor `0x5143` | `ExportedAlias` or `PlacedMap` | conditional `SCALED_VERTEX_CVT`, plus probed capability quirks | `65%` flow, async compute off |
-| `MaliStock` (`2`) | `VK_DRIVER_ID_ARM_PROPRIETARY` (`9`) or vendor `0x13b5` | `ShadowBufferPool` | `NO_IMAGE_ALIASING`, `NO_MIDPASS_SPLIT`, plus probed capability quirks | `50%` flow, async compute off |
+| `MaliStock` (`2`) | `VK_DRIVER_ID_ARM_PROPRIETARY` (`9`) or vendor `0x13b5` | `ExportedAlias` over AHardwareBuffers (`ahb_alias`) when the startup probe passes, else `ShadowBufferPool` | `NO_IMAGE_ALIASING`, `NO_MIDPASS_SPLIT`, plus probed capability quirks | `50%` flow, async compute off |
 | `MaliPanVk` (`3`) | `VK_DRIVER_ID_MESA_PANVK` (`20`) | `PlacedMap` or `ShadowBufferPool` | `NO_MIDPASS_SPLIT`, plus probed capability quirks | `50%` flow, async compute on |
 | `XclipseRadv` (`4`) | `VK_DRIVER_ID_SAMSUNG_PROPRIETARY` (`21`) or `VK_DRIVER_ID_MESA_RADV` (`3`) with vendor `0x144d`/`0x1002` | `PlacedMap` (RADV) / `ShadowBufferPool` (SPAL) | probed capability quirks only | `65%` flow, async compute on |
 | `GenericFallback` (`5`) | PowerVR and unrecognized Vulkan 1.2+ GPUs | `ShadowBufferPool` | probed quirks only (PowerVR: `NO_IMAGE_ALIASING`, `NO_MIDPASS_SPLIT`) | `50%` flow, async compute off |
@@ -199,7 +199,7 @@ It passes `scaled_vertex_probed = true` and `scaled_vertex_missing = count` into
 Switch NVN games allocate textures, vertex buffers, and command data inside guest-mapped memory pools and alias resources at arbitrary offsets. `pn_hal_evaluate` selects one of three `PnMemStrategy` paths in strict precedence:
 
 1. **`PnMemStrategy_PlacedMap` (`0`)**: Selected when `has_placed` is verified by `peanuts_placed_probe()`, which executes a real `vkMapMemory2KHR` remap at a reserved virtual address (catching drivers like PanVK that advertise `VK_EXT_map_memory_placed` yet reject guest pool remaps). Also detects drivers with unadvertised `vkMapMemory2` placed support (`vka_placed_probe()`).
-2. **`PnMemStrategy_ExportedAlias` (`1`)**: Selected when `has_placed` is false and `vka_fd_probe()` succeeds using `VK_KHR_external_memory_fd` (`ExportedAlias`, standard on modern `QualcommStock` devices such as AYN Thor, Poco F6, and Infinix Note 60 Pro).
+2. **`PnMemStrategy_ExportedAlias` (`1`)**: Selected when `has_placed` is false and `vka_fd_probe()` succeeds using `VK_KHR_external_memory_fd` (`ExportedAlias`, standard on modern `QualcommStock` devices such as AYN Thor, Poco F6, and Infinix Note 60 Pro). On `MaliStock` the HAL's `ahb_alias` default (`DM_VK_AHB_ALIAS`) takes the same path over AHardwareBuffers instead of an exported fd (`vka_fd_alias.h`), when a startup probe finds the GPU and the CPU seeing each other's writes through the alias; otherwise it stays on `ShadowBufferPool`.
 3. **`PnMemStrategy_ShadowBufferPool` (`2`)**: Selected when neither placed mapping nor FD aliasing is usable, or when `force_shadow` (`DM_VK_FORCE_SHADOW=1`) is active for conformance testing.
 
 ### `ShadowBufferPool` architecture (`vka_shadow.c` + `nvn_dirty.c`)
@@ -355,7 +355,7 @@ Real commercial gameplay verification on Samsung Galaxy S24 FE (`SM-S731B`, *Bat
 - **Samsung SPAL `25.3.3`**: `0 [RED]` lines, `bcn=partial (mask=0x7)`, `ShadowBufferPool`, `30.2 to 58.9 FPS` (overlay `32 FPS`, `31.5 ms` frame, `15.4 ms` GPU, `2.9 W`, `0.8 GB` game RAM), `243 MiB` images (`652`) compared to previous `116+ ms` stalls and `>1.5 GiB` image memory bloat.
 - **Mesa RADV 27.0**: `0 [RED]` lines, `skipped host-event probe on Mesa RADV`, `PlacedMap`, `bcn=native (mask=0x7f)`, `26.3 to 59.7 FPS`, `249 MiB` images (`653`).
 
-Real ARM Mali (`MaliStock`, `MaliPanVk`) and PowerVR devices should achieve equivalent stability via `ShadowBufferPool`, Rust `BC1` to `BC7` decoding, and RAM-tier cache limits, pending community `conformance-report.json` submissions and gameplay logs.
+Real ARM Mali (`MaliStock`, `MaliPanVk`) and PowerVR devices should achieve equivalent stability via `ShadowBufferPool` (on `MaliStock` the AHardwareBuffer alias where its probe passes), Rust `BC1` to `BC7` decoding, and RAM-tier cache limits, pending community `conformance-report.json` submissions and gameplay logs.
 
 ## Failure diagnosis guide
 

@@ -562,8 +562,9 @@ typedef struct PnHalProfile {
     bool gw_rows;
     /**
      * Guest memory pools as AHardwareBuffers imported as buffer memory and mapped over the guest
-     * range, on a driver without placed maps or an exportable fd, when the startup probe passes. Off
-     * on every backend until a device A/B turns it on; `DM_VK_AHB_ALIAS` overrides it.
+     * range, on a driver without placed maps or an exportable fd, when the startup probe passes. On
+     * for `MaliStock` (measured on the Mali-G57: conformance unchanged, replay CPU time halved, no
+     * shadow copies), off elsewhere; `DM_VK_AHB_ALIAS` overrides it.
      */
     bool ahb_alias;
 } PnHalProfile;
