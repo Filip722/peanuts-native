@@ -71,6 +71,16 @@ public final class ReadinessJvmTest {
                 && Readiness.of(shadowMali, Readiness.Status.WARNING).stream().filter(c -> c.title.equals("Placed memory maps") && c.message.contains("memory.shadowPool=1")).count() == 1
                 && Readiness.summary("0123456789ABCDEF", Readiness.merge(nonPlacedMali + "memory.placedUsable=0\nmemory.shadowPool=1\n", 14.66, 36), shadowMali).contains(": WARN;"),
                 "shadowPool rescues non-placed Mali cleanly with one warning: " + shadowMali);
+        // The AHardwareBuffer alias: a pass where the HAL takes it by default, the shadow pool's warning where it does not
+        String ahb = nonPlacedMali + "memory.placedUsable=0\nmemory.shadowPool=1\nmemory.ahbAlias=1\nmemory.ahbAliasProbe=passed bidirectional fixed alias and mprotect\n";
+        List<Readiness.Check> ahbOn = Readiness.evaluate(Readiness.merge(ahb + "memory.ahbAliasDefault=1\n", 14.66, 36), rows);
+        check(!Readiness.any(ahbOn, Readiness.Status.FAIL) && !Readiness.any(ahbOn, Readiness.Status.WARNING)
+                && ahbOn.stream().anyMatch(c -> c.status == Readiness.Status.PASS && c.message.contains("memory.ahbAlias=1")), "the AHardwareBuffer alias passes where it is the default: " + ahbOn);
+        List<Readiness.Check> ahbNoShadow = Readiness.evaluate(Readiness.merge(ahb.replace("memory.shadowPool=1\n", "") + "memory.ahbAliasDefault=1\n", 14.66, 36), rows);
+        check(!Readiness.any(ahbNoShadow, Readiness.Status.FAIL) && !Readiness.any(ahbNoShadow, Readiness.Status.WARNING), "the alias passes without a shadow pool too: " + ahbNoShadow);
+        List<Readiness.Check> ahbOff = Readiness.evaluate(Readiness.merge(ahb + "memory.ahbAliasDefault=0\n", 14.66, 36), rows);
+        check(Readiness.of(ahbOff, Readiness.Status.WARNING).stream().filter(c -> c.message.contains("memory.shadowPool=1")).count() == 1
+                && ahbOff.stream().noneMatch(c -> c.message.contains("memory.ahbAlias=1")), "not the default: the shadow pool's warning, as before: " + ahbOff);
         String noMap2NoPlaced = nonPlacedMali.replace("ext.VK_KHR_map_memory2=1\n", "");
         List<Readiness.Check> shadowNoMap2 = Readiness.evaluate(Readiness.merge(noMap2NoPlaced + "memory.placedUsable=0\nmemory.shadowPool=1\n", 14.66, 36), rows);
         check(!Readiness.any(shadowNoMap2, Readiness.Status.FAIL) && Readiness.any(shadowNoMap2, Readiness.Status.WARNING), "shadowPool rescues missing map_memory2 + placed");

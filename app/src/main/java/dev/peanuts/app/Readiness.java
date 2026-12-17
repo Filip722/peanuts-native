@@ -148,6 +148,13 @@ final class Readiness {
                 out.add(new Check(r.title, Status.PASS, "Guest-address memory is available through a tested exported-memory alias (memory.fdAlias=1).", null));
                 continue;
             }
+            // The alias over AHardwareBuffers, where this driver takes it by default (the HAL, DM_VK_AHB_ALIAS): the check tests the CPU's side, a game the GPU's at its start
+            if ("1".equals(facts.get("memory.ahbAlias")) && "1".equals(facts.get("memory.ahbAliasDefault")) && compare("1", r.min) >= 0 &&
+                    (r.fact.equals("ext.VK_EXT_map_memory_placed") || r.fact.equals("feature.memoryMapPlaced") || r.fact.equals("ext.VK_KHR_map_memory2"))) {
+                out.add(new Check(r.title, Status.PASS, "Guest-address memory is available through a tested AHardwareBuffer alias (memory.ahbAlias=1); "
+                        + "a game also tests the GPU's side at its start and uses the shadow buffer pool if that fails.", null));
+                continue;
+            }
             boolean placedReq = r.fact.equals("ext.VK_EXT_map_memory_placed") || r.fact.equals("feature.memoryMapPlaced") || r.fact.equals("ext.VK_KHR_map_memory2");
             boolean placedBroken = (r.fact.equals("feature.memoryMapPlaced") || r.fact.equals("ext.VK_EXT_map_memory_placed")) && "0".equals(facts.get("memory.placedUsable"));
             boolean nativeOk = have != null && compare(have, r.min) >= 0 && !placedBroken;

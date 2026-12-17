@@ -60,12 +60,12 @@ static const struct { const char *name; VkFormat f; } k_sparse_fmt[] = {
 
 typedef struct {
     int placed_ok;
-    int fd_alias;
+    int fd_alias, ahb_alias, ahb_default;   // ahb: the exported alias over AHardwareBuffers (DM_VK_AHB_ALIAS, vka_dev.c), its CPU side; the HAL's default for this driver
     int shadow_pool;
     int map2_avail;
     int dev_err;
     char why_placed[160];
-    char why_fd[160];
+    char why_fd[160], why_ahb[160];
     char why_shadow[160];
 } mem_probe_res;
 
@@ -155,10 +155,10 @@ done:
 }
 
 static void probe_memory_impl(PFN_vkGetInstanceProcAddr gipa, VkInstance inst, VkPhysicalDevice pd,
-                              int v12, int bda_ext, int map2_ext, int fd_ext, int advertised, int always_probe_fd, mem_probe_res *res) {
+                              int v12, int bda_ext, int map2_ext, int fd_ext, int ahb_ext, int advertised, int always_probe_fd, mem_probe_res *res) {
     memset(res, 0, sizeof *res);
     snprintf(res->why_placed, sizeof res->why_placed, "placed probe not run");
-    snprintf(res->why_fd, sizeof res->why_fd, "fd alias probe not run");
+    snprintf(res->why_fd, sizeof res->why_fd, "fd alias probe not run"); snprintf(res->why_ahb, sizeof res->why_ahb, ahb_ext ? "AHardwareBuffer alias probe not run" : "no AHardwareBuffer import");
     snprintf(res->why_shadow, sizeof res->why_shadow, "shadow pool probe not run");
 #define I(f) PFN_##f f = (PFN_##f)gipa(inst, #f);
     I(vkCreateDevice) I(vkGetDeviceProcAddr) I(vkGetPhysicalDeviceMemoryProperties)
@@ -171,24 +171,13 @@ static void probe_memory_impl(PFN_vkGetInstanceProcAddr gipa, VkInstance inst, V
     }
     uint32_t nq = 0;
     PFN_vkGetPhysicalDeviceQueueFamilyProperties qfp_fn = (PFN_vkGetPhysicalDeviceQueueFamilyProperties)gipa(inst, "vkGetPhysicalDeviceQueueFamilyProperties");
-    uint32_t qf = 0;
-    if (qfp_fn) {
-        qfp_fn(pd, &nq, NULL);
-        if (nq) {
-            VkQueueFamilyProperties *qp = calloc(nq, sizeof *qp);
-            if (qp) {
-                qfp_fn(pd, &nq, qp);
-                for (uint32_t i = 0; i < nq; i++) {
-                    if ((qp[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) == (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) {
-                        qf = i; break;
-                    }
-                }
-                free(qp);
-            }
-        }
-    }
+    uint32_t qf = 0; const VkQueueFlags gc = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;   // the first graphics + compute family
+    if (qfp_fn) qfp_fn(pd, &nq, NULL);
+    VkQueueFamilyProperties *qp = nq ? calloc(nq, sizeof *qp) : NULL;
+    if (qp) { qfp_fn(pd, &nq, qp); for (uint32_t i = 0; i < nq; i++) if ((qp[i].queueFlags & gc) == gc) { qf = i; break; } free(qp); }
     float prio = 1; VkDeviceQueueCreateInfo q = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = qf, .queueCount = 1, .pQueuePriorities = &prio};
-    const char *exts[4]; uint32_t next = 0;   // PEANUTS: enable placed maps when advertised
+    const char *exts[6]; uint32_t next = 0;   // PEANUTS: enable placed maps when advertised
+    if (ahb_ext) { exts[next++] = VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME; exts[next++] = VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME; }   // as vka_dev.c for DM_VK_AHB_ALIAS
     if (map2_ext) exts[next++] = VK_KHR_MAP_MEMORY_2_EXTENSION_NAME;
     if (fd_ext) exts[next++] = VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME;
     if (advertised) exts[next++] = VK_EXT_MAP_MEMORY_PLACED_EXTENSION_NAME;   // PEANUTS
@@ -236,13 +225,18 @@ static void probe_memory_impl(PFN_vkGetInstanceProcAddr gipa, VkInstance inst, V
     if (!advertised || placed.memoryMapPlaced)
         res->placed_ok = peanuts_placed_probe(&probe, dev, type, bda.bufferDeviceAddress, pp.minPlacedMemoryMapAlignment, res->why_placed, sizeof res->why_placed);
     // PEANUTS end
-    if ((always_probe_fd || !res->placed_ok) && fd_ext && vka_fd_enabled()) {
-        vka_fns f = {.vkGetPhysicalDeviceExternalBufferProperties = (PFN_vkGetPhysicalDeviceExternalBufferProperties)gipa(inst, "vkGetPhysicalDeviceExternalBufferProperties")};
+    if ((always_probe_fd || !res->placed_ok) && ((fd_ext && vka_fd_enabled()) || ahb_ext)) {   // (DM_VK_FD_ALIAS=0 turns off the fd alias only, as in vka_dev.c)
+        vka_fns f = {.vkGetPhysicalDeviceExternalBufferProperties = (PFN_vkGetPhysicalDeviceExternalBufferProperties)gipa(inst, "vkGetPhysicalDeviceExternalBufferProperties"),
+                     .vkGetDeviceProcAddr = vkGetDeviceProcAddr};
 #define FD_LOAD(fn) f.fn = (PFN_##fn)vkGetDeviceProcAddr(dev, #fn);
         FD_LOAD(vkCreateBuffer) FD_LOAD(vkDestroyBuffer) FD_LOAD(vkGetBufferMemoryRequirements) FD_LOAD(vkBindBufferMemory)
         FD_LOAD(vkAllocateMemory) FD_LOAD(vkFreeMemory) FD_LOAD(vkMapMemory) FD_LOAD(vkUnmapMemory) FD_LOAD(vkGetMemoryFdKHR)
 #undef FD_LOAD
-        res->fd_alias = vka_fd_probe(&f, pd, dev, &mp, bda.bufferDeviceAddress, 0, res->why_fd, sizeof res->why_fd);
+        if (fd_ext && vka_fd_enabled()) res->fd_alias = vka_fd_probe(&f, pd, dev, &mp, bda.bufferDeviceAddress, 0, res->why_fd, sizeof res->why_fd);
+        // The replay takes it after the two above, then also checks the GPU's view of the bytes (vka_fd_alias_gpu_ok): this is the CPU side only
+        if (ahb_ext && !res->placed_ok && !res->fd_alias) res->ahb_alias = vka_fd_probe(&f, pd, dev, &mp, bda.bufferDeviceAddress, 1, res->why_ahb, sizeof res->why_ahb);
+        VkPhysicalDeviceDriverProperties dp = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES}; VkPhysicalDeviceProperties2 p2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &dp};
+        if (ahb_ext && props) { props(pd, &p2); res->ahb_default = vka_hal_default_ahb_alias((int)dp.driverID, p2.properties.vendorID); }
     }
     if (!res->placed_ok && !res->fd_alias) {
         res->shadow_pool = peanuts_shadow_probe(&probe, dev, &mp, type, bda.bufferDeviceAddress, res->why_shadow, sizeof res->why_shadow);
@@ -258,9 +252,9 @@ static int has_dev_ext(const VkExtensionProperties *de, uint32_t nde, const char
 
 // PEANUTS: a temporary device probes guest-buffer remaps, including advertised support (#47), and the exported-alias fallback.
 // Unadvertised placed maps remain supported (vka_dev.c vka_placed_probe: Qualcomm 512.863).
-static int placed_memory_probe(PFN_vkGetInstanceProcAddr gipa, VkInstance inst, VkPhysicalDevice pd, int v12, int bda_ext, int map2_ext, int fd_ext, int advertised, outbuf *o, int *fd_alias) {
+static int placed_memory_probe(PFN_vkGetInstanceProcAddr gipa, VkInstance inst, VkPhysicalDevice pd, int v12, int bda_ext, int map2_ext, int fd_ext, int ahb_ext, int advertised, outbuf *o, int *fd_alias) {
     mem_probe_res res;
-    probe_memory_impl(gipa, inst, pd, v12, bda_ext, map2_ext, fd_ext, advertised, 1, &res);
+    probe_memory_impl(gipa, inst, pd, v12, bda_ext, map2_ext, fd_ext, ahb_ext, advertised, 1, &res);
     if (res.dev_err) { put(o, "memory.placedUsable=0\nmemory.placedProbe=%s\n", res.why_placed); return 0; }
     put(o, "placed.probe.map2Available=%d\n", res.map2_avail);
     put(o, "memory.placedUsable=%d\nmemory.placedProbe=%s\n", res.placed_ok, res.why_placed);
@@ -268,6 +262,7 @@ static int placed_memory_probe(PFN_vkGetInstanceProcAddr gipa, VkInstance inst, 
         *fd_alias = res.fd_alias;
         if (!res.placed_ok) put(o, "memory.fdAlias=%d\nmemory.fdAliasProbe=%s\n", *fd_alias, res.why_fd);
     }
+    if (!res.placed_ok && !*fd_alias) put(o, "memory.ahbAlias=%d\nmemory.ahbAliasDefault=%d\nmemory.ahbAliasProbe=%s\n", res.ahb_alias, res.ahb_default, res.why_ahb);
     if (!res.placed_ok && !*fd_alias) {
         put(o, "memory.shadowPool=%d\nmemory.shadowPoolProbe=%s\n", res.shadow_pool, res.why_shadow);
     }
@@ -318,6 +313,7 @@ __attribute__((visibility("default"))) int nxhost_vk_readiness(char *buf, int n)
     if (de && nde) vkEnumerateDeviceExtensionProperties(pd, NULL, &nde, de);
     int mesh = 0, placed = 0, map2_ext = 0, fd_ext = 0;
     int bda_ext = de ? has_dev_ext(de, nde, VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME) : 0;
+    int ahb_ext = has_dev_ext(de, nde, VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME) && has_dev_ext(de, nde, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME);
     for (size_t k = 0; k < sizeof k_exts / sizeof *k_exts; k++)
         for (uint32_t i = 0; de && i < nde; i++) if (!strcmp(de[i].extensionName, k_exts[k])) {
             put(&o, "ext.%s=1\n", k_exts[k]);
@@ -330,7 +326,7 @@ __attribute__((visibility("default"))) int nxhost_vk_readiness(char *buf, int n)
     put(&o, "ext.count=%u\n", nde);
     free(de);
     // Placed maps the driver has but does not advertise count as present (the replay uses them the same way: vka_dev.c)
-    int fd_alias = 0, placed_ok = placed_memory_probe(gipa, inst, pd, v12, bda_ext, map2_ext, fd_ext, placed, &o, &fd_alias);   // PEANUTS: probe advertised drivers too
+    int fd_alias = 0, placed_ok = placed_memory_probe(gipa, inst, pd, v12, bda_ext, map2_ext, fd_ext, ahb_ext, placed, &o, &fd_alias);   // PEANUTS: probe advertised drivers too
     int placed_hidden = !placed && placed_ok;   // PEANUTS
     if (placed_hidden) put(&o, "ext.%s=1\next.%s=1\nplaced.unadvertised=1\n", VK_KHR_MAP_MEMORY_2_EXTENSION_NAME, VK_EXT_MAP_MEMORY_PLACED_EXTENSION_NAME);
 
@@ -594,7 +590,7 @@ __attribute__((visibility("default"))) int nxhost_vk_hal_probe(char *json_buf, i
 
     // Memory strategy probe (placed map + exported fd alias), without calling vka_init()
     mem_probe_res mres;
-    probe_memory_impl(gipa, inst, pd, v12, bda_ext, map2_ext, fd_ext, placed_ext, 1, &mres);
+    probe_memory_impl(gipa, inst, pd, v12, bda_ext, map2_ext, fd_ext, 0, placed_ext, 1, &mres);
     int placed_hidden = !placed_ext && mres.placed_ok;
 
     // Driver, subgroup, and maintenance3 properties (works on Vulkan 1.1+ via SubgroupProperties + KHR_driver_properties)
