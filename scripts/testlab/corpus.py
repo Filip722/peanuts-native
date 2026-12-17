@@ -9,6 +9,8 @@ corpus.tsv (a local work folder, never a repository: captures are game data) has
   id, title_id, build, scene, capture_path, frame, device_class, tags      (tags comma separated; # starts a comment)
 capture_path is the capture on the device. A variant is a folder with nxreplay and libnxhost.so built for the device, and
 optional KEY=VAL settings for the replay (the poison variant: the build with the poison switch on; give it --expect-fail).
+A <title_id>.profile.bin in the variant's folder is that build's game profile (engine/peanuts/profile/gen_runtime_profile.py
+profile <title_id> <file>, from the same tree): needed when the test app's own profile has another layout than the build's.
 Paths and values in --variant cannot hold commas. The device's work folder (/data/local/tmp/testlab-corpus) is removed after a run.
 
 Per frame and variant the run records nxreplay's exit (0 equal to the live frame, 1 differs, 2 cannot replay), the largest
@@ -278,20 +280,28 @@ def run(frames: list[Frame], variants: list[Variant], serial: str, package: str,
         for f in ("nxreplay", "libnxhost.so"):
             if not (v.path / f).is_file():
                 raise InputError(f"variant {v.name}: {v.path / f} missing")
+        for own in v.path.glob("*.profile.bin"):   # its own game profiles: checked before any replay
+            if not own.read_bytes().startswith(PROFILE_MAGIC):
+                raise InputError(f"variant {v.name}: {own} is not a game profile")
     _adb_ok(serial, "get-state")
     results: list[Result] = []
     try:
         _adb_ok(serial, "shell", f"rm -rf {REMOTE} && mkdir -p {REMOTE}/out")
-        profiles = {t: _profile(serial, package, t, out) for t in sorted({f.title_id for f in frames})}
+        titles = sorted({f.title_id for f in frames})
+        profiles = {t: _profile(serial, package, t, out) for t in titles if any(not (v.path / f"{t}.profile.bin").is_file() for v in variants)}
         for v in variants:
             rd = f"{REMOTE}/{v.name}"
             _adb_ok(serial, "shell", f"mkdir -p {rd}")
             for name in ("libnxhost.so", "nxreplay"):
                 _push_checked(serial, v.path / name, f"{rd}/{name}")
             _adb_ok(serial, "shell", f"chmod 755 {rd}/nxreplay")
+            own = {t: v.path / f"{t}.profile.bin" for t in titles if (v.path / f"{t}.profile.bin").is_file()}   # the variant's own profiles win
+            for t, local in own.items():
+                _push_checked(serial, local, f"{rd}/{t}.profile.bin")
             for f in frames:
                 # DM_VK_GPU_FLOOR=100 holds the GPU clock floor so replays time alike (TESTING.md); a variant's own settings win
-                env = {"DM_PROFILE_PATH": profiles[f.title_id], "DM_VK_GPU_FLOOR": "100", **v.env, "LD_LIBRARY_PATH": rd}
+                prof = f"{rd}/{f.title_id}.profile.bin" if f.title_id in own else profiles[f.title_id]
+                env = {"DM_PROFILE_PATH": prof, "DM_VK_GPU_FLOOR": "100", **v.env, "LD_LIBRARY_PATH": rd}
                 envs = " ".join(f"{k}={shlex.quote(val)}" for k, val in env.items())
                 cmd = (f"cd {rd} || {{ echo 'setup: no {rd}'; echo exit=125; exit 0; }}; {envs} timeout -s KILL {REPLAY_TIMEOUT_S} ./nxreplay {shlex.quote(f.capture_path)} "
                        f"--warm {warm} --repeat {repeat} --out {REMOTE}/out --no-png; echo exit=$?")

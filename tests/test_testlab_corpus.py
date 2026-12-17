@@ -1,6 +1,8 @@
 """testlab corpus: corpus.tsv parsing, nxreplay output parsing and the old/new judgement (no device)."""
 
+import hashlib
 import json
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -172,6 +174,31 @@ class Device(unittest.TestCase):
             frame = corpus.Frame("a", "0100000000000001", "v", "s", "/sdcard/a.nvncap", "1", "m", [])
             with mock.patch.object(corpus, "_adb", side_effect=fake), self.assertRaises(EnvironmentProblem):
                 corpus.run([frame], [corpus.Variant("old", v)], "s", "p", 1, 1, Path(d) / "out")
+
+    def test_a_variant_brings_its_own_profile(self):   # the app's profile has another layout than a newer build's: the variant's own is used, no run-as
+        calls, files = [], {}
+        def fake(serial, *args, timeout=600, binary=False):
+            calls.append(args)
+            if args[0] == "push": files[args[2]] = hashlib.md5(Path(args[1]).read_bytes()).hexdigest()
+            if args[0] == "shell" and args[1].startswith("md5sum"): return subprocess.CompletedProcess(args, 0, files.get(shlex.split(args[1])[1], "") + "  x", "")
+            if args[0] == "shell" and "./nxreplay" in args[1]: raise EnvironmentProblem(args[1])
+            return subprocess.CompletedProcess(args, 0, b"" if binary else "", b"" if binary else "")
+        with tempfile.TemporaryDirectory() as d:
+            v = Path(d) / "v"
+            v.mkdir()
+            for f in ("nxreplay", "libnxhost.so"):
+                (v / f).write_bytes(b"x")
+            (v / "0100000000000001.profile.bin").write_bytes(corpus.PROFILE_MAGIC + b"\0" * 8)
+            frame = corpus.Frame("a", "0100000000000001", "v", "s", "/sdcard/a.nvncap", "1", "m", [])
+            with mock.patch.object(corpus, "_adb", side_effect=fake), self.assertRaises(EnvironmentProblem) as e:
+                corpus.run([frame], [corpus.Variant("new", v)], "s", "p", 1, 1, Path(d) / "out")
+            self.assertIn(f"DM_PROFILE_PATH={corpus.REMOTE}/new/0100000000000001.profile.bin", str(e.exception))
+            self.assertFalse(any("run-as" in a for a in calls))
+            (v / "0100000000000002.profile.bin").write_bytes(b"not a profile")   # refused before any adb call
+            calls.clear()
+            with mock.patch.object(corpus, "_adb", side_effect=fake), self.assertRaises(InputError):
+                corpus.run([frame], [corpus.Variant("new", v)], "s", "p", 1, 1, Path(d) / "out")
+            self.assertEqual(calls, [])
 
 
 class Cli(unittest.TestCase):
