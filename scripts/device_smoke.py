@@ -619,10 +619,14 @@ def ask(dev, log, n0, line, want, wait=4.0):
     return None, n0
 
 
+def starts_later(r):   # Play answered that the app first updates the game's shaders for this app version (a new build) and then starts the game itself
+    return 'Then the game starts' in (r.get('message') or '')
+
+
 def one_run(dev, gid, route, rd, keep_minutes):
     run = {'exit': None, 'ticks': [], 'error': None}
     r = dev.ctl('play', title_id=gid)
-    if not r.get('ok'):
+    if not r.get('ok') and not starts_later(r):   # (a later start: waited for below, as any start; its log is the game's)
         if r.get('error') == 'not_started':
             for _ in range(10):
                 if dev.game_alive() or ((dev.status() or {}).get('game') or {}).get('running'):

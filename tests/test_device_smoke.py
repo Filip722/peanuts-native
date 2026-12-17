@@ -425,6 +425,21 @@ class Telemetry(unittest.TestCase):
             def sh(self, cmd, timeout=180): return 'package:/data/app/old/base.apk' if cmd.startswith('pm path') else ''
         self.assertIsNone(Gone().apk_sha())
 
+    def test_play_after_a_shader_update(self):   # a new build: Play refuses while the app updates the game's shaders, then starts the game itself
+        msg = "Updating the game's shaders for this app version.\nThis usually takes a few seconds. Then the game starts."
+        self.assertTrue(ds.starts_later({'ok': False, 'error': 'refused', 'message': msg}))
+        self.assertFalse(ds.starts_later({'ok': False, 'error': 'refused', 'message': 'Prepare this game first'}))
+        self.assertFalse(ds.starts_later({'ok': True}))
+
+        class Fake(ds.Device):   # the refusal is not the run's end: one_run waits for the start (here none comes: nostart, no "play refused")
+            def __init__(self): super().__init__('x', 'pkg')
+            def ctl(self, cmd, wait=90, **args): return {'ok': False, 'error': 'refused', 'message': msg}
+            def status(self): return {}
+        orig = ds.time.sleep; ds.time.sleep = lambda s: None
+        try: r = ds.one_run(Fake(), '0100000000000001', ds.read_route(ROUTE), None, 0.0001)
+        finally: ds.time.sleep = orig
+        self.assertEqual(r['exit'], 'nostart'); self.assertFalse(r['error'].startswith('play refused'))
+
     def test_faults(self):   # a job's failure named by kind: the runner's own, adb losing the device, or the game
         rep = {'games': {'g': {'name': 'G', 'status': 'ERROR', 'reasons': ['install of c.apk failed (installed now: none, after 20 s): Success'],
                                'runs': [dict(n=1, side='baseline', exit='died', max_frame=486), dict(n=2, side='candidate', exit=None, error='adb shell did not answer in 180 s')]}},
