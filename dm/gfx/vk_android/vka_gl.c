@@ -752,21 +752,20 @@ static int take_window_at(int w, int h, const EGLint *attr) {
     int ww = ANativeWindow_getWidth(g_win), wh = ANativeWindow_getHeight(g_win);
     int bw = 0, bh = 0;
     win_turn = 0;
-    // What a Vulkan surface of this window would be sized and turned by — read here to say why the GL path does
-    // not do the same. A GL title sizes its views by its own eglQuerySurface; a queue told about the panel's turn
-    // answers that question in the panel's orientation (1080x1920 on this landscape game), and the game then draws
-    // a picture that fits that answer while its engine keeps its landscape mode: measured 2026-11-28 on the AYN
-    // Thor, a 1080x1920 buffer with ANativeWindow_setBuffersTransform(ROTATE_90) showed a piece of the game's
-    // picture, rotated, over a black window. The window's own shape is the one that needs no turn of the game:
-    // the buffers stay 1920x1080 exactly as the game reads them, and the panel's turn stays the compositor's —
-    // the good runs of this same window did exactly that ("geomBufferTransform 7" on its layer). (The NDK's
-    // ANativeWindow_setBuffersTransform resolves on this Android; it is deliberately not called.)
+    // Keep the landscape buffer unturned. Applying the panel transform here transposes
+    // eglQuerySurface on the Thor. SurfaceFlinger already handles the panel rotation.
     int qw = 0, qh = 0, qturn = 0;
     nxhost_window_form_for_gl(g_win, &qw, &qh, &qturn);
     win_turn = qturn;   // for the run log only: what the window asks, which is not taken into the queue
     bw = ww > 0 ? ww : qw; bh = wh > 0 ? wh : qh;
-    if (qturn) GLOG("this window asks its buffers turned %d degrees: the game's picture goes to the queue unturned, at the window's own %dx%d, because the game sizes its views by eglQuerySurface; the turn stays the compositor's",
-                    qturn, bw, bh);
+    // Match GetDefaultDisplayResolution in handheld mode. LÖVE uses that size
+    // for the final pass even when the Android window is larger.
+    if (dm_opmode() == 0) {
+        bw = 1280; bh = 720;
+        GLOG("the game uses the handheld display: %dx%d on a %dx%d window", bw, bh, ww, wh);
+    } else if (qturn) {
+        GLOG("the compositor turns the %dx%d buffer by %d degrees", bw, bh, qturn);
+    }
     if (bw <= 0 || bh <= 0) {
         bw = w; bh = h;
         GRED("this window's own size is unknown: the game's frames go to a %dx%d buffer, the size the game asked for", bw, bh);
