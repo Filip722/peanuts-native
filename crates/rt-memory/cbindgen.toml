@@ -18,6 +18,22 @@ trailer = """
 #endif"""
 
 [export]
+# texlimit's own constants stay Rust-only: C has them prefixed (PN_MEM_*, PN_MEM_TL_*). (PnResHandle::NULL is left out in
+# lifetime.rs: a compound literal is not C++, and a zero-initialised PnResHandle is the null handle in C.)
+exclude = [
+    "MIB",
+    "KEEP_FRAMES",
+    "WS_FRAMES",
+    "GPU_FRAMES",
+    "FLOOR",
+    "CLASS_12GB",
+    "PSI_HOLD",
+    "PSI_EASE",
+    "PSI_SHRINK",
+    "PSI_STEP",
+    "REDRAW_FRAMES",
+    "REDRAW_RUN",
+]
 include = [
     "PN_MEM_ABI_VERSION",
     "PN_MEM_MIB",

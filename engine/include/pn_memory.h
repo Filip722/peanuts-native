@@ -45,55 +45,6 @@
  */
 #define PN_MEM_SH_SHAPE_CUBE 3
 
-#define MIB (1 << 20)
-
-/**
- * An image used in the current or the previous frame stays.
- */
-#define KEEP_FRAMES 2
-
-/**
- * An image used in this frame or the `WS_FRAMES` before it is the scene's working set.
- */
-#define WS_FRAMES 8
-
-/**
- * A GPU-written image goes only after this many unused frames, and only under hard pressure.
- */
-#define GPU_FRAMES 120
-
-/**
- * The limit is never under this.
- */
-#define FLOOR (512 * MIB)
-
-/**
- * The 12 GB class: the reserve rules treat MemTotal at or under this differently.
- */
-#define CLASS_12GB ((12 * 1024) * MIB)
-
-#define PSI_HOLD 10.0
-
-#define PSI_EASE 3.0
-
-#define PSI_SHRINK 25.0
-
-/**
- * Under pressure the cache gives back at most an eighth of what is not the working set per update.
- */
-#define PSI_STEP 8
-
-/**
- * The most frames between two GPU writes of one run, and between the last write and the last use,
- * of an image the game redraws.
- */
-#define REDRAW_FRAMES 4
-
-/**
- * The distinct frames a run of GPU writes needs to count as redrawn.
- */
-#define REDRAW_RUN 3
-
 typedef enum PnLtRelease {
     PnLtRelease_Ok = 0,
     PnLtRelease_Stale = 1,
@@ -180,7 +131,6 @@ typedef struct PnResHandle {
     uint32_t index;
     uint32_t generation;
 } PnResHandle;
-#define PnResHandle_NULL (PnResHandle){ .index = 0, .generation = 0 }
 
 /**
  * The probes' results at device setup. The flags are C `bool` (0 or 1 only).

@@ -34,6 +34,9 @@ pub struct PnResHandle {
 }
 
 impl PnResHandle {
+    /// The null handle (generation 0); in C a zero-initialised `PnResHandle`.
+    ///
+    /// cbindgen:ignore
     pub const NULL: Self = Self {
         index: 0,
         generation: 0,
