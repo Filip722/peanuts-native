@@ -3031,7 +3031,7 @@ static int upload_mt(vka_img *im, const tex_t *t, VkCommandBuffer cb, uint64_t *
     int bcn = vka_bcn_is_nvn(d->format) && !compressed(f);
     PnUploadIn in = {.w = im->w, .h = im->h, .depth = im->depth, .levels = im->levels, .layers = im->layers, .base = im->base, .min_bytes = TEX_LIVE_U32(upload_mt_min, 256u << 10),
                      .threads = TEX_LIVE_I32(upload_mt, 3), .bw = f->bw, .bh = f->bh, .bpb = f->bpb, .bcn_bpb = bcn ? (uint8_t)nvn_fmt_bpb(d->format, NULL, NULL) : 0,
-                     .is3d = d->target == NVN_TEXTURE_TARGET_3D, .bcn = bcn, .bcn_mt = TEX_LIVE_BOOL(upload_mt_bcn, 0),
+                     .is3d = d->target == NVN_TEXTURE_TARGET_3D, .bcn = bcn, .bcn_mt = pn_mem_switch_on(TEX_LIVE_I32(upload_mt_bcn, -1), vka_hal_get()->upload_mt_bcn),
                      .refused = vka_nan_on() || im->is_video || (d->flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) || f->kind >= 3};
     PnUploadPlan *pl = pn_tex_upload_plan_new(&in, up_rows, (void *)d);
     if (!pl) return 0;

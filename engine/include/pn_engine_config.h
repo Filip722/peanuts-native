@@ -1841,10 +1841,6 @@ typedef struct PnLiveControls {
      */
     PN_ATOMIC(bool) mem_shadow;
     /**
-     * `DM_VK_UPLOAD_MT_BCN`: the upload helper threads (`DM_VK_UPLOAD_MT`) also take big BCn textures that the GPU cannot sample, each deswizzling and decoding its rows on the CPU (default `false`: the replay thread decodes them alone).
-     */
-    PN_ATOMIC(bool) upload_mt_bcn;
-    /**
      * `DM_VK_MEM_LIFETIME`: `crates/rt-memory`'s lifetime table decides with the texture cache: an image is destroyed no earlier than the table's retire fence, and a view of an image the table released is not handed out: `-1` = HAL default (`mem_lifetime`), `0` = off, `1` = on.
      */
     PN_ATOMIC(int32_t) mem_lifetime;
@@ -1856,6 +1852,10 @@ typedef struct PnLiveControls {
      * `DM_VK_RG_RULES`: the render graph's rules the replay applies (`PN_RG_RULE_*` bits of `pn_rendergraph.h`; today only L2, queued clears folded into the load op, has an apply side): `-1` = the GPU profile's default (none yet), `0` = none.
      */
     PN_ATOMIC(int32_t) rg_rules;
+    /**
+     * `DM_VK_UPLOAD_MT_BCN`: the upload helper threads (`DM_VK_UPLOAD_MT`) also take big BCn textures that the GPU cannot sample, each deswizzling and decoding its rows on the CPU: `-1` = HAL default (`upload_mt_bcn`), `0` = off (the replay thread decodes them alone), `1` = on.
+     */
+    PN_ATOMIC(int32_t) upload_mt_bcn;
 } PnLiveControls;
 
 /**

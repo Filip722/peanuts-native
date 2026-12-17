@@ -648,7 +648,7 @@ DM_VK_UPGRADE_INPUTS	developer	Diagnostics			text			both
 DM_VK_UPGRADE_VALIDATE	developer	Graphics			text			both						
 DM_VK_UPLOAD_INFLIGHT_MB	developer	Graphics			text			both						
 DM_VK_UPLOAD_MT	developer	Graphics			text			both						
-DM_VK_UPLOAD_MT_BCN	developer	Graphics			text			both						
+DM_VK_UPLOAD_MT_BCN	developer	Graphics			text		1 with Mali's system driver, 0 with others	both						
 DM_VK_UPLOAD_MT_MIN	developer	Graphics			text			both						
 DM_VK_UPSCALE_DEBUG	developer	Diagnostics			text			both						
 DM_VK_VALIDATE	developer	Diagnostics			text			both						

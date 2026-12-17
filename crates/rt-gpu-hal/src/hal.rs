@@ -215,6 +215,11 @@ pub struct PnHalProfile {
     /// difference to the cache's own decisions over six runs, frame rate unchanged), off elsewhere;
     /// `DM_VK_MEM_LIFETIME` overrides it.
     pub mem_lifetime: bool,
+    /// The texture upload's helper threads also deswizzle and decode big BCn textures the GPU
+    /// cannot sample. On for `MaliStock` (measured on the Mali-G57: Mario vs. Donkey Kong 44.3 to
+    /// 47.5 fps, p99 frame time 61.9 to 50.3 ms, the replay corpus unchanged), off elsewhere (a GPU
+    /// with BCn has none to decode); `DM_VK_UPLOAD_MT_BCN` overrides it.
+    pub upload_mt_bcn: bool,
 }
 
 pub fn classify_backend(driver_id: i32, vendor_id: u32, _api_version: u32) -> PnGpuBackend {
@@ -470,6 +475,7 @@ pub fn evaluate_hal(input: &PnHalProbeInput) -> PnHalProfile {
         gw_rows: false,
         ahb_alias: backend == PnGpuBackend::MaliStock,
         mem_lifetime: backend == PnGpuBackend::MaliStock,
+        upload_mt_bcn: backend == PnGpuBackend::MaliStock,
     }
 }
 

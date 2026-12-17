@@ -1450,7 +1450,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert!(live.rg_shadow.load(Ordering::Acquire));
     assert!(live.mem_shadow.load(Ordering::Acquire));
     assert_eq!(live.mem_lifetime.load(Ordering::Acquire), 1);
-    assert!(live.upload_mt_bcn.load(Ordering::Acquire));
+    assert_eq!(live.upload_mt_bcn.load(Ordering::Acquire), 1);
     assert_eq!(live.depth_off_op.load(Ordering::Acquire), 0);
     assert_eq!(live.rg_rules.load(Ordering::Acquire), 2);
     assert_eq!(live.readback_log.load(Ordering::Acquire), 1);
@@ -1490,7 +1490,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert!(!live.rg_shadow.load(Ordering::Acquire));
     assert!(!live.mem_shadow.load(Ordering::Acquire));
     assert_eq!(live.mem_lifetime.load(Ordering::Acquire), -1);
-    assert!(!live.upload_mt_bcn.load(Ordering::Acquire));
+    assert_eq!(live.upload_mt_bcn.load(Ordering::Acquire), -1);
     assert_eq!(live.depth_off_op.load(Ordering::Acquire), -1);
     assert_eq!(live.rg_rules.load(Ordering::Acquire), -1);
     assert_eq!(live.readback_log.load(Ordering::Acquire), 0);

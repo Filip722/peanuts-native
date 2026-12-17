@@ -575,6 +575,13 @@ typedef struct PnHalProfile {
      * `DM_VK_MEM_LIFETIME` overrides it.
      */
     bool mem_lifetime;
+    /**
+     * The texture upload's helper threads also deswizzle and decode big BCn textures the GPU
+     * cannot sample. On for `MaliStock` (measured on the Mali-G57: Mario vs. Donkey Kong 44.3 to
+     * 47.5 fps, p99 frame time 61.9 to 50.3 ms, the replay corpus unchanged), off elsewhere (a GPU
+     * with BCn has none to decode); `DM_VK_UPLOAD_MT_BCN` overrides it.
+     */
+    bool upload_mt_bcn;
 } PnHalProfile;
 
 #ifdef __cplusplus
