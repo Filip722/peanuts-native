@@ -238,6 +238,17 @@ pub struct PlannedPass {
     pub slot_map: [u8; 8],
     /// Rule L6: colour slots loaded (not cleared) that the pass's first draw covers entirely.
     pub overwrite: u8,
+    /// The barrier at the pass's end (the replay's `rp_end`): from colour output always, from
+    /// depth/stencil tests when the pass has a depth or stencil attachment, from every graphics
+    /// stage's shader writes when a draw of it stored; to every later command.
+    pub end_barrier: EndBarrier,
+}
+
+/// The sources of a pass's end barrier beyond colour output.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct EndBarrier {
+    pub depth: bool,
+    pub shader_writes: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -425,6 +436,10 @@ impl Planner<'_> {
                 end: cause,
                 slot_map,
                 overwrite: o.overwrite,
+                end_barrier: EndBarrier {
+                    depth: o.targets.depth.is_some(),
+                    shader_writes: o.storage_writes,
+                },
             });
             self.last_pass_discardable = true;
         }
@@ -1646,6 +1661,28 @@ mod tests {
         // the rule off
         let p = plan_skeleton(&[set(0), covering(0b111)], &t, None, mali());
         assert_eq!(p.passes[0].overwrite, 0);
+    }
+
+    #[test]
+    fn the_end_barrier_waits_for_depth_and_shader_writes_when_the_pass_has_them() {
+        let store = PlanOp::Draw {
+            storage_writes: true,
+            colors: COLORS_UNKNOWN,
+            overwrites: 0,
+        };
+        let p = plan(&[set(1), DRAW, set(2), store], turnip());
+        assert_eq!(
+            p.passes[0].end_barrier,
+            EndBarrier {
+                depth: true,
+                shader_writes: false
+            }
+        );
+        assert!(p.passes[1].end_barrier.shader_writes);
+        let mut no_depth = rt(1);
+        no_depth.depth = None;
+        let p = plan_skeleton(&[set(0), DRAW], &[no_depth], None, turnip());
+        assert_eq!(p.passes[0].end_barrier, EndBarrier::default());
     }
 
     #[test]

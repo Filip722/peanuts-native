@@ -20,12 +20,15 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use rt_ir::{PSetRt, Segments, SubmissionView};
 
-use crate::abi::{PN_RG_END_CAUSE_MASK, PN_RG_END_SUBMISSION, PnRenderGraph};
+use crate::abi::{
+    PN_RG_END_CAUSE_MASK, PN_RG_END_SUBMISSION, PN_RG_FB_BAR_DEPTH, PN_RG_FB_BAR_SHADER,
+    PnRenderGraph,
+};
 use crate::lower::{
     COND_GPU, Facts, Lowered, MdiGpu, ProgramFacts, QueueState, UNCERTAIN_DROPPED, UNCERTAIN_NAMES,
     UNCERTAIN_RENDER_COND, lower,
 };
-use crate::plan::{AttId, RtSet, SkeletonConfig, SkeletonPlan};
+use crate::plan::{AttId, EndBarrier, RtSet, SkeletonConfig, SkeletonPlan};
 
 /// Cause codes are below this (`PN_RG_END_*`); larger ones count as `other`.
 pub const PN_RG_CAUSES: usize = 32;
@@ -207,6 +210,16 @@ pub(crate) struct ShadowState {
     stats: PnRgShadowStats,
     /// Uncertain submissions by reason (index = `UNCERTAIN_*` bit); one may count under several.
     uncertain_why: [u64; UNCERTAIN_NAMES.len()],
+    barriers: EndBarrierStats,
+}
+
+/// The barriers at pass ends the plan and the replay both ended there: equal, or differing in
+/// the depth/stencil or shader-write sources (not part of the C ABI).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct EndBarrierStats {
+    pub(crate) matched: u64,
+    pub(crate) depth_differs: u64,
+    pub(crate) shader_differs: u64,
 }
 
 /// What any thread may read: the counters and, for the summary line only, the uncertain
@@ -215,6 +228,7 @@ pub(crate) struct ShadowState {
 pub(crate) struct Snapshot {
     pub(crate) stats: PnRgShadowStats,
     pub(crate) uncertain_why: [u64; UNCERTAIN_NAMES.len()],
+    pub(crate) barriers: EndBarrierStats,
 }
 
 fn att(a: &PnRgAttachment) -> Option<AttId> {
@@ -331,8 +345,9 @@ pub(crate) fn compare(
     ops: u32,
     observed: &[(u32, u32)],
     st: &mut PnRgShadowStats,
+    bars: &mut EndBarrierStats,
 ) {
-    let mut planned: HashMap<u32, Vec<u32>> = HashMap::new();
+    let mut planned: HashMap<u32, Vec<(u32, EndBarrier)>> = HashMap::new();
     for p in &plan.passes {
         let code = p.end.code();
         let at = if code == PN_RG_END_SUBMISSION {
@@ -340,7 +355,7 @@ pub(crate) fn compare(
         } else {
             p.last_op
         };
-        planned.entry(at).or_default().push(code);
+        planned.entry(at).or_default().push((code, p.end_barrier));
     }
     for &(at, bits) in observed {
         let cause = bits & PN_RG_END_CAUSE_MASK;
@@ -348,7 +363,15 @@ pub(crate) fn compare(
             st.other += 1;
             continue;
         };
-        match planned.get_mut(&at).and_then(|v| v.pop()) {
+        let pass = planned.get_mut(&at).and_then(|v| v.pop());
+        if let Some((_, b)) = pass {
+            let depth = bits & PN_RG_FB_BAR_DEPTH != 0;
+            let shader = bits & PN_RG_FB_BAR_SHADER != 0;
+            bars.depth_differs += u64::from(depth != b.depth);
+            bars.shader_differs += u64::from(shader != b.shader_writes);
+            bars.matched += u64::from(depth == b.depth && shader == b.shader_writes);
+        }
+        match pass.map(|(code, _)| code) {
             Some(code) if code == cause => st.matched[i] += 1,
             Some(code) => {
                 st.wrong_cause[i] += 1;
@@ -359,7 +382,7 @@ pub(crate) fn compare(
         }
     }
     for codes in planned.values() {
-        for &code in codes {
+        for &(code, _) in codes {
             st.extra[(code as usize).min(PN_RG_CAUSES - 1)] += 1;
         }
     }
@@ -499,7 +522,13 @@ impl ShadowState {
                         *n += u64::from(p.uncertain >> i & 1);
                     }
                 } else {
-                    compare(&p.plan, p.ops, &p.observed, &mut self.stats);
+                    compare(
+                        &p.plan,
+                        p.ops,
+                        &p.observed,
+                        &mut self.stats,
+                        &mut self.barriers,
+                    );
                 }
             }
         }
@@ -519,6 +548,7 @@ impl ShadowState {
         Snapshot {
             stats: self.stats,
             uncertain_why: self.uncertain_why,
+            barriers: self.barriers,
         }
     }
 
@@ -795,6 +825,7 @@ unsafe fn shadow_summary(rg: *mut PnRenderGraph, buf: *mut std::ffi::c_char, len
     let Snapshot {
         stats: s,
         uncertain_why,
+        barriers,
     } = unsafe { snapshot(rg) };
     let m: u64 = s.matched.iter().sum();
     let w: u64 = s.wrong_cause.iter().sum();
@@ -834,6 +865,14 @@ unsafe fn shadow_summary(rg: *mut PnRenderGraph, buf: *mut std::ffi::c_char, len
     append_cause_list(&mut text, "runtime", &s.runtime);
     append_cause_list(&mut text, "missed", &s.missed);
     append_cause_list(&mut text, "extra", &s.extra);
+    if barriers != EndBarrierStats::default() {
+        use std::fmt::Write;
+        let _ = write!(
+            text,
+            "; end barriers matched {}, depth differs {}, shader writes differ {}",
+            barriers.matched, barriers.depth_differs, barriers.shader_differs
+        );
+    }
     let bytes = text.as_bytes();
     let n = bytes.len().min(len - 1);
     // SAFETY: `buf` is valid for `len` bytes (`n < len`).
@@ -1064,6 +1103,23 @@ mod tests {
         done(rg);
         assert_eq!(stats(rg).uncertain, 1);
         assert!(summary(rg).contains("; uncertain render_cond=1"));
+        unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn end_barriers_are_compared_where_both_end_a_pass() {
+        let rg = create();
+        // the test targets have no depth attachment and the draws store nothing
+        let w = world(&[set_rt(1), draw(), set_rt(2), draw()]);
+        assert_eq!(submit(rg, 7, &w), 0);
+        end(rg, 3, PN_RG_END_TARGETS);
+        end(rg, 4, SUB | PN_RG_FB_BAR_DEPTH);
+        done(rg);
+        let t = summary(rg);
+        assert!(
+            t.ends_with("; end barriers matched 1, depth differs 1, shader writes differ 0"),
+            "{t}"
+        );
         unsafe { pn_rg_destroy(rg) };
     }
 

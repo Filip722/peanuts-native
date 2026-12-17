@@ -661,7 +661,7 @@ static uint64_t g_end_n[32], g_end_fb[2]; static void rp_end(void);
 #define RP_CNT(x, v) __atomic_fetch_add(&(x), (v), __ATOMIC_RELAXED)
 void vka_rp_end_why(uint32_t why) {
     if (R.on) {
-        uint32_t c = why & PN_RG_END_CAUSE_MASK, fb = (vka_classic_rp() && !R.classic ? PN_RG_FB_CLASSIC_MISS : 0) | (R.area_cut ? PN_RG_FB_AREA_CROP : 0);
+        uint32_t c = why & PN_RG_END_CAUSE_MASK, fb = (vka_classic_rp() && !R.classic ? PN_RG_FB_CLASSIC_MISS : 0) | (R.area_cut ? PN_RG_FB_AREA_CROP : 0) | (R.df || R.sf ? PN_RG_FB_BAR_DEPTH : 0) | (R.swrite ? PN_RG_FB_BAR_SHADER : 0);   // (the barrier rp_end records)
         RP_CNT(g_end_n[c < 32 ? c : PN_RG_END_UNKNOWN], 1); if (fb & PN_RG_FB_CLASSIC_MISS) RP_CNT(g_end_fb[0], 1); if (fb & PN_RG_FB_AREA_CROP) RP_CNT(g_end_fb[1], 1);
         if (vka_rg_n) vka_rg_end(c | fb);   // PEANUTS: DM_VK_RG_SHADOW: this submission is compared (vka_rg_facts.c); the bits are PnRgPassEnd.fallback_bits
     }

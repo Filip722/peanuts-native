@@ -145,6 +145,17 @@
 #define PN_RG_FB_AREA_CROP (1 << 9)
 
 /**
+ * The barrier at the pass's end waited for depth/stencil tests (the pass had a depth or
+ * stencil attachment). Since ABI 1.2, as the next flag.
+ */
+#define PN_RG_FB_BAR_DEPTH (1 << 10)
+
+/**
+ * The barrier at the pass's end waited for shader writes (a draw of the pass stored).
+ */
+#define PN_RG_FB_BAR_SHADER (1 << 11)
+
+/**
  * Modes of `pn_rg_cb_switch`.
  * The next command buffer is submitted to the same queue after the old one, in submission
  * order: a barrier recorded later still orders against the earlier work, so the deferred state

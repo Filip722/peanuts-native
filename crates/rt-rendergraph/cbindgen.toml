@@ -96,6 +96,8 @@ include = [
     "PN_RG_END_CAUSE_MASK",
     "PN_RG_FB_CLASSIC_MISS",
     "PN_RG_FB_AREA_CROP",
+    "PN_RG_FB_BAR_DEPTH",
+    "PN_RG_FB_BAR_SHADER",
     "PN_RG_CB_KEEP",
     "PN_RG_CB_FLUSH",
     "PN_RG_CB_FLUSH_WAIT",
