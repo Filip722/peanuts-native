@@ -7,6 +7,7 @@
 #                [--saves <folder>] [--route <id>=<smoke.tsv>] [--order ABBA] [--serial <adb serial>] [--out <folder>]
 #                [--soak <minutes>]   (--games takes set names too: mali-core, soak; games/route-sets.tsv)
 #                [--gpu-counters <tools/gpuctr build>]   (Mali: external memory bytes and GPU cycles per frame over the route's window, tools/gpuctr/README.md)
+#                [--simpleperf]   (the game's CPU profile over the route's window: simpleperf, per thread and symbol in each run's perf.txt, the data in perf.data)
 #        python3 scripts/device_smoke.py routes [--games <id>,...] [--route <id>=<smoke.tsv>]   (each route as a phone plays it, or what is wrong with it)
 #        python3 scripts/device_smoke.py rejudge <out folder>   (a stored run read and judged again from its saved logs)
 #        python3 scripts/device_smoke.py restore <out folder>   (the app put back from the backup a run stopped before its own restore left there)
@@ -50,6 +51,8 @@ KEPT_MANIFEST = 'kept.json'   # <out>/kept/: Kept's backup on disk while a run m
 STATE = ('peanuts-recent.json', 'peanuts-playtime.tsv', 'last-exit.txt', 'build-queue.tsv', 'library-cache.json')   # app files a start or a build changes
 TICK = 5.0   # seconds between two "stats" lines
 GPUCTR = f'{TMP}/gpuctr'   # tools/gpuctr: the Mali hardware-counter sampler (--gpu-counters)
+PERF = f'{TMP}/perf.data'   # --simpleperf: the profile (simpleperf --app records a debuggable app from the shell; run-as cannot start it)
+PERF_ROW = re.compile(r'^\s*([0-9.]+)%\s+(.+?)\s{2,}(\S+)\s{2,}(.+?)\s*$')   # a flat report row: overhead, command (thread), shared object, symbol
 GPUCTR_KEYS = {'ext_rd_by': ('ext_rd_mb_per_frame', 1e6), 'ext_wr_by': ('ext_wr_mb_per_frame', 1e6), 'gpu_cy': ('gpu_mcy_per_frame', 1e6),
                'frag_cy': ('frag_mcy_per_frame', 1e6), 'tiler_cy': ('tiler_mcy_per_frame', 1e6)}   # its window keys: the run's key per frame, and its unit
 TOL = {
@@ -261,6 +264,7 @@ class Device:
         self.serial, self.pkg, self.diag = serial, pkg, diag   # diag: a folder for what the device showed when a command got no answer
         self.files = f'/sdcard/Android/data/{pkg}/files'
         self.gpuctr = False   # tools/gpuctr is on the device (--gpu-counters)
+        self.perf = False   # --simpleperf: a profile is recorded over each route's window
 
     def adb(self, *a, timeout=180, data=False):
         cmd = ['adb'] + (['-s', self.serial] if self.serial else []) + [str(x) for x in a]
@@ -685,12 +689,15 @@ def one_run(dev, gid, route, rd, keep_minutes):
     if route['reach']: at.add(route['reach'][1])
     if route['window']: at |= {route['window'][0], sum(route['window'])}
     shots = set(route['shots'])
-    sampler = None
+    sampler = profiler = None
     try:
         for t in sorted(x for x in at if x <= route['secs']):
             time.sleep(max(0.0, t0 + t - time.time()))
             seen = round(time.time() - t0, 1)
             if dev.game_gone(): run['exit'] = 'died'; run['died_at_s'] = seen; break
+            if dev.perf and route['window'] and t == route['window'][0]:   # the game's CPU profile over the window (every process of the app)
+                profiler = subprocess.Popen(['adb'] + (['-s', dev.serial] if dev.serial else []) + ['shell', perf_record_cmd(dev.pkg, max(1, int(route['window'][1]) - 1))],
+                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if dev.gpuctr and route['window'] and t == route['window'][0]:   # the counters over the route's window, one line a second (one fewer: it starts late, and must end before Stop)
                 sampler_out = open(rd / 'gpuctr.txt', 'wb')   # a file, not a pipe: nobody reads it before the end, and a soak writes for 30 minutes
                 sampler = subprocess.Popen(['adb'] + (['-s', dev.serial] if dev.serial else []) + ['shell', f'{GPUCTR} 1000 {max(1, int(route["window"][1]) - 1)}'],
@@ -712,11 +719,20 @@ def one_run(dev, gid, route, rd, keep_minutes):
             else: run['exit'], run['died_at_s'] = 'died', route['secs']
     finally:   # a Stop inside the route (adb) leaves no sampler running
         if sampler and sampler.poll() is None and run.get('exit') is None: sampler.kill(); sampler.wait(); sampler_out.close()
+        if profiler and profiler.poll() is None and run.get('exit') is None: profiler.kill(); profiler.wait()
     if sampler:
         try: sampler.wait(timeout=30)
         except subprocess.TimeoutExpired: sampler.kill(); sampler.wait()
         if not sampler_out.closed: sampler_out.close()
         run['gpuctr'] = parse_gpuctr((rd / 'gpuctr.txt').read_bytes().decode('utf-8', 'replace').replace('\r\n', '\n'))
+    if profiler:
+        try: profiler.wait(timeout=60)
+        except subprocess.TimeoutExpired: profiler.kill(); profiler.wait()
+        text = dev.sh(f'simpleperf report -i {PERF} --sort comm,dso,symbol --percent-limit 0.2 2>&1', timeout=300)
+        (rd / 'perf.txt').write_text(text + '\n', encoding='utf-8')
+        run['perf'] = parse_perf(text)
+        dev.adb('pull', PERF, rd / 'perf.data', timeout=300)   # for a report with the unstripped libraries on a PC (simpleperf report --symfs)
+        dev.sh(f'rm -f {PERF}')
     shots = {f.stem[5:]: h for f in sorted(rd.glob('shot-*.png')) for h in [shot_hashes(f.read_bytes())] if h}
     if shots: run['shots'] = shots
     b = dev.read_ext(log) or b''
@@ -856,6 +872,22 @@ def shot_hashes(data):
 def shot_distance(a, b):   # as regress.py: differing dHash bits, mean absolute RGB difference of the 16 × 16 thumbnails
     x, y = bytes.fromhex(a['rgb16']), bytes.fromhex(b['rgb16'])
     return bin(int(a['dhash'], 16) ^ int(b['dhash'], 16)).count('1'), round(sum(abs(p - q) for p, q in zip(x, y)) / len(x), 2)
+
+
+def perf_record_cmd(pkg, secs):
+    """The shell command that records the CPU profile of every process of the app (self time per thread and symbol) for secs seconds into PERF"""
+    return f"simpleperf record --app {pkg} --duration {secs} -o {PERF}"
+
+
+def parse_perf(text):
+    """simpleperf's flat report (comm, dso, symbol; self time): each thread's share and the 40 largest rows, None without a row"""
+    rows = [(float(m.group(1)), m.group(2), m.group(3).rsplit('/', 1)[-1], m.group(4)) for m in map(PERF_ROW.match, text.splitlines()) if m]
+    if not rows: return None
+    threads = {}
+    for pct, comm, _, _ in rows: threads[comm] = round(threads.get(comm, 0.0) + pct, 2)
+    samples = re.search(r'^Samples: (\d+)', text, re.M)
+    return {'samples': int(samples.group(1)) if samples else None, 'threads': dict(sorted(threads.items(), key=lambda kv: -kv[1])),
+            'top': [[pct, comm, dso, sym] for pct, comm, dso, sym in rows[:40]]}
 
 
 def parse_gpuctr(text):
@@ -1351,6 +1383,12 @@ def cmd_run(a):
             probe = dev.sh(f'{GPUCTR} 100 1', timeout=60)
             if not re.search(r'^gpuctr t_ms=', probe, re.M): raise Stop(f'--gpu-counters: the sampler gives no counters here: {probe[-300:]}')
             rep['device']['gpuctr'] = next((ln for ln in probe.splitlines() if ln.startswith('gpuctr gpu ')), None)
+        if a.simpleperf:   # the device's simpleperf, before any run: a device without one stops here
+            ver = dev.sh('simpleperf --version 2>&1')
+            if 'version' not in ver.lower(): raise Stop(f'--simpleperf: no simpleperf on the device: {ver[-200:]}')
+            dev.sh(f'mkdir -p -m 755 {TMP}')
+            dev.perf = True
+            rep['device']['simpleperf'] = ver.splitlines()[0] if ver else None
         if a.run_fan_mode is not None:
             dev.put_setting('fan_mode', a.run_fan_mode)
             rep['device']['env'] = dev.env_snapshot()
@@ -1364,6 +1402,7 @@ def cmd_run(a):
         rep['restore'] = kept.restore()
         if not rep['restore']: kept.forget()   # (anything left: the backup stays for device_smoke.py restore)
         if dev.gpuctr: dev.sh(f'rm -f {GPUCTR} {TMP}/put')   # after the restore: an adb failure here cannot skip it
+        if dev.perf: dev.sh(f'rm -f {PERF}')
         runs = [r for g in rep['games'].values() for r in g.get('runs', [])]
         for side in ('baseline', 'candidate'):
             rep[side]['commit'] = next((r['commit'] for r in runs if r['side'] == side and r.get('commit')), None)
@@ -1449,6 +1488,7 @@ def main(argv):
     r.add_argument('--candidate-env', action='append', default=[], metavar='KEY=VAL', help='Extra env-<id>.txt line(s) for candidate runs')
     r.add_argument('--soak', type=int, metavar='MINUTES', help='each route stretched to this many minutes, measured from its window to the end (the soak set: --games soak)')
     r.add_argument('--gpu-counters', metavar='GPUCTR', help='tools/gpuctr build (Mali): external memory bytes and GPU cycles per frame over the route window')
+    r.add_argument('--simpleperf', action='store_true', help="the game's CPU profile over the route window (simpleperf as the app): each run's perf.txt, per thread and symbol")
     a = p.parse_args(argv)
     sys.stdout.reconfigure(errors='replace')   # a console in a code page without the report's arrows
     try: return {'run': cmd_run, 'routes': cmd_routes, 'rejudge': cmd_rejudge, 'restore': cmd_restore}[a.cmd](a)

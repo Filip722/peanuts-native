@@ -508,6 +508,22 @@ class Telemetry(unittest.TestCase):
         status, _, _, d = ds.judge([ok, ok], [dict(ok, shots={'70': black}), ok], route)   # one candidate run caught a fade: not every run shows it
         self.assertEqual((status, d['shots']['70']['rgb_diff']), ('PASS', 0.0)); self.assertGreater(d['shots']['70']['worst_rgb_diff'], 100)
 
+    def test_simpleperf_report(self):   # --simpleperf: the flat report's rows, each thread's share, the record command as the app
+        text = ('Cmdline: /system/bin/simpleperf record --app dev.x --duration 29 -o /data/local/tmp/device-smoke/perf.data\nArch: arm64\n'
+                'Event: cpu-cycles (type 0, config 0)\nSamples: 54321\nEvent count: 54321000000\n\n'
+                'Overhead  Command     Shared Object                                    Symbol\n'
+                '12.50%    vk-replay   /data/app/~~a/dev.x-1/lib/arm64/libnxhost.so      vka_draw\n'
+                '8.25%     vk-replay   /vendor/lib64/egl/libGLES_mali.so                 libGLES_mali.so[+3f2a10]\n'
+                '5.00%     GameThread  [anon:dm_guest]                                   [anon:dm_guest][+2010]\n'
+                '0.75%     vk-replay   /data/app/~~a/dev.x-1/lib/arm64/libnxhost.so      vka_exec_submit(int, void*)\n')
+        p = ds.parse_perf(text)
+        self.assertEqual(p['samples'], 54321)
+        self.assertEqual(p['threads'], {'vk-replay': 21.5, 'GameThread': 5.0})
+        self.assertEqual(p['top'][0], [12.5, 'vk-replay', 'libnxhost.so', 'vka_draw'])
+        self.assertEqual(p['top'][3], [0.75, 'vk-replay', 'libnxhost.so', 'vka_exec_submit(int, void*)'])
+        self.assertIsNone(ds.parse_perf('simpleperf E cmd_record.cpp:123] failed to record\n'))
+        self.assertEqual(ds.perf_record_cmd('dev.x', 29), 'simpleperf record --app dev.x --duration 29 -o /data/local/tmp/device-smoke/perf.data')
+
     def test_gpu_counters_per_frame(self):   # tools/gpuctr's windows over the game's frame rate; `na` (a counter the GPU lacks) stays na and is not compared
         text = ('gpuctr gpu hwcpipe_id=14 cores=4 bus_width=128\ngpuctr skip name=frag_cy msg=x\n'
                 'gpuctr t_ms=1000 dt_ms=1000 ext_rd_by=900000000 ext_wr_by=600000000 gpu_cy=300000000 frag_cy=na tiler_cy=6000000\n'
