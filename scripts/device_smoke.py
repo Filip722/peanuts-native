@@ -335,7 +335,7 @@ class Device:
     def install(self, apk, sha):
         if self.apk_sha() == sha: return
         rc, o = self.adb('install', '-r', '-d', apk, timeout=600)
-        if rc or self.apk_sha() != sha: raise Stop(f'install of {Path(apk).name} failed: {o.strip()[-200:]}')
+        if rc or not self.has_apk(sha): raise Stop(f'install of {Path(apk).name} failed (installed now: {self.apk_sha() or "none"}, after 20 s): {o.strip()[-200:]}')
         self.sh(f'pm grant {self.pkg} android.permission.POST_NOTIFICATIONS 2>/dev/null || true')
         self.sh(f'am force-stop {self.pkg}')
 
@@ -418,7 +418,15 @@ class Device:
 
     def apk_sha(self):
         p = self.installed_apk()
-        return self.sh(f'sha256sum {shlex.quote(p)}').split()[0] if p else None
+        out = self.sh(f'sha256sum {shlex.quote(p)}').split() if p else []
+        return out[0] if out else None
+
+    def has_apk(self, sha, wait=20):   # right after "Success", pm path can still name the old, deleted APK for a few seconds
+        end = time.monotonic() + wait
+        while self.apk_sha() != sha:
+            if time.monotonic() >= end: return False
+            time.sleep(1)
+        return True
 
 
 def sha256(path):
@@ -459,7 +467,7 @@ class Kept:
         def apk():
             if d.apk_sha() != self.apk_sha:
                 rc, out = d.adb('install', '-r', '-d', self.apk, timeout=600)
-                if rc or d.apk_sha() != self.apk_sha: raise Stop(f'not put back ({out.strip()[-160:]})')
+                if rc or not d.has_apk(self.apk_sha): raise Stop(f'not put back (installed now: {d.apk_sha() or "none"}, after 20 s; {out.strip()[-160:]})')
         def gone(n): d.app(f'rm -f shared_prefs/{shlex.quote(n)}')
         if d.game_alive(): step('the running game', lambda: (d.ctl('game', wait=30, do='stop', confirm='true'), time.sleep(5)))
         d.sh(f'am force-stop {d.pkg}')
@@ -638,7 +646,7 @@ def one_run(dev, gid, route, rd, keep_minutes):
             if any('DM_CTL: reading' in l for l in lines): t0, n0 = time.time(), len(lines); break
         if log and dev.game_gone(): return dict(run, error='the game ended before its host started', exit='died')
         time.sleep(1)
-    if t0 is None: return dict(run, error=f'no game start in {keep_minutes} min', exit='nostart')
+    if t0 is None: return dict(run, error=f'no game start in {keep_minutes} min', exit='nostart', log=log.split('/')[-1] if log else None)
     run['log'] = log.split('/')[-1]
     at = {round(t, 1) for t in [*range(0, int(route['secs']) + 1, int(TICK)), *route['shots']]}
     if route['reach']: at.add(route['reach'][1])
@@ -1109,7 +1117,32 @@ def tested_on(rep):
     return '\n'.join([head, '', hdr, sep, *rows])
 
 
+DEVICE_FAULT = re.compile(r"adb \S+ did not answer|no devices?\b|device offline|unauthorized|device '?\S*'? ?not found|GPU drivers differ", re.I)
+
+
+def fault_kind(msg):   # an error the device caused (adb lost it) or one of the runner's own
+    return 'device' if DEVICE_FAULT.search(msg) else 'harness'
+
+
+def faults(rep):
+    """What went wrong, by whose fault: harness (this runner or the app's controls), device (adb, or runs on different GPU drivers), game (a run died, or its log began but its host never ran)"""
+    f = {'harness': [], 'device': [], 'game': []}
+    errs = [e for g in rep['games'].values() if g['status'] == 'ERROR' for e in g.get('reasons', [])] + list(rep.get('restore') or [])
+    for g in rep['games'].values():
+        for r in g.get('runs', []):
+            if r.get('exit') == 'died' or (r.get('exit') == 'nostart' and r.get('log')):   # a game log but no running host: the game's own failure
+                f['game'].append(f'{g["name"]} run {r["n"]} {r["side"]}: {r["exit"]}, frame {r.get("max_frame")}' + (f' ({r["error"]})' if r.get('error') else ''))
+            elif r.get('error'): errs.append(f'run {r["n"]} {r["side"]}: {r["error"]}')
+    for e in errs: f[fault_kind(e)].append(e)
+    return f
+
+
+def fault_line(f):   # one line a queue job's notes quote: which kind of failure to look at first
+    return 'Faults: ' + ', '.join(f'{k} {len(f.get(k, []))}' for k in ('harness', 'device', 'game')) + ''.join(f'\n  - {k}: {x}' for k in ('harness', 'device') for x in f.get(k, []))
+
+
 def write_report(rep, out):
+    rep['faults'] = faults(rep)
     (out / 'report.json').write_text(json.dumps(rep, indent=1, ensure_ascii=False) + '\n', encoding='utf-8', newline='\n')
     md = [tested_on(rep)]
     env = (rep.get('device') or {}).get('env')
@@ -1147,6 +1180,7 @@ def write_report(rep, out):
                       + (', ' + ', '.join(tel) if tel else '')
                       + (f', {r["error"]}' if r.get('error') else '') + (f', prepared in {r["prepared_s"]} s' if r.get('prepared_s') else ''))
     if rep.get('restore'): md += ['', 'Not put back: ' + '; '.join(rep['restore'])]
+    md += ['', fault_line(rep['faults'])]
     (out / 'report.md').write_text('\n'.join(md) + '\n', encoding='utf-8', newline='\n')
 
 
@@ -1346,7 +1380,7 @@ def main(argv):
     sys.stdout.reconfigure(errors='replace')   # a console in a code page without the report's arrows
     try: return {'run': cmd_run, 'routes': cmd_routes, 'rejudge': cmd_rejudge}[a.cmd](a)
     except Stop as e:
-        print(f'device_smoke: {e}', file=sys.stderr); return 2
+        print(f'device_smoke: {e}', file=sys.stderr); print(fault_line({fault_kind(str(e)): [str(e)]}), flush=True); return 2
 
 
 if __name__ == '__main__':

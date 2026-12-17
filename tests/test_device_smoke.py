@@ -388,6 +388,39 @@ class Telemetry(unittest.TestCase):
             self.assertTrue(f.stop_game()); self.assertTrue(any(c.startswith('ctl game') for c in f.cmds))
         finally: ds.time.sleep = orig
 
+    def test_install_waits_for_the_new_apk(self):   # "Success", then pm path named the old, deleted APK for a moment: judged a failed install
+        class Fake(ds.Device):
+            def __init__(self, shas):
+                super().__init__('x', 'pkg'); self.shas = list(shas)
+            def apk_sha(self): return self.shas.pop(0) if len(self.shas) > 1 else self.shas[0]
+        orig = ds.time.sleep; ds.time.sleep = lambda s: None
+        try:
+            self.assertTrue(Fake([None, 'old', 'new']).has_apk('new'))
+            self.assertFalse(Fake(['old']).has_apk('new', wait=0))
+        finally: ds.time.sleep = orig
+
+        class Gone(ds.Device):   # pm path names an APK that sha256sum can no longer read: no hash, not an IndexError
+            def __init__(self): super().__init__('x', 'pkg')
+            def sh(self, cmd, timeout=180): return 'package:/data/app/old/base.apk' if cmd.startswith('pm path') else ''
+        self.assertIsNone(Gone().apk_sha())
+
+    def test_faults(self):   # a job's failure named by kind: the runner's own, adb losing the device, or the game
+        rep = {'games': {'g': {'name': 'G', 'status': 'ERROR', 'reasons': ['install of c.apk failed (installed now: none, after 20 s): Success'],
+                               'runs': [dict(n=1, side='baseline', exit='died', max_frame=486), dict(n=2, side='candidate', exit=None, error='adb shell did not answer in 180 s')]}},
+               'restore': []}
+        f = ds.faults(rep)
+        self.assertEqual([len(f[k]) for k in ('harness', 'device', 'game')], [1, 1, 1])
+        self.assertTrue(ds.fault_line(f).startswith('Faults: harness 1, device 1, game 1\n'))
+        rep['games']['g'].update(status='PASS', reasons=['install of c.apk failed'])   # reasons of a judged game are no errors
+        self.assertEqual(len(ds.faults(rep)['harness']), 0)
+        runs = [dict(n=1, side='baseline', exit='died', error='the game ended before its host started'),
+                dict(n=2, side='baseline', exit='nostart', error='no game start in 10 min', log='x.log'),
+                dict(n=3, side='candidate', exit='nostart', error='no game start in 10 min', log=None),
+                dict(n=4, side='candidate', exit='stopped', error='the app did not answer `game` in 30 s (seen)')]
+        f = ds.faults({'games': {'g': {'name': 'G', 'status': 'ERROR', 'reasons': ['GPU drivers differ between the runs: a | b'], 'runs': runs}}, 'restore': []})
+        self.assertEqual([len(f[k]) for k in ('harness', 'device', 'game')], [2, 1, 2])
+        self.assertEqual(ds.fault_kind("adb: device 'RG406V' not found"), 'device')
+
     def test_screenshots(self):   # PNG thumbnails with every filter type, and shots judged against the baseline's own spread as regress.py does
         import struct, zlib
 
