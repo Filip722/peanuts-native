@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 davdxpx
 //! What a pixel shader's module does that the pass planner must know (rt-rendergraph's `PnRgProgramFacts`, ABI 1.3):
-//! whether it can discard, writes the sample mask or the depth, and reads memory of no fixed size. Scanned once per
-//! shader when the replay first reads its module, kept by shader key; the planner's C bridge reads it per bind.
+//! whether it can discard, writes the sample mask or the depth, and reads memory of no fixed size. Scanned when the
+//! replay reads a shader's module, kept by shader key with a hash of the words (the same words are not read again);
+//! the planner's C bridge reads it per bind.
 //! A shader never scanned is unknown, which the planner takes conservatively.
 
 use std::collections::HashMap;
@@ -133,13 +134,24 @@ pub fn fs_facts(w: &[u32]) -> Option<PnPsoFsFacts> {
     Some(f)
 }
 
-fn cache() -> &'static Mutex<HashMap<u64, PnPsoFsFacts>> {
-    static CACHE: OnceLock<Mutex<HashMap<u64, PnPsoFsFacts>>> = OnceLock::new();
+/// Facts by shader key, with a hash of the module they were read from: other words under the same key are read again
+/// (the replay's texture-table rewrite of a module can land after a first, early read of it).
+type Cache = HashMap<u64, (u64, PnPsoFsFacts)>;
+
+fn cache() -> &'static Mutex<Cache> {
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// C ABI: scans the pixel shader module `w` once for shader `key` and keeps its facts (a key already kept, or words
-/// that are not a module, are left alone).
+/// FNV-1a over the module's words.
+fn words_hash(w: &[u32]) -> u64 {
+    w.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &x| {
+        (h ^ u64::from(x)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+
+/// C ABI: scans the pixel shader module `w` for shader `key` and keeps its facts; the same words under a key already
+/// kept are not read again, other words replace them (words that are not a module are left alone).
 ///
 /// # Safety
 /// `w` must be null or point to `nw` readable words.
@@ -152,13 +164,21 @@ pub unsafe extern "C" fn pn_pso_facts_note(key: u64, w: *const u32, nw: usize) {
     let words = unsafe { core::slice::from_raw_parts(w, nw) };
     let _ = std::panic::catch_unwind(|| {
         // the scan runs outside the lock, so the planner's lookups never wait for it
-        if cache().lock().map_or(true, |c| c.contains_key(&key)) {
+        let h = words_hash(words);
+        let Ok(seen) = cache().lock().map(|c| c.get(&key).map(|e| e.0)) else {
+            return;
+        };
+        if seen == Some(h) {
             return;
         }
-        if let Some(f) = fs_facts(words)
-            && let Ok(mut c) = cache().lock()
-        {
-            c.entry(key).or_insert(f);
+        let f = fs_facts(words);
+        let Ok(mut c) = cache().lock() else { return };
+        if c.get(&key).map(|e| e.0) != seen {
+            return; // another thread kept newer words meanwhile: theirs stand
+        }
+        match f {
+            Some(f) => _ = c.insert(key, (h, f)),
+            None => _ = c.remove(&key), // the module in use is not one: unknown, not the old one's facts
         }
     });
 }
@@ -172,9 +192,10 @@ pub unsafe extern "C" fn pn_pso_facts_get(key: u64, out: *mut PnPsoFsFacts) -> b
     if out.is_null() {
         return false;
     }
-    let got = std::panic::catch_unwind(|| cache().lock().ok().and_then(|c| c.get(&key).copied()))
-        .ok()
-        .flatten();
+    let got =
+        std::panic::catch_unwind(|| cache().lock().ok().and_then(|c| c.get(&key).map(|e| e.1)))
+            .ok()
+            .flatten();
     match got {
         Some(f) => {
             // SAFETY: non-null and writable per contract.

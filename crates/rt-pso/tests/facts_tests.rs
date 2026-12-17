@@ -135,7 +135,7 @@ fn unbounded_buffers_and_images() {
 }
 
 #[test]
-fn cache_by_key_keeps_the_first_and_unknown_stays_unknown() {
+fn cache_by_key_reads_other_words_again_and_unknown_stays_unknown() {
     let kill = module(&[ins(252, &[])]);
     let plain = module(&[ins(253, &[])]);
     let mut f = PnPsoFsFacts::default();
@@ -146,8 +146,24 @@ fn cache_by_key_keeps_the_first_and_unknown_stays_unknown() {
             "never noted: unknown"
         );
         pn_pso_facts_note(0x1234_5678_9abc, kill.as_ptr(), kill.len());
+        assert!(pn_pso_facts_get(0x1234_5678_9abc, &mut f));
+        assert!(f.discard);
+        pn_pso_facts_note(0x1234_5678_9abc, kill.as_ptr(), kill.len());
+        assert!(
+            pn_pso_facts_get(0x1234_5678_9abc, &mut f) && f.discard,
+            "the same words: kept"
+        );
         pn_pso_facts_note(0x1234_5678_9abc, plain.as_ptr(), plain.len());
         assert!(pn_pso_facts_get(0x1234_5678_9abc, &mut f));
     }
-    assert!(f.discard, "the first scan is kept");
+    assert!(!f.discard, "other words under the key: read again");
+    let not_spirv = [1u32, 2, 3, 4, 5, 6];
+    // SAFETY: readable words and an output struct.
+    unsafe {
+        pn_pso_facts_note(0x1234_5678_9abc, not_spirv.as_ptr(), not_spirv.len());
+        assert!(
+            !pn_pso_facts_get(0x1234_5678_9abc, &mut f),
+            "words that are not a module: unknown"
+        );
+    }
 }

@@ -82,8 +82,8 @@ int32_t pn_pso_dual_src(const uint32_t *w,
                         size_t errn);
 
 /**
- * C ABI: scans the pixel shader module `w` once for shader `key` and keeps its facts (a key already kept, or words
- * that are not a module, are left alone).
+ * C ABI: scans the pixel shader module `w` for shader `key` and keeps its facts; the same words under a key already
+ * kept are not read again, other words replace them (words that are not a module are left alone).
  *
  * # Safety
  * `w` must be null or point to `nw` readable words.
