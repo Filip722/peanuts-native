@@ -440,6 +440,23 @@ class Telemetry(unittest.TestCase):
         finally: ds.time.sleep = orig
         self.assertEqual(r['exit'], 'nostart'); self.assertFalse(r['error'].startswith('play refused'))
 
+    def test_kept_on_disk(self):   # the backup a run takes is on disk as it is taken: a run stopped before its restore can be put back later
+        import tempfile, types
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            k = ds.Kept.__new__(ds.Kept)
+            k.dev, k.folder, k.apk_sha, k.fan_mode, k.screen_timeout = types.SimpleNamespace(serial='S', pkg='p'), out, 'abc', '4', None
+            k.prefs, k.state = {'a.xml': b'<map/>', 'b.xml': b'x'}, {'last-exit.txt': None, 'peanuts-recent.json': b'[]'}
+            k.shared = {'/sdcard/env-1.txt': None, '/sdcard/ctl.txt': b'log'}
+            k.save()
+            back = ds.Kept.load('dev', out)
+            self.assertEqual((back.prefs, back.state, back.shared, back.apk_sha, back.fan_mode), (k.prefs, k.state, k.shared, 'abc', '4'))
+            k.shared['/a/first.txt'] = b'later'; k.save()   # a key kept later that sorts first: no file of the earlier keys changes
+            self.assertEqual(ds.Kept.load('dev', out).shared, k.shared)
+            k.forget()
+            self.assertFalse((out / 'kept' / ds.KEPT_MANIFEST).exists())
+            self.assertEqual(ds.cmd_restore(types.SimpleNamespace(folder=str(out), serial=None)), 0)   # nothing left to put back
+
     def test_faults(self):   # a job's failure named by kind: the runner's own, adb losing the device, or the game
         rep = {'games': {'g': {'name': 'G', 'status': 'ERROR', 'reasons': ['install of c.apk failed (installed now: none, after 20 s): Success'],
                                'runs': [dict(n=1, side='baseline', exit='died', max_frame=486), dict(n=2, side='candidate', exit=None, error='adb shell did not answer in 180 s')]}},

@@ -9,6 +9,7 @@
 #                [--gpu-counters <tools/gpuctr build>]   (Mali: external memory bytes and GPU cycles per frame over the route's window, tools/gpuctr/README.md)
 #        python3 scripts/device_smoke.py routes [--games <id>,...] [--route <id>=<smoke.tsv>]   (each route as a phone plays it, or what is wrong with it)
 #        python3 scripts/device_smoke.py rejudge <out folder>   (a stored run read and judged again from its saved logs)
+#        python3 scripts/device_smoke.py restore <out folder>   (the app put back from the backup a run stopped before its own restore left there)
 #
 # The device: a test build of the app (not the Play build: only another build takes a save folder from env-<id>.txt) is installed under --package, with its keys and
 # firmware set up, and debuggable (run-as). --build-dir is a folder on the device that holds <id>/<the game's .nup> for each game; the runner points the app's library at
@@ -45,6 +46,7 @@ import pr_ready   # the route rules a pull request is checked with (ROUTE_KEYS, 
 
 CTL = 'dev.peanuts.ctl.Command'
 TMP = '/data/local/tmp/device-smoke'
+KEPT_MANIFEST = 'kept.json'   # <out>/kept/: Kept's backup on disk while a run may still change the app (removed once it is put back)
 STATE = ('peanuts-recent.json', 'peanuts-playtime.tsv', 'last-exit.txt', 'build-queue.tsv', 'library-cache.json')   # app files a start or a build changes
 TICK = 5.0   # seconds between two "stats" lines
 GPUCTR = f'{TMP}/gpuctr'   # tools/gpuctr: the Mali hardware-counter sampler (--gpu-counters)
@@ -439,7 +441,33 @@ def sha256(path):
 # ---------------------------------------------------------------- the device as found, and back
 
 class Kept:
-    """What the runs change in the app, as found, put back by restore() and compared there"""
+    """What the runs change in the app, as found, put back by restore() and compared there. Kept on disk too (<out>/kept/, KEPT_MANIFEST) as it
+    is taken, so a run stopped before its restore (its time limit, a stopped runner) can be put back afterwards: device_smoke.py restore <out>"""
+    @classmethod
+    def load(cls, dev, folder):   # the backup a run left on disk
+        k = cls.__new__(cls); k.dev, k.folder, kd = dev, folder, folder / 'kept'
+        m = json.loads((kd / KEPT_MANIFEST).read_text(encoding='utf-8'))
+        blob = lambda name: None if name is None else (kd / name).read_bytes()
+        k.apk, k.apk_sha, k.fan_mode, k.screen_timeout = folder / 'found.apk', m['apk_sha'], m['fan_mode'], m['screen_timeout']
+        k.prefs, k.state, k.shared = ({key: blob(v) for key, v in m[part].items()} for part in ('prefs', 'state', 'shared'))
+        return k
+
+    def save(self):   # the manifest last: a manifest names only blobs already written
+        kd = self.folder / 'kept'; kd.mkdir(parents=True, exist_ok=True)
+        def blobs(part, d):   # a file per key, named by the key's hash: a key added later never renames a file the old manifest names
+            out = {}
+            for key, b in sorted(d.items()):
+                out[key] = None if b is None else f'{part}-{hashlib.sha256(key.encode()).hexdigest()[:16]}'
+                if b is not None and not ((kd / out[key]).is_file() and (kd / out[key]).read_bytes() == b):   # a whole file or the old one, never a cut one
+                    (kd / f'{out[key]}.tmp').write_bytes(b); (kd / f'{out[key]}.tmp').replace(kd / out[key])
+            return out
+        m = {'serial': self.dev.serial, 'package': self.dev.pkg, 'apk_sha': self.apk_sha, 'fan_mode': self.fan_mode, 'screen_timeout': self.screen_timeout,
+             'prefs': blobs('prefs', self.prefs), 'state': blobs('state', self.state), 'shared': blobs('shared', self.shared)}
+        (kd / f'{KEPT_MANIFEST}.tmp').write_text(json.dumps(m, indent=1), encoding='utf-8'); (kd / f'{KEPT_MANIFEST}.tmp').replace(kd / KEPT_MANIFEST)
+
+    def forget(self):   # restored: nothing is left for a later restore
+        (self.folder / 'kept' / KEPT_MANIFEST).unlink(missing_ok=True)
+
     def __init__(self, dev, folder):
         self.dev, self.folder = dev, folder
         p = dev.installed_apk()
@@ -454,9 +482,10 @@ class Kept:
         self.shared = {f'{dev.files}/ctl.txt': dev.read(f'{dev.files}/ctl.txt')}   # files the shell writes: env-<id>.txt and mods' mod.json join as they are touched
         self.fan_mode = dev.get_setting('fan_mode')
         self.screen_timeout = dev.get_setting('screen_off_timeout')
+        self.save()
 
     def keep(self, path):
-        if path not in self.shared: self.shared[path] = self.dev.read(path)
+        if path not in self.shared: self.shared[path] = self.dev.read(path); self.save()
 
     def restore(self):
         """Put everything back; the differences that are left, as text ([] when the app is as found)"""
@@ -1289,6 +1318,7 @@ def cmd_run(a):
     if not re.fullmatch(r'[AB]+', a.order) or 'A' not in a.order or 'B' not in a.order: raise Stop('--order: A (baseline) and B (candidate) runs, such as ABBA')
     apks = {s: {'apk': Path(p).name, 'path': str(Path(p).resolve()), 'sha256': sha256(p)} for s, p in (('baseline', a.baseline), ('candidate', a.candidate))}
     out = Path(a.out or f'device-smoke/{datetime.datetime.now():%Y%m%d-%H%M%S}'); out.mkdir(parents=True, exist_ok=True)
+    if (out / 'kept' / KEPT_MANIFEST).is_file(): raise Stop(f'{out} holds the backup of a run that never put the app back: device_smoke.py restore {out} first')
     dev = Device(a.serial, a.package, out / 'device')
     if dev.adb('get-state')[1].strip() != 'device': raise Stop(f'no device {a.serial or ""} on adb')
     if dev.app('echo ok') != 'ok': raise Stop(f'run-as {a.package} does not work: the runner needs a debuggable test build')
@@ -1332,6 +1362,7 @@ def cmd_run(a):
             write_report(rep, out)
     finally:
         rep['restore'] = kept.restore()
+        if not rep['restore']: kept.forget()   # (anything left: the backup stays for device_smoke.py restore)
         if dev.gpuctr: dev.sh(f'rm -f {GPUCTR} {TMP}/put')   # after the restore: an adb failure here cannot skip it
         runs = [r for g in rep['games'].values() for r in g.get('runs', [])]
         for side in ('baseline', 'candidate'):
@@ -1346,6 +1377,26 @@ def cmd_run(a):
     status = 1 if worst & {'NEW-FAIL', 'REGRESSION'} else 2 if 'ERROR' in worst or rep['restore'] else 0
     print((out / 'report.md').read_text(encoding='utf-8'))
     return status
+
+
+def cmd_restore(a):
+    """A run that was stopped before it put the app back (no report, or its kept/ backup still there): put back from that backup now"""
+    out = Path(a.folder)
+    if not out.is_dir(): raise Stop(f'{out}: no such folder')
+    mf = out / 'kept' / KEPT_MANIFEST
+    if not mf.is_file(): print(f'{out}: nothing to put back (no kept/{KEPT_MANIFEST})'); return 0
+    m = json.loads(mf.read_text(encoding='utf-8'))
+    dev = Device(a.serial or m['serial'], m['package'], out / 'device')
+    if dev.adb('get-state')[1].strip() != 'device': raise Stop(f'no device {dev.serial or ""} on adb')
+    kept = Kept.load(dev, out)
+    left = kept.restore()
+    kept.forget()   # tried once, whatever is left: a later retry could undo what was installed on purpose since (what is left: restore.txt)
+    (out / 'restore.txt').write_text('\n'.join(left) + '\n' if left else 'put back\n', encoding='utf-8')
+    print(f'{out}: put back' + ''.join(f'\n  not put back: {x}' for x in left))
+    f = {'harness': [], 'device': []}
+    for x in left: f[fault_kind(x)].append(x)
+    print(fault_line(f))
+    return 1 if left else 0
 
 
 def cmd_rejudge(a):
@@ -1384,6 +1435,7 @@ def main(argv):
     sub = p.add_subparsers(dest='cmd', required=True)
     r = sub.add_parser('run'); s = sub.add_parser('routes')
     sub.add_parser('rejudge').add_argument('folder')
+    rs = sub.add_parser('restore', help='put the app back from the backup a stopped run left in its --out folder'); rs.add_argument('folder'); rs.add_argument('--serial')
     for x in (r, s):
         x.add_argument('--games', required=x is r); x.add_argument('--route', action='append', default=[], metavar='ID=FILE')
     r.add_argument('--package', required=True); r.add_argument('--baseline', required=True); r.add_argument('--candidate', required=True)
@@ -1399,7 +1451,7 @@ def main(argv):
     r.add_argument('--gpu-counters', metavar='GPUCTR', help='tools/gpuctr build (Mali): external memory bytes and GPU cycles per frame over the route window')
     a = p.parse_args(argv)
     sys.stdout.reconfigure(errors='replace')   # a console in a code page without the report's arrows
-    try: return {'run': cmd_run, 'routes': cmd_routes, 'rejudge': cmd_rejudge}[a.cmd](a)
+    try: return {'run': cmd_run, 'routes': cmd_routes, 'rejudge': cmd_rejudge, 'restore': cmd_restore}[a.cmd](a)
     except Stop as e:
         print(f'device_smoke: {e}', file=sys.stderr); print(fault_line({fault_kind(str(e)): [str(e)]}), flush=True); return 2
 
