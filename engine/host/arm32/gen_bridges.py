@@ -37,6 +37,8 @@ DISPLAY = (
      'Result', 'h_vi_OpenDisp', 'void **out', 'A32_VI_DISPLAY'),
     ('gfx/hle_vi.c', '_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE',
      'Result', 'h_vi_CreateLayer', 'void **out, void *disp', 'A32_VI_LAYER'),
+    ('gfx/hle_vi.c', '_ZN2nn2vi19SetLayerScalingModeEPNS0_5LayerENS0_11ScalingModeE',
+     'Result', 'h_vi_SetScaling', 'void *layer, int mode', 'A32_VI_SCALING'),
     ('gfx/hle_vi.c', '_ZN2nn2vi15GetNativeWindowEPPvPNS0_5LayerE',
      'Result', 'h_vi_GetNative', 'void **out, void *layer', 'A32_VI_WINDOW'),
     ('host/hle_sdk16.c', '_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7DisplayE',

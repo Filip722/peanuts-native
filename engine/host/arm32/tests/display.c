@@ -11,6 +11,7 @@ static const char *names[] = {
     "_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE",
     "_ZN2nn2vi15GetNativeWindowEPPvPNS0_5LayerE",
     "_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7DisplayE",
+    "_ZN2nn2vi19SetLayerScalingModeEPNS0_5LayerENS0_11ScalingModeE",
 };
 static int objects[3], initialized;
 static void vi_init(void) { ++initialized; }
@@ -20,9 +21,13 @@ static uint32_t vi_next(void **p, void *obj) {
     *p = (int *)obj + 1;
     return 0;
 }
+static uint32_t vi_scale(void *layer, int mode) {
+    assert(layer == objects + 1 && mode == 2);
+    return 17;
+}
 void *a32_find_host(const char *name) {
-    void *fn[] = {(void *)vi_init, (void *)vi_open, (void *)vi_next, (void *)vi_next, (void *)abort};
-    for (unsigned i = 0; i < 5; ++i) if (!strcmp(name, names[i])) return fn[i];
+    void *fn[] = {(void *)vi_init, (void *)vi_open, (void *)vi_next, (void *)vi_next, (void *)abort, (void *)vi_scale};
+    for (unsigned i = 0; i < 6; ++i) if (!strcmp(name, names[i])) return fn[i];
     return NULL;
 }
 uint64_t a32_system_tick(void) { return 1; }
@@ -52,15 +57,15 @@ int main(void) {
     m->tag[SYMTAB] = 64;
     m->tag[STRTAB] = 256;
     m->tag[JMPREL] = 768;
-    m->tag[PLTRELSZ] = 5*8;
-    for (unsigned i = 0; i < 5; ++i) {
-        data[20+4*i] = 1+96*i;
+    m->tag[PLTRELSZ] = 6*8;
+    for (unsigned i = 0; i < 6; ++i) {
+        data[20+4*i] = 1+80*i;
         m->data[80+16*i+12] = 0x12;
-        strcpy((char *)m->data + 257 + 96*i, names[i]);
+        strcpy((char *)m->data + 257 + 80*i, names[i]);
         data[192+2*i] = 1024+4*i;
         data[193+2*i] = ((i+1)<<8) | 22;
     }
-    assert(!a32_bind_forced(&h->bindings, set, a32_find_host) && h->bindings.count == 5);
+    assert(!a32_bind_forced(&h->bindings, set, a32_find_host) && h->bindings.count == 6);
     free(set);
     h->bindings.map = map_graphics;
     h->create_system_event = CALL + 0x20;
@@ -73,6 +78,7 @@ int main(void) {
     assert(out[0] && out[1] == 0xfeed1234 && h->bindings.display == objects);
     assert(!invoke(h, CALL, OUT+4, out[0], vi[2], 0));
     assert(out[1] && out[1] != out[0] && h->bindings.layer == objects+1);
+    assert(invoke(h, CALL, out[1], 2, vi[5], 0) == 17);
     assert(!invoke(h, CALL, OUT+8, out[1], vi[3], 0));
     assert(out[2] && out[2] != out[1] && h->bindings.native_window == objects+2);
     assert(!invoke(h, CALL, OUT+16, out[0], vi[4], 0));
