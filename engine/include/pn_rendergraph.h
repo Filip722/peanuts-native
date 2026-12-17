@@ -9,11 +9,11 @@
 
 #define PN_RG_ABI_MAJOR 1
 
-#define PN_RG_ABI_MINOR 1
+#define PN_RG_ABI_MINOR 2
 
 /**
- * Rule bits for `PnRgConfig::rule_mask`. ABI 1.0 implements none of them yet:
- * every load and store stays conservative until a rule lands.
+ * Rule bits for `PnRgConfig::rule_mask`. Only L1 and L2 have planner code (`pn_rg_plan_*`, ABI
+ * 1.2); with any other bit, and with no bit set, every load and store stays conservative.
  */
 #define PN_RG_RULE_L1_DISCARD (1 << 0)
 
@@ -330,8 +330,8 @@ typedef struct PnRgResKey {
 /**
  * One resource use. Images: `key.kind = PnRgResKind::Image`, `key.handle` = image serial.
  * Memory (texel buffers, storage buffers, aliased families): `key.kind = PnRgResKind::FamMem`,
- * `key.handle` = family key; `addr`/`len` give the range (0/0 = the whole family; ABI 1.0
- * tracks whole families only).
+ * `key.handle` = family key; `addr`/`len` give the range (0/0 = the whole family; ranges since ABI
+ * 1.2; handle 0 with `len > 0` is a buffer range outside any family).
  */
 typedef struct PnRgUse {
     struct PnRgResKey key;
@@ -359,7 +359,8 @@ typedef struct PnRgPassDesc {
     const struct PnRgUse *first_draw;
     uint32_t n_first_draw;
     /**
-     * Index into the submission plan's passes (ABI 1.1), or `PN_RG_NO_PLAN`. Ignored in 1.0.
+     * Index into the submission plan's passes (ABI 1.1), or `PN_RG_NO_PLAN`. Read by the rules
+     * (`rule_mask`, ABI 1.2): set it, a zeroed desc names pass 0.
      */
     uint32_t plan_pass;
     bool first_draw_writes;
@@ -722,7 +723,8 @@ int32_t pn_rg_op(struct PnRenderGraph *rg,
                  struct PnRgBarrier *out);
 
 /**
- * Call before the old command buffer ends, with `PN_RG_CB_KEEP` or `PN_RG_CB_FLUSH`.
+ * Call before the old command buffer ends, with `PN_RG_CB_KEEP`, `PN_RG_CB_FLUSH` or
+ * `PN_RG_CB_FLUSH_WAIT` (the host waits for it).
  * Record `out` into the old command buffer when `emit`.
  *
  * # Safety
@@ -864,14 +866,13 @@ void pn_rg_shadow_stats(struct PnRenderGraph *rg, struct PnRgShadowStats *out);
 
 /**
  * Formats `pn_rg_shadow_stats` (totals + non-zero per-cause breakdowns) into `buf` as a
- * NUL-terminated C string. Returns the byte length written (excluding NUL), or 0 on null/`len == 0`.
+ * NUL-terminated C string, cut to fit. Returns the byte length written (excluding NUL), or 0 on a
+ * null `buf`, `len == 0` or a panic; a null `rg` gives the line of zero counts.
  *
  * # Safety
  * `rg` from `pn_rg_create` or null; `buf` valid for `len` bytes when `len > 0`.
  */
-size_t pn_rg_shadow_summary(struct PnRenderGraph *rg,
-                            char *buf,
-                            size_t len);
+size_t pn_rg_shadow_summary(struct PnRenderGraph *rg, char *buf, size_t len);
 
 #ifdef __cplusplus
 }  // extern "C"

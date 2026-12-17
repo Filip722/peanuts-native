@@ -154,7 +154,7 @@ void vka_rg_leave(int parked) {
     char b[1024]; if (pn_rg_shadow_summary(g_rg, b, sizeof b)) VLOG("render graph comparison: %s", b);
 }
 void vka_rg_end(uint32_t bits) { if (vka_rg_n) pn_rg_shadow_end(g_rg, g_sub, vka_rg_at, bits); }
-void vka_rg_flush_wait(VkCommandBuffer cb) { PnRgBarrier b; if (g_rg && cb && !pn_rg_cb_switch(g_rg, PN_RG_CB_FLUSH_WAIT, &b) && b.emit) vka_barrier_stages(cb, b.src_stage, b.src_access, b.dst_stage, b.dst_access); }
+void vka_rg_flush_wait(VkCommandBuffer cb) { PnRgBarrier b; if (vka_rg_n && g_rg && cb && !pn_rg_cb_switch(g_rg, PN_RG_CB_FLUSH_WAIT, &b) && b.emit) vka_barrier_stages(cb, b.src_stage, b.src_access, b.dst_stage, b.dst_access); }   // (the tracker is not fed in the comparison: no barrier until passes are planned)
 #else
 int vka_rg_begin(uint64_t queue, uint64_t sub, const uint64_t *h, uint32_t n) { (void)queue; (void)sub; (void)h; (void)n; return 0; }
 void vka_rg_enter(uint64_t sub, uint32_t *count) { (void)sub; (void)count; }

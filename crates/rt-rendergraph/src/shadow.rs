@@ -14,6 +14,7 @@
 
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use rt_ir::{PSetRt, Segments, SubmissionView};
 
@@ -655,7 +656,8 @@ fn append_cause_list(out: &mut String, label: &str, counts: &[u64; PN_RG_CAUSES]
 }
 
 /// Formats `pn_rg_shadow_stats` (totals + non-zero per-cause breakdowns) into `buf` as a
-/// NUL-terminated C string. Returns the byte length written (excluding NUL), or 0 on null/`len == 0`.
+/// NUL-terminated C string, cut to fit. Returns the byte length written (excluding NUL), or 0 on a
+/// null `buf`, `len == 0` or a panic; a null `rg` gives the line of zero counts.
 ///
 /// # Safety
 /// `rg` from `pn_rg_create` or null; `buf` valid for `len` bytes when `len > 0`.
@@ -668,6 +670,13 @@ pub unsafe extern "C" fn pn_rg_shadow_summary(
     if buf.is_null() || len == 0 {
         return 0;
     }
+    // SAFETY: as this function's contract; a panic must not cross the C boundary.
+    catch_unwind(AssertUnwindSafe(|| unsafe { shadow_summary(rg, buf, len) })).unwrap_or(0)
+}
+
+/// # Safety
+/// As `pn_rg_shadow_summary`, with `buf` non-null and `len > 0`.
+unsafe fn shadow_summary(rg: *mut PnRenderGraph, buf: *mut std::ffi::c_char, len: usize) -> usize {
     let mut s = PnRgShadowStats::default();
     // SAFETY: `s` is valid and aligned.
     unsafe { pn_rg_shadow_stats(rg, &mut s) };

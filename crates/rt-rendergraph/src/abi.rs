@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 davdxpx
-// Render graph C ABI 1.0: pass-level hazard tracking with a watch set that the replay checks per
+// Render graph C ABI 1.2: pass-level hazard tracking with a watch set that the replay checks per
 // draw without calling into Rust.
 //
 // `bool` fields and arguments are C `_Bool`: only 0 or 1.
@@ -15,10 +15,10 @@ use crate::plan::{Load, Store};
 use crate::vk_bits::*;
 
 pub const PN_RG_ABI_MAJOR: u32 = 1;
-pub const PN_RG_ABI_MINOR: u32 = 1;
+pub const PN_RG_ABI_MINOR: u32 = 2;
 
-/// Rule bits for `PnRgConfig::rule_mask`. ABI 1.0 implements none of them yet:
-/// every load and store stays conservative until a rule lands.
+/// Rule bits for `PnRgConfig::rule_mask`. Only L1 and L2 have planner code (`pn_rg_plan_*`, ABI
+/// 1.2); with any other bit, and with no bit set, every load and store stays conservative.
 pub const PN_RG_RULE_L1_DISCARD: u32 = 1 << 0;
 pub const PN_RG_RULE_L2_CLEAR: u32 = 1 << 1;
 pub const PN_RG_RULE_L3_CROSS_FRAME: u32 = 1 << 2;
@@ -126,8 +126,8 @@ pub struct PnRgConfig {
 
 /// One resource use. Images: `key.kind = PnRgResKind::Image`, `key.handle` = image serial.
 /// Memory (texel buffers, storage buffers, aliased families): `key.kind = PnRgResKind::FamMem`,
-/// `key.handle` = family key; `addr`/`len` give the range (0/0 = the whole family; ABI 1.0
-/// tracks whole families only).
+/// `key.handle` = family key; `addr`/`len` give the range (0/0 = the whole family; ranges since ABI
+/// 1.2; handle 0 with `len > 0` is a buffer range outside any family).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct PnRgUse {
@@ -165,7 +165,8 @@ pub struct PnRgPassDesc {
     pub first_draw_pool_stages: u32,
     pub first_draw: *const PnRgUse,
     pub n_first_draw: u32,
-    /// Index into the submission plan's passes (ABI 1.1), or `PN_RG_NO_PLAN`. Ignored in 1.0.
+    /// Index into the submission plan's passes (ABI 1.1), or `PN_RG_NO_PLAN`. Read by the rules
+    /// (`rule_mask`, ABI 1.2): set it, a zeroed desc names pass 0.
     pub plan_pass: u32,
     pub first_draw_writes: bool,
 }
@@ -732,7 +733,8 @@ pub unsafe extern "C" fn pn_rg_op(
     unsafe { barrier_call(rg, out, |g| g.op(uses, n)) }
 }
 
-/// Call before the old command buffer ends, with `PN_RG_CB_KEEP` or `PN_RG_CB_FLUSH`.
+/// Call before the old command buffer ends, with `PN_RG_CB_KEEP`, `PN_RG_CB_FLUSH` or
+/// `PN_RG_CB_FLUSH_WAIT` (the host waits for it).
 /// Record `out` into the old command buffer when `emit`.
 ///
 /// # Safety
