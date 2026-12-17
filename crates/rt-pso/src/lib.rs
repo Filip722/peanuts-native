@@ -6,6 +6,7 @@
 //! moves the build's shader chain (its source hash is part of every game's library), a change here does not.
 
 pub mod dual_src;
+pub mod facts;
 pub mod fout_comps;
 pub mod precise_depth;
 pub mod shadow;
@@ -14,6 +15,10 @@ pub mod vin_retype;
 mod words;
 
 pub use dual_src::{dual_src, pn_pso_dual_src};
+pub use facts::{
+    PN_PSO_UNBOUNDED_BUFFER, PN_PSO_UNBOUNDED_IMAGE, PnPsoFsFacts, fs_facts, pn_pso_facts_get,
+    pn_pso_facts_note,
+};
 pub use fout_comps::{fout_comps, pn_pso_fout_comps};
 pub use precise_depth::{pn_pso_precise_depth, precise_depth};
 pub use shadow::{

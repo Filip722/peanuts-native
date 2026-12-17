@@ -783,7 +783,7 @@ static VkShaderModule spv_module(const vka_shlib *L, const dmsh_vk_entry *e, con
     if (variant == VKA_MOD_TERRAIN_NORMAL && !terrain_normal_centroid(&w, &nb)) { // PEANUTS (PR #164)
         free(w); *why = "terrain normal centroid variant could not be made"; return VK_NULL_HANDLE;
     }
-    if (fcomp && pn_pso_sh_fout_comps(vka_spv_fout_comps, w, nb / 4, fcomp, SHADER_CFG_GET(spv_rt, 0))) memset(fcomp, 0xf, 8);   // a pixel shader's output components (the colour write mask: vka_draw.c)
+    if (fcomp && pn_pso_sh_fout_comps(vka_spv_fout_comps, w, nb / 4, fcomp, SHADER_CFG_GET(spv_rt, 0))) memset(fcomp, 0xf, 8); if (e->stage == DMSH_VK_STAGE_FS && variant == DMSH_VK_MOD_BASE) pn_pso_facts_note(key, w, nb / 4);   // a pixel shader's output components (the colour write mask: vka_draw.c)
     prep_words(e, key, &w, &nb);
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = nb, .pCode = w};
     VkShaderModule mod = VK_NULL_HANDLE; VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod);

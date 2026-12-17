@@ -5,6 +5,40 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdbool.h>
+
+/**
+ * Bit of [`PnPsoFsFacts::unbounded_reads`]: a buffer of no fixed size (a storage buffer ending in a runtime array,
+ * or memory by device address).
+ */
+#define PN_PSO_UNBOUNDED_BUFFER 1
+
+/**
+ * Bit of [`PnPsoFsFacts::unbounded_reads`]: images through an array of descriptors (the texture pool, bindless).
+ */
+#define PN_PSO_UNBOUNDED_IMAGE 2
+
+/**
+ * A pixel shader's facts for the pass planner.
+ */
+typedef struct PnPsoFsFacts {
+    /**
+     * `OpKill`, `OpTerminateInvocation` or `OpDemoteToHelperInvocation` anywhere in the module.
+     */
+    bool discard;
+    /**
+     * An Output variable decorated `BuiltIn SampleMask`.
+     */
+    bool sample_mask;
+    /**
+     * An Output variable decorated `BuiltIn FragDepth`.
+     */
+    bool depth_write;
+    /**
+     * [`PN_PSO_UNBOUNDED_BUFFER`] | [`PN_PSO_UNBOUNDED_IMAGE`].
+     */
+    uint8_t unbounded_reads;
+} PnPsoFsFacts;
 
 typedef uint32_t *(*PnPsoSpecFreezeFn)(const uint32_t*, size_t, uint32_t, uint32_t, size_t*);
 
@@ -42,6 +76,26 @@ int32_t pn_pso_dual_src(const uint32_t *w,
                         size_t *out_nw,
                         char *err,
                         size_t errn);
+
+/**
+ * C ABI: scans the pixel shader module `w` once for shader `key` and keeps its facts (a key already kept, or words
+ * that are not a module, are left alone).
+ *
+ * # Safety
+ * `w` must be null or point to `nw` readable words.
+ */
+void pn_pso_facts_note(uint64_t key,
+                       const uint32_t *w,
+                       size_t nw);
+
+/**
+ * C ABI: the facts kept for shader `key` into `*out`; false (and `*out` untouched) when none are kept: unknown.
+ *
+ * # Safety
+ * `out` must be null or point to a writable `PnPsoFsFacts`.
+ */
+bool pn_pso_facts_get(uint64_t key,
+                      struct PnPsoFsFacts *out);
 
 /**
  * C ABI of [`fout_comps`]: fills `comp` (8 bytes; zeros when not read) and returns 0, or -1 when the module is
