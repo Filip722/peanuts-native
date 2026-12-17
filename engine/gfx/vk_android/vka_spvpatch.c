@@ -2116,7 +2116,7 @@ uint32_t *vka_spv_cs_img_ubo(const uint32_t *w, size_t nw,
                              uint64_t used_bind_mask,
                              vka_csimg_site *sites, int max_sites, int *nsites,
                              size_t *out_nw, char *err, size_t errn) {
-    enum { CI_OpConstant = 43, CI_OpImageTexelPointer = 98, CI_OpImageWrite = 99, CI_OpIAdd = 128, CI_OpISub = 130,
+    enum { CI_OpConstant = 43, CI_OpImageTexelPointer = 60, CI_OpImageWrite = 99, CI_OpIAdd = 128, CI_OpISub = 130,
            CI_OpShiftRightLogical = 194, CI_OpBitwiseAnd = 199,
            CI_DecBinding = 33, CI_DecDescriptorSet = 34, CI_DecNonUniform = 5300,
            CI_SCUniformConstant = 0, CI_GLSL_UMin = 38, CI_GLSL_SMin = 39 };
