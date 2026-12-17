@@ -1068,7 +1068,7 @@ fail:
 // OpEmitVertex from the vertex shader's output at that location for the vertex being emitted (the gl_in index of that vertex's position read, as the translator writes it
 // right before; else vertex 0), or a null value when the vertex shader does not write that location either (undefined on the hardware too). *copied / *nulled: the locations.
 // NULL with err empty: nothing to add
-enum { OpTypeArrayL = 28, OpConstantNullL = 46, OpEmitVertexL = 218, OpEmitStreamVertexL = 220, OpMemberDecorateL = 72, BIPositionL = 0, DecComponentL = 2 };
+enum { OpTypeArrayL = 28, OpConstantNullL = 46, OpEmitVertexL = 218, OpEmitStreamVertexL = 220, OpMemberDecorateL = 72, BIPositionL = 0, DecComponentL = 31 };
 typedef struct { const uint32_t *w; size_t n; uint32_t bound, *op, *a1, *a2, *a3; } spvmod_t;   // per id declared before the first function: its opcode and operands (smod_open)
 static int smod_open(spvmod_t *m, const uint32_t *w, size_t n) {
     memset(m, 0, sizeof *m); m->w = w; m->n = n;
@@ -1369,7 +1369,7 @@ fail:
 // of them; a component the variable does not have (a vec3 output at an RGBA target) is never written. 0 = done; -1 when the module is not read (outputs split by Component
 // decorations, not SPIR-V): the caller then masks nothing more than before
 int vka_spv_fout_comps(const uint32_t *w, size_t nw, uint8_t comp[8]) {
-    enum { DecComponent = 2 };
+    enum { DecComponent = 31 };
     memset(comp, 0, 8);
     if (nw < 5 || w[0] != 0x07230203) return -1;
     uint32_t bound = w[3];
