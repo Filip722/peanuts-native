@@ -90,7 +90,9 @@ Active battle sequences and timed script commands consume 30 Hz ticks. The same 
 
 On an AYN Thor (Adreno 740, Android 13, Turnip 27.0.0-R2), I matched six automatic camera cuts during the opening phone transformation in 960×540 recordings sampled at 20 Hz. They spanned 17.0 s at 30 fps, 8.5 s at 60 fps before the change, and 17.0 s at 60 fps with the new clock. The five individual intervals matched the 30 fps run (3.5, 4, 3, 3 and 3.5 seconds). The log held 60.0 fps through the scene. The 300 frames ending at frame 4500 had a 16.67 ms median and 16.79 ms maximum.
 
-I replayed the first Volo battle from the same save with Cyndaquil. From the cut to the player to the wide battle view, I measured 4.95 s at 30 fps, 2.50 s at the previous 60 fps and 4.80 s at patched 60 fps. From the victory cut to Volo until fade-out, I measured 3.85, 2.00 and 3.80 s respectively. The patched run completed the battle and returned to the village. The five-second samples during combat ranged from 58.6 to 60.2 fps. Kleavor’s entrance remains unverified.
+I replayed the first Volo battle from the same save with Cyndaquil. From the cut to the player to the wide battle view, I measured 4.95 s at 30 fps, 2.50 s at the previous 60 fps and 4.80 s at patched 60 fps. From the victory cut to Volo until fade-out, I measured 3.85, 2.00 and 3.80 s respectively. The patched run completed the battle and returned to the village. The five-second samples during combat ranged from 58.6 to 60.2 fps.
+
+I replayed [Kleavor’s entrance](https://github.com/igawa6/peanuts-native/issues/3093#issuecomment-7762998706) from the same save at Grandtree Arena on Thor with Turnip and frame generation off. I sampled 960×540 recordings at 20 Hz, from the first visible frame of the tree shot after the roar to black after the title. The original 105-word plan took about 24.3 s at 30 fps and 13.8 s with a 60 fps cap. At the higher cap the camera showed empty rocks and the title appeared over Kleavor’s legs. With the 301-word plan at 60 fps it took about 24.1 s. The camera followed the leap and framed Kleavor at the title. The game reached the battle tutorial. The original run dipped below 60 fps, so these are elapsed times.
 
 ## Dialogue, camera and held directions
 
@@ -99,6 +101,10 @@ The message printer counts updates between groups of characters. At +0x2b31854 t
 The pad handler reloads its countdown when the button mask changes and when a repeat is due. Only its decrement at +0xc9ac44 uses the 30 Hz tick. The game still checks new presses and releases every update.
 
 On the same Thor and driver, a 220 ms Down press in Settings moved one row at 30 fps, three at 60 fps before this change and one at 60 fps after. A longer hold repeated after about 300 ms and every 100 ms thereafter. A full right-stick turn at the beach took about 3.17, 1.58 and 3.15 seconds respectively. The Settings help line at Slow took about 1.33, 0.67 and 1.37 seconds. Text reveal and the pauses between messages are separate.
+
+From the Satchel at Grandtree Arena, one 220 ms ZR press reached Save at 30 fps but skipped to Help with the original 60 fps plan. With the updated 60 fps plan it reached Save, a 220 ms ZL press moved back one tab and a 450 ms hold still repeated. I also saved successfully.
+
+On the Thor system driver (Adreno 740, Vulkan 1.3.128) I checked only the updated 60 fps cap. The same 220 ms ZR press reached Save and saving succeeded. The field ran at 35–38 fps and the log warned about a texture copy (VkFormat 129). I measured the entrance on Turnip only.
 
 ## Event pauses, sky motion and food timers
 
