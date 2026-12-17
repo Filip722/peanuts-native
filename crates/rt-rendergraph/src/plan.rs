@@ -133,7 +133,16 @@ pub enum PlanOp {
     /// A draw; `storage_writes`: its program writes memory through stores (resolver program facts);
     /// `colors`: the colour slots it may write (for now the write mask's, a superset; the fragment
     /// outputs would narrow it), `COLORS_UNKNOWN` when not known.
-    Draw { storage_writes: bool, colors: u8 },
+    /// `overwrites`: colour slots the stream shows it covers entirely (rule L6 candidates: no
+    /// blend reading the target, full write mask, scissor and viewport over the render area, depth
+    /// and stencil tests off, no discard or sample mask, no alpha to coverage, no logic op, no read of
+    /// the target as a texture or input attachment, primitives that do not overlap); 0 when not
+    /// known.
+    Draw {
+        storage_writes: bool,
+        colors: u8,
+        overwrites: u8,
+    },
     /// `OP_BARRIER`.
     Barrier,
     /// `OP_UPDATE_UB` with its byte count; deferred by the replay up to `UB_DEFER_MAX`.
@@ -227,6 +236,8 @@ pub struct PlannedPass {
     /// Colour slot i is attached as `slot_map[i]` (itself) or `SLOT_DETACHED` (rule C1: another
     /// slot of its duplicate group is the one written).
     pub slot_map: [u8; 8],
+    /// Rule L6: colour slots loaded (not cleared) that the pass's first draw covers entirely.
+    pub overwrite: u8,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -259,6 +270,9 @@ pub struct SkeletonConfig {
     pub max_parts: u32,
     /// Rule C1: of colour slots naming the same subresource, only the written one stays attached.
     pub dup_slots: bool,
+    /// Rule L6: mark the colour slots the pass's first draw covers entirely (candidates for
+    /// DONT_CARE, proved by the replay's occlusion query, `overwrite::OverwriteProofs`).
+    pub overwrite_candidates: bool,
     /// Rule L2: a queued clear that covers the render area (a clear scissored to exactly it
     /// included) becomes the load op even when its attachment is larger than the pass, and a
     /// partial clear before it holds back only the clears of its own slots and their duplicates.
@@ -279,6 +293,7 @@ impl Default for SkeletonConfig {
             max_parts: 32,
             dup_slots: false,
             absorb_clears: false,
+            overwrite_candidates: false,
         }
     }
 }
@@ -326,6 +341,8 @@ struct Open {
     written: [Option<u8>; 8],
     /// A draw wrote two slots of the group: all of them stay attached, as today.
     conflict: [bool; 8],
+    /// Rule L6 candidates of the pass (set at its first draw).
+    overwrite: u8,
 }
 
 /// Colour slot i's duplicate group: the lowest attached slot whose attachment names the same
@@ -407,6 +424,7 @@ impl Planner<'_> {
                 draws: o.draws,
                 end: cause,
                 slot_map,
+                overwrite: o.overwrite,
             });
             self.last_pass_discardable = true;
         }
@@ -517,6 +535,7 @@ impl Planner<'_> {
             group: dup_groups(&targets),
             written: [None; 8],
             conflict: [false; 8],
+            overwrite: 0,
         });
         if self.cfg.dup_slots {
             // a clear folded into the begin, or done in the pass, writes its slot
@@ -536,7 +555,7 @@ impl Planner<'_> {
         (self.plan.splits.len() as u32) < self.cfg.max_parts
     }
 
-    fn draw(&mut self, op: u32, storage_writes: bool, colors: u8) {
+    fn draw(&mut self, op: u32, storage_writes: bool, colors: u8, overwrites: u8) {
         let targets = self.current;
         // chunk_check before the draw; `draws_in_part` counts earlier draws only.
         let open_same = self.open.as_ref().is_some_and(|o| o.targets == targets);
@@ -570,6 +589,20 @@ impl Planner<'_> {
             self.dup_note(colors, false);
         }
         if let Some(o) = self.open.as_mut() {
+            if self.cfg.overwrite_candidates && o.draws == 0 && o.late_clears == 0 {
+                // a cleared slot needs no load anyway; a late clear before the draw is kept
+                let attached = usize::from(o.targets.n_colors).min(8);
+                let loaded = (0..attached)
+                    .filter(|&i| o.targets.colors[i].is_some() && o.load[i] == Load::Load)
+                    .fold(0u8, |m, i| m | 1 << i);
+                // a slot bound twice: every slot of its image must be covered
+                let whole_groups = (0..8)
+                    .filter(|&i| {
+                        (0..8).all(|j| o.group[j] != o.group[i] || overwrites >> j & 1 != 0)
+                    })
+                    .fold(0u8, |m, i| m | 1 << i);
+                o.overwrite = overwrites & loaded & whole_groups;
+            }
             o.draws += 1;
             o.storage_writes |= storage_writes;
             o.discarded = [false; LOAD_SLOTS];
@@ -715,7 +748,8 @@ impl Planner<'_> {
             PlanOp::Draw {
                 storage_writes,
                 colors,
-            } => self.draw(i, storage_writes, colors),
+                overwrites,
+            } => self.draw(i, storage_writes, colors, overwrites),
             PlanOp::Barrier => {
                 self.barrier();
                 self.last_pass_discardable = false;
@@ -863,6 +897,7 @@ mod tests {
     const DRAW: PlanOp = PlanOp::Draw {
         storage_writes: false,
         colors: COLORS_UNKNOWN,
+        overwrites: 0,
     };
 
     fn full() -> Rect {
@@ -1011,6 +1046,7 @@ mod tests {
         let store = PlanOp::Draw {
             storage_writes: true,
             colors: COLORS_UNKNOWN,
+            overwrites: 0,
         };
         let p = plan(&[set(1), store, PlanOp::Barrier, DRAW], turnip());
         assert_eq!(p.passes.len(), 2);
@@ -1282,6 +1318,7 @@ mod tests {
         PlanOp::Draw {
             storage_writes: false,
             colors,
+            overwrites: 0,
         }
     }
 
@@ -1557,6 +1594,58 @@ mod tests {
         );
         assert_eq!(p.passes[0].load[1], Load::Load);
         assert_eq!(p.passes[0].late_clears, 2);
+    }
+
+    fn covering(overwrites: u8) -> PlanOp {
+        PlanOp::Draw {
+            storage_writes: false,
+            colors: COLORS_UNKNOWN,
+            overwrites,
+        }
+    }
+
+    #[test]
+    fn l6_marks_the_loaded_slots_the_first_draw_covers() {
+        let l6 = SkeletonConfig {
+            overwrite_candidates: true,
+            ..mali()
+        };
+        let t = dup_targets(); // slots 0 and 1 one image, slot 2 another
+        let p = plan_skeleton(&[set(0), covering(0b111), covering(0b010)], &t, None, l6);
+        assert_eq!(p.passes[0].overwrite, 0b111, "the first draw only");
+        let p = plan_skeleton(&[set(0), covering(0b101)], &t, None, l6);
+        assert_eq!(
+            p.passes[0].overwrite, 0b100,
+            "slot 0's image is also slot 1"
+        );
+        // a cleared slot needs no load; the others stay candidates
+        let p = plan_skeleton(
+            &[set(0), clear_color(2, full()), covering(0b111)],
+            &t,
+            None,
+            l6,
+        );
+        assert_eq!(p.passes[0].overwrite, 0b011);
+        // a late clear before the draw: nothing
+        let half = Rect {
+            x: 0,
+            y: 0,
+            w: W / 2,
+            h: H,
+        };
+        let p = plan_skeleton(
+            &[set(0), clear_color(2, half), covering(0b111)],
+            &t,
+            None,
+            l6,
+        );
+        assert_eq!(p.passes[0].overwrite, 0);
+        // past the colour count nothing is attached
+        let p = plan_skeleton(&[set(1), covering(0b11)], &table(), None, l6);
+        assert_eq!(p.passes[0].overwrite, 0b01);
+        // the rule off
+        let p = plan_skeleton(&[set(0), covering(0b111)], &t, None, mali());
+        assert_eq!(p.passes[0].overwrite, 0);
     }
 
     #[test]

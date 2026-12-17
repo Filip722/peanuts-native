@@ -532,6 +532,9 @@ fn lower_one(
                         PlanOp::Draw {
                             storage_writes: q.draw_writes(),
                             colors: q.colors(),
+                            // shortcut: L6 candidates need blend, depth/stencil, scissor/viewport
+                            // and the program's discard / sample mask (program facts, task 1.6)
+                            overwrites: 0,
                         }
                     }
                 }

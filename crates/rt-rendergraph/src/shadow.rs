@@ -319,6 +319,7 @@ impl From<&PnRgShadowSwitches> for SkeletonConfig {
             // for a plan the replay applies
             dup_slots: false,
             absorb_clears: false,
+            overwrite_candidates: false,
         }
     }
 }
