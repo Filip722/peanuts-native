@@ -51,6 +51,7 @@ include = [
     "PnTexLimitCfg",
     "PnTexLimitIn",
     "PnEvictCand",
+    "PnPruneKept",
     "PnResHandle",
     "PnLtRelease",
     "PnMemProbe",

@@ -2576,7 +2576,6 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
     img_diag(&in, lim, imgs, &cfg, pressed);
 }
 typedef struct { vka_img *im; uint64_t last; int gpu; } prune_ent;
-static int prune_cmp(const void *a, const void *b) { const prune_ent *x = a, *y = b; return pn_mem_tl_order(x->gpu, x->last, y->gpu, y->last); }
 static void img_dead_sweep_locked(uint64_t cur_frame);   // PEANUTS: dead GPU-written images (below mtl_tex_release)
 static void vka_tex_prune_locked(void) {
     uint64_t cur_frame = vka_frame();
@@ -2599,8 +2598,8 @@ static void vka_tex_prune_locked(void) {
         if (prune_ns >= budget_ns) return;
         t_prune = now_ns();
     }
-    static prune_ent *c; static int ccap; int nc = 0;
-    if (ccap < g_nlive) { ccap = g_nlive + 256; c = realloc(c, (size_t)ccap * sizeof *c); }
+    static prune_ent *c; static PnEvictCand *ec; static uint32_t *eo; static int ccap; int nc = 0;   // ec, eo: the plan's input and order (pn_mem_tl_prune_plan)
+    if (ccap < g_nlive) { int nc_ = g_nlive + 256; prune_ent *c_ = realloc(c, (size_t)nc_ * sizeof *c_); if (c_) c = c_; PnEvictCand *e_ = c_ ? realloc(ec, (size_t)nc_ * sizeof *e_) : NULL; if (e_) ec = e_; uint32_t *o_ = e_ ? realloc(eo, (size_t)nc_ * sizeof *o_) : NULL; if (!o_) return; eo = o_; ccap = nc_; }
     uint64_t done_fence = vka_done(); int video = dm_movie_playing();
     // A texture a shader reads only through the pool (a bindless handle from a record in a storage buffer: Ocarina of Time's lightmaps) is never bound by a draw,
     // so its last_frame does not move: evicting it rewrote its slot (redirty_ids), write_tex made it again at the next submission, and the cache evicted and
@@ -2614,33 +2613,26 @@ static void vka_tex_prune_locked(void) {
             smap_ent *se = map_get(te->t.serial);
             if (se && se->im && se->im->pool_frame != cur_frame) { se->im->pool_frame = cur_frame; npool++; }
         }
-    uint64_t gpu_kept = 0, once_b = 0; int ngpu_kept = 0, once_n = 0, guard = gpu_once_guard();
+    int guard = gpu_once_guard();
     // The shipped pressure policy (DM_VK_IMG_PSI=1) also keeps the working set out of the candidates: the target is never under it, but the array order is the LRU order and
     // a GPU-only image is protected for 120 frames, so the oldest candidate can be one the scene used 3 frames ago (and g_img_ws is up to 60 frames stale). With the pressure
     // term off (DM_VK_IMG_PSI=0) there is none of that: the cache is the build before this rule. A pinned limit replaces the rule, and this guard with it
     int pinned = g_img_pinned > 0;
-    for (int i = 0; i < g_nlive; i++) {
+    for (int i = 0; i < g_nlive; i++) {   // the plan's input: every live image (the plan leaves out pool-slot ones, level parents and the working set)
         vka_img *im = g_live[i];
-        if (pool_keep && im->pool_frame == cur_frame) continue;
-        if (im->nkids) continue;   // (a level child's parent: its children see its image)
-        if (pn_mem_tl_skip_ws(&cfg, pinned, cur_frame, im->last_frame)) continue;
         // PEANUTS(upstream-candidate): + rw_pend + cpu_dirty: a texture the game only writes (WriteTexels, no draw for two frames) has region writes or a whole redo upload queued
         // that hold/need the image; evicted, it was freed at once and the next prepare copied into, and released, whatever had taken its memory since (vka.h rw_pend; found after DM_RES_SCALE's first device run)
         // PEANUTS: a GPU-written image goes through the pressure door only if the game redraws it (gpu_allow); one the door would take but drawn once is counted
-        int hold = im->holds + (int)im->rw_pend + im->cpu_dirty, vid = im->is_video && video, fen = im->last_fence && done_fence < im->last_fence;
-        if (pn_mem_tl_evictable(cur_frame, im->last_frame, hold, im->gpu_owned, vid, fen, im->gpu_owned && gpu_allow(im, guard)))
-            c[nc++] = (prune_ent){im, im->last_frame, im->gpu_owned != 0};
-        else if (im->gpu_owned) {
-            gpu_kept += im->bytes; ngpu_kept++;
-            if (g_psi_shrink && pn_mem_tl_evictable(cur_frame, im->last_frame, hold, 1, vid, fen, 1)) { once_b += im->bytes; once_n++; }
-        }
+        ec[i] = (PnEvictCand){.last_frame = im->last_frame, .last_fence = im->last_fence, .bytes = im->bytes, .holds = (im->holds + (int)im->rw_pend + im->cpu_dirty) != 0, .gpu_owned = im->gpu_owned != 0, .video = im->is_video && video, .has_kids = im->nkids != 0, .pool_keep = pool_keep && im->pool_frame == cur_frame, .gpu_allow = im->gpu_owned && gpu_allow(im, guard)};
     }
+    PnPruneKept kept; size_t np = pn_mem_tl_prune_plan(ec, (size_t)g_nlive, cur_frame, done_fence, &cfg, pinned, g_psi_shrink, eo, (size_t)ccap, &kept);
+    for (size_t k = 0; k < np; k++) { vka_img *im = g_live[eo[k]]; c[nc++] = (prune_ent){im, im->last_frame, im->gpu_owned != 0}; }
+    uint64_t gpu_kept = kept.gpu_kept_bytes, once_b = kept.once_bytes; int ngpu_kept = (int)kept.gpu_kept_n, once_n = (int)kept.once_n;
     if (g_psi_shrink) {   // PEANUTS: what the guard kept at this pressed prune (the ctl stats and DM_VK_MEMLOG img lines)
         g_gpu_once_n = once_n; g_gpu_once_b = once_b;
         static _Atomic int nk;
         if (once_n && atomic_fetch_add(&nk, 1) < 8) VLOG("image cache: under memory pressure, %d GPU-written images the game drew once (%.1f MiB) kept: made again they would come back empty (DM_VK_IMG_GPU_ONCE)", once_n, once_b / 1048576.0);
     }
-    qsort(c, (size_t)nc, sizeof *c, prune_cmp);
     uint64_t target = pn_mem_tl_target(limit_bytes, g_img_ws, &cfg, pressed), bytes_freed = 0; int pruned = 0;
     // An eviction is whole images, so one of them can cross what the target respects: refused when what would be left is under what the policy keeps. A zero-shared image
     // (im->bytes 0, its bytes the shared allocation's, counted once in total_bytes and released with the last image of its create info) is not predicted here: it is never

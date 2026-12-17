@@ -401,19 +401,38 @@ pub struct PnEvictCand {
     pub gpu_allow: bool,
 }
 
-/// The order the prune takes candidates in: the images that may be evicted now, uploadable before
-/// GPU-written, least recently used first. Indices into `cands` go to `out`.
-/// The prune still walks this list against its target and the working-set guard with the bytes it
+/// What the prune keeps of the GPU-written images it looked at (the ctl stats and the memory log).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PnPruneKept {
+    /// GPU-written images that are no candidate (kept whatever the limit), and their bytes.
+    pub gpu_kept_n: u64,
+    pub gpu_kept_bytes: u64,
+    /// Of those, the ones the pressure door would take but the drawn-once guard keeps
+    /// (`DM_VK_IMG_GPU_ONCE`); counted only while the policy is pressed past its shrink mark.
+    pub once_n: u64,
+    pub once_bytes: u64,
+}
+
+/// The prune's plan (`vka_tex.c vka_tex_prune_locked`): the images that may be evicted now, in the
+/// order they are taken (uploadable before GPU-written, least recently used first), as indices
+/// into `cands` in `out`, and what it keeps of the GPU-written ones. An image a live pool slot
+/// names, a level parent and one of the working set are left out before anything is counted.
+/// `shrink`: the pressure policy is pressed past its shrink mark (GPU-written images may go). The
+/// prune still walks `out` against its target and the working-set guard with the bytes it
 /// measures (zero-shared images free nothing of their own).
-pub fn evict_order(
+#[allow(clippy::too_many_arguments)]
+pub fn prune_plan(
     cands: &[PnEvictCand],
     cur_frame: u64,
     done_fence: u64,
     c: &PnTexLimitCfg,
     pinned: bool,
+    shrink: bool,
     out: &mut Vec<u32>,
-) {
+) -> PnPruneKept {
     out.clear();
+    let mut kept = PnPruneKept::default();
     for (i, e) in cands.iter().enumerate() {
         if e.pool_keep || e.has_kids || skip_ws(c, pinned, cur_frame, e.last_frame) {
             continue;
@@ -429,10 +448,40 @@ pub fn evict_order(
             e.gpu_owned && e.gpu_allow,
         ) {
             out.push(i as u32);
+        } else if e.gpu_owned {
+            kept.gpu_kept_n += 1;
+            kept.gpu_kept_bytes += e.bytes;
+            if shrink
+                && evictable(
+                    cur_frame,
+                    e.last_frame,
+                    e.holds,
+                    true,
+                    e.video,
+                    fence_pending,
+                    true,
+                )
+            {
+                kept.once_n += 1;
+                kept.once_bytes += e.bytes;
+            }
         }
     }
     out.sort_by(|&a, &b| {
         let (x, y) = (&cands[a as usize], &cands[b as usize]);
         order(x.gpu_owned, x.last_frame, y.gpu_owned, y.last_frame)
     });
+    kept
+}
+
+/// The candidates alone, in the prune's order (`prune_plan` without what it keeps).
+pub fn evict_order(
+    cands: &[PnEvictCand],
+    cur_frame: u64,
+    done_fence: u64,
+    c: &PnTexLimitCfg,
+    pinned: bool,
+    out: &mut Vec<u32>,
+) {
+    prune_plan(cands, cur_frame, done_fence, c, pinned, false, out);
 }

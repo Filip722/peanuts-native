@@ -798,3 +798,47 @@ fn gpu_written_images_stay_unless_pressed_and_redrawn() {
     }
     assert!(out.len() == 100 && gpu_evicted == 0 && bytes > limit_b);
 }
+
+#[test]
+fn prune_plan_counts_the_gpu_written_images_it_keeps() {
+    let fix = fix();
+    let c = |last_frame, gpu_owned, gpu_allow| PnEvictCand {
+        last_frame,
+        bytes: MIB,
+        gpu_owned,
+        gpu_allow,
+        ..Default::default()
+    };
+    let cands = [
+        c(10, false, false), // 0: uploadable candidate
+        c(10, true, false),  // 1: GPU-written, no door: kept
+        c(10, true, true), // 2: GPU-written, door open but only 190 frames... (cur 200): candidate
+        c(150, true, false), // 3: GPU-written, 50 frames: kept, and too young for the door
+        PnEvictCand {
+            pool_keep: true,
+            ..c(10, true, false)
+        }, // 4: left out before counting
+        c(195, true, false), // 5: working set: left out before counting
+    ];
+    let mut out = Vec::new();
+    let kept = prune_plan(&cands, 200, 0, &fix, false, true, &mut out);
+    assert_eq!(out, vec![0, 2]);
+    assert_eq!(
+        kept,
+        PnPruneKept {
+            gpu_kept_n: 2,
+            gpu_kept_bytes: 2 * MIB,
+            once_n: 1,
+            once_bytes: MIB
+        }
+    );
+    let kept = prune_plan(&cands, 200, 0, &fix, false, false, &mut out);
+    assert_eq!(
+        (kept.gpu_kept_n, kept.once_n),
+        (2, 0),
+        "the drawn-once count only while shrinking"
+    );
+    let mut order = Vec::new();
+    evict_order(&cands, 200, 0, &fix, false, &mut order);
+    assert_eq!(order, out, "evict_order is the plan's order");
+}

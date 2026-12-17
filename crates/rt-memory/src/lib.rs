@@ -25,4 +25,4 @@ pub use shadow::{
     PN_MEM_SH_SHAPE_3D, PN_MEM_SH_SHAPE_CUBE, PN_MEM_SH_SHAPE_RANGE, PnMemShadowStats,
 };
 pub use strategy::{PnMemChoice, PnMemProbe, ahb_probe_due, choose};
-pub use texlimit::{PnEvictCand, PnTexLimitCfg, PnTexLimitIn};
+pub use texlimit::{PnEvictCand, PnPruneKept, PnTexLimitCfg, PnTexLimitIn};

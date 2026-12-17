@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use crate::lifetime::{Lifetimes, PnResHandle, ReleaseError};
 use crate::shadow::{MemShadow, PnMemShadowStats};
 use crate::strategy::{self, PnMemChoice, PnMemProbe};
-use crate::texlimit::{self, PnEvictCand, PnTexLimitCfg, PnTexLimitIn, PsiState};
+use crate::texlimit::{self, PnEvictCand, PnPruneKept, PnTexLimitCfg, PnTexLimitIn, PsiState};
 
 pub const PN_MEM_ABI_VERSION: u32 = 1;
 // Literal values, so cbindgen writes them into the header; tests/abi_tests.rs checks they are texlimit's.
@@ -107,25 +107,30 @@ pub unsafe extern "C" fn pn_mem_tl_psi_update(
     now
 }
 
-/// The candidates the prune may take now, in the order it takes them (`texlimit::evict_order`):
-/// at most `out_cap` indices into `cands` go to `out`; returns how many. Pass `out_cap >= n`: a
-/// shorter `out` cuts the list without saying so. 0 on a null pointer or a panic (nothing evicted).
+/// The prune's plan (`texlimit::prune_plan`): at most `out_cap` candidate indices into
+/// `cands[..n]`, in the order to take them, to `out`; returns how many (pass `out_cap >= n`). What it
+/// keeps of the GPU-written images goes to `*kept`. 0 and nothing kept on a null pointer or a panic.
 ///
 /// # Safety
-/// `cands` points to `n` candidates, `out` to `out_cap` slots, `cfg` is valid; any may be null
-/// only with its count 0 (`cfg` never).
+/// `cands` holds `n` candidates, `out` `out_cap` slots (either may be null with its count 0);
+/// `cfg` and `kept` are null or valid.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pn_mem_tl_evict_order(
+pub unsafe extern "C" fn pn_mem_tl_prune_plan(
     cands: *const PnEvictCand,
     n: usize,
     cur_frame: u64,
     done_fence: u64,
     cfg: *const PnTexLimitCfg,
     pinned: bool,
+    shrink: bool,
     out: *mut u32,
     out_cap: usize,
+    kept: *mut PnPruneKept,
 ) -> usize {
-    // SAFETY: the caller passes a valid config pointer or null.
+    // SAFETY: the caller passes null or valid pointers.
+    if let Some(k) = unsafe { kept.as_mut() } {
+        *k = PnPruneKept::default();
+    }
     let Some(c) = (unsafe { cfg.as_ref() }) else {
         return 0;
     };
@@ -140,7 +145,12 @@ pub unsafe extern "C" fn pn_mem_tl_evict_order(
             unsafe { core::slice::from_raw_parts(cands, n) }
         };
         let mut order = Vec::new();
-        texlimit::evict_order(cands, cur_frame, done_fence, c, pinned, &mut order);
+        let plan =
+            texlimit::prune_plan(cands, cur_frame, done_fence, c, pinned, shrink, &mut order);
+        // SAFETY: the caller passes null or a valid pointer.
+        if let Some(k) = unsafe { kept.as_mut() } {
+            *k = plan;
+        }
         let k = order.len().min(out_cap);
         if k > 0 {
             // SAFETY: `out` has room for `out_cap` >= k values (checked non-null when out_cap > 0).
@@ -273,12 +283,6 @@ pub extern "C" fn pn_mem_tl_gpu_allow(
     wr_run: u32,
 ) -> bool {
     texlimit::gpu_allow(shrink, guard, last_frame, wr_last, wr_run)
-}
-
-/// Eviction order for `qsort`: < 0 when image a goes first (`texlimit::order`).
-#[unsafe(no_mangle)]
-pub extern "C" fn pn_mem_tl_order(gpu_a: bool, last_a: u64, gpu_b: bool, last_b: u64) -> i32 {
-    texlimit::order(gpu_a, last_a, gpu_b, last_b) as i32
 }
 
 /// `/proc/pressure/memory`'s avg10 for `key` (`texlimit::psi_field`), -1 when not known or on a

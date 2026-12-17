@@ -24,15 +24,17 @@ fn null_pointers_answer_safely() {
         ));
         let c = PnTexLimitCfg::default();
         assert_eq!(
-            pn_mem_tl_evict_order(
+            pn_mem_tl_prune_plan(
                 core::ptr::null(),
                 3,
                 10,
                 0,
                 &c,
                 false,
+                false,
                 core::ptr::null_mut(),
-                0
+                0,
+                core::ptr::null_mut()
             ),
             0
         );
@@ -88,7 +90,7 @@ fn lifetime_table_through_the_abi() {
 }
 
 #[test]
-fn evict_order_through_the_abi_respects_out_cap() {
+fn prune_plan_through_the_abi_respects_out_cap() {
     let c = PnTexLimitCfg::default();
     let cands: Vec<PnEvictCand> = (0..5)
         .map(|i| PnEvictCand {
@@ -99,15 +101,17 @@ fn evict_order_through_the_abi_respects_out_cap() {
         .collect();
     let mut out = [u32::MAX; 3];
     let n = unsafe {
-        pn_mem_tl_evict_order(
+        pn_mem_tl_prune_plan(
             cands.as_ptr(),
             cands.len(),
             100,
             0,
             &c,
             false,
+            false,
             out.as_mut_ptr(),
             out.len(),
+            core::ptr::null_mut(),
         )
     };
     assert_eq!(n, 3);
@@ -298,7 +302,6 @@ fn the_rules_one_by_one_through_the_abi() {
         2
     );
     assert!(pn_mem_tl_gpu_allow(true, false, 300, 10, 1));
-    assert!(pn_mem_tl_order(false, 90, true, 10) < 0 && pn_mem_tl_order(true, 1, true, 1) == 0);
     assert_eq!(
         (
             PN_MEM_MIB,
@@ -319,4 +322,53 @@ fn the_rules_one_by_one_through_the_abi() {
         (PN_MEM_TL_PSI_HOLD, PN_MEM_TL_PSI_EASE, PN_MEM_TL_PSI_SHRINK),
         (texlimit::PSI_HOLD, texlimit::PSI_EASE, texlimit::PSI_SHRINK)
     );
+}
+
+#[test]
+fn prune_plan_through_the_abi() {
+    let c = PnTexLimitCfg::default();
+    let cands: Vec<PnEvictCand> = (0..4)
+        .map(|i| PnEvictCand {
+            last_frame: 50 - i,
+            bytes: 1,
+            gpu_owned: i == 3,
+            ..Default::default()
+        })
+        .collect();
+    let mut out = [u32::MAX; 4];
+    let mut kept = PnPruneKept {
+        gpu_kept_n: 9,
+        ..Default::default()
+    };
+    let n = unsafe {
+        pn_mem_tl_prune_plan(
+            cands.as_ptr(),
+            cands.len(),
+            100,
+            0,
+            &c,
+            false,
+            false,
+            out.as_mut_ptr(),
+            out.len(),
+            &mut kept,
+        )
+    };
+    assert_eq!((n, &out[..n]), (3, &[2u32, 1, 0][..]));
+    assert_eq!((kept.gpu_kept_n, kept.gpu_kept_bytes), (1, 1));
+    let n = unsafe {
+        pn_mem_tl_prune_plan(
+            core::ptr::null(),
+            2,
+            100,
+            0,
+            &c,
+            false,
+            false,
+            out.as_mut_ptr(),
+            4,
+            &mut kept,
+        )
+    };
+    assert_eq!((n, kept), (0, PnPruneKept::default()));
 }
