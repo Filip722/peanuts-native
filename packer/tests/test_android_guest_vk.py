@@ -114,7 +114,7 @@ int main(void) {
         self.assertIn(f'{pack_android.GUEST_VULKAN_ONLY} version of main build dd;', str(e.exception))
         # it runs before the rewrite (and before --keep-code's checks): the rewrite of Hades' base game took 13 minutes on a phone before the pack refused it
         src = (Path(__file__).resolve().parents[2] / 'scripts/pack_android.py').read_text(encoding='utf-8')
-        body = src[src.index('def main():'):]
+        body = src[src.index('def main('):]
         early = body.index("guest_vulkan_main(g, ids.get('main'))")
         self.assertLess(body.index('ids = {m: nso_build_id(srcs[m]) for m in mods}'), early)
         self.assertLess(early, body.index('if a.keep_code:'))

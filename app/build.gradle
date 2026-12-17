@@ -77,6 +77,8 @@ def nxArm32Prepared = !nxArm32Source.isEmpty()
 if (nxArm32Prepared && (!nxArm32Pack || !nxGenericHost || nxRelease || !(nxAppId in ['arm32test', 'arm32ag'])))
     throw new GradleException('nxArm32Source requires nxArm32Pack, nxGenericHost and an isolated arm32 development app')
 if (nxArm32Pack && nxPackEngine != 'native') throw new GradleException('nxArm32Pack requires the native pack engine')
+// A release never carries the ARM32 experiment: kits.py's model of tools.zip leaves its nxArm32Pack / nxArm32Prepared lines out
+if (nxArm32Pack && nxRelease) throw new GradleException('nxArm32Pack is for development builds only, never the release')
 // Online play on Nextendo Network: the Nextendo application this build signs players in with, its public client ID from nextendo.network/developers. A
 // public client has no secret, but the verified "Peanuts Native" ID stays out of the source, so no other build signs players in under its name (misuse
 // would get that application suspended for every player): the release (-PnxRelease=true) reads it from NX_NEXTENDO_CLIENT_ID, as it reads the release key;
@@ -653,7 +655,7 @@ if (nxPackEngine == 'native') {
     def stage = file(stageProp)
     def nxPack = layout.buildDirectory.dir('nxpack')
     def need = ['lib/libpython3.14.so', 'lib/libnxpack.so', 'lib/libzbicdec.so', 'lib/libcra.so', 'lib/libdmsh_xlate.so', 'lib/libSPIRV-Tools-shared.so', 'python/lib/python3.14/os.py']
-    if (nxArm32Pack) need += ['lib/libpna32pack.so', 'lib/LICENSE-nxnative']
+    if (nxArm32Pack) need += ['lib/libpna32pack.so']
     need += ['lib/libdmsh_spvn.so']   // PEANUTS: the SPIR-V post-passes in C (packer/android/build.sh <work dir> zbic makes it); the phone's Python would run them many times slower
     need += ['lib/libdmsh_rwspin.so']   // PEANUTS: the rewriter's spin wait search in C (zbic makes it too); in Python it was most of the phone's rewrite
     need += ['lib/libunoodle.so']   // PEANUTS: the split's Oodle decoder (zbic makes it too); without it the split waits for the rewrite beside it at its first Oodle stream
@@ -733,11 +735,10 @@ if (nxPackEngine == 'native') {
         reproducibleFileOrder = true
     }
     def toolsZip = tasks.register('nxPackTools', Zip) {
-        if (nxArm32Pack) from(new File(stage, 'lib')) { include 'LICENSE-nxnative' }
         from(repo) {
             include 'packer/formats/*.py'   // the split's readers (ssr_<name>.py): the glob packer/*.py below takes no folder under packer
             include 'scripts/pack_android.py', 'scripts/pack_dump.py', 'scripts/dump_layout.py', 'scripts/nsp_extract.py', 'scripts/nup_meta.py', 'scripts/log_digest.py', 'scripts/packer_env.py', 'packer/*.py', 'games/*.py', 'engine/gfx/nvn/*.h'
-            if (nxArm32Pack) include 'scripts/pack_arm32.py'
+            if (nxArm32Pack) include 'scripts/pack_arm32.py', 'engine/host/arm32/LICENSE-nxnative'   // the ARM32 packer (libpna32pack.so) is adapted from nxnative (MIT)
             if (nxArm32Prepared) include 'scripts/prepare_arm32.py', 'scripts/prepare_arm32_shaders.py', 'scripts/arm32_romfs.py'
             include 'engine/peanuts/profile/mod_memory.tsv'   // PEANUTS: a modded variant's memory numbers, read by gen_runtime_profile.py
             include 'engine/peanuts/profile/gen_runtime_profile.py'   // PEANUTS: a build with a code mod that adds a module writes its own profile.bin with it (pack_android.py --modules); without the file every such build stopped at "Rewriting the game's code"

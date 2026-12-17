@@ -17,6 +17,9 @@ DMSH_VK_WORKER	developer	Diagnostics			text			both
 DMSH_VK_WORKERS	developer	Packing			text			both						
 DMSH_VK_XLATE_J	developer	Packing			text			both						
 DMSH_VK_ZSTD_LEVEL	developer	Packing			text			both						
+DM_A32_ALBUM	internal	Game			text			both						ARM32 development builds only; the app never reads it
+DM_A32_AOUT_RATE	internal	Audio			text			both						ARM32 development builds only; the app never reads it
+DM_A32_MOVIE	internal	Game			text			both						ARM32 development builds only; the app never reads it
 DM_ALIAS_SIZE	internal	Diagnostics			text			both						any platform (an iPhone: the profile's size at most)
 DM_ALIAS_WINDOWS	developer	Diagnostics			text			both						
 DM_ALLOC_BIG_ALIGN	developer	Memory			text			both						
