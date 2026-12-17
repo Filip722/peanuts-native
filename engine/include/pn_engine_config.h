@@ -2286,6 +2286,11 @@ typedef struct PnPsoConfig {
      * `DM_GLSLC_CAPTURE`: non-empty runtime GLSLC capture directory set (disables prewarm/pcache).
      */
     bool glslc_capture;
+    /**
+     * `DM_VK_ADAPT`: the engine adapts to what the driver does on this device (`crates/rt-gpu-hal` `guard`: a start that
+     * follows a death inside the startup prewarm runs it a step lower): `0` = off (default), `1` = on.
+     */
+    int32_t adapt;
 } PnPsoConfig;
 
 /**

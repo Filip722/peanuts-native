@@ -383,6 +383,9 @@ pub struct PnPsoConfig {
     pub pso_prep_guard: bool,
     /// `DM_GLSLC_CAPTURE`: non-empty runtime GLSLC capture directory set (disables prewarm/pcache).
     pub glslc_capture: bool,
+    /// `DM_VK_ADAPT`: the engine adapts to what the driver does on this device (`crates/rt-gpu-hal` `guard`: a start that
+    /// follows a death inside the startup prewarm runs it a step lower): `0` = off (default), `1` = on.
+    pub adapt: i32,
 }
 
 impl Default for PnPsoConfig {
@@ -413,6 +416,7 @@ impl Default for PnPsoConfig {
             pso_parts_delta: true,
             pso_prep_guard: true,
             glslc_capture: false,
+            adapt: 0,
         }
     }
 }

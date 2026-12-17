@@ -704,6 +704,11 @@ impl PnEngineConfig {
         if get_nonempty("DM_GLSLC_CAPTURE").is_some() {
             self.pso.glslc_capture = true;
         }
+        if let Some(v) = get_nonempty("DM_VK_ADAPT")
+            && let Some(i) = parse_c_i32(&v)
+        {
+            self.pso.adapt = i.clamp(0, 1);
+        }
 
         // ---- PnDrawConfig (`vka_draw.c`) ----
         if let Some(v) = get_nonempty("DM_VK_CLASSIC_RP")

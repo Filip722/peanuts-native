@@ -1,0 +1,363 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 davdxpx
+//! Self-protection across starts. A phase that can take the process down with it (the startup pipeline prewarm, where a
+//! driver's compiler may crash) is marked in a small file per GPU and driver build when it starts and unmarked when it
+//! ends. A start that finds the mark still there knows the last run died inside that phase and runs it one step lower
+//! (prewarm: as the HAL says, then one thread, then off). After three clean runs of the phase on a lower step the next
+//! start tries one step higher again, unless that step has already failed twice on this driver build; on the last step
+//! (prewarm off) the phase does not run, so three starts count instead. While the app is in the background (the prewarm
+//! paused) the mark is lifted, so the system ending a backgrounded app is no death. Nothing here names a driver: a driver
+//! that never crashes there never sees a step.
+
+use std::ffi::{CStr, c_char};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The startup pipeline prewarm (`vka_pso.c` `pw_start`).
+pub const PN_GUARD_PREWARM: u32 = 0;
+const PHASES: usize = 1;
+const NAMES: [&str; PHASES] = ["prewarm"];
+/// The steps of each phase, from the HAL's own choice down to the safest.
+const STEPS: [[&str; 3]; PHASES] = [["as many threads as the HAL gives", "one thread", "off"]];
+const LAST: u8 = 2;
+/// Clean runs of a phase on a lower step before the next start tries one step higher.
+pub const PN_GUARD_CLEAN_TO_RISE: u8 = 3;
+
+/// One phase's state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GuardPhase {
+    /// 0 = the HAL's choice; higher = safer.
+    pub step: u8,
+    /// Clean runs on this step since it was taken.
+    pub clean: u8,
+    /// Deaths inside the phase on each step.
+    pub deaths: [u8; 3],
+}
+
+/// What the file holds: the phase a run is inside (if any) and each phase's state.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GuardState {
+    pub open: Option<u32>,
+    pub phases: [GuardPhase; PHASES],
+    /// Pixel shaders a draw of which ran past the GPU watchdog, with the tiles their draws are cut into (`budget.rs`).
+    pub hangs: Vec<(u64, u32)>,
+}
+
+impl GuardState {
+    /// Reads the file's text; anything it cannot read counts as no history.
+    pub fn parse(text: &str) -> Self {
+        let mut s = Self::default();
+        let mut lines = text.lines();
+        if lines.next() != Some("pn-guard 1") {
+            return s;
+        }
+        for line in lines {
+            let mut it = line.split_whitespace();
+            let Some(head) = it.next() else { continue };
+            if head == "open" {
+                s.open = it
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .filter(|&p: &u32| (p as usize) < PHASES);
+                continue;
+            }
+            if head == "hang" {
+                let key = it.next().and_then(|k| u64::from_str_radix(k, 16).ok());
+                let tiles = it
+                    .next()
+                    .and_then(|t| t.strip_prefix("tiles=")?.parse().ok());
+                if let (Some(k), Some(t)) = (key, tiles)
+                    && s.hangs.len() < crate::budget::PN_BUDGET_MAX_HANGS
+                {
+                    s.hangs.push((k, crate::budget::clamp_tiles(t)));
+                }
+                continue;
+            }
+            let Some(p) = NAMES.iter().position(|n| *n == head) else {
+                continue;
+            };
+            let ph = &mut s.phases[p];
+            for kv in it {
+                let Some((k, v)) = kv.split_once('=') else {
+                    continue;
+                };
+                match k {
+                    "step" => ph.step = v.parse().unwrap_or(0).min(LAST),
+                    "clean" => ph.clean = v.parse().unwrap_or(0),
+                    "deaths" => {
+                        for (d, x) in ph.deaths.iter_mut().zip(v.split(',')) {
+                            *d = x.parse().unwrap_or(0);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        s
+    }
+
+    pub fn render(&self) -> String {
+        let mut t = String::from("pn-guard 1\n");
+        if let Some(p) = self.open {
+            t += &format!("open {p}\n");
+        }
+        for (n, ph) in NAMES.iter().zip(&self.phases) {
+            let [a, b, c] = ph.deaths;
+            t += &format!(
+                "{n} step={} clean={} deaths={a},{b},{c}\n",
+                ph.step, ph.clean
+            );
+        }
+        for (k, n) in &self.hangs {
+            t += &format!("hang {k:016x} tiles={n}\n");
+        }
+        t
+    }
+
+    /// At start: a phase the last run left open is a death inside it. Takes that phase one step down and says so.
+    pub fn after_start(&mut self) -> Option<String> {
+        let Some(p) = self.open.take().map(|p| p as usize).filter(|&p| p < PHASES) else {
+            return self.started_off();
+        };
+        let ph = &mut self.phases[p];
+        let from = ph.step;
+        ph.deaths[from as usize] = ph.deaths[from as usize].saturating_add(1);
+        ph.step = (from + 1).min(LAST);
+        ph.clean = 0;
+        let back = if ph.deaths[from as usize] >= 2 {
+            format!(
+                "{} has now failed twice on this driver build and is not tried again",
+                STEPS[p][from as usize]
+            )
+        } else {
+            let runs = if ph.step == LAST {
+                "starts"
+            } else {
+                "clean runs"
+            };
+            format!("a step higher is tried after {PN_GUARD_CLEAN_TO_RISE} {runs}")
+        };
+        Some(format!(
+            "guard: the last start ended inside the {} ({}); this start runs it with {}; {back}",
+            NAMES[p], STEPS[p][from as usize], STEPS[p][ph.step as usize]
+        ))
+    }
+
+    /// A start with no death: a phase on its last step (where it does not run) counts it as a clean run.
+    fn started_off(&mut self) -> Option<String> {
+        let p = self.phases.iter().position(|ph| ph.step == LAST)?;
+        self.rise(p)
+    }
+
+    fn rise(&mut self, p: usize) -> Option<String> {
+        let ph = &mut self.phases[p];
+        ph.clean = ph.clean.saturating_add(1);
+        if ph.step == 0 || ph.clean < PN_GUARD_CLEAN_TO_RISE || ph.deaths[ph.step as usize - 1] >= 2
+        {
+            return None;
+        }
+        ph.step -= 1;
+        ph.clean = 0;
+        let when = if ph.step + 1 == LAST {
+            "this start"
+        } else {
+            "the next start"
+        };
+        Some(format!(
+            "guard: {} clean runs of the {}; {when} tries it with {}",
+            PN_GUARD_CLEAN_TO_RISE, NAMES[p], STEPS[p][ph.step as usize]
+        ))
+    }
+
+    pub fn enter(&mut self, phase: u32) {
+        if (phase as usize) < PHASES {
+            self.open = Some(phase);
+        }
+    }
+
+    /// The phase ended cleanly. After enough clean runs a lower step rises by one for the next start, unless the step
+    /// above has failed twice on this driver build.
+    pub fn leave(&mut self, phase: u32) -> Option<String> {
+        if self.open != Some(phase) {
+            return None;
+        }
+        self.open = None;
+        self.rise(phase as usize)
+    }
+}
+
+/// Prewarm threads for a step: the HAL's count, at most one, or none.
+pub fn prewarm_threads(step: u8, hal: u32) -> u32 {
+    match step {
+        0 => hal,
+        1 => hal.min(1),
+        _ => 0,
+    }
+}
+
+/// The file's name for a GPU and driver build: `adapt-<vendor>-<device>-<driver version>[-<own driver>].txt`.
+pub fn file_name(vendor: u32, device: u32, driver: u32, tag: Option<&str>) -> String {
+    let tag: String = tag
+        .unwrap_or("")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c))
+        .take(64)
+        .collect();
+    let tag = if tag.is_empty() {
+        String::new()
+    } else {
+        format!("-{tag}")
+    };
+    format!("adapt-{vendor:04x}-{device:04x}-{driver:08x}{tag}.txt")
+}
+
+/// The open guard: its file, its state, and the phase whose mark is lifted while the app is in the background.
+pub(crate) struct Live {
+    pub(crate) path: PathBuf,
+    pub(crate) state: GuardState,
+    held: Option<u32>,
+}
+
+pub(crate) static GUARD: Mutex<Option<Live>> = Mutex::new(None);
+static HELD: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn save(path: &Path, s: &GuardState) {
+    // A rename replaces the file whole: a death between the two calls leaves the old one.
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, s.render()).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+
+thread_local! {
+    static LINE: std::cell::RefCell<std::ffi::CString> = std::cell::RefCell::new(std::ffi::CString::default());
+}
+
+/// Keeps `text` as this thread's last log line (`pn_guard_line`); returns true.
+pub(crate) fn set_line(text: &str) -> bool {
+    let c = std::ffi::CString::new(text.replace('\0', " ")).unwrap_or_default();
+    LINE.with(|l| *l.borrow_mut() = c);
+    true
+}
+
+/// The log line of this thread's last guard, budget or preparing-step call that returned true; valid until the
+/// thread's next such call.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_guard_line() -> *const c_char {
+    LINE.with(|l| l.borrow().as_ptr())
+}
+
+/// Opens the guard for this GPU and driver build in the game's `temp` folder, or `home` without one (`on` =
+/// `DM_VK_ADAPT`; 0 leaves it closed and every step at 0). Applies a death the last run left: returns true when there is
+/// one, its log line in `pn_guard_line`.
+///
+/// # Safety
+/// `temp`, `home` and `tag` must be null or NUL-terminated.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_guard_open(
+    temp: *const c_char,
+    home: *const c_char,
+    vendor: u32,
+    device: u32,
+    driver: u32,
+    tag: *const c_char,
+    on: bool,
+) -> bool {
+    // SAFETY: NUL-terminated per contract.
+    let text = |p: *const c_char| {
+        (!p.is_null())
+            .then(|| unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned())
+            .filter(|s| !s.is_empty())
+    };
+    let Some(dir) = text(temp).or_else(|| text(home)) else {
+        return false;
+    };
+    if !on {
+        return false;
+    }
+    let tag = text(tag);
+    let path = Path::new(&dir).join(file_name(vendor, device, driver, tag.as_deref()));
+    let mut state = GuardState::parse(&std::fs::read_to_string(&path).unwrap_or_default());
+    let line = state.after_start();
+    crate::budget::loaded(&state);
+    save(&path, &state);
+    let Ok(mut g) = GUARD.lock() else {
+        return false;
+    };
+    *g = Some(Live {
+        path,
+        state,
+        held: None,
+    });
+    line.is_some_and(|l| set_line(&l))
+}
+
+fn step_of(phase: usize) -> u8 {
+    GUARD
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|l| l.state.phases[phase].step))
+        .unwrap_or(0)
+}
+
+/// Prewarm threads for this start: `hal` when the guard is closed or on step 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_guard_prewarm_threads(hal: u32) -> u32 {
+    prewarm_threads(step_of(PN_GUARD_PREWARM as usize), hal)
+}
+
+/// The prewarm pauses while the app is in the background (`vka_pso_pause`): `on` lifts the mark, so the system ending
+/// a backgrounded app is not a death; `off` sets it again. Cheap when nothing changes (called at every submission).
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_guard_hold(on: bool) {
+    if HELD.load(Ordering::Relaxed) == on {
+        return; // the fast path at every submission
+    }
+    let Ok(mut g) = GUARD.lock() else { return };
+    if HELD.swap(on, Ordering::Relaxed) == on {
+        return; // another thread got here first
+    }
+    let Some(l) = g.as_mut() else { return };
+    if on {
+        if let Some(p) = l.state.open.take() {
+            l.held = Some(p);
+            save(&l.path, &l.state);
+        }
+    } else if let Some(p) = l.held.take() {
+        l.state.enter(p);
+        save(&l.path, &l.state);
+    }
+}
+
+/// Marks `phase` as running (written before the phase starts; kept lifted while the app is in the background).
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_guard_enter(phase: u32) {
+    let Ok(mut g) = GUARD.lock() else { return };
+    let Some(l) = g.as_mut() else { return };
+    if HELD.load(Ordering::Relaxed) {
+        l.held = Some(phase);
+    } else {
+        l.state.enter(phase);
+        save(&l.path, &l.state);
+    }
+}
+
+/// Unmarks `phase`; returns true when the next start will try a step higher, its log line in `pn_guard_line`.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_guard_leave(phase: u32) -> bool {
+    let Ok(mut g) = GUARD.lock() else {
+        return false;
+    };
+    let Some(l) = g.as_mut() else { return false };
+    if l.held == Some(phase) {
+        l.held = None; // ended while the app was in the background (the mark is lifted): still a clean run
+        l.state.open = Some(phase);
+    }
+    if l.state.open != Some(phase) {
+        return false;
+    }
+    let line = l.state.leave(phase);
+    save(&l.path, &l.state);
+    line.is_some_and(|t| set_line(&t))
+}

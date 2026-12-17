@@ -8,9 +8,31 @@
 #include <stdbool.h>
 
 /**
+ * Hang keys kept per GPU and driver build.
+ */
+#define PN_BUDGET_MAX_HANGS 32
+
+/**
+ * Tiles for a key's first hang, and the most.
+ */
+#define PN_BUDGET_FIRST_TILES 4
+
+#define PN_BUDGET_MAX_TILES 1024
+
+/**
  * Layout version of `PnBackendDefaults`; bump on any field change.
  */
 #define PN_BACKEND_DEFAULTS_VERSION 3
+
+/**
+ * The startup pipeline prewarm (`vka_pso.c` `pw_start`).
+ */
+#define PN_GUARD_PREWARM 0
+
+/**
+ * Clean runs of a phase on a lower step before the next start tries one step higher.
+ */
+#define PN_GUARD_CLEAN_TO_RISE 3
 
 #define VK_DRIVER_ID_IMAGINATION_PROPRIETARY 7
 
@@ -134,6 +156,16 @@
  * Bitmask indicating no native BCn format support.
  */
 #define PN_BCN_MASK_NONE 0
+
+/**
+ * The step's threads at most (`PP_MAXT`).
+ */
+#define PN_PREP_SLOTS 8
+
+/**
+ * Programs left out at most (more would hide a step that fails for another reason).
+ */
+#define PN_PREP_SKIP_MAX 256
 
 enum PnThermalLevel
 #if defined(__cplusplus) || __STDC_VERSION__ >= 202311L
@@ -635,6 +667,22 @@ bool pn_bcn_decode_surface(int32_t nvn_format,
                            uintptr_t dst_row_bytes);
 
 /**
+ * Notes a draw: its pass serial and its pixel shader's key. Nothing while the guard is closed.
+ */
+void pn_budget_note(uint64_t pass, uint64_t ps_key);
+
+/**
+ * The device was lost with `last_done` the breadcrumb's pass: the next pass's pixel shaders become hang keys in the
+ * guard's file. Returns true when it recorded any, its log line in `pn_guard_line`.
+ */
+bool pn_budget_hang(uint32_t last_done);
+
+/**
+ * Tiles to cut a draw with this pixel shader into: 0 = draw it whole.
+ */
+uint32_t pn_budget_tiles(uint64_t ps_key);
+
+/**
  * C ABI for the `gfx.clear.readback` scenario.
  *
  * Writes the full-clear and scissored-clear channel differences into
@@ -670,6 +718,49 @@ bool pn_hal_backend_defaults(const struct PnBackendDefaultsInput *input,
  */
 uint8_t pn_hal_driver_profile(int32_t driver_id, const char *driver_info);
 
+/**
+ * The log line of this thread's last guard, budget or preparing-step call that returned true; valid until the
+ * thread's next such call.
+ */
+const char *pn_guard_line(void);
+
+/**
+ * Opens the guard for this GPU and driver build in the game's `temp` folder, or `home` without one (`on` =
+ * `DM_VK_ADAPT`; 0 leaves it closed and every step at 0). Applies a death the last run left: returns true when there is
+ * one, its log line in `pn_guard_line`.
+ *
+ * # Safety
+ * `temp`, `home` and `tag` must be null or NUL-terminated.
+ */
+bool pn_guard_open(const char *temp,
+                   const char *home,
+                   uint32_t vendor,
+                   uint32_t device,
+                   uint32_t driver,
+                   const char *tag,
+                   bool on);
+
+/**
+ * Prewarm threads for this start: `hal` when the guard is closed or on step 0.
+ */
+uint32_t pn_guard_prewarm_threads(uint32_t hal);
+
+/**
+ * The prewarm pauses while the app is in the background (`vka_pso_pause`): `on` lifts the mark, so the system ending
+ * a backgrounded app is not a death; `off` sets it again. Cheap when nothing changes (called at every submission).
+ */
+void pn_guard_hold(bool on);
+
+/**
+ * Marks `phase` as running (written before the phase starts; kept lifted while the app is in the background).
+ */
+void pn_guard_enter(uint32_t phase);
+
+/**
+ * Unmarks `phase`; returns true when the next start will try a step higher, its log line in `pn_guard_line`.
+ */
+bool pn_guard_leave(uint32_t phase);
+
 PnGpuBackend pn_hal_classify_backend(int32_t driver_id, uint32_t vendor_id, uint32_t api_version);
 
 struct PnLsfgDefaults pn_hal_lsfg_defaults(PnGpuBackend backend,
@@ -696,6 +787,27 @@ uint32_t pn_hal_tex_cache_cap_mb(PnDeviceTier device_tier,
                                  uint32_t tex_cache_budget_mb,
                                  uint32_t mem_avail_mb,
                                  bool pressed);
+
+/**
+ * Opens the guard beside the parts cache `base` (`on` = `DM_VK_PSO_PREP_GUARD`): reads the programs left out, adds those
+ * the last run ended inside, and clears the slots. Returns true when the last run ended inside any, its log line in
+ * `pn_guard_line`.
+ *
+ * # Safety
+ * `base` must be null or NUL-terminated.
+ */
+bool pn_prep_open(const char *base,
+                  bool on);
+
+/**
+ * Thread `me` is inside program `h` (0: inside none).
+ */
+void pn_prep_slot(int me, uint64_t h);
+
+/**
+ * Whether the step leaves program `h` out (a run ended inside it).
+ */
+bool pn_prep_skip(uint64_t h);
 
 #ifdef __cplusplus
 }  // extern "C"

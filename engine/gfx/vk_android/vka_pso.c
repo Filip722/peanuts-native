@@ -80,7 +80,7 @@ static int pso_prewarm_threads(int *explicit_set) {
     int is_set = 0;
     int v = pso_prewarm_raw(&is_set);
     if (explicit_set) *explicit_set = is_set;
-    if (v < 0 && !is_set) return (int)vka_hal_defaults()->prewarm_threads;
+    if (v < 0 && !is_set) return (int)pn_guard_prewarm_threads(vka_hal_defaults()->prewarm_threads);
     return v;
 }
 
@@ -88,7 +88,10 @@ static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 // Suspend (mtl_drain, the app going to the background): the prewarm and optimizer threads stop between pipelines until the game submits again (vka_pso_pause(0) at the next
 // submission), so a backgrounded app does not keep compiling on the CPU for minutes
 static _Atomic int g_pso_paused;
-void vka_pso_pause(int on) { atomic_store(&g_pso_paused, on != 0); }
+void vka_pso_pause(int on) {
+    atomic_store(&g_pso_paused, on != 0);
+    pn_guard_hold(on != 0);
+}
 static void pause_point(void) { while (atomic_load_explicit(&g_pso_paused, memory_order_relaxed)) usleep(100000); }
 // The keys' hash, 8 bytes a step: the draw path hashes a pipeline key (about 1 KB) per draw, and FNV a byte at a time took 1 us of it on the Adreno 840 phone's cores
 static inline uint64_t fnv(const void *p, size_t n, uint64_t h) { return vka_pw_fnv(p, n, h); }
@@ -278,6 +281,7 @@ static void pc_open_once(void) {
     // The prewarm list (pw_*): the pipeline keys of earlier runs, whatever the driver (a key names shaders and state, not driver code). DM_VK_PREWARM_FILE overrides
     pw_path(g_pw_path, sizeof g_pw_path);   // PEANUTS: share cache key path selection
     sw_path();   // PEANUTS: Smoother next start's file beside the list
+    if (pn_guard_open(t, home, V.props.vendorID, V.props.deviceID, V.props.driverVersion, vka_driver_tag(), PSO_CFG_GET(adapt, 0))) VRED("%s", pn_guard_line());
     void *data = NULL; size_t n = 0;
     FILE *f = g_pc_path[0] ? fopen(g_pc_path, "rb") : NULL;
     if (f) {
@@ -1699,6 +1703,7 @@ static void *pw_main(void *a) {
     if (atomic_fetch_add(&g_pw_done, 1) + 1 == (uint32_t)g_pw_threads) {
         free(g_pw_offsets);   // PEANUTS: the last worker releases the shared list
         free(g_sw_mark); g_sw_mark = NULL;   // PEANUTS: and Smoother next start's marks
+        if (pn_guard_leave(PN_GUARD_PREWARM)) VLOG("%s", pn_guard_line());
         VLOG("prewarm: %u of %u pipeline keys in %.1f s on %d threads: %u made, %u already there, %u dropped (shaders no longer in the library, another device's keys); the frame path waited %.0f ms for them; "
              "threads waited %.1f s for memory (DM_VK_PREWARM_MEM_MB), %.1f s for a long compile (VKPG_HEAVY_MS)",
              (unsigned)(atomic_load(&g_pw_made) + atomic_load(&g_pw_had) + atomic_load(&g_pw_bad)), n, (now_ns() - g_pw_t0) / 1e9, g_pw_threads, (unsigned)atomic_load(&g_pw_made),
@@ -1719,9 +1724,9 @@ static void pw_start(int wait) {
     int nt = pso_prewarm_threads(&prewarm_set);
     g_sw_tf_n = sw_on() && V.xfb ? (uint32_t)g_sw_tfln : 0;   // PEANUTS: Smoother next start's capture pipelines (sw_tf_make; none where the device cannot capture)
     int sw_only = nt <= 0 && !prewarm_set && sw_on() && g_sw_oldn && g_pw_load_n;   // PEANUTS: Smoother next start on a driver that does not prewarm
-    if (sw_only) nt = 2;   // PEANUTS: the pipelines the runs before used, only, on two threads (sw_order; pw_main stops them when memory is short)
+    if (sw_only) nt = (int)pn_guard_prewarm_threads(2);   // PEANUTS: the pipelines the runs before used, only, on two threads (sw_order; pw_main stops them when memory is short)
     uint32_t max = PSO_CFG_GET(prewarm_max, 8192u);
-    if (nt <= 0 || !g_pw_load_n || !max) { if (g_pw_load_n) VLOG("prewarm: off (%s): %u keys not made ahead", prewarm_set ? "DM_VK_PREWARM=0" : "default on Qualcomm's driver before 512.800; DM_VK_PREWARM=4 on", g_pw_load_n); return; }
+    if (nt <= 0 || !g_pw_load_n || !max) { if (g_pw_load_n) VLOG("prewarm: off (%s): %u keys not made ahead", prewarm_set ? "DM_VK_PREWARM=0" : "the HAL's default (Qualcomm's driver before 512.800) or the guard (DM_VK_ADAPT); DM_VK_PREWARM=4 on", g_pw_load_n); return; }
     if (nt > 4) nt = 4;
     g_pw_limit = max < g_pw_load_n ? max : g_pw_load_n;
     if (sw_on()) g_pw_limit = g_pw_load_n;   // PEANUTS: Smoother next start: every record ordered, the cap after sw_order (the runs before's records are never the ones it cuts)
@@ -1768,6 +1773,7 @@ static void pw_start(int wait) {
         VLOG("startup prewarm: preparing %u pipeline keys before guest entry", wait ? g_pw_limit : g_sw_hot_n);   // PEANUTS: g_sw_hot_n (the rest of the list goes on in the background)
     }
     if (!g_pw_threads) free(g_pw_offsets);
+    if (g_pw_threads && !prewarm_set) pn_guard_enter(PN_GUARD_PREWARM);
     pthread_mutex_unlock(&g_pw_start_mu);
     VLOG("prewarm: %u pipeline keys made ahead on %d background threads (DM_VK_PREWARM=0 off)", g_pw_load_n, g_pw_threads);
 }
@@ -2347,29 +2353,11 @@ static const lrec *pp_rec(uint32_t i) {   // the i-th program to prepare: the pa
     uint32_t np = (uint32_t)g_npairs - g_pp_base_pairs;
     return i < np ? &g_pairs[g_pp_base_pairs + i] : &g_learn[g_pp_base_learn + (i - np)];
 }
-// The guard (vka_psoguard.h): the program each thread is in is written to <parts>.inflight, those a killed run left in it go to <parts>.skip and are left out
-static int g_pg_fd = -1; static uint64_t g_pg_skip[VKPG_SKIP_MAX]; static size_t g_pg_nskip; static _Atomic uint32_t g_pg_skipped; static _Atomic int g_pg_lowmem; static uint64_t g_pg_floor;
-static void pg_slot(int me, uint64_t h) { if (g_pg_fd >= 0 && me < VKPG_SLOTS) (void)!pwrite(g_pg_fd, &h, sizeof h, (off_t)(offsetof(vkpg_inflight, slot) + 8 * me)); }
+// The guard (crates/rt-gpu-hal prep_guard.rs): the program each thread is in is written to <parts>.inflight, those a killed run left in it go to <parts>.skip and are left out
+static _Atomic uint32_t g_pg_skipped; static _Atomic int g_pg_lowmem; static uint64_t g_pg_floor;
 static void pg_open(void) {
-    char p[1200]; vkpg_inflight f; memset(&f, 0, sizeof f);
     g_pg_floor = (uint64_t)PSO_CFG_GET(pso_prep_min_avail_mb, (uint32_t)VKPG_MIN_AVAIL_MB);
-    if (!PSO_CFG_GET(pso_prep_guard, true)) return;
-    snprintf(p, sizeof p, "%s.skip", g_pcl_path);
-    int sf = open(p, O_RDONLY);
-    if (sf >= 0) { uint64_t m = 0, n = 0; if (read(sf, &m, 8) == 8 && read(sf, &n, 8) == 8 && m == VKPG_MAGIC) { if (n > VKPG_SKIP_MAX) n = VKPG_SKIP_MAX; g_pg_nskip = (size_t)(read(sf, g_pg_skip, n * 8) / 8); } close(sf); }
-    snprintf(p, sizeof p, "%s.inflight", g_pcl_path);
-    g_pg_fd = open(p, O_RDWR | O_CREAT, 0600);
-    if (g_pg_fd < 0) return;
-    if (pread(g_pg_fd, &f, sizeof f, 0) != (ssize_t)sizeof f) memset(&f, 0, sizeof f);
-    size_t added = 0; g_pg_nskip = vkpg_absorb(&f, g_pg_skip, g_pg_nskip, &added);
-    if (added) {
-        VLOG("preparing shaders: the last run ended inside %zu program(s) (killed while compiling: the phone ran out of memory?): left out of this step, compiled when the game draws with them (%zu left out in all)", added, g_pg_nskip);
-        snprintf(p, sizeof p, "%s.skip", g_pcl_path);
-        int o = open(p, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-        if (o >= 0) { uint64_t m = VKPG_MAGIC, n = g_pg_nskip; (void)!write(o, &m, 8); (void)!write(o, &n, 8); (void)!write(o, g_pg_skip, n * 8); close(o); }
-    }
-    memset(&f, 0, sizeof f); f.magic = VKPG_MAGIC;
-    (void)!pwrite(g_pg_fd, &f, sizeof f, 0);
+    if (pn_prep_open(g_pcl_path, PSO_CFG_GET(pso_prep_guard, true))) VLOG("%s", pn_guard_line());
 }
 static void *pp_main(void *a) {
     int me = (int)(intptr_t)a; char nm[16]; snprintf(nm, sizeof nm, "vk-psoprep%d", me); pthread_setname_np(pthread_self(), nm); vka_fp_host("vk-psoprep");
@@ -2383,10 +2371,10 @@ static void *pp_main(void *a) {
         atomic_store(&g_pp_cur[me], i);
         uint64_t t0 = now_ns();
         uint64_t ph = lrec_hash(pp_rec(i));
-        if (g_pg_nskip && vkpg_has(g_pg_skip, g_pg_nskip, ph)) { atomic_fetch_add(&g_pg_skipped, 1); atomic_fetch_add(&g_pw_processed, 1); continue; }
-        pg_slot(me, ph);
+        if (pn_prep_skip(ph)) { atomic_fetch_add(&g_pg_skipped, 1); atomic_fetch_add(&g_pw_processed, 1); continue; }
+        pn_prep_slot(me, ph);
         int pm = prog_parts(pp_rec(i));
-        pg_slot(me, 0);
+        pn_prep_slot(me, 0);
         if (pm) atomic_fetch_add(&g_pp_made, 1); else atomic_fetch_add(&g_pp_none, 1);
         uint64_t dpp = now_ns() - t0; if (pm && dpp < 3000000ull) atomic_fetch_add(&g_pp_quick, 1);   // PEANUTS: under 3 ms: found in the driver's cache (a kept cache walked again)
         atomic_fetch_add(&g_pp_ns, dpp);

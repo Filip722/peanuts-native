@@ -4,9 +4,12 @@
 
 pub mod adaptive;
 pub mod bcn;
+pub mod budget;
 pub mod clear_readback;
 pub mod defaults;
+pub mod guard;
 pub mod hal;
+pub mod prep_guard;
 
 pub use adaptive::{
     adapt_init, adapt_step, pn_hal_adapt_init, pn_hal_adapt_step, PnAdaptiveAdvice,
@@ -24,6 +27,11 @@ pub use defaults::{
     pn_hal_driver_profile,
     qcom_driver_before_512_800, PnBackendDefaults, PnBackendDefaultsInput, PnDriverProfile,
     PN_BACKEND_DEFAULTS_VERSION,
+};
+pub use budget::{pn_budget_hang, pn_budget_note, pn_budget_tiles};
+pub use prep_guard::{pn_prep_open, pn_prep_skip, pn_prep_slot};
+pub use guard::{
+    pn_guard_enter, pn_guard_hold, pn_guard_leave, pn_guard_line, pn_guard_open, pn_guard_prewarm_threads, PN_GUARD_PREWARM,
 };
 pub use hal::{
     backend_name_str, bcn_needs_fallback, bcn_nvn_bit, classify_backend, evaluate_hal,
