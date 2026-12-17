@@ -242,6 +242,8 @@ class Cli(unittest.TestCase):
         self.assertIn("corpus run", text)
         self.assertIn('--serial "${ANDROID_SERIAL:?}"', text)
         self.assertIn(",DM_X=1", text)
+        self.assertIn('OUT=${JOB_OUT:?}\nOUT=$(cygpath -w "$OUT"', text)   # Windows Python would read /d/... as D:\\d\\...
+        self.assertIn('--out "$OUT/corpus"', text)
         self.assertNotIn("\r", text)
         args = build_parser().parse_args(["corpus", "job", "--corpus", str(tsv), "--variant", f"new={d / 'new'}", "--job", str(job)])
         with self.assertRaises(InputError):

@@ -373,7 +373,9 @@ def cmd_corpus(args: argparse.Namespace) -> int:
             argv += ["--variant", f"{v.name}={v.path.resolve()}" + "".join(f",{k}={val}" for k, val in v.env.items())]
         script = ("#!/usr/bin/env bash\n# testlab corpus replay (q.sh job: no lease, nothing of the app is changed; the replayer runs as the shell user)\n"
                   "export MSYS_NO_PATHCONV=1 PYTHONUTF8=1\nset -u\n"
-                  + " ".join(shlex.quote(a) for a in argv) + ' --serial "${ANDROID_SERIAL:?}" --out "${JOB_OUT:?}/corpus"\n')
+                  # the job folder as Windows Python reads it: under Git Bash JOB_OUT is /d/..., which that Python takes for D:\d\...
+                  'OUT=${JOB_OUT:?}\nOUT=$(cygpath -w "$OUT" 2>/dev/null || echo "$OUT")\n'
+                  + " ".join(shlex.quote(a) for a in argv) + ' --serial "${ANDROID_SERIAL:?}" --out "$OUT/corpus"\n')
         Path(args.job).write_text(script, encoding="utf-8", newline="\n")
         print(f"wrote {args.job}: bash devenv/thor/q.sh --dev <device> submit <name> {args.job} <minutes>")
         return 0
