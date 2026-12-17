@@ -7,11 +7,21 @@ no_includes = true
 sys_includes = ["stddef.h", "stdint.h", "stdbool.h"]
 tab_width = 4
 style = "both"
+trailer = """
+/* PN_SCHED(call, fallback): the call where the host links rt-scheduler (PN_HAS_RT_SCHEDULER), else the fallback; the call is not compiled without it */
+#if defined(PN_HAS_RT_SCHEDULER) && PN_HAS_RT_SCHEDULER
+#define PN_SCHED(call, fallback) (call)
+#else
+#define PN_SCHED(call, fallback) (fallback)
+#endif
+"""
 
 [export]
 include = [
     "PN_AUDIO_CONCEAL_FRAMES",
     "PN_AUDIO_CONCEAL_MAX_CHANNELS",
+    "PN_AUDIO_DEPTH_DEFAULT_MIN",
+    "PN_AUDIO_DEPTH_DEFAULT_MAX",
     "PnAudioUpdateInput",
     "PnAudioUpdateStep",
     "PnAudioDepth",

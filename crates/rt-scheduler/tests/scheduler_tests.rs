@@ -397,13 +397,18 @@ fn watchdog_call_wins_and_one_dump_per_episode() {
 }
 
 #[test]
-fn depth_zeroed_starts_at_one_and_unboost_ffi() {
-    let mut d = PnAudioDepth {
-        max_blocks: 4,
-        ..Default::default()
-    };
-    assert_eq!(d.window(0), 1);
-    assert_eq!(d.window(5), 4);
+fn depth_zeroed_starts_from_the_default_range_and_unboost_ffi() {
+    let mut d = PnAudioDepth::default();
+    assert_eq!(
+        d.window(0),
+        PN_AUDIO_DEPTH_DEFAULT_MIN,
+        "a zeroed struct starts from the default range"
+    );
+    assert_eq!(
+        d.window(5),
+        PN_AUDIO_DEPTH_DEFAULT_MIN + PN_AUDIO_DEPTH_STEP
+    );
+    assert_eq!(d.max_blocks, PN_AUDIO_DEPTH_DEFAULT_MAX);
     let mut big = PnAudioDepth::new(8, u32::MAX);
     big.blocks = u32::MAX - 1;
     assert_eq!(big.window(9), u32::MAX);

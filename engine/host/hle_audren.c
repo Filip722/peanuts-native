@@ -16,6 +16,7 @@
 //   each command +0x00 magic 0xcafebabe, +0x04 enabled, +0x05 command ID (DeviceSink = 0x13), +0x06 size; DeviceSink +0x128 upsampler buffer, +0x130 input count, +0x134 input indices (s16).
 #include "hle.h"
 #include "../include/pn_rt_env.h"
+#include "../include/pn_scheduler.h"   // PEANUTS: the update rule's shadow in Rust (h_ars_Update); PN_SCHED keeps it out where rt-scheduler is not linked
 #include <math.h>
 #include <stdatomic.h>
 #include <time.h>
@@ -641,8 +642,7 @@ HLE_FORCE("_ZN2nn5audio6server17AudioRenderSystem29ExecuteAudioRendererRendering
 // queue was full ran it at 11,000 updates a second on one core, the game's sound about 50 times faster than the output. Waiting keeps the queue full instead: the render thread then
 // only plays queued frames, and the driver's own updates render every frame. A queued frame does not signal the renderer event: the SDK signals it in each render, and a game woken by a
 // queued frame updated with nothing rendered since, which rendered the next catch-up frame, and so on (Big Brain Academy: Brain vs. Brain, one catch-up per update instead of 37 a run)
-// Only a renderer with effects is held (ar_holds): the frame in between is for an effect's initialization, and a renderer opened without effects has none to initialize. Its updates go
-// straight to the SDK, as the console's renderer takes an update whenever it comes. Held, each update of a game that updates many times a frame waited for the render thread's next frame, up to 5 ms each, and a game that updates under a lock its other threads take stalled them all for that long
+// Only a renderer with effects is held (ar_holds): the frame in between is for an effect's initialization, and a renderer opened without effects has none to initialize. Its updates go straight to the SDK, as the console's renderer takes an update whenever it comes. Held, each update of a game that updates many times a frame waited for the render thread's next frame, up to 5 ms each, and a game that updates under a lock its other threads take stalled them all for that long
 HLE_FORCE("_ZN2nn5audio6server17AudioRenderSystem6UpdateEPvmS3_mPKvm", "renderer update: for a renderer with effects, if nothing was rendered since the last update, render a catch-up frame first (so effects get initialized), then hand over to the SDK",
           Result, h_ars_Update, uint8_t *sys, void *o, size_t on, void *p, size_t pn, const void *in, size_t inn) {
     static Result (*orig)(void *, void *, size_t, void *, size_t, const void *, size_t); if (!orig) orig = gsym("_ZN2nn5audio6server17AudioRenderSystem6UpdateEPvmS3_mPKvm");
@@ -654,12 +654,12 @@ HLE_FORCE("_ZN2nn5audio6server17AudioRenderSystem6UpdateEPvmS3_mPKvm", "renderer
     static int boost = -1; if (boost < 0) { const char *e = pn_env_get("DM_AUDREN_BOOST"); boost = e && atoi(e) != 0; }
     errno = 0; int nice0 = boost ? getpriority(PRIO_PROCESS, (id_t)gettid()) : 0, up = boost && !errno && nice0 > -16; if (up && setpriority(PRIO_PROCESS, (id_t)gettid(), -16)) { static _Atomic int failed; if (!atomic_fetch_add(&failed, 1)) LOG("[RED] audren: the update boost failed (errno %d)", errno); }
     uint64_t u = atomic_fetch_add(&a->updates, 1) + 1, r = atomic_load(&a->renders);
-    // PEANUTS: an update with nothing rendered since the one before first waits for the render thread's next frame (at most 15 ms; DM_AUDREN_WAIT=0: no wait, as before), and
-    // renders a catch-up frame only when none came. The console's renderer runs by its own 5 ms timer whatever the game does, so a sound thread that wakes late and updates
-    // twice in a row moves nothing there; a catch-up frame here ran the voices 5 ms ahead of the clock each time. Fire Emblem: Three Houses streams its music through a
-    // voice's four 5 ms wave buffers and refills them by the clock: one update in four rendered a catch-up frame, the voice reached buffers not refilled yet, and a quarter
-    // of the sounding blocks were exact copies of the block 20 ms before (crackle); Animal Crossing: New Horizons the same
+    // PEANUTS: an update with nothing rendered since the one before first waits for the render thread's next frame (at most 15 ms; DM_AUDREN_WAIT=0: no wait, as before), and renders a catch-up frame only when none came. The console's renderer runs by its own 5 ms timer whatever the game does, so a sound thread that wakes late and updates
+    // twice in a row moves nothing there; a catch-up frame here ran the voices 5 ms ahead of the clock each time. Fire Emblem: Three Houses streams its music through a voice's four 5 ms wave buffers and refills them by the clock: one update in four rendered a catch-up frame, the voice reached buffers not refilled yet, and a quarter of the sounding blocks were exact copies of the block 20 ms before (crackle); Animal Crossing: New Horizons the same
     int hold = ar_holds(a);
+    { static _Atomic uint64_t sh_n, sh_diff; static int we = -2; if (we == -2) { const char *e = pn_env_get("DM_AUDREN_WAIT"); we = e ? atoi(e) != 0 : -1; } uint32_t ql = atomic_load(&a->cq_tail) - atomic_load(&a->cq_head); PnAudioUpdateInput si = {a->effects, we, a->updated, r == a->last_r, false, false, ql, CQ};   // PEANUTS: the rule below in Rust, its first step compared (a line per 8192 updates)
+      PnAudioUpdateStep cs = !(hold && a->updated && r == a->last_r) ? PnAudioUpdateStep_Pass : we != 0 && !ql ? PnAudioUpdateStep_WaitForFrame : ql >= CQ ? PnAudioUpdateStep_WaitForRoom : PnAudioUpdateStep_CatchUpQueued; if (PN_SCHED(pn_sched_audio_update_step(&si), ((void)si, cs)) != cs) atomic_fetch_add(&sh_diff, 1);
+      if (PN_SCHED(1, 0) && !((atomic_fetch_add(&sh_n, 1) + 1) & 8191)) LOG("audren: the update rule in Rust (rt-scheduler) took another first step than this one %llu times in %llu updates", (unsigned long long)atomic_load(&sh_diff), (unsigned long long)atomic_load(&sh_n)); }
     if (hold && a->updated && r == a->last_r) {   // PEANUTS: a->
         static int wait_on = -1; if (wait_on < 0) { const char *e = pn_env_get("DM_AUDREN_WAIT"); wait_on = !e || atoi(e); }
         if (wait_on && atomic_load(&a->cq_tail) == atomic_load(&a->cq_head)) {   // (no queued frame: the render thread renders its next one itself)   PEANUTS: a->

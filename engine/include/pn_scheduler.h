@@ -38,6 +38,16 @@
 #define PN_AUDIO_DEPTH_SETTLE_WINDOWS 4
 
 /**
+ * The depth a zeroed struct starts from: the audio renderer's blocks in flight (hle_audren.c NBUF).
+ */
+#define PN_AUDIO_DEPTH_DEFAULT_MIN 8
+
+/**
+ * The most a zeroed struct goes to.
+ */
+#define PN_AUDIO_DEPTH_DEFAULT_MAX 16
+
+/**
  * Frames of each fade (3 ms at 48 kHz).
  */
 #define PN_AUDIO_CONCEAL_FRAMES 144
@@ -320,3 +330,10 @@ uint32_t pn_sched_watchdog_slice_ms(bool on, bool test_period_set);
 #endif  // __cplusplus
 
 #endif  /* PN_SCHEDULER_H */
+
+/* PN_SCHED(call, fallback): the call where the host links rt-scheduler (PN_HAS_RT_SCHEDULER), else the fallback; the call is not compiled without it */
+#if defined(PN_HAS_RT_SCHEDULER) && PN_HAS_RT_SCHEDULER
+#define PN_SCHED(call, fallback) (call)
+#else
+#define PN_SCHED(call, fallback) (fallback)
+#endif

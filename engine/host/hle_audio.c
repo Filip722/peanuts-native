@@ -4,6 +4,7 @@
 // The contents of AudioOut / AudioOutBuffer / AudioOutParameter are read and written only through the interfaces below; the host defines its own internal layout and only writes the front part of the structs (AudioOut: the SDK's own fields, au_info).
 #include "hle.h"
 #include "../include/pn_rt_env.h"
+#include "../include/pn_scheduler.h"   // PEANUTS: the buffer depth rule's shadow in Rust (stats_take); PN_SCHED keeps it out where rt-scheduler is not linked
 #include <aaudio/AAudio.h>
 #include "android/av_android.h"
 typedef struct aa_out *au_t; typedef int32_t au_status_t;   // an AAudio stream per output (below), in the AudioUnit's place
@@ -41,6 +42,7 @@ typedef struct {
     uint64_t wd_n, wd_t;               // watchdog: callback count last seen and when it last moved (under g_aos_lock)
     int stalled, retry_ms; uint64_t retry_at;   // the device stopped calling back (or would not start): the silent sink stands in and the watchdog retries the AudioUnit at retry_at, backing off
     int host_out;                      // PEANUTS: the in-process audio renderer's output (dm_pcmout_open): no feeder ring by default (aa_open)
+    PnAudioDepth depth;                // PEANUTS: the depth rule (rt-scheduler) fed with each stats window's underruns: what it would keep, logged beside the fixed depth
 } aout;
 
 // Registry of open outputs: suspended / resumed all at once by the front-end lifecycle (going to background).
@@ -76,8 +78,7 @@ static void *event_notify(void *p) {
         plat_sem_wait_ns(a->notify_sem, -1);
         if (atomic_exchange_explicit(&a->notify_pending, 0, memory_order_acq_rel) && a->event)
             hle_signal_system_event(a->event);
-        // Acquire a producer that saw the old armed=1, so the pending recheck
-        // cannot miss its release. Otherwise the producer or our re-arm posts.
+        // Acquire a producer that saw the old armed=1, so the pending recheck cannot miss its release. Otherwise the producer or our re-arm posts.
         // A release-only store permits pending=1/armed=0 with both sides asleep.
         atomic_exchange_explicit(&a->notify_armed, 0, memory_order_acq_rel);
         if (!atomic_load_explicit(&a->notify_run, memory_order_acquire)) break;
@@ -379,19 +380,18 @@ static uint64_t wd_stall_ns(void) {
     }
     return ns;
 }
-typedef struct { audio_stats stats; int id, ch; } audio_report;
+typedef struct { audio_stats stats; int id, ch; unsigned depth; } audio_report;
 // Both consumers hold g_aos_lock. A local copy owns every log argument, so a slow log cannot hold up registry changes or retain a closed output.
 static int stats_take(aout *a, audio_report *r) {
     if (!atomic_load_explicit(&a->st_pending, memory_order_acquire)) return 0;
-    *r = (audio_report){a->st_report, a->id, a->ch};
+    *r = (audio_report){a->st_report, a->id, a->ch, PN_SCHED(pn_sched_audio_depth_window(&a->depth, (uint32_t)a->st_report.underruns), 0u)};
     atomic_store_explicit(&a->st_pending, 0, memory_order_release);
     return 1;
 }
 static void stats_log(const audio_report *r) {
     const audio_stats *s = &r->stats;
-    LOG("audio #%d device callbacks %llu: %u–%u frames each, %.1f blocks queued on average at callback; in these %llu, %llu underruns, %.1f ms zero-padded", r->id,
-        (unsigned long long)s->calls, s->fmin, s->fmax, (double)s->qsum / s->count, (unsigned long long)s->count,
-        (unsigned long long)s->underruns, s->zero_bytes / (2.0 * r->ch) / (RATE / 1000.0));
+    LOG("audio #%d device callbacks %llu: %u–%u frames each, %.1f blocks queued on average at callback; in these %llu, %llu underruns, %.1f ms zero-padded; the depth rule (rt-scheduler; 0: not linked) would keep %u blocks", r->id,
+        (unsigned long long)s->calls, s->fmin, s->fmax, (double)s->qsum / s->count, (unsigned long long)s->count, (unsigned long long)s->underruns, s->zero_bytes / (2.0 * r->ch) / (RATE / 1000.0), r->depth);
 }
 static void stats_drain(void) {
     audio_report reports[AOMAX]; int n = 0;

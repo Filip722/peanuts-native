@@ -66,5 +66,29 @@ class TestAudrenBoost(unittest.TestCase):
         self.assertIn("uint64_t tl = now_ns(); render_lock(); tl = now_ns() - tl; st_lock_sum += tl; if (tl > st_lock_max) st_lock_max = tl; st_n++;", main)
 
 
+class TestSchedulerShadow(unittest.TestCase):
+    """The audio decisions in Rust (crates/rt-scheduler) run beside the C ones: only through PN_SCHED, whose fallback is the C
+    decision itself, so a host without rt-scheduler (the Apple hosts, the unit tests) compiles none of the calls and counts nothing."""
+
+    def test_update_rule_shadow(self) -> None:
+        src = AUDREN.read_text(encoding="utf-8")
+        self.assertIn('#include "../include/pn_scheduler.h"', src)
+        upd = _func(src, "Result, h_ars_Update")
+        self.assertIn("PN_SCHED(pn_sched_audio_update_step(&si), ((void)si, cs)) != cs", upd)
+        # compared before the C rule runs, with the same inputs it reads
+        self.assertLess(upd.index("PnAudioUpdateInput si = {a->effects, we, a->updated, r == a->last_r"), upd.index("if (hold && a->updated && r == a->last_r) {"))
+
+    def test_depth_rule_shadow(self) -> None:
+        src = (ROOT / "engine" / "host" / "hle_audio.c").read_text(encoding="utf-8")
+        self.assertIn('#include "../include/pn_scheduler.h"', src)
+        self.assertIn("PN_SCHED(pn_sched_audio_depth_window(&a->depth, (uint32_t)a->st_report.underruns), 0u)", src)
+        self.assertIn("the depth rule (rt-scheduler; 0: not linked) would keep %u blocks", src)
+
+    def test_fallback_compiles_no_call(self) -> None:
+        h = (ROOT / "engine" / "include" / "pn_scheduler.h").read_text(encoding="utf-8")
+        self.assertIn("#define PN_SCHED(call, fallback) (fallback)", h)
+        self.assertIn("#if defined(PN_HAS_RT_SCHEDULER) && PN_HAS_RT_SCHEDULER", h)
+
+
 if __name__ == "__main__":
     unittest.main()

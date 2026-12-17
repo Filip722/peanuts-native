@@ -142,6 +142,10 @@ pub const PN_AUDIO_DEPTH_RAISE_AT: u32 = 3;
 pub const PN_AUDIO_DEPTH_STEP: u32 = 4;
 /// Clean windows in a row before one block comes off again.
 pub const PN_AUDIO_DEPTH_SETTLE_WINDOWS: u32 = 4;
+/// The depth a zeroed struct starts from: the audio renderer's blocks in flight (hle_audren.c NBUF).
+pub const PN_AUDIO_DEPTH_DEFAULT_MIN: u32 = 8;
+/// The most a zeroed struct goes to.
+pub const PN_AUDIO_DEPTH_DEFAULT_MAX: u32 = 16;
 
 impl PnAudioDepth {
     pub fn new(min_blocks: u32, max_blocks: u32) -> Self {
@@ -154,11 +158,11 @@ impl PnAudioDepth {
         }
     }
     /// One window of callbacks with `underruns` in it; returns the depth from now on. A steady one or
-    /// two a window never raise it: that crackle is left to concealment. A zeroed struct (no `new`)
-    /// starts at a depth of 1.
+    /// two a window never raise it: that crackle is left to concealment. A zeroed struct (no `new`,
+    /// as a C struct cleared with the rest of its owner) starts from the default range.
     pub fn window(&mut self, underruns: u32) -> u32 {
         if self.min_blocks == 0 {
-            *self = PnAudioDepth::new(1, self.max_blocks);
+            *self = PnAudioDepth::new(PN_AUDIO_DEPTH_DEFAULT_MIN, PN_AUDIO_DEPTH_DEFAULT_MAX);
         }
         if underruns >= PN_AUDIO_DEPTH_RAISE_AT {
             self.clean_windows = 0;
