@@ -15,6 +15,7 @@
 /release/game-ids-allowlist.tsv @igawa6 @davdxpx
 /scripts/c_subsystem_baseline.json @igawa6 @davdxpx
 /scripts/driver_branch_baseline.json @igawa6 @davdxpx
+/scripts/shader_key_baseline.json @igawa6 @davdxpx
 # The C ABI headers: a cbindgen marker exempts a header from the C line ratchet
 /engine/include/pn_core_host_api.h @igawa6 @davdxpx
 /engine/include/pn_engine_config.h @igawa6 @davdxpx
@@ -30,5 +31,6 @@
 /scripts/check_driver_branches.py @igawa6 @davdxpx
 /scripts/check_no_working_name.py @igawa6 @davdxpx
 /scripts/check_core_release.py @igawa6 @davdxpx
+/scripts/check_shader_keys.py @igawa6 @davdxpx
 /scripts/check_no_internal_reflection.py @igawa6 @davdxpx
 /scripts/rust_core_gate.py @igawa6 @davdxpx
