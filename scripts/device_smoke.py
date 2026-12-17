@@ -52,7 +52,7 @@ STATE = ('peanuts-recent.json', 'peanuts-playtime.tsv', 'last-exit.txt', 'build-
 TICK = 5.0   # seconds between two "stats" lines
 GPUCTR = f'{TMP}/gpuctr'   # tools/gpuctr: the Mali hardware-counter sampler (--gpu-counters)
 PERF = f'{TMP}/perf.data'   # --simpleperf: the profile (simpleperf --app records a debuggable app from the shell; run-as cannot start it)
-PERF_ROW = re.compile(r'^\s*([0-9.]+)%\s+(.+?)\s{2,}(\S+)\s{2,}(.+?)\s*$')   # a flat report row: overhead, command (thread), shared object, symbol
+PERF_SECS = 120   # --simpleperf records at most this long a window (a flat profile settles in seconds; a 30-minute soak window would make hundreds of MB)
 GPUCTR_KEYS = {'ext_rd_by': ('ext_rd_mb_per_frame', 1e6), 'ext_wr_by': ('ext_wr_mb_per_frame', 1e6), 'gpu_cy': ('gpu_mcy_per_frame', 1e6),
                'frag_cy': ('frag_mcy_per_frame', 1e6), 'tiler_cy': ('tiler_mcy_per_frame', 1e6)}   # its window keys: the run's key per frame, and its unit
 TOL = {
@@ -696,8 +696,9 @@ def one_run(dev, gid, route, rd, keep_minutes):
             seen = round(time.time() - t0, 1)
             if dev.game_gone(): run['exit'] = 'died'; run['died_at_s'] = seen; break
             if dev.perf and route['window'] and t == route['window'][0]:   # the game's CPU profile over the window (every process of the app)
-                profiler = subprocess.Popen(['adb'] + (['-s', dev.serial] if dev.serial else []) + ['shell', perf_record_cmd(dev.pkg, max(1, int(route['window'][1]) - 1))],
-                                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                profiler_out = open(rd / 'perf-record.txt', 'wb')
+                profiler = subprocess.Popen(['adb'] + (['-s', dev.serial] if dev.serial else []) + ['shell', perf_record_cmd(dev.pkg, min(PERF_SECS, max(1, int(route['window'][1]) - 1)))],
+                                            stdin=subprocess.DEVNULL, stdout=profiler_out, stderr=subprocess.STDOUT)
             if dev.gpuctr and route['window'] and t == route['window'][0]:   # the counters over the route's window, one line a second (one fewer: it starts late, and must end before Stop)
                 sampler_out = open(rd / 'gpuctr.txt', 'wb')   # a file, not a pipe: nobody reads it before the end, and a soak writes for 30 minutes
                 sampler = subprocess.Popen(['adb'] + (['-s', dev.serial] if dev.serial else []) + ['shell', f'{GPUCTR} 1000 {max(1, int(route["window"][1]) - 1)}'],
@@ -719,7 +720,9 @@ def one_run(dev, gid, route, rd, keep_minutes):
             else: run['exit'], run['died_at_s'] = 'died', route['secs']
     finally:   # a Stop inside the route (adb) leaves no sampler running
         if sampler and sampler.poll() is None and run.get('exit') is None: sampler.kill(); sampler.wait(); sampler_out.close()
-        if profiler and profiler.poll() is None and run.get('exit') is None: profiler.kill(); profiler.wait()
+        if profiler and profiler.poll() is None and run.get('exit') in (None, 'died'):   # simpleperf ends its file on SIGINT; the app's other processes would keep it going
+            try: dev.sh('pkill -INT -x simpleperf', timeout=30)
+            except Stop: pass
     if sampler:
         try: sampler.wait(timeout=30)
         except subprocess.TimeoutExpired: sampler.kill(); sampler.wait()
@@ -728,11 +731,15 @@ def one_run(dev, gid, route, rd, keep_minutes):
     if profiler:
         try: profiler.wait(timeout=60)
         except subprocess.TimeoutExpired: profiler.kill(); profiler.wait()
-        text = dev.sh(f'simpleperf report -i {PERF} --sort comm,dso,symbol --percent-limit 0.2 2>&1', timeout=300)
-        (rd / 'perf.txt').write_text(text + '\n', encoding='utf-8')
-        run['perf'] = parse_perf(text)
-        dev.adb('pull', PERF, rd / 'perf.data', timeout=300)   # for a report with the unstripped libraries on a PC (simpleperf report --symfs)
-        dev.sh(f'rm -f {PERF}')
+        profiler_out.close()
+        try:   # the profile never costs the run: its report or pull failing leaves perf None and the reason
+            text = dev.sh(f'simpleperf report -i {PERF} --sort comm,dso,symbol --percent-limit 0.2 2>&1', timeout=300)
+            (rd / 'perf.txt').write_text(text + '\n', encoding='utf-8')
+            run['perf'] = parse_perf(text)
+            dev.adb('pull', PERF, rd / 'perf.data', timeout=300)   # for a report with the unstripped libraries on a PC (simpleperf report --symfs)
+        except Stop as e: run['perf'] = None; run['perf_error'] = str(e)
+        finally: dev.sh(f'rm -f {PERF}')
+        if not run.get('perf'): print(f'  {rd.name}: no CPU profile (perf.txt, perf-record.txt: a build that is not debuggable?)', flush=True)
     shots = {f.stem[5:]: h for f in sorted(rd.glob('shot-*.png')) for h in [shot_hashes(f.read_bytes())] if h}
     if shots: run['shots'] = shots
     b = dev.read_ext(log) or b''
@@ -880,8 +887,16 @@ def perf_record_cmd(pkg, secs):
 
 
 def parse_perf(text):
-    """simpleperf's flat report (comm, dso, symbol; self time): each thread's share and the 40 largest rows, None without a row"""
-    rows = [(float(m.group(1)), m.group(2), m.group(3).rsplit('/', 1)[-1], m.group(4)) for m in map(PERF_ROW.match, text.splitlines()) if m]
+    """simpleperf's flat report (comm, dso, symbol; self time): each thread's share of the rows it printed (those over --percent-limit) and the 40
+    largest rows, None without a row. The columns are cut where the header puts them (simpleperf pads each to its width; a name may hold spaces)"""
+    lines = text.splitlines()
+    hdr = next((i for i, ln in enumerate(lines) if ln.startswith('Overhead') and 'Command' in ln and 'Shared Object' in ln and 'Symbol' in ln), None)
+    if hdr is None: return None
+    c, d, y = (lines[hdr].index(k) for k in ('Command', 'Shared Object', 'Symbol'))
+    rows = []
+    for ln in lines[hdr + 1:]:
+        m = re.match(r'\s*([0-9.]+)%', ln)
+        if m and len(ln) > y: rows.append((float(m.group(1)), ln[c:d].strip(), ln[d:y].strip().rsplit('/', 1)[-1], ln[y:].strip()))
     if not rows: return None
     threads = {}
     for pct, comm, _, _ in rows: threads[comm] = round(threads.get(comm, 0.0) + pct, 2)
@@ -1402,7 +1417,7 @@ def cmd_run(a):
         rep['restore'] = kept.restore()
         if not rep['restore']: kept.forget()   # (anything left: the backup stays for device_smoke.py restore)
         if dev.gpuctr: dev.sh(f'rm -f {GPUCTR} {TMP}/put')   # after the restore: an adb failure here cannot skip it
-        if dev.perf: dev.sh(f'rm -f {PERF}')
+        if dev.perf: dev.sh(f'pkill -INT -x simpleperf; rm -f {PERF}')
         runs = [r for g in rep['games'].values() for r in g.get('runs', [])]
         for side in ('baseline', 'candidate'):
             rep[side]['commit'] = next((r['commit'] for r in runs if r['side'] == side and r.get('commit')), None)

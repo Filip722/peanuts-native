@@ -515,10 +515,12 @@ class Telemetry(unittest.TestCase):
                 '12.50%    vk-replay   /data/app/~~a/dev.x-1/lib/arm64/libnxhost.so      vka_draw\n'
                 '8.25%     vk-replay   /vendor/lib64/egl/libGLES_mali.so                 libGLES_mali.so[+3f2a10]\n'
                 '5.00%     GameThread  [anon:dm_guest]                                   [anon:dm_guest][+2010]\n'
-                '0.75%     vk-replay   /data/app/~~a/dev.x-1/lib/arm64/libnxhost.so      vka_exec_submit(int, void*)\n')
+                '0.75%     vk-replay   /data/app/~~a/dev.x-1/lib/arm64/libnxhost.so      vka_exec_submit(int, void*)\n'
+                '0.50%     RenderThread [JIT app cache]                                  void android.view.View.draw(Canvas)\n')
         p = ds.parse_perf(text)
         self.assertEqual(p['samples'], 54321)
-        self.assertEqual(p['threads'], {'vk-replay': 21.5, 'GameThread': 5.0})
+        self.assertEqual(p['threads'], {'vk-replay': 21.5, 'GameThread': 5.0, 'RenderThread': 0.5})
+        self.assertEqual(p['top'][4], [0.5, 'RenderThread', '[JIT app cache]', 'void android.view.View.draw(Canvas)'])   # a name with spaces stays in its column
         self.assertEqual(p['top'][0], [12.5, 'vk-replay', 'libnxhost.so', 'vka_draw'])
         self.assertEqual(p['top'][3], [0.75, 'vk-replay', 'libnxhost.so', 'vka_exec_submit(int, void*)'])
         self.assertIsNone(ds.parse_perf('simpleperf E cmd_record.cpp:123] failed to record\n'))
