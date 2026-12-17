@@ -24,6 +24,9 @@ int main(void) {
     size_t m = 0; f.magic = VKPG_MAGIC;
     for (uint64_t k = 1; k < 100; k++) { for (int i = 0; i < VKPG_SLOTS; i++) f.slot[i] = k * 100 + i; m = vkpg_absorb(&f, list, m, &added); }
     CHECK(m == VKPG_SKIP_MAX, "capped at %d, got %zu", VKPG_SKIP_MAX, m);
+    CHECK(!vkpg_prep_full(9999, 1, 0) && vkpg_prep_full(10000, 1, 0), "default follows the RAM cutoff");
+    CHECK(!vkpg_prep_full(11535, 1, 1), "draw-only avoids speculative builds even with enough RAM");
+    CHECK(vkpg_prep_full(8192, 2, 1), "explicit full preparation overrides both limits");
     // the floor: stops under it; no check at 0; unknown MemAvailable never stops
     CHECK(vkpg_low_mem(500, VKPG_MIN_AVAIL_MB), "500 MiB is under 1024");
     CHECK(!vkpg_low_mem(1024, VKPG_MIN_AVAIL_MB) && !vkpg_low_mem(6000, VKPG_MIN_AVAIL_MB), "enough memory goes on (the reports start at 6-8 GB)");

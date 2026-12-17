@@ -2090,6 +2090,13 @@ On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns
 - **Tried and dropped (2026-11-20):** (a) the parts compiled when the game sets a program, in the order set: Odyssey's 26,874 programs queued ahead of the ones its first frames drew, 14,156 draws skipped against 1,507. (b) A missing part compiled on the frame path when small (48 KiB of SPIR-V, 16 ms in any 100 ms): 6 pipelines took 204 ms (the longest 48.6 ms), four frames over 50 ms against one, for 1,400 fewer skipped draws.
 - **Open:** memory: the driver keeps a read parts cache in memory, 460 MB more at the end of the route for Odyssey's 251 MB; under 10000 MiB of RAM only the programs whose draws missed are learned and prepared, which no device has run yet. Compute pipelines are not prepared. A driver without pipeline libraries (Qualcomm's on the Adreno 740) compiles whole pipelines, which need the draw's state: nothing here applies to it. Only Odyssey has a program list; a game without one has the pairs at its first start and the rest from its second.
 
+### A driver compile exhausts memory during shader preparation (Android)
+
+- **Symptom:** Android kills the game before its first frame while Preparing shaders stays on one program. Memory can grow rapidly even with one worker.
+- **Cause:** The profile pairs can include programs the game never draws. A single compile in the driver can consume the remaining RAM. The memory floor is checked between programs and the in-flight list only helps after a failed launch.
+- **Fix:** A profile can select `DM_VK_PSO_DRAW_ONLY=1` to use the low-memory path at any RAM size. `prep_full` in `engine/gfx/vk_android/vka_pso.c` then leaves out the profile lists and speculative work at `nvnProgramSetShaders`. Draw misses still populate the device's learned list for the next launch. Existing learned entries and pipeline keys are kept. First use can stall, and a shader that a draw actually needs still goes through the driver. `DM_VK_PSO_PREP=2` forces the full lists.
+- **Found on:** Splatoon 3 12.0.1, AYN Thor (12 GB), Turnip 27.0.0-R2. The in-flight slot stayed on pair 4 (zero-based) as process RSS rose from 1,419,316 to 4,115,340 KiB in 1.2 seconds with one worker.
+
 ### Preparing shaders waits for detached prewarm workers before guest entry (Android)
 
 <!-- vka_pso.c pp_prepare, pw_main, cw_main, vka_pwquiesce.h -->
