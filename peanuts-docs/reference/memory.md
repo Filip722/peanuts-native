@@ -21,6 +21,14 @@ The guest address space, heaps, pools, virtual address memory and the allocators
 - **Found on:** [Super Monkey Ball Banana Rumble](../../games/010031F019294000/README.md#memory) (SDK 17.5.8: `MapAliasStack` at `sdk+0x13b23c`, the abort at `+0x13b2b8`).
 - **Check:** `DM_THR=1 DM_SVC=1`: the `MapMemory <stack region address> <- … +<size>` lines are the stacks; their sum and the largest against `mem_stack` (the `guest AS` line gives the stack region's start).
 
+### Prepared ARM32 games read the memory map for every pool
+
+- **Symptom:** the Vulkan log says the protections snapshot could not be read eight times in a row. Placing and returning pools repeatedly reads `/proc/self/maps` during course loads.
+- **Cause:** the prepared launcher reserves a 4 GiB window for ARM32 pointers. Its pools live outside the regular guest block that `svc_guest_range` describes.
+- **Fix:** pass the reserved window to the Vulkan replay before starting the guest. The snapshot keeps the existing protection checks and invalidation rules.
+- **Found on:** New Super Mario Bros. U Deluxe 1.0.2 on AYN Thor, Turnip 27.0.0-R2.
+- **Check:** enter Acorn Plains Way from a new slot. Compare the protections read time at the same placement count. Check that snapshot hits continue without a mismatch or fallback to text.
+
 ## Heap and application pool
 
 ### Provisional Unreal layout leaves no heap

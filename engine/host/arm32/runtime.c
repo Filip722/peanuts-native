@@ -3554,6 +3554,10 @@ const char *a32_run_main(NxArm32 *h) {
     if (h->main_thread.exited) return "ARM32 main thread exited";
     if (plan->started) return "ARM32 startup already attempted";
     plan->started = 1;
+#ifdef NX_ARM32_PREPARED
+    extern void vka_a32_guest_window(uint8_t *base, size_t size);
+    vka_a32_guest_window(h->window, WINDOW);
+#endif
     if (plan->direct) {
         const char *err = startup_call(h, "direct", h->banks[0].info.base, 0, h->main_thread.handle, 1);
         if (err) return err;

@@ -296,10 +296,28 @@ static int maps_line(FILE *f, char *ln, int n, int *err) {
     if (!strchr(ln, '\n')) { int c; while ((c = getc(f)) != EOF && c != '\n') {} if (ferror(f)) { *err = 1; return 0; } }
     return 1;
 }
+#ifdef NX_ARM32_PREPARED
+// Prepared ARM32 owns a single reserved window, separate from the regular SVC block.
+// The launcher runs once per process and supplies it before the guest starts.
+static uint8_t *a32_window;
+static size_t a32_window_size;
+void vka_a32_guest_window(uint8_t *base, size_t size) {
+    a32_window = base;
+    a32_window_size = size;
+}
+#endif
 static int snap_read(void) {   // the guest block's runs from the text; caller holds g_snapmu. 0 = no snapshot (none is used until a read succeeds)
     g_snap.ok = 0;
     if (!atomic_load(&g_pblk)) {
-        uint8_t *gb; size_t gs; void svc_guest_range(uint8_t **base, size_t *size); svc_guest_range(&gb, &gs);
+        uint8_t *gb; size_t gs;
+#ifdef NX_ARM32_PREPARED
+        if (a32_window) { gb = a32_window; gs = a32_window_size; }
+        else
+#endif
+        {
+            void svc_guest_range(uint8_t **base, size_t *size);
+            svc_guest_range(&gb, &gs);
+        }
         if (!gb || !gs) return 0;
         g_pg_lo = (uintptr_t)gb & ~(((uintptr_t)1 << PBLK_SHIFT) - 1); g_pg_hi = (uintptr_t)gb + gs;
         _Atomic uint64_t *b = calloc(((g_pg_hi - g_pg_lo) >> PBLK_SHIFT) + 1, sizeof *b); if (!b) return 0;
