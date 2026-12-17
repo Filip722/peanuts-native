@@ -1,0 +1,19 @@
+# New Super Mario Bros. U Deluxe (`0100EA80032EA000`)
+
+## Status
+
+Story Mode reaches Acorn Plains Way on the experimental [ARM32 loader](https://github.com/igawa6/peanuts-native/pull/3332) with the loader and graphics fixes below. The game controls its own 60 fps target. Importing 1.0.2 needs [the empty BKTR fix](https://github.com/igawa6/peanuts-native/pull/3359) because the update reads the entire RomFS from the base.
+
+## Tested on
+
+AYN Thor, Snapdragon 8 Gen 2, 12 GB, Android 13, Turnip 27.0.0-R2. Android prepared the code and shaders from staged files. The experimental launcher used the full merged RomFS. A fresh Story Mode slot reached the first course with Nabbit, moved, jumped and collected coins. The smoke inputs need the ARM32 host to read DM_KEYS.
+
+## Builds
+
+1.0.2 (v131072), SDK 4.4.0, main `aee6dccc06d9c05b42061e2019123a61`. Full and targeted scans found 4,797 shaders and produced identical tables. All 5,206 Vulkan modules passed spirv-val.
+
+## Open
+
+The regular launcher on dev cannot start this profile yet. The experimental build also needs fixes for [absolute symbols](https://github.com/darth0n3/peanuts-native/pull/1), [shader selection](https://github.com/darth0n3/peanuts-native/pull/2), [layer scaling](https://github.com/darth0n3/peanuts-native/pull/3), [empty textures](https://github.com/darth0n3/peanuts-native/pull/4), [stack reuse](https://github.com/darth0n3/peanuts-native/pull/5) and [Mii system data](https://github.com/darth0n3/peanuts-native/pull/7).
+
+Course entry can take about 20 seconds. The renderer reports two missing shaders at startup and unbound textures at file selection. The host's Mii stand-in has no visible head geometry. Multiplayer, Mii modes, later worlds and the system driver are untested.
