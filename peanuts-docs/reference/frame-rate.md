@@ -520,6 +520,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** they try the last hit, then a binary search over pools sorted by start address (`pool_find`, rebuilt when pools are added or removed).
 - **Found on:** [The Legend of Zelda: Breath of the Wild](../../games/01007EF00011E000/README.md): about 1,760 memory pools alive; a CPU sample of the submit thread had about 1,000 of its samples under those scans. Host submit time in the shrine went from 21 ms to 7 ms per frame (p50), the median frame from 38 ms to 21 ms.
 
+### Vulkan replay spends most of a draw checking for texel buffer stores (Android)
+
+- **Symptom:** frame rate stays low after pipeline creation settles. The pace log shows expensive image preparation and descriptor writes. Sampling the replay thread points to `gwix_query` under `vka_tex_gw_tbuf_pending`.
+- **Cause:** three draw paths asked about the entire address space before checking individual buffers. With a store tracked, that range walked the entire span index, even for draws without a matching buffer.
+- **Fix:** read the existing count of tracked stores for the preliminary check. A completed store can still count until retirement. The check of the actual buffer range still tests overlap and fence completion before choosing the GPU copy.
+- **Found on:** PAW Patrol Dino World 1.0.3 on AYN Thor, Turnip 27.0.0-R2. At the waterfall, `gwix_query` accounted for 63% of sampled replay thread cycles.
+
 ### Pending GPU writes looked up by scanning the whole list (Android)
 
 - **Symptom:** in a CPU profile of the replay thread of a game that rewrites its constants with inline updates, most samples are in `vka_tex_gw_overlay` (under `vka_tex_gw_read`, uniform buffer shadows) and `vka_tex_gw_tbuf_pending`, and their share grows with the updates in a frame.

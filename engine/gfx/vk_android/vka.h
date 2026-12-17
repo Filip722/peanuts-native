@@ -777,6 +777,7 @@ uint64_t vka_tex_gw_other(void);   // how many writes besides inline updates g_g
 int vka_tex_gw_has(void);   // lock-free check whether any pending GPU writes are tracked
 uint64_t vka_tex_gw_seq(void);   // the newest GPU write's sequence number
 int vka_tex_gw_since(uint64_t addr, uint64_t n, uint64_t seq);   // a GPU write recorded after seq overlaps the range
+int vka_tex_gw_tbuf_any(void);   // a store is still tracked, possibly already done. Check its range before using the GPU copy
 int vka_tex_gw_tbuf_pending(uint64_t addr, uint64_t n);   // 1 = such a write over [addr, addr + n) is not done yet: the CPU does not have its bytes
 int vka_tex_gw_overlay(uint64_t addr, uint64_t n, void *out);   // apply pending gw_t writes over guest bytes already read into out (vka_tex_gw.c)
 int vka_tex_gw_read(uint64_t addr, uint64_t n, void *out);   // [addr, addr + n) as the GPU sees it now (guest RAM + pending gw_t writes); out NULL = only whether known (no opaque write)
