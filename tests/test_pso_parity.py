@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 davdxpx
 """Parity: rt-pso's rewrites (crates/rt-pso) write the same bytes as their C functions in engine/gfx/vk_android/vka_spvpatch.c, or leave the same
-modules alone (dual_src: with the same reason), on small modules of every kind each rewrite tells apart and on the SPIR-V fixtures in tests/fixtures/spvn.
+modules alone (dual_src: with the same reason; fout_comps: the same masks), on small modules of every kind each rewrite tells apart and on the SPIR-V fixtures in tests/fixtures/spvn.
 spec_freeze is run for several SpecIds and values. One host program links both (the C file and rt-pso's static library for the host). Skipped without a
 host C compiler or cargo."""
 from __future__ import annotations
@@ -25,10 +25,16 @@ MAIN = r'''
 #include <string.h>
 int pn_pso_spec_freeze(const uint32_t *w, size_t nw, uint32_t spec_id, uint32_t value, uint32_t *out, size_t out_cap, size_t *out_nw);
 int pn_pso_dual_src(const uint32_t *w, size_t nw, uint32_t *out, size_t out_cap, size_t *out_nw, char *err, size_t errn);
-/* argv: module spec_id value (spec_freeze) or module "dual" (dual_src); prints "same", "both none" or what differs */
+int pn_pso_fout_comps(const uint32_t *w, size_t nw, uint8_t *comp);
+/* argv: module spec_id value (spec_freeze), module "dual" (dual_src) or module "comps" (fout_comps); prints "same", "both none" or what differs */
 int main(int c, char **v) {
     FILE *f = fopen(v[1], "rb"); fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f);
     uint32_t *w = malloc(n); if (fread(w, 1, n, f) != (size_t)n) return 2; fclose(f);
+    if (c == 3 && !strcmp(v[2], "comps")) {
+        uint8_t cm[8], rm[8]; int cr = vka_spv_fout_comps(w, n / 4, cm), rr = pn_pso_fout_comps(w, n / 4, rm);
+        if (cr == rr && (cr || !memcmp(cm, rm, 8))) { printf(cr ? "both none\n" : "same %02x%02x\n", cm[0], cm[1]); return 0; }   /* (on -1 the caller takes the full mask) */
+        printf("differ: C %d %02x%02x, Rust %d %02x%02x\n", cr, cm[0], cm[1], rr, rm[0], rm[1]); return 1;
+    }
     if (c == 3 && !strcmp(v[2], "dual")) {
         char ce[256] = "", re[256] = ""; size_t cn = 0, rn = 0; uint32_t *ro = malloc(n + 16);
         uint32_t *co = vka_spv_dual_src(w, n / 4, &cn, ce, sizeof ce); int r = pn_pso_dual_src(w, n / 4, ro, n / 4 + 4, &rn, re, sizeof re);
@@ -98,6 +104,34 @@ DUAL = {
 }
 
 
+def pixel(stores=(), whole=False, component=False, init=False, comps=4, var_index=False, two=False, late_loc=False):
+    """A pixel module with a float vector Output of comps components at Location 0 (%8) and, with two, an int one at Location 1 (%9); stores: chain index
+    constants into %8 (6 = 2, 7 = 3, 16 = 9 out of range), var_index a chain with a non-constant index, whole a store of the whole variable, init an
+    initializer, component a Component 2 decoration on %8"""
+    w = ins(71, 8, 30, 0) + (ins(71, 9, 30, 1) if two else []) + (ins(71, 8, 31, 2) if component else [])
+    w += ins(22, 1, 32) + ins(23, 2, 1, comps) + ins(32, 3, 3, 2) + ins(32, 4, 3, 1) + ins(21, 5, 32, 1) + ins(23, 17, 5, 2) + ins(32, 18, 3, 17)
+    w += ins(43, 5, 6, 2) + ins(43, 5, 7, 3) + ins(43, 5, 16, 9) + ins(43, 1, 11, 0x3f800000) + ins(46, 2, 19)
+    w += ins(59, 3, 8, 3, 19) if init else ins(59, 3, 8, 3)
+    if two: w += ins(59, 18, 9, 3)
+    w += ins(19, 12) + ins(33, 13, 12) + ins(54, 12, 14, 0, 13) + ins(248, 15) + ins(61, 5, 21, 6)
+    for k, c in enumerate(stores): w += ins(65, 4, 30 + k, 8, c) + ins(62, 30 + k, 11)
+    if var_index: w += ins(65, 4, 40, 8, 21) + ins(62, 40, 11)
+    if whole: w += ins(62, 8, 19)
+    if two: w += ins(62, 9, 19)
+    w += ins(253) + ins(56)
+    if late_loc: w += ins(71, 8, 30, 12)   # a second Location on %8, 12, after its variable
+    return struct.pack(f'<{5 + len(w)}I', 0x07230203, 0x00010000, 0, 48, 0, *w)
+
+
+FOUT = {
+    'z_w': pixel((6, 7)), 'z': pixel((6,)), 'whole': pixel(whole=True), 'init': pixel(init=True), 'vec3_out_of_range': pixel((16,), comps=3),
+    'var_index': pixel(var_index=True), 'two_outputs': pixel((6,), two=True), 'component': pixel((6,), component=True), 'none': pixel(),
+    'not_spirv': b'\x00' * 24, 'late_location': pixel((6,), late_loc=True),
+}
+FOUT_EXPECTED = {'z_w': 'same 0c00', 'z': 'same 0400', 'whole': 'same 0f00', 'init': 'same 0f00', 'vec3_out_of_range': 'same 0700', 'var_index': 'same 0f00',
+                 'two_outputs': 'same 0403', 'none': 'same 0000', 'component': 'both none', 'not_spirv': 'both none', 'late_location': 'same 0000'}
+
+
 def host_rt_pso_lib() -> Path:
     cargo = shutil.which("cargo")
     if cargo is None:
@@ -154,6 +188,21 @@ class PsoParity(unittest.TestCase):
             with self.subTest(fixture=p.name):
                 self.run_dual(p.read_bytes())
         self.assertGreater(rewritten, 0, "no case was rewritten: the cases test nothing")
+
+    def test_fout_comps(self):
+        cases = dict(FOUT)
+        cases.update({p.name: p.read_bytes() for p in sorted((ROOT / "tests" / "fixtures" / "spvn").glob("*.ps.spv"))})
+        for name, data in cases.items():
+            with self.subTest(case=name):
+                got = self.run_mode(data, "comps")
+                if name in FOUT_EXPECTED: self.assertEqual(got, FOUT_EXPECTED[name])
+
+    def run_mode(self, data: bytes, mode: str) -> str:
+        p = Path(self.d.name) / "m.spv"
+        p.write_bytes(data)
+        r = subprocess.run([str(self.exe), str(p), mode], capture_output=True, text=True, check=False)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout.strip()
 
     def run_dual(self, data: bytes) -> str:
         p = Path(self.d.name) / "m.spv"

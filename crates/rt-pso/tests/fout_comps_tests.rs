@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 davdxpx
+// fout_comps on a small pixel module: per-component stores, a whole-variable store, a Component decoration, and its C ABI.
+
+use rt_pso::{fout_comps, pn_pso_fout_comps};
+
+/// A pixel module with one vec4 Output at Location 0 (%8); `stores` (chain index constant ids 6 = 2, 7 = 3) become
+/// OpAccessChain + OpStore, `whole` adds an OpStore of the whole variable, `component` a Component 2 decoration.
+fn module(stores: &[u32], whole: bool, component: bool) -> Vec<u32> {
+    let mut w = vec![0x0723_0203, 0x0001_0000, 0, 30, 0, (4 << 16) | 71, 8, 30, 0];
+    if component {
+        w.extend([(4 << 16) | 71, 8, 31, 2]);
+    }
+    w.extend([
+        (3 << 16) | 22,
+        1,
+        32,
+        (4 << 16) | 23,
+        2,
+        1,
+        4,
+        (4 << 16) | 32,
+        3,
+        3,
+        2,
+        (4 << 16) | 32,
+        4,
+        3,
+        1,
+    ]);
+    w.extend([
+        (4 << 16) | 21,
+        5,
+        32,
+        1,
+        (4 << 16) | 43,
+        5,
+        6,
+        2,
+        (4 << 16) | 43,
+        5,
+        7,
+        3,
+        (4 << 16) | 43,
+        1,
+        11,
+        0x3f80_0000,
+    ]);
+    w.extend([
+        (4 << 16) | 59,
+        3,
+        8,
+        3,
+        (2 << 16) | 19,
+        12,
+        (3 << 16) | 33,
+        13,
+        12,
+        (5 << 16) | 54,
+        12,
+        14,
+        0,
+        13,
+        (2 << 16) | 248,
+        15,
+    ]);
+    for (k, &c) in stores.iter().enumerate() {
+        let p = 20 + k as u32;
+        w.extend([(5 << 16) | 65, 4, p, 8, c, (3 << 16) | 62, p, 11]);
+    }
+    if whole {
+        w.extend([(3 << 16) | 46, 2, 25]); // an OpConstantNull vec4: as an id it only needs to exist
+        w.extend([(3 << 16) | 62, 8, 25]);
+    }
+    w.extend([(1 << 16) | 253, (1 << 16) | 56]);
+    w
+}
+
+#[test]
+fn per_component_stores_set_their_bits() {
+    assert_eq!(
+        fout_comps(&module(&[6, 7], false, false)).unwrap(),
+        [0xc, 0, 0, 0, 0, 0, 0, 0]
+    );
+    assert_eq!(fout_comps(&module(&[6], false, false)).unwrap()[0], 0x4);
+}
+
+#[test]
+fn a_whole_store_writes_all_four() {
+    assert_eq!(fout_comps(&module(&[], true, false)).unwrap()[0], 0xf);
+}
+
+#[test]
+fn a_component_decoration_is_not_read() {
+    assert!(fout_comps(&module(&[6], false, true)).is_none());
+    assert!(fout_comps(&[0, 1, 2]).is_none());
+}
+
+#[test]
+fn a_cut_instruction_or_a_late_location_is_safe() {
+    let mut m = module(&[6], false, false);
+    let n = m.len();
+    m[n - 1] = (5 << 16) | 56;
+    assert!(fout_comps(&m).is_none(), "an instruction past the end");
+    let mut m = module(&[6], false, false);
+    let n = m.len();
+    m.splice(n - 2..n - 2, [(4 << 16) | 71, 8, 30, 12]); // Location 12 on %8, after its variable
+    assert_eq!(fout_comps(&m).unwrap(), [0; 8]);
+}
+
+#[test]
+fn c_abi_fills_or_zeroes() {
+    let m = module(&[6, 7], false, false);
+    let mut c = [0xffu8; 8];
+    // SAFETY: valid input and an 8-byte output.
+    assert_eq!(
+        unsafe { pn_pso_fout_comps(m.as_ptr(), m.len(), c.as_mut_ptr()) },
+        0
+    );
+    assert_eq!(c[0], 0xc);
+    let bad = module(&[6], false, true);
+    let mut c = [0xffu8; 8];
+    // SAFETY: as above.
+    assert_eq!(
+        unsafe { pn_pso_fout_comps(bad.as_ptr(), bad.len(), c.as_mut_ptr()) },
+        -1
+    );
+    assert_eq!(c, [0; 8]);
+    // SAFETY: null pointers are rejected before any access.
+    assert_eq!(
+        unsafe { pn_pso_fout_comps(core::ptr::null(), 0, core::ptr::null_mut()) },
+        -1
+    );
+}
