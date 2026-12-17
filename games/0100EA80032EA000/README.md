@@ -2,7 +2,7 @@
 
 ## Status
 
-Story Mode reaches Acorn Plains Way on the experimental [ARM32 loader](https://github.com/igawa6/peanuts-native/pull/3332) with the loader and graphics fixes below. The game controls its own 60 fps target. Importing 1.0.2 needs [the empty BKTR fix](https://github.com/igawa6/peanuts-native/pull/3359) because the update reads the entire RomFS from the base.
+Story Mode reaches Acorn Plains Way on the experimental [ARM32 loader](https://github.com/igawa6/peanuts-native/pull/3332) with the loader and graphics fixes below. The game already reaches 60 fps at its own pace, so the profile leaves the frame rate alone. Importing 1.0.2 needs [the empty BKTR fix](https://github.com/igawa6/peanuts-native/pull/3359) because the update reads the entire RomFS from the base.
 
 ## Tested on
 
@@ -15,5 +15,7 @@ AYN Thor, Snapdragon 8 Gen 2, 12 GB, Android 13, Turnip 27.0.0-R2. Android prepa
 ## Open
 
 The regular launcher on dev cannot start this profile yet. The experimental build also needs fixes for [absolute symbols](https://github.com/darth0n3/peanuts-native/pull/1), [shader selection](https://github.com/darth0n3/peanuts-native/pull/2), [layer scaling](https://github.com/darth0n3/peanuts-native/pull/3), [empty textures](https://github.com/darth0n3/peanuts-native/pull/4), [stack reuse](https://github.com/darth0n3/peanuts-native/pull/5) and [Mii system data](https://github.com/darth0n3/peanuts-native/pull/7).
+
+The experimental ARM32 host reserves its own guest address space. The profile values for `mem_reserve` and `mem_alias` are unmeasured placeholders.
 
 Course entry can take about 20 seconds. The renderer reports two missing shaders at startup and unbound textures at file selection. The host's Mii stand-in has no visible head geometry. Multiplayer, Mii modes, later worlds and the system driver are untested.
