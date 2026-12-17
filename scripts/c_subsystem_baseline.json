@@ -102,7 +102,7 @@
     "engine/gfx/vk_android/vka_dloop.h": 29,
     "engine/gfx/vk_android/vka_dlss.c": 260,
     "engine/gfx/vk_android/vka_dlss_fsr.h": 1448,
-    "engine/gfx/vk_android/vka_draw.c": 4900,
+    "engine/gfx/vk_android/vka_draw.c": 4901,
     "engine/gfx/vk_android/vka_draw_range.h": 21,
     "engine/gfx/vk_android/vka_driver.c": 122,
     "engine/gfx/vk_android/vka_dynsrc.h": 346,
