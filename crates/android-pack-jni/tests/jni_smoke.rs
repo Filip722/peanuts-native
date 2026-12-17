@@ -97,7 +97,7 @@ fn build_synthetic_shader_fixtures() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
 fn jni_crate_exports_all_four_pnk_contracts_and_rewrite() {
     assert!(pack_version().starts_with("peanuts-pack-rust/"));
 
-    let tmp = std::env::temp_dir().join("peanuts_jni_smoke_phase2");
+    let tmp = std::env::temp_dir().join(format!("peanuts_jni_smoke_phase2_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
 
@@ -822,7 +822,7 @@ fn jni_crate_rewrite_pack_multimodule_nup_patches_and_variants() {
 
 #[test]
 fn jni_split_scans_embedded_nup_addons_and_prefers_base_sources() {
-    let tmp = std::env::temp_dir().join("peanuts_jni_smoke_nup_addons");
+    let tmp = std::env::temp_dir().join(format!("peanuts_jni_smoke_nup_addons_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
 
