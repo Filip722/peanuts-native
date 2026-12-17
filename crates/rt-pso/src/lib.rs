@@ -7,8 +7,10 @@
 
 pub mod dual_src;
 pub mod fout_comps;
+pub mod precise_depth;
 pub mod spec_freeze;
 
 pub use dual_src::{dual_src, pn_pso_dual_src};
 pub use fout_comps::{fout_comps, pn_pso_fout_comps};
+pub use precise_depth::{pn_pso_precise_depth, precise_depth};
 pub use spec_freeze::{pn_pso_spec_freeze, spec_freeze};

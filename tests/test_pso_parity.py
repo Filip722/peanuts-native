@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 davdxpx
 """Parity: rt-pso's rewrites (crates/rt-pso) write the same bytes as their C functions in engine/gfx/vk_android/vka_spvpatch.c, or leave the same
-modules alone (dual_src: with the same reason; fout_comps: the same masks), on small modules of every kind each rewrite tells apart and on the SPIR-V fixtures in tests/fixtures/spvn.
+modules alone (dual_src: with the same reason; fout_comps: the same masks; precise_depth: the same decorations), on small modules of every kind each rewrite tells apart and on the SPIR-V fixtures in tests/fixtures/spvn.
 spec_freeze is run for several SpecIds and values. One host program links both (the C file and rt-pso's static library for the host). Skipped without a
 host C compiler or cargo."""
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -26,10 +27,19 @@ MAIN = r'''
 int pn_pso_spec_freeze(const uint32_t *w, size_t nw, uint32_t spec_id, uint32_t value, uint32_t *out, size_t out_cap, size_t *out_nw);
 int pn_pso_dual_src(const uint32_t *w, size_t nw, uint32_t *out, size_t out_cap, size_t *out_nw, char *err, size_t errn);
 int pn_pso_fout_comps(const uint32_t *w, size_t nw, uint8_t *comp);
-/* argv: module spec_id value (spec_freeze), module "dual" (dual_src) or module "comps" (fout_comps); prints "same", "both none" or what differs */
+int pn_pso_precise_depth(const uint32_t *w, size_t nw, uint32_t *out, size_t out_cap, size_t *out_nw);
+/* argv: module spec_id value (spec_freeze), module "dual" (dual_src), "comps" (fout_comps) or "depth" (precise_depth); prints "same", "both none" or what differs */
 int main(int c, char **v) {
     FILE *f = fopen(v[1], "rb"); fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f);
     uint32_t *w = malloc(n); if (fread(w, 1, n, f) != (size_t)n) return 2; fclose(f);
+    if (c == 3 && !strcmp(v[2], "depth")) {
+        size_t cn = 0, rn = 0; uint32_t *co = vka_spv_precise_depth(w, n / 4, &cn);
+        int r = pn_pso_precise_depth(w, n / 4, NULL, 0, &rn); uint32_t *ro = r == -2 ? malloc(rn * 4) : NULL;
+        if (ro) r = pn_pso_precise_depth(w, n / 4, ro, rn, &rn);
+        if (!co && r == 0) { puts("both none"); return 0; }
+        if (co && r == 1 && cn == rn && !memcmp(co, ro, cn * 4)) { printf("same +%zu\n", cn - n / 4); return 0; }
+        printf("differ: C %s %zu words, Rust %d %zu words\n", co ? "rewrote" : "none", cn, r, rn); return 1;
+    }
     if (c == 3 && !strcmp(v[2], "comps")) {
         uint8_t cm[8], rm[8]; int cr = vka_spv_fout_comps(w, n / 4, cm), rr = pn_pso_fout_comps(w, n / 4, rm);
         if (cr == rr && (cr || !memcmp(cm, rm, 8))) { printf(cr ? "both none\n" : "same %02x%02x\n", cm[0], cm[1]); return 0; }   /* (on -1 the caller takes the full mask) */
@@ -132,6 +142,28 @@ FOUT_EXPECTED = {'z_w': 'same 0c00', 'z': 'same 0400', 'whole': 'same 0f00', 'in
                  'two_outputs': 'same 0403', 'none': 'same 0000', 'component': 'both none', 'not_spirv': 'both none', 'late_location': 'same 0000'}
 
 
+def depth_from_host_test():
+    """The precise_depth module of engine/host/tests/t_android_spvpatch.c (depth = fma(product, k, product) + k, a precise product, a colour sum)"""
+    text = (ROOT / "engine" / "host" / "tests" / "t_android_spvpatch.c").read_text(encoding="utf-8")
+    body = re.search(r'static const uint32_t shader\[\] = \{(.*?)\};', text, re.S).group(1)
+    return struct.pack(f'<{len(re.findall(r"0x[0-9a-fA-F]+", body))}I', *[int(x, 16) for x in re.findall(r'0x[0-9a-fA-F]+', body)])
+
+
+def depth(precise=(), no_depth=False, store_twice=False):
+    """A pixel module storing to FragDepth (%3): %20 = FDiv(a, b), %21 = FNegate %20, %22 = OpSelect(c, %21, %20), a branch, %23 = OpPhi(%22, %21),
+    %24 = FMul(%23, %23), stored; ids in precise carry NoContraction already"""
+    w = ins(17, 1) + ins(14, 0, 1) + ins(15, 4, 2, *struct.unpack('<2I', b'main\0\0\0\0'), 3) + ins(16, 2, 7)
+    if not no_depth: w += ins(71, 3, 11, 22)
+    for p in precise: w += ins(71, p, 42)
+    w += ins(19, 5) + ins(33, 6, 5) + ins(22, 7, 32) + ins(20, 8) + ins(32, 9, 3, 7) + ins(59, 9, 3, 3)
+    w += ins(43, 7, 10, 0x3f000000) + ins(43, 7, 11, 0x40000000) + ins(41, 8, 12)
+    w += ins(54, 5, 2, 0, 6) + ins(248, 13) + ins(136, 7, 20, 10, 11) + ins(127, 7, 21, 20) + ins(169, 7, 22, 12, 21, 20) + ins(249, 14) + ins(248, 14)
+    w += ins(245, 7, 23, 22, 13, 21, 14) + ins(133, 7, 24, 23, 23) + ins(62, 3, 24)
+    if store_twice: w += ins(129, 7, 25, 10, 11) + ins(62, 3, 25)
+    w += ins(253) + ins(56)
+    return struct.pack(f'<{5 + len(w)}I', 0x07230203, 0x00010000, 0, 30, 0, *w)
+
+
 def host_rt_pso_lib() -> Path:
     cargo = shutil.which("cargo")
     if cargo is None:
@@ -196,6 +228,18 @@ class PsoParity(unittest.TestCase):
             with self.subTest(case=name):
                 got = self.run_mode(data, "comps")
                 if name in FOUT_EXPECTED: self.assertEqual(got, FOUT_EXPECTED[name])
+
+    def test_precise_depth(self):
+        host = depth_from_host_test()
+        cases = {'host_test': (host, 'same +6'), 'chain': (depth(), 'same +6'), 'chain_div_precise': (depth(precise=(20,)), 'same +3'),
+                 'all_precise': (depth(precise=(20, 24)), 'both none'), 'two_stores': (depth(store_twice=True), 'same +9'),
+                 'no_depth': (depth(no_depth=True), 'both none'), 'not_spirv': (b'\x00' * 24, 'both none')}
+        for name, (data, want) in cases.items():
+            with self.subTest(case=name):
+                self.assertEqual(self.run_mode(data, "depth"), want)
+        for p in sorted((ROOT / "tests" / "fixtures" / "spvn").glob("*.spv")):
+            with self.subTest(fixture=p.name):
+                self.run_mode(p.read_bytes(), "depth")
 
     def run_mode(self, data: bytes, mode: str) -> str:
         p = Path(self.d.name) / "m.spv"
