@@ -79,6 +79,38 @@ static inline int vkrs_fb_has(const vkrs_fb *f, uint32_t binding) {
     return 0;
 }
 enum { VKRS_SPV_RT = 1, VKRS_SPV_TEX = 2, VKRS_SPV_PIXEL = 4, VKRS_RENDER_SCALE_MEMBER = 5 };
+// specialize translated render_scale[] loads at native scale. vka_support_fill writes 1.0 to every element.
+// Only fold a direct scalar load following its access chain, using the module's own float constant.
+static inline int vkrs_fold_one(uint32_t *w, size_t nw, uint32_t binding) {
+    if (nw < 5 || w[0] != 0x07230203u) return 0;
+    uint32_t var = 0, set0 = 0, slot = 0, it = 0, ft = 0, one = 0, member = 0;
+    int changed = 0;
+    for (size_t p = 5; p < nw;) {
+        uint32_t n = w[p] >> 16, op = w[p] & 65535, *a = w + p;
+        if (!n || n > nw - p) break;
+        if (op == 71 && n == 4) {   // OpDecorate DescriptorSet / Binding, in either order
+            if (a[2] == 34 && !a[3]) set0 = a[1];
+            if (a[2] == 33 && a[3] == binding) slot = a[1];
+            if (slot && slot == set0) var = slot;
+        }
+        if (op == 21 && n == 4 && a[2] == 32 && a[3] == 1) it = a[1];
+        if (op == 22 && n == 3 && a[2] == 32) ft = a[1];
+        if (op == 43 && n == 4) {
+            if (a[1] == ft && a[3] == 0x3f800000u) one = a[2];
+            if (a[1] == it && a[3] == VKRS_RENDER_SCALE_MEMBER) member = a[2];
+        }
+        // OpAccessChain, OpLoad → OpAccessChain, OpCopyObject. Preserve the result type, id and instruction length.
+        if (op == 65 && n == 6 && one && var && member && a[3] == var && a[4] == member &&
+            nw - p >= 10 && a[6] == ((4u << 16) | 61u) && a[7] == ft && a[9] == a[2]) {
+            a[6] = (4u << 16) | 83u;
+            a[9] = one;
+            ++changed;
+        }
+        p += n;
+    }
+    return changed;
+}
+
 static inline unsigned vkrs_spv_scan(const uint32_t *w, size_t nw, uint32_t binding, vkrs_fb *fb) {   // #734
     if (nw < 5 || w[0] != 0x07230203u) return 0;
     uint32_t bound = w[3]; if (!bound || bound > (1u << 22)) return 0;

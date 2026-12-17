@@ -458,6 +458,7 @@ DM_VK_NANSCAN_DUMP	developer	Diagnostics			text			both
 DM_VK_NANSCAN_FS	developer	Diagnostics			text			both						
 DM_VK_NANSCAN_SERIAL	developer	Diagnostics			text			both						
 DM_VK_NANSCAN_STEP	developer	Diagnostics			text			both						
+DM_VK_NATIVE_ONE	developer	Graphics			text			both						
 DM_VK_NDSR	developer	Graphics			text			both						
 DM_VK_NDSR_INPUT	developer	Graphics			text			both						
 DM_VK_NDSR_SHARP	developer	Graphics			text			both						
