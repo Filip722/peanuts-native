@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import dev.peanuts.build.Kits;
 import dev.peanuts.build.PnkImporter;
 import dev.peanuts.build.PnkStore;
+import dev.peanuts.build.PnkTrust;
 
 /**
  * Use a kit file… (peanuts-docs/development/BUILD-KITS.md): the system's file picker for a `.pnk` kit archive or legacy build/mod kit `.zip`,
@@ -261,6 +262,7 @@ public final class KitImportUi {
                 });
                 return;
             }
+            PnkTrust.ensure(app);   // the official root key and its lists, before the first kit is verified
             PnkImporter importer = new PnkImporter();
             PnkImporter.ProbeResult probe = importer.probeKit(staged);
             if (expectedTitleId != null && !expectedTitleId.isEmpty()

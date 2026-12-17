@@ -284,11 +284,12 @@ public final class PnkCapabilitySheet {
 
     private static String signatureLine(PnkImporter.ProbeResult probe) {
         if (probe.delegatedByRoot) {
-            String role = probe.delegationRole != null && !probe.delegationRole.isEmpty()
-                    ? ", role " + probe.delegationRole : "";
+            String root = probe.rootKeyId != null
+                    ? "Peanuts root key " + probe.rootKeyId.substring(0, 4) + " " + probe.rootKeyId.substring(4, 8)
+                    : "the Peanuts root key";
             String keys = !probe.verifiedKeyIds.isEmpty()
                     ? ", keys " + String.join(", ", probe.verifiedKeyIds) : "";
-            return "Verified via official root delegation" + role + keys;
+            return "Signed by " + signerName(probe.delegationRole) + ", approved by " + root + keys;
         }
         if ("verified".equals(probe.signatureState) && !probe.verifiedKeyIds.isEmpty()) {
             return "Verified signature, keys " + String.join(", ", probe.verifiedKeyIds);
@@ -303,6 +304,17 @@ public final class PnkCapabilitySheet {
             return "Signature key has been revoked";
         }
         return "Signature state: " + probe.signatureState;
+    }
+
+    /** Who a delegated key belongs to, by its role in the root-signed lists */
+    private static String signerName(String role) {
+        if (role == null) return "an approved key";
+        switch (role) {
+            case "official_catalog": return "the official kit catalog";
+            case "trusted_ci": return "the official kit builder";
+            case "maintainer": return "a trusted creator";
+            default: return "an approved key";
+        }
     }
 
     private static String baselineSummary(PnkImporter.ProbeResult probe) {

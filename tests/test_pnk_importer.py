@@ -372,6 +372,7 @@ public final class PnkImporterJvmTest {
         PnkImporter.ProbeResult delStr = PnkImporter.parseProbeJson(delStrJson);
         check(delStr.delegatedByRoot, "string root key ID must set delegatedByRoot=true");
         check("trusted_ci".equals(delStr.delegationRole), "expected delegation_role=trusted_ci");
+        check("10ba682c8ad13513".equals(delStr.rootKeyId), "string root key ID must be kept as rootKeyId");
 
         String delBoolJson = t0Raw
                 .replace("\"delegated_by_root\":null", "\"delegated_by_root\":true")
@@ -379,6 +380,7 @@ public final class PnkImporterJvmTest {
         PnkImporter.ProbeResult delBool = PnkImporter.parseProbeJson(delBoolJson);
         check(delBool.delegatedByRoot, "boolean true must set delegatedByRoot=true");
         check("release_bot".equals(delBool.delegationRole), "expected delegation_role=release_bot");
+        check(delBool.rootKeyId == null, "boolean delegated_by_root names no root key");
 
         String delFalseJson = t0Raw.replace("\"delegated_by_root\":null", "\"delegated_by_root\":false");
         check(!PnkImporter.parseProbeJson(delFalseJson).delegatedByRoot, "boolean false must set delegatedByRoot=false");

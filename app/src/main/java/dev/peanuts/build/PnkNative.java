@@ -79,6 +79,17 @@ public final class PnkNative {
             String inputPath,
             String specJson);
 
+    /**
+     * Loads the app's `.pnk` trust (bundled `root_keys.toml`, optional root-signed `delegations.toml` / `revocations.toml`) for
+     * every later kit call in this process. A document whose serial is below the given minimum is refused (JSON).
+     */
+    public static native String nativeSetTrust(
+            byte[] rootKeys,
+            byte[] delegations,
+            byte[] revocations,
+            long minDelegationsSerial,
+            long minRevocationsSerial);
+
     public static String version() {
         if (!load()) return null;
         try {
@@ -197,6 +208,20 @@ public final class PnkNative {
                     sigHex,
                     pubkeyHex,
                     installedJson == null ? "[]" : installedJson);
+        } catch (UnsatisfiedLinkError e) {
+            return unavailableJson();
+        }
+    }
+
+    public static String setTrust(
+            byte[] rootKeys,
+            byte[] delegations,
+            byte[] revocations,
+            long minDelegationsSerial,
+            long minRevocationsSerial) {
+        if (!load()) return unavailableJson();
+        try {
+            return nativeSetTrust(rootKeys, delegations, revocations, minDelegationsSerial, minRevocationsSerial);
         } catch (UnsatisfiedLinkError e) {
             return unavailableJson();
         }

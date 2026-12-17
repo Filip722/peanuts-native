@@ -244,6 +244,8 @@ public final class PnkImporter {
         public final boolean hasAnchors;
         public final boolean delegatedByRoot;
         public final String delegationRole;
+        /** The root key ID behind a delegated signature (16 hex digits), null when the payload names none */
+        public final String rootKeyId;
 
         public ProbeResult(
                 String id,
@@ -297,6 +299,37 @@ public final class PnkImporter {
                 boolean hasAnchors,
                 boolean delegatedByRoot,
                 String delegationRole) {
+            this(id, titleId, name, version, summary, authors, license, engineBaseline, engineHolds,
+                    baselineStatusRaw, baselineStatus, signatureState, tier, verifiedKeyIds,
+                    capabilities, modules, compatStatus, compatConfidence,
+                    hasRuntimeProfile, hasPatches, hasAnchors, delegatedByRoot, delegationRole, null);
+        }
+
+        public ProbeResult(
+                String id,
+                String titleId,
+                String name,
+                String version,
+                String summary,
+                List<String> authors,
+                String license,
+                int engineBaseline,
+                List<EngineHold> engineHolds,
+                String baselineStatusRaw,
+                BaselineStatus baselineStatus,
+                String signatureState,
+                Tier tier,
+                List<String> verifiedKeyIds,
+                Capabilities capabilities,
+                Map<String, ModuleDigest> modules,
+                String compatStatus,
+                String compatConfidence,
+                boolean hasRuntimeProfile,
+                boolean hasPatches,
+                boolean hasAnchors,
+                boolean delegatedByRoot,
+                String delegationRole,
+                String rootKeyId) {
             this.id = id;
             this.titleId = titleId;
             this.name = name;
@@ -320,6 +353,7 @@ public final class PnkImporter {
             this.hasAnchors = hasAnchors;
             this.delegatedByRoot = delegatedByRoot;
             this.delegationRole = delegationRole;
+            this.rootKeyId = rootKeyId;
         }
 
         public boolean requiresTier2OptIn() {
@@ -577,6 +611,8 @@ public final class PnkImporter {
                 delegatedByRoot = obj.optBoolean("delegated_by_root", false);
             }
             String delegationRole = delegatedByRoot ? optNullableString(obj, "delegation_role") : null;
+            String rootKeyId = delegatedByRoot && delegatedRaw != null && delegatedRaw.trim().matches("[0-9a-f]{16}")
+                    ? delegatedRaw.trim() : null;
 
             return new ProbeResult(
                     id,
@@ -601,7 +637,8 @@ public final class PnkImporter {
                     hasPatches,
                     hasAnchors,
                     delegatedByRoot,
-                    delegationRole);
+                    delegationRole,
+                    rootKeyId);
         } catch (JSONException | IllegalArgumentException e) {
             throw new PnkException("json", "Invalid probe payload: " + e.getMessage());
         }
