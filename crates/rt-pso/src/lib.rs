@@ -11,6 +11,7 @@ pub mod fout_comps;
 pub mod precise_depth;
 pub mod shadow;
 pub mod spec_freeze;
+pub mod subgroup_rows;
 pub mod vin_retype;
 mod words;
 
@@ -23,7 +24,8 @@ pub use fout_comps::{fout_comps, pn_pso_fout_comps};
 pub use precise_depth::{pn_pso_precise_depth, precise_depth};
 pub use shadow::{
     pn_pso_sh_dual_src, pn_pso_sh_fout_comps, pn_pso_sh_precise_depth, pn_pso_sh_spec_freeze,
-    pn_pso_sh_vin_retype, pn_pso_shadow_line,
+    pn_pso_sh_subgroup_rows, pn_pso_sh_vin_retype, pn_pso_shadow_line,
 };
 pub use spec_freeze::{pn_pso_spec_freeze, spec_freeze};
+pub use subgroup_rows::{pn_pso_subgroup_rows, subgroup_rows};
 pub use vin_retype::{pn_pso_vin_retype, vin_retype};

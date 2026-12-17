@@ -56,6 +56,8 @@ typedef uint32_t *(*PnPsoVinRetypeFn)(const uint32_t*,
                                       char*,
                                       size_t);
 
+typedef int (*PnPsoSubgroupRowsFn)(const uint32_t*, size_t);
+
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
@@ -188,6 +190,14 @@ uint32_t *pn_pso_sh_vin_retype(PnPsoVinRetypeFn c,
                                int mode);
 
 /**
+ * `vka_spv_subgroup_rows` (`c`) in `mode` 0, 1 or 2.
+ *
+ * # Safety
+ * The arguments are those of `vka_spv_subgroup_rows`; `c` must be that function.
+ */
+int pn_pso_sh_subgroup_rows(PnPsoSubgroupRowsFn c, const uint32_t *w, size_t nw, int mode);
+
+/**
  * The shadow's counts as one line for the replay's pipeline summary, into `out` (`n` bytes, NUL-terminated, cut to
  * fit); an empty string when nothing was compared or made in Rust. Returns the length written.
  *
@@ -212,6 +222,14 @@ int32_t pn_pso_spec_freeze(const uint32_t *w,
                            uint32_t *out,
                            size_t out_cap,
                            size_t *out_nw);
+
+/**
+ * C ABI of [`subgroup_rows`]: 1 or 0 (also for a null `w` or a panic).
+ *
+ * # Safety
+ * `w` must be null or point to `nw` readable words.
+ */
+int32_t pn_pso_subgroup_rows(const uint32_t *w, size_t nw);
 
 /**
  * C ABI of [`vin_retype`]. Returns 1 with the rewritten module in `out` and its length in `*out_nw`; 0 when

@@ -6,7 +6,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use rt_pso::{
     pn_pso_sh_dual_src, pn_pso_sh_fout_comps, pn_pso_sh_precise_depth, pn_pso_sh_spec_freeze,
-    pn_pso_sh_vin_retype, pn_pso_shadow_line,
+    pn_pso_sh_subgroup_rows, pn_pso_sh_vin_retype, pn_pso_shadow_line,
 };
 
 unsafe extern "C" {
@@ -121,6 +121,11 @@ unsafe extern "C" fn c_vin_refuse(
     core::ptr::null_mut()
 }
 
+/// Stand-in for vka_spv_subgroup_rows that says yes to everything.
+unsafe extern "C" fn c_rows_yes(_w: *const u32, _nw: usize) -> c_int {
+    1
+}
+
 fn line() -> String {
     let mut b = [0 as c_char; 512];
     // SAFETY: a 512-byte buffer.
@@ -198,6 +203,16 @@ fn modes_pass_through_compare_and_replace() {
             0
         );
         assert!(pn_pso_sh_precise_depth(c_depth_none, m.as_ptr(), m.len(), &mut n, 1).is_null());
+        assert_eq!(
+            pn_pso_sh_subgroup_rows(c_rows_yes, m.as_ptr(), m.len(), 1),
+            1,
+            "mode 1: still the C answer"
+        );
+        assert_eq!(
+            pn_pso_sh_subgroup_rows(c_rows_yes, m.as_ptr(), m.len(), 2),
+            0,
+            "mode 2: Rust's answer"
+        );
         let p = pn_pso_sh_vin_retype(
             c_vin_refuse,
             [0u32; 2].as_ptr(),
@@ -213,6 +228,6 @@ fn modes_pass_through_compare_and_replace() {
     }
     assert_eq!(
         line(),
-        "; shader rewrites compared with Rust (DM_VK_SPV_RT=1): 6, 1 differ (spec_freeze 1 of 2); 1 shader module rewrite(s) made in Rust (DM_VK_SPV_RT=2)"
+        "; shader rewrites compared with Rust (DM_VK_SPV_RT=1): 7, 2 differ (spec_freeze 1 of 2) (subgroup_rows 1 of 1); 1 shader module rewrite(s) made in Rust (DM_VK_SPV_RT=2)"
     );
 }

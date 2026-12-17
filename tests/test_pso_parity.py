@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 davdxpx
 """Parity: rt-pso's rewrites (crates/rt-pso) write the same bytes as their C functions in engine/gfx/vk_android/vka_spvpatch.c, or leave the same
-modules alone (dual_src: with the same reason; fout_comps: the same masks; precise_depth: the same decorations; vin_retype: with the same reason), on small modules of every kind each rewrite tells apart and on the SPIR-V fixtures in tests/fixtures/spvn.
+modules alone (dual_src: with the same reason; fout_comps: the same masks; precise_depth: the same decorations; vin_retype: with the same reason; subgroup_rows: the same answer), on small modules of every kind each rewrite tells apart and on the SPIR-V fixtures in tests/fixtures/spvn.
 spec_freeze is run for several SpecIds and values. One host program links both (the C file and the Rust core's static library for the host, librt_host.a, which holds rt-pso). Skipped without a
 host C compiler or cargo."""
 from __future__ import annotations
@@ -28,11 +28,17 @@ int pn_pso_spec_freeze(const uint32_t *w, size_t nw, uint32_t spec_id, uint32_t 
 int pn_pso_dual_src(const uint32_t *w, size_t nw, uint32_t *out, size_t out_cap, size_t *out_nw, char *err, size_t errn);
 int pn_pso_fout_comps(const uint32_t *w, size_t nw, uint8_t *comp);
 int pn_pso_precise_depth(const uint32_t *w, size_t nw, uint32_t *out, size_t out_cap, size_t *out_nw);
+int pn_pso_subgroup_rows(const uint32_t *w, size_t nw);
 int pn_pso_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint32_t smask, uint32_t *out, size_t out_cap, size_t *out_nw, char *err, size_t errn);
-/* argv: module spec_id value (spec_freeze), module "dual" (dual_src), "comps" (fout_comps), "depth" (precise_depth) or module "vin" umask smask (vin_retype); prints "same", "both none" or what differs */
+/* argv: module spec_id value (spec_freeze), module "dual" (dual_src), "comps" (fout_comps), "depth" (precise_depth), "rows" (subgroup_rows) or module "vin" umask smask (vin_retype); prints "same", "both none" or what differs */
 int main(int c, char **v) {
     FILE *f = fopen(v[1], "rb"); fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f);
     uint32_t *w = malloc(n); if (fread(w, 1, n, f) != (size_t)n) return 2; fclose(f);
+    if (c == 3 && !strcmp(v[2], "rows")) {
+        int cr = vka_spv_subgroup_rows(w, n / 4), rr = pn_pso_subgroup_rows(w, n / 4);
+        if (cr == rr) { printf("same %d\n", cr); return 0; }
+        printf("differ: C %d, Rust %d\n", cr, rr); return 1;
+    }
     if (c == 5 && !strcmp(v[2], "vin")) {
         uint32_t um = (uint32_t)strtoul(v[3], 0, 0), sm = (uint32_t)strtoul(v[4], 0, 0);
         char ce[256] = "", re[256] = ""; size_t cn = 0, rn = 0; uint32_t *co = vka_spv_vin_retype(w, n / 4, um, sm, &cn, ce, sizeof ce);
@@ -277,6 +283,22 @@ class PsoParity(unittest.TestCase):
         for p in sorted((ROOT / "tests" / "fixtures" / "spvn").glob("*.spv")):
             with self.subTest(fixture=p.name):
                 self.run_mode(p.read_bytes(), "depth")
+
+    def test_subgroup_rows(self):
+        def deco(bi, after_fn=False):
+            d, f = ins(71, 9, 11, bi), ins(54, 2, 1, 0, 3)
+            w = (f + d) if after_fn else (d + f)
+            return struct.pack(f'<{5 + len(w)}I', 0x07230203, 0x00010300, 0, 20, 0, *w)
+        cases = {'num_subgroups': (deco(38), 'same 1'), 'subgroup_id': (deco(40), 'same 1'), 'lane': (deco(41), 'same 0'),
+                 'after_function': (deco(38, True), 'same 0'), 'not_spirv': (b'\x00' * 24, 'same 0')}
+        for name, (data, want) in cases.items():
+            with self.subTest(case=name):
+                self.assertEqual(self.run_mode(data, "rows"), want)
+        modules = dict(selftest_modules())
+        modules.update({p.name: p.read_bytes() for p in sorted((ROOT / "tests" / "fixtures" / "spvn").glob("*.spv"))})
+        for name, data in modules.items():
+            with self.subTest(module=name):
+                self.run_mode(data, "rows")
 
     def test_vin_retype(self):
         st = selftest_modules()
