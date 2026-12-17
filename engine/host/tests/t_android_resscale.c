@@ -126,6 +126,30 @@ static void base(mod *m, uint32_t sup, uint32_t sup_set) {
 static void fetch(mod *m, uint32_t ptr_ty, uint32_t var, uint32_t simg_ty, uint32_t img_ty, uint32_t id0) {   // load, OpImage, OpImageFetch
     op(m, 61, 3, simg_ty, id0, var); op(m, 100, 3, img_ty, id0 + 1, id0); op(m, 95, 4, (uint32_t)T_FLOAT, id0 + 2, id0 + 1, (uint32_t)C_0); (void)ptr_ty;
 }
+static void t_native_scale(void) {
+    mod m; uint32_t f = FIRST_FREE;
+    base(&m, 130, 0);
+    int constant = m.n;
+    op(&m, 43, 3, (uint32_t)T_FLOAT, f, 0x3f800000u);
+    op(&m, 21, 3, f + 1, 32u, 0u);
+    op(&m, 43, 3, f + 1, f + 2, 5u);   // a second, unsigned 5 does not hide the signed member index
+    op(&m, 65, 5, (uint32_t)T_PF, f + 3, (uint32_t)V_SUP, (uint32_t)C_5, (uint32_t)C_0);
+    op(&m, 61, 3, (uint32_t)T_FLOAT, f + 4, f + 3);
+    mod other;
+    base(&other, 130, 1);
+    memcpy(other.w + other.n, m.w + constant, (m.n - constant) * sizeof(uint32_t));
+    CHECK(!vkrs_fold_one(other.w, m.n, 130), "wrong descriptor set");
+    m.w[constant + 3] = 0;
+    CHECK(!vkrs_fold_one(m.w, m.n, 130), "missing float one");
+    m.w[constant + 3] = 0x3f800000u;
+    m.w[m.n - 6] = C_4;
+    CHECK(!vkrs_fold_one(m.w, m.n, 130), "different support member");
+    m.w[m.n - 6] = C_5;
+    CHECK(!vkrs_fold_one(m.w, m.n, 129), "wrong support binding");
+    CHECK(!vkrs_fold_one(m.w, m.n - 1, 130), "truncated load");
+    CHECK(vkrs_fold_one(m.w, m.n, 130) == 1 && m.w[m.n - 4] == ((4u << 16) | 83u) && m.w[m.n - 1] == f, "load replaced with 1.0");
+    CHECK(!vkrs_fold_one(m.w, m.n, 130), "already folded");
+}
 static void t_scan(void) {
     mod m; uint32_t f = FIRST_FREE;
     CHECK(SCAN(NULL, 0, 0) == 0 && SCAN((const uint32_t[]){1, 2, 3, 4, 5, 6}, 6, 0) == 0, "no module");   // #734
@@ -188,7 +212,7 @@ static void t_fetch_bindings(void) {
 }
 
 int main(void) {
-    t_parse(); t_dim(); t_px(); t_tile(); t_region(); t_deny(); t_scan(); t_fetch_bindings();   // #734
+    t_parse(); t_dim(); t_px(); t_tile(); t_region(); t_deny(); t_native_scale(); t_scan(); t_fetch_bindings();   // #734
     if (fails) { printf("t_android_resscale: %d FAILED\n", fails); return 1; }
     printf("t_android_resscale: ok\n");
     return 0;

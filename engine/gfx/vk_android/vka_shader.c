@@ -677,6 +677,18 @@ static const csimg_ent *csimg_of(const vka_shlib *L, const dmsh_vk_entry *e) {
 // vertex shader: every module of it is made from its words with those inputs flat (vka_memu_fs_flat), so the variants and retypes made from them are too
 static uint32_t *lib_words(const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m, size_t *nb, char *err, size_t errn) {
     uint32_t *w = vka_shlib_spirv(L, m, nb, err, errn);
+    // at 1x even alpha-tested draws use the unscaled render_scale[] in g_support.
+    if (w && e && e->stage == DMSH_VK_STAGE_FS && !vka_rs_on() && VKA_ENV("DM_VK_NATIVE_ONE", 0)) {
+        const dmsh_vk_bind *b = vka_shlib_binds(L, e);
+        for (unsigned i = 0; i < e->bind_count; i++) if (b[i].set == DMSH_VK_SET_DRAW && b[i].kind == DMSH_VK_KIND_SUPPORT) {
+            int n = vkrs_fold_one(w, *nb / 4, b[i].binding);
+            if (n) {
+                static _Atomic unsigned loads;
+                unsigned k = atomic_fetch_add(&loads, 1) + 1;
+                if (k <= 4 || !(k & (k - 1))) VLOG("native scale: %u modules, last %d loads", k, n);
+            }
+        }
+    }
     const tp_ent *tp = w ? tabpool_of(L, e) : NULL;   // its arrays over tables of handles read through the pool (above)
     if (tp) { size_t on = 0; int s = 0; char e2[200]; uint32_t *o = vka_spv_table_pool(w, *nb / 4, tp->t, tp->nt, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, vka_bindless_tex_slots() - 1, &on, &s, e2, sizeof e2);
               if (o) { free(w); w = o; *nb = on * 4; } }
