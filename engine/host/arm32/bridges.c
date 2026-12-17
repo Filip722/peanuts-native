@@ -30,7 +30,7 @@ static const struct {
            A32_VOID_P32W_P32W, A32_VOID_BUF_SZ, A32_OE_POP_LAUNCH,
            A32_OE_MSG_EV, A32_VOID_F32_F32, A32_U32_P32_P64, A32_U32_P64_P32,
            A32_SRET_U64_I32, A32_SRET_U64_P64, A32_RES_BUF1, A32_VOID_OBJ,
-           A32_U32_OBJ, A32_U32_OBJ_I32, A32_VOID_OBJ_I32, A32_U32_OBJ2,
+           A32_MII_GET, A32_U32_OBJ, A32_U32_OBJ_I32, A32_VOID_OBJ_I32, A32_U32_OBJ2,
            A32_U32_OBJ4, A32_U32_OBJ3_U64, A32_U32_OBJ4_U64, A32_U32_OBJ5_U64, A32_ALBUM_SAVE5, A32_ALBUM_SAVE4,
            A32_VOID_U64, A32_U32_P32W_OPT, A32_DIAG_PUT, A32_DIAG_BT,
            A32_DIAG_SYM, A32_TIME_TO_CAL, A32_TIME_TO_CAL_RULE,
@@ -608,6 +608,15 @@ static int call_service(A32Bindings *bindings, uint32_t slot, uint32_t *regs, ui
     case A32_VOID_OBJ:
         ((void (*)(void *))fn)(NULL);
         break;
+    case A32_MII_GET: {
+        const uint32_t *src = map_guest(bindings, regs[13], 4, 4, 0);
+        int *out = map_guest(bindings, regs[1], 4, 4, 1);
+        if (!src || !out || regs[3] > INT32_MAX / aux) return -1;
+        void *buf = regs[3] ? map_guest(bindings, regs[2], regs[3] * aux, 4, 1) : NULL;
+        if (regs[3] && !buf) return -1;
+        regs[0] = ((uint32_t (*)(void *, int *, void *, int, int))fn)(NULL, out, buf, (int)regs[3], (int)*src);
+        break;
+    }
     case A32_U32_OBJ:
         regs[0] = ((uint32_t (*)(void *))fn)(NULL);
         break;
