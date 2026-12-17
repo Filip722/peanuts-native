@@ -7,7 +7,7 @@ package	v131072
 shader_versions	v131072
 modules	main sdk
 romfs_marker	System/RegionLangMask.txt
-# guess: placeholders from the AArch32 Pikmin 3 profile. The A32 host allocates its own low address ranges.
+# guess: the experimental ARM32 host allocates its own guest address space.
 mem_reserve	0xe0000000
 # guess
 mem_alias	0x10000000
