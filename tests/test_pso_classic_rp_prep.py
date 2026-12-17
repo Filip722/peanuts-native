@@ -11,6 +11,7 @@ HARNESS = r'''
 #include <assert.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -41,7 +42,13 @@ static int vka_classic_rp(void) { return g_classic_rp; }
 static int gpl_on(void) { return g_gpl; }
 static int vka_init(void) { return g_vka_init_ok; }
 static int vka_env_val = 1;
-static int VKA_ENV(const char *name, int def) { (void)name; (void)def; return vka_env_val; }
+// pp_prepare reads its switches through rt-config (PSO_CFG_GET): DM_VK_PSO_PREP comes from vka_env_val, the others keep their defaults
+#define PSO_CFG_GET(field, def) cfg_##field(def)
+static int cfg_pso_prep(int def) { (void)def; return vka_env_val; }
+static int cfg_glslc_capture(int def) { return def; }
+static int cfg_pso_prep_threads(int def) { return def; }
+static const char *pn_env_get(const char *name) { (void)name; return NULL; }
+static uint32_t vka_hal_mem_avail_mb(void) { return 0; }
 static void pc_open(void) { g_pc_open_calls++; }
 static void pg_open(void) { g_pg_open_calls++; }
 static void VLOG(const char *fmt, ...) {
