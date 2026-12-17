@@ -131,8 +131,8 @@ pub enum PlanOp {
         masked: bool,
     },
     /// A draw; `storage_writes`: its program writes memory through stores (resolver program facts);
-    /// `colors`: the colour slots it writes (write mask and fragment outputs), `COLORS_UNKNOWN`
-    /// when not known.
+    /// `colors`: the colour slots it may write (for now the write mask's, a superset; the fragment
+    /// outputs would narrow it), `COLORS_UNKNOWN` when not known.
     Draw { storage_writes: bool, colors: u8 },
     /// `OP_BARRIER`.
     Barrier,

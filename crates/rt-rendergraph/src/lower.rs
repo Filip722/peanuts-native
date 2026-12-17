@@ -16,8 +16,8 @@ use rt_ir::{
     OP_PUSH_CONST, OP_RAST_DISCARD, OP_RENDER_COND, OP_REPORT_COUNTER, OP_RESET_COUNTER,
     OP_SCISSOR, OP_SET_RT, OP_SET_SAMP_POOL, OP_SET_TEX_POOL, OP_SIGNAL_EVENT, OP_STENCIL,
     OP_TF_BIND, OP_TF_STATE, OP_TILED_CACHE, OP_UPDATE_UB, OP_VIEWPORTS, OP_VP_SWIZZLE,
-    OP_WAIT_EVENT, OP_WAIT_SYNC, PBindProgram, PClearColor, PClearDs, PDiscard, PDraw, PDrawIdx,
-    PRastDiscard, PRenderCond, PScissor, PSetRt, PTfState, PUpdateUb, Record,
+    OP_WAIT_EVENT, OP_WAIT_SYNC, PBindProgram, PBindState, PClearColor, PClearDs, PDiscard, PDraw,
+    PDrawIdx, PRastDiscard, PRenderCond, PScissor, PSetRt, PTfState, PUpdateUb, Record,
 };
 
 use crate::plan::{
@@ -112,6 +112,11 @@ pub struct QueueState {
     pub scissor: Option<[i32; 4]>,
     pub programs: [Option<ProgramFacts>; STAGES],
     pub rast_discard: bool,
+    /// The colour write mask (`OP_BIND_STATE` kind 2: 4 bits per target), `None` until bound
+    /// and after a malformed walk.
+    pub chmask: Option<u32>,
+    /// `rast_discard` may be wrong (a malformed walk) until the next `OP_RAST_DISCARD`.
+    pub discard_unsure: bool,
     pub render_cond: RenderCond,
     /// Transform feedback is on (Begin or Resume, until End or Pause).
     pub tf_active: bool,
@@ -134,6 +139,29 @@ impl QueueState {
                 *p = None;
             }
         }
+    }
+
+    /// The colour slots a draw may write: those its write mask enables, none with rasterizer
+    /// discard. A superset: the fragment outputs (program facts, task 1.6) would narrow it.
+    /// shortcut: the replay keeps the state of 8 queues (`NQS`) and starts an evicted queue over
+    /// (mask all on, discard off) while this keeps 256; mirror its eviction before C1 is on.
+    fn colors(&self) -> u8 {
+        if self.rast_discard && !self.discard_unsure {
+            return 0;
+        }
+        let Some(m) = self.chmask else {
+            return COLORS_UNKNOWN;
+        };
+        (0..8)
+            .filter(|i| m >> (4 * i) & 0xf != 0)
+            .fold(0, |c, i| c | 1 << i)
+    }
+
+    /// After a malformed walk the replay may have applied records this walk did not see: the
+    /// write mask and the discard state are no longer known.
+    fn forget_draw_state(&mut self) {
+        self.chmask = None;
+        self.discard_unsure = true;
     }
 
     fn draw_writes(&self) -> bool {
@@ -166,6 +194,9 @@ pub struct Lowered {
     /// The condition in force, when this submission set it.
     cur_cond: Option<u32>,
 }
+
+/// `OP_BIND_STATE` kind of the colour write mask (vka_draw.c `vka_state_op` case 2).
+const BIND_STATE_CHMASK: i32 = 2;
 
 /// How the replay decided one render condition: its draws run, its clears run, and the GPU
 /// decides the draws (`DM_VK_RC_GPU`: the replay may still fall back to the record-time answer
@@ -416,6 +447,16 @@ fn lower_one(
         }
         OP_RAST_DISCARD => {
             q.rast_discard = r.read::<PRastDiscard>().on != 0;
+            q.discard_unsure = false;
+            PlanOp::State
+        }
+        OP_BIND_STATE => {
+            let b = r.read::<PBindState>();
+            if b.kind == BIND_STATE_CHMASK {
+                q.chmask = Some(u32::from_le_bytes([
+                    b.bytes[0], b.bytes[1], b.bytes[2], b.bytes[3],
+                ]));
+            }
             PlanOp::State
         }
         OP_RENDER_COND => {
@@ -490,9 +531,7 @@ fn lower_one(
                         }
                         PlanOp::Draw {
                             storage_writes: q.draw_writes(),
-                            // shortcut: written colour slots need the write mask (OP_BIND_STATE)
-                            // and the fragment outputs (program facts, task 1.6); until then all
-                            colors: COLORS_UNKNOWN,
+                            colors: q.colors(),
                         }
                     }
                 }
@@ -546,10 +585,12 @@ fn lower_capped<'a>(
     for r in records {
         if out.ops.len() >= cap {
             q.stale = true;
+            q.forget_draw_state();
             return Err(LowerError::TooLong);
         }
         let r = r.map_err(|e| {
             q.stale = true;
+            q.forget_draw_state();
             LowerError::Ir(e)
         })?;
         let op = lower_one(&r, q, facts, &mut out);
@@ -1006,6 +1047,36 @@ mod tests {
         // set by an earlier submission: its outcome was reported there
         let l = lower_seg(&[draw()], &mut q).unwrap();
         assert_eq!((l.uncertain_why, l.conds), (UNCERTAIN_RENDER_COND, 0));
+    }
+
+    #[test]
+    fn a_draw_writes_the_colour_slots_its_write_mask_enables() {
+        let chmask = |m: u32| {
+            let mut b: PBindState = zeroed();
+            b.kind = BIND_STATE_CHMASK;
+            b.bytes[..4].copy_from_slice(&m.to_le_bytes());
+            rec(OP_BIND_STATE, &bytes(&b))
+        };
+        let colors = |l: &Lowered| match l.ops.last() {
+            Some(PlanOp::Draw { colors, .. }) => *colors,
+            o => panic!("not a draw: {o:?}"),
+        };
+        let mut q = QueueState::default();
+        let l = lower_seg(&[set_rt(7, 0), draw()], &mut q).unwrap();
+        assert_eq!(colors(&l), COLORS_UNKNOWN, "no mask bound yet");
+        // targets 0 and 2 (one channel of 2 is enough), not 1
+        let l = lower_seg(&[chmask(0x0000_010f), draw()], &mut q).unwrap();
+        assert_eq!(colors(&l), 0b101);
+        let mut r: PRastDiscard = zeroed();
+        r.on = 1;
+        let l = lower_seg(&[rec(OP_RAST_DISCARD, &bytes(&r)), draw()], &mut q).unwrap();
+        assert_eq!(colors(&l), 0, "rasterizer discard writes no colour");
+        // after a malformed walk neither the mask nor the discard is known
+        q.forget_draw_state();
+        let l = lower_seg(&[set_rt(7, 0), draw()], &mut q).unwrap();
+        assert_eq!(colors(&l), COLORS_UNKNOWN);
+        let l = lower_seg(&[chmask(0), draw()], &mut q).unwrap();
+        assert_eq!(colors(&l), 0, "a mask of 0 writes nothing");
     }
 
     #[test]
