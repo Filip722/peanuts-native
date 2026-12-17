@@ -895,8 +895,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             // PEANUTS: Android 12 (API 31/32): the app runs there, games need Android 13 (Readiness's android.sdk row fails only below 33): said plainly, in place of the rest
             boolean android12 = Build.VERSION.SDK_INT < 33 && Readiness.failed(fails, "android.sdk");
             String maliAdvice = !android12 && placed && dev.peanuts.ui.MaliDriver.arm(f) ? dev.peanuts.ui.MaliDriver.advice(driverLabel, f) : null;   // PEANUTS: on Mali a PanVK build with placed maps, never System (#262)
-            String msg = GameLaunchPolicy.readinessFailureMessage(failTitles, android12, placed, custom, driverLabel, maliAdvice);
-            readinessDialog("Not ready for this game", msg, details(fails, warns, gpu), report, placed ? "Start anyway (black screen)" : "Try anyway", true);
+            String tooOld = GameLaunchPolicy.vulkanTooOld(f.get("vk.api"));   // PEANUTS: below Vulkan 1.2 no start at all, so no Try anyway
+            String msg = GameLaunchPolicy.readinessFailureMessage(failTitles, android12, placed, custom, driverLabel, maliAdvice, tooOld);
+            readinessDialog("Not ready for this game", msg, details(fails, warns, gpu), report, tooOld != null ? null : placed ? "Start anyway (black screen)" : "Try anyway", true);
         } else {   // warnings only ("Ready, with limits"): no notice at the start, it stopped every start; the log has the line (readinessLine) and Settings › Readiness check the details
             start();
         }
@@ -922,7 +923,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /**
-     * The start-up notice. Required items missing: Try anyway, Back, Details. Only degraded items: Continue (one tap), with "Don't show this again" (until the GPU,
+     * The start-up notice. Required items missing: Try anyway, Back, Details (go null, a GPU driver below Vulkan 1.2: Back and Details only). Only degraded items: Continue (one tap), with "Don't show this again" (until the GPU,
      * the driver or the warnings change), Back and Details; Settings › Readiness check shows the details again at any time.
      */
     private void readinessDialog(String title, String msg, String details, String report, String go, boolean required) {
@@ -937,7 +938,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             box.group(again);
             b.setView(box);
         }
-        b.setPositiveButton(go, (d, w) -> {
+        if (go != null) b.setPositiveButton(go, (d, w) -> {   // (null: no start offered, Back only)
             if (again != null && again.isChecked())
                 Prefs.of(this).edit().putString(Prefs.gameKey("readiness_seen", id), warnKey(rFacts, Readiness.of(rChecks, Readiness.Status.WARNING))).apply();
             triedAnyway = required;

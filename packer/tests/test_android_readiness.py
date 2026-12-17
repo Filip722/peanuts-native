@@ -86,7 +86,7 @@ class ReadinessJvm(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.classes = Path(cls.tmp.name) / 'classes'
-        subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', str(cls.classes), str(SRC / 'Readiness.java'), str(ONLINE_ENV), str(TEST)], check=True, capture_output=True, text=True)   # PEANUTS: OnlineEnv (gameEnv leaves online play's keys out)
+        subprocess.run(['javac', '-Xlint:all', '-Werror', '-d', str(cls.classes), str(SRC / 'Readiness.java'), str(SRC / 'GameLaunchPolicy.java'), str(ONLINE_ENV), str(TEST)], check=True, capture_output=True, text=True)   # PEANUTS: OnlineEnv (gameEnv leaves online play's keys out)
 
     @classmethod
     def tearDownClass(cls):

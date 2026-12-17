@@ -71,20 +71,38 @@ final class GameLaunchPolicy {
         return "GPU: " + gpuName + "\nMemory: " + ramGib + " GiB as Android reports it.";
     }
 
-    /** Formats the start-up readiness failure dialog message from missing check titles and driver state. */
+    /**
+     * The GPU driver's Vulkan version when it is below 1.2, else null (also when not reported). Below 1.2 the host cannot start a game at all (it needs Vulkan 1.3's
+     * device features, timeline semaphores first), so the start-up notice offers no Try anyway (a phone with Vulkan 1.1.177 could force a start before, which only crashed)
+     */
+    static String vulkanTooOld(String vkApi) {
+        if (vkApi == null) return null;
+        String[] v = vkApi.trim().split("\\.");
+        try {
+            int major = Integer.parseInt(v[0]), minor = v.length > 1 ? Integer.parseInt(v[1]) : 0;
+            return major < 1 || major == 1 && minor < 2 ? vkApi.trim() : null;
+        } catch (NumberFormatException e) { return null; }   // not a version: not judged
+    }
+
+    /** Formats the start-up readiness failure dialog message from missing check titles and driver state; vulkanTooOld: vulkanTooOld()'s answer */
     static String readinessFailureMessage(
             List<String> failTitles,
             boolean android12,
             boolean placed,
             boolean customDriversFit,
             String driverLabel,
-            String maliAdvice) {
+            String maliAdvice,
+            String vulkanTooOld) {
         StringBuilder m = new StringBuilder("Missing: ");
         for (int i = 0; i < failTitles.size(); i++) {
             if (i > 0) m.append(", ");
             m.append(failTitles.get(i));
         }
-        if (android12) {
+        if (vulkanTooOld != null && !android12) {
+            m.append(".\n\nThis GPU driver has Vulkan ").append(vulkanTooOld).append(". Games need Vulkan 1.3, and below 1.2 a game cannot start at all. ")
+                    .append(customDriversFit ? "Pick a custom GPU driver with Vulkan 1.3 in Settings › GPU driver, or in this game's Game settings."
+                            : "This phone needs a GPU driver with Vulkan 1.3: on a Mali GPU a PanVK build may have it (Settings › GPU driver).");
+        } else if (android12) {
             m.append(android12Note(customDriversFit));
         } else if (placed && maliAdvice != null) {
             m.append(maliAdvice);
