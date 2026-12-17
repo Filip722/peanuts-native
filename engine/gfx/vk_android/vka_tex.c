@@ -2553,7 +2553,7 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
     int was = g_psi.pressed, pressed = env <= 0 ? pn_mem_tl_psi_update(&g_psi.pressed, &cfg, in.psi_some10, in.mem_total, in.mem_avail) : 0;
     if (env <= 0) in.hal_cap_bytes = vka_hal_tex_cache_cap_bytes(in.mem_avail, pressed);
     uint64_t lim = env > 0 ? (uint64_t)env << 20 : pn_mem_tl_limit(&in, &cfg, pressed), old = g_img_lim;
-    PN_MEM_SH_IF(1, if (pn_mem_sh_tick(TEX_LIVE_BOOL(mem_shadow, 0) || TEX_LIVE_BOOL(mem_lifetime, 0))) { char b[640]; if (pn_mem_sh_line(b, sizeof b)) VRED("%s", b); else VLOG("%s", b); });   // (the shadow's counts every 30 updates, 1,800 frames, 450 under pressure; off: forgotten)
+    PN_MEM_SH_IF(1, if (pn_mem_sh_tick(TEX_LIVE_BOOL(mem_shadow, 0) || TEX_LIVE_BOOL(mem_lifetime, 0))) { char b[1024]; if (pn_mem_sh_line(b, sizeof b)) VRED("%s", b); else VLOG("%s", b); });   // (the shadow's counts every 30 updates, 1,800 frames, 450 under pressure; off: forgotten)
     // The state texlimit::pressure_limit gives RAM back in, and the one pn_mem_tl_evictable may take a GPU-written image in: the policy's own shrink mark; none with the pressure term off
     g_psi_shrink = env <= 0 && cfg.psi == 1 && pressed && in.psi_some10 >= cfg.shrink;
     atomic_store_explicit(&g_psi_pub, pressed, memory_order_relaxed);
@@ -2656,7 +2656,7 @@ static void vka_tex_prune_locked(void) {
             if (atomic_fetch_add(&ng, 1) < 8) VRED("image cache: GPU-written image serial %llu %ux%u format %#x evicted under memory pressure: it is made again empty when the game uses it",
                                                    (unsigned long long)c[k].im->serial, c[k].im->w, c[k].im->h, c[k].im->d.format);
         }
-        img_evict_locked(c[k].im);
+        if (c[k].gpu && c[k].im->mem) MEM_SH(pn_mem_sh_gpu_dropped((uint64_t)(uintptr_t)c[k].im->mem, cur_frame, PN_MEM_SH_DROP_PRESSURE)); img_evict_locked(c[k].im);
         uint64_t after = g_img_bytes + vka_imem_zbytes(), b = before > after ? before - after : 0;
         if (c[k].gpu) { g_gpu_ev_n++; g_gpu_ev_b += b; }   // PEANUTS
         pruned++; bytes_freed += b; total_bytes = after; last_age = cur_frame - c[k].last;   // (skipped candidates break the array's order: not c[pruned - 1])
@@ -2842,7 +2842,7 @@ vka_img *vka_tex_get(const tex_t *t, VkCommandBuffer cb) {
             soft = !base && soft_want(t, &f, mode);
             g_zwant = mode == ST_ZERO && !(t->d.flags & NVN_TEXTURE_FLAGS_IMAGE);   // (size: vkz_candidate)
             im = img_create_gl(t, &f);   // PEANUTS: GL interop
-            if (!im) im = img_create(t, &f, soft ? soft_levels(d_levels_of(t)) : base);
+            if (!im) { im = img_create(t, &f, soft ? soft_levels(d_levels_of(t)) : base); if (im && t->mem) MEM_SH(pn_mem_sh_made((uint64_t)(uintptr_t)t->mem, vka_frame())); }
             g_zwant = 0;
             if (im && soft) soft_note(im, t);   // (a soft texture: from level 1, "Soft textures" above)
         }
@@ -3342,7 +3342,7 @@ static void img_dead_sweep_locked(uint64_t cur_frame) {
     }
     if (!nd) return;
     uint64_t before = g_img_bytes + vka_imem_zbytes();
-    if (on) for (int i = 0; i < nd; i++) img_evict_locked(dead[i]);   // (collected first: an eviction changes g_live)
+    if (on) for (int i = 0; i < nd; i++) { if (dead[i]->mem) MEM_SH(pn_mem_sh_gpu_dropped((uint64_t)(uintptr_t)dead[i]->mem, cur_frame, PN_MEM_SH_DROP_DEAD)); img_evict_locked(dead[i]); }   // (collected first: an eviction changes g_live)
     uint64_t after = g_img_bytes + vka_imem_zbytes();
     if (on) { g_img_evict_n += (uint64_t)nd; g_img_evict_b += before > after ? before - after : 0; }
     static _Atomic int nlog;   // (a line per sweep that found any, the first 64)

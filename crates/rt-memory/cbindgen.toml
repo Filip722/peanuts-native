@@ -33,6 +33,7 @@ exclude = [
     "PSI_STEP",
     "REDRAW_FRAMES",
     "REDRAW_RUN",
+    "DROP_SOON_FRAMES",
 ]
 include = [
     "PN_MEM_ABI_VERSION",
@@ -56,6 +57,8 @@ include = [
     "PN_MEM_SH_SHAPE_1D",
     "PN_MEM_SH_SHAPE_3D",
     "PN_MEM_SH_SHAPE_CUBE",
+    "PN_MEM_SH_DROP_DEAD",
+    "PN_MEM_SH_DROP_PRESSURE",
 ]
 
 [enum]

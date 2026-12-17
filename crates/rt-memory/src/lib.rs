@@ -21,8 +21,8 @@ pub mod texlimit;
 pub use ffi::*;
 pub use lifetime::{Fence, Lifetimes, PnResHandle, ReleaseError};
 pub use shadow::{
-    MemShadow, PN_MEM_SH_SHAPE_1D, PN_MEM_SH_SHAPE_3D, PN_MEM_SH_SHAPE_CUBE, PN_MEM_SH_SHAPE_RANGE,
-    PnMemShadowStats,
+    MemShadow, PN_MEM_SH_DROP_DEAD, PN_MEM_SH_DROP_PRESSURE, PN_MEM_SH_SHAPE_1D,
+    PN_MEM_SH_SHAPE_3D, PN_MEM_SH_SHAPE_CUBE, PN_MEM_SH_SHAPE_RANGE, PnMemShadowStats,
 };
 pub use strategy::{PnMemChoice, PnMemProbe, ahb_probe_due, choose};
 pub use texlimit::{PnEvictCand, PnTexLimitCfg, PnTexLimitIn};

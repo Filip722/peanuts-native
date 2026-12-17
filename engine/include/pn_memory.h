@@ -45,6 +45,16 @@
  */
 #define PN_MEM_SH_SHAPE_CUBE 3
 
+/**
+ * A GPU-written image the dead sweep evicted (`vka_tex.c img_dead_sweep_locked`).
+ */
+#define PN_MEM_SH_DROP_DEAD 0
+
+/**
+ * A GPU-written image the pressure prune evicted (`vka_tex_prune_locked`).
+ */
+#define PN_MEM_SH_DROP_PRESSURE 1
+
 typedef enum PnLtRelease {
     PnLtRelease_Ok = 0,
     PnLtRelease_Stale = 1,
@@ -186,6 +196,15 @@ typedef struct PnMemShadowStats {
      */
     uint64_t shape_misses[4];
     uint64_t shape_of_released;
+    /**
+     * GPU-written images evicted, by why (`PN_MEM_SH_DROP_*`).
+     */
+    uint64_t gpu_dropped[2];
+    /**
+     * Images made again for a dropped serial, by why, and of those within `DROP_SOON_FRAMES`.
+     */
+    uint64_t gpu_remade[2];
+    uint64_t gpu_remade_soon[2];
 } PnMemShadowStats;
 
 #ifdef __cplusplus
@@ -472,6 +491,17 @@ uint64_t pn_mem_sh_line(char *buf, size_t cap);
  */
 void pn_mem_sh_shape_miss(uint64_t image,
                           uint32_t reason);
+
+/**
+ * The cache evicted the GPU-written image over guest storage address `storage` in `frame` (`why`:
+ * `PN_MEM_SH_DROP_*`).
+ */
+void pn_mem_sh_gpu_dropped(uint64_t storage, uint64_t frame, uint32_t why);
+
+/**
+ * The cache made a new image over guest storage address `storage` in `frame`.
+ */
+void pn_mem_sh_made(uint64_t storage, uint64_t frame);
 
 /**
  * The views of image `from` went to image `to`, which holds its old storage and is destroyed

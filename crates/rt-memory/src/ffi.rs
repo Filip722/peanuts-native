@@ -572,6 +572,19 @@ pub extern "C" fn pn_mem_sh_shape_miss(image: u64, reason: u32) {
     shadow((), |s| s.shape_miss(image, reason))
 }
 
+/// The cache evicted the GPU-written image over guest storage address `storage` in `frame` (`why`:
+/// `PN_MEM_SH_DROP_*`).
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_sh_gpu_dropped(storage: u64, frame: u64, why: u32) {
+    shadow((), |s| s.gpu_dropped(storage, frame, why))
+}
+
+/// The cache made a new image over guest storage address `storage` in `frame`.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_sh_made(storage: u64, frame: u64) {
+    shadow((), |s| s.made(storage, frame))
+}
+
 /// The views of image `from` went to image `to`, which holds its old storage and is destroyed
 /// after `c_fence` (a swap in place).
 #[unsafe(no_mangle)]

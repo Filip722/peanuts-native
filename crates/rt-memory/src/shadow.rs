@@ -15,6 +15,12 @@
 //!   that is not 3D, [`PN_MEM_SH_SHAPE_CUBE`] a cube view of an image that is not cube-compatible).
 //!   Counted by reason, and apart those whose image was already released (a lookup may still
 //!   hold the image while it is released, so these are worth a look, not a difference).
+//! - `gpu_dropped` / `made`: the cache evicted a GPU-written image (`why`: [`PN_MEM_SH_DROP_DEAD`]
+//!   its dead sweep, [`PN_MEM_SH_DROP_PRESSURE`] the pressure prune), and later made a new image
+//!   over the same guest storage (keyed by address: a texture initialised again gets a new serial).
+//!   Such an image starts from its storage, not from what the GPU drew, so a texture the game
+//!   samples without drawing it again reads empty (a black area). The counts say how often that
+//!   happens and how soon; they are not differences.
 //! - `move_views`: an image's views went to the image that holds its old storage (a swap); they
 //!   count as released with the fence the cache destroys that storage after.
 //! - `release`: the cache let the image go with retire fence `c_fence`; shorter than the newest
@@ -37,6 +43,15 @@ pub const PN_MEM_SH_SHAPE_3D: u32 = 2;
 /// No view: a cube view of an image that is not cube-compatible.
 pub const PN_MEM_SH_SHAPE_CUBE: u32 = 3;
 
+/// A GPU-written image the dead sweep evicted (`vka_tex.c img_dead_sweep_locked`).
+pub const PN_MEM_SH_DROP_DEAD: u32 = 0;
+/// A GPU-written image the pressure prune evicted (`vka_tex_prune_locked`).
+pub const PN_MEM_SH_DROP_PRESSURE: u32 = 1;
+/// "Soon": an image made again for a dropped serial within this many frames.
+pub const DROP_SOON_FRAMES: u64 = 120;
+/// Dropped serials kept to match a later image against: at most this many.
+const DROP_CAP: usize = 1 << 16;
+
 /// The counts so far. `stale_uses`, `retire_short` and `destroy_early` are differences; the rest
 /// say how much the shadow saw.
 #[repr(C)]
@@ -55,6 +70,11 @@ pub struct PnMemShadowStats {
     /// Lookups that found no view of the asked shape, by reason (`PN_MEM_SH_SHAPE_*`).
     pub shape_misses: [u64; 4],
     pub shape_of_released: u64,
+    /// GPU-written images evicted, by why (`PN_MEM_SH_DROP_*`).
+    pub gpu_dropped: [u64; 2],
+    /// Images made again for a dropped serial, by why, and of those within `DROP_SOON_FRAMES`.
+    pub gpu_remade: [u64; 2],
+    pub gpu_remade_soon: [u64; 2],
 }
 
 impl PnMemShadowStats {
@@ -88,6 +108,9 @@ pub struct MemShadow {
     /// View key -> its released image's key, the cache's retire fence and whether it is destroyed.
     stale: HashMap<u64, (u64, Fence, bool)>,
     gone: VecDeque<u64>,
+    /// Guest storage address -> frame and why its GPU-written image was evicted.
+    dropped: HashMap<u64, (u64, u32)>,
+    dropped_order: VecDeque<(u64, u64)>,
     ticks: u64,
     pub stats: PnMemShadowStats,
 }
@@ -258,6 +281,32 @@ impl MemShadow {
         }
     }
 
+    /// The cache evicted the GPU-written image over guest storage `storage` in frame `frame`.
+    pub fn gpu_dropped(&mut self, storage: u64, frame: u64, why: u32) {
+        let w = why.min(1);
+        self.stats.gpu_dropped[w as usize] += 1;
+        self.dropped.insert(storage, (frame, w));
+        self.dropped_order.push_back((storage, frame));
+        while self.dropped_order.len() > DROP_CAP {
+            if let Some((k, f)) = self.dropped_order.pop_front() {
+                // (only the entry this queue slot stands for: the address may have been dropped again since)
+                if self.dropped.get(&k).is_some_and(|e| e.0 == f) {
+                    self.dropped.remove(&k);
+                }
+            }
+        }
+    }
+
+    /// The cache made a new image over guest storage `storage` in frame `frame`.
+    pub fn made(&mut self, storage: u64, frame: u64) {
+        if let Some((at, w)) = self.dropped.remove(&storage) {
+            self.stats.gpu_remade[w as usize] += 1;
+            if frame.saturating_sub(at) <= DROP_SOON_FRAMES {
+                self.stats.gpu_remade_soon[w as usize] += 1;
+            }
+        }
+    }
+
     /// Once per limit update. Off: forgets everything (so a later run starts clean) and answers
     /// `false`; on: `true` every 30th call, when the cache logs the counts.
     pub fn tick(&mut self, on: bool) -> bool {
@@ -275,7 +324,7 @@ impl MemShadow {
         let mut t = String::new();
         let _ = write!(
             t,
-            "memory lifetime table (DM_VK_MEM_SHADOW / DM_VK_MEM_LIFETIME): {} differences; views {}, uses {} ({} unknown, {} of a released image), releases {} ({} with a shorter fence than the newest use), destroys {} ({} before the newest use was done), lookups with no view of the asked shape {} (out of range {}, 1D {}, 3D of a non-3D image {}, cube of a non-cube image {}; {} of a released image), {} live, {} retiring",
+            "memory lifetime table (DM_VK_MEM_SHADOW / DM_VK_MEM_LIFETIME): {} differences; views {}, uses {} ({} unknown, {} of a released image), releases {} ({} with a shorter fence than the newest use), destroys {} ({} before the newest use was done), lookups with no view of the asked shape {} (out of range {}, 1D {}, 3D of a non-3D image {}, cube of a non-cube image {}; {} of a released image), GPU-written images evicted {} by the dead sweep ({} made again, {} within {} frames) and {} under memory pressure ({} made again, {} soon), {} live, {} retiring",
             s.differences(),
             s.views,
             s.uses,
@@ -291,6 +340,13 @@ impl MemShadow {
             s.shape_misses[2],
             s.shape_misses[3],
             s.shape_of_released,
+            s.gpu_dropped[0],
+            s.gpu_remade[0],
+            s.gpu_remade_soon[0],
+            DROP_SOON_FRAMES,
+            s.gpu_dropped[1],
+            s.gpu_remade[1],
+            s.gpu_remade_soon[1],
             self.lt.live_count(),
             self.lt.retiring_count(),
         );

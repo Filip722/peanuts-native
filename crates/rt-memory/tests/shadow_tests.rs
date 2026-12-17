@@ -283,3 +283,35 @@ fn a_swapped_out_view_handed_out_later_is_stale_before_its_storage_goes() {
     s.destroyed(IMG_B, 6);
     assert_eq!((s.stats.stale_uses, s.stats.destroy_early), (1, 0));
 }
+
+#[test]
+fn gpu_written_images_made_again_after_an_eviction_are_counted() {
+    let mut s = MemShadow::new();
+    s.gpu_dropped(17777, 1000, PN_MEM_SH_DROP_DEAD);
+    s.gpu_dropped(18000, 1000, PN_MEM_SH_DROP_PRESSURE);
+    s.made(17777, 1050); // soon after: what the game draws next reads empty
+    s.made(18000, 5000); // much later
+    s.made(17777, 6000); // no second count without a second eviction
+    s.made(99, 10); // never dropped
+    assert_eq!(s.stats.gpu_dropped, [1, 1]);
+    assert_eq!(s.stats.gpu_remade, [1, 1]);
+    assert_eq!(s.stats.gpu_remade_soon, [1, 0]);
+    assert_eq!(s.stats.differences(), 0);
+    assert!(
+        s.line()
+            .contains("evicted 1 by the dead sweep (1 made again, 1 within 120 frames)"),
+        "{}",
+        s.line()
+    );
+}
+
+#[test]
+fn a_storage_dropped_again_keeps_its_newest_entry() {
+    let mut s = MemShadow::new();
+    s.gpu_dropped(0x4000, 10, PN_MEM_SH_DROP_DEAD);
+    s.made(0x4000, 20);
+    s.gpu_dropped(0x4000, 30, PN_MEM_SH_DROP_DEAD);
+    s.made(0x4000, 400);
+    assert_eq!(s.stats.gpu_remade, [2, 0]);
+    assert_eq!(s.stats.gpu_remade_soon, [1, 0]);
+}
