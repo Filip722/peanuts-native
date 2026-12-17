@@ -265,6 +265,7 @@ class Device:
         self.files = f'/sdcard/Android/data/{pkg}/files'
         self.gpuctr = False   # tools/gpuctr is on the device (--gpu-counters)
         self.perf = False   # --simpleperf: a profile is recorded over each route's window
+        self.nvn_tsv = None   # --upload-ms: the per-frame timing table the game writes (DM_NVN_TSV), its path on the device
 
     def adb(self, *a, timeout=180, data=False):
         cmd = ['adb'] + (['-s', self.serial] if self.serial else []) + [str(x) for x in a]
@@ -513,7 +514,7 @@ class Kept:
         for p, b in self.shared.items(): step(p, lambda p=p, b=b: d.sh(f'rm -f {shlex.quote(p)}') if b is None else d.put(b, p))
         if self.fan_mode is not None: step('fan_mode', lambda: d.put_setting('fan_mode', self.fan_mode))
         if self.screen_timeout is not None: step('screen_off_timeout', lambda: d.put_setting('screen_off_timeout', self.screen_timeout))
-        d.app(f'rm -rf {d.files}/saves-smoke {d.files}/smoke-shots'); d.sh(f'rm -rf {d.files}/saves-smoke {d.files}/smoke-shots {TMP}')
+        d.app(f'rm -rf {d.files}/saves-smoke {d.files}/smoke-shots {d.files}/smoke-nvn.tsv'); d.sh(f'rm -rf {d.files}/saves-smoke {d.files}/smoke-shots {d.files}/smoke-nvn.tsv {TMP}')
         for n, b in self.prefs.items():
             if d.read(f'shared_prefs/{n}', True) != b: left.append(f'shared_prefs/{n} differs after restore')
         for f, b in self.state.items():
@@ -757,6 +758,11 @@ def one_run(dev, gid, route, rd, keep_minutes):
         if not run.get('perf'): print(f'  {rd.name}: no CPU profile (perf.txt, perf-record.txt: a build that is not debuggable?)', flush=True)
     shots = {f.stem[5:]: h for f in sorted(rd.glob('shot-*.png')) for h in [shot_hashes(f.read_bytes())] if h}
     if shots: run['shots'] = shots
+    if dev.nvn_tsv:   # the game's per-frame timing rows (hle_nvn.c trow: frame, @metric, value); upload time a frame over the window in judge_run
+        grep = f"grep -F '@upload_ms' {dev.nvn_tsv} 2>/dev/null"   # only these rows leave the device: the file holds ~40 rows a frame (50-100 MB in a soak)
+        t = (dev.sh(grep, timeout=300) or dev.app(grep, timeout=300) or '').encode()
+        if t: (rd / 'nvn-upload.tsv').write_bytes(t); run['uploads'] = read_uploads(t)
+        dev.sh(f'rm -f {dev.nvn_tsv}'); dev.app(f'rm -f {dev.nvn_tsv}')
     b = dev.read_ext(log) or b''
     (rd / 'game.log').write_bytes(b)
     le = dev.read('files/last-exit.txt', True)
@@ -979,6 +985,10 @@ def read_log(text):
     }
 
 
+def read_uploads(tsv):   # DM_NVN_TSV's @upload_ms rows (hle_nvn.c trow: frame <TAB> @metric <TAB> value) as (frame, ms)
+    return [(int(m[1]), float(m[2])) for m in re.finditer(rb'^(\d+)\t@upload_ms\t([-\d.]+)\r?$', tsv, re.M)]
+
+
 def judge_run(run, route):
     """reach, hang and the window's numbers from the ticks: (second, frame) pairs the "stats" answers gave"""
     tk = [t for t in run['ticks'] if t['frame'] is not None]
@@ -991,7 +1001,7 @@ def judge_run(run, route):
         'throttled_ticks': None, 'throttled_at_s': None,
         'submits_per_frame': None, 'passes_per_frame': None, 'barriers_per_frame': None,
         'replay_ms': None, 'gpu_busy_p50_ms': None, 'shadow_mb_per_frame': None, 'shadow_cpu_ms': None,
-        'pass_ends_per_frame': None, 'pass_end_causes': None, 'pass_ends_unknown': None, 'attachments': None, 'att_load_mb_per_frame': None, 'att_store_mb_per_frame': None, 'cb_switches': None,
+        'pass_ends_per_frame': None, 'pass_end_causes': None, 'pass_ends_unknown': None, 'attachments': None, 'att_load_mb_per_frame': None, 'att_store_mb_per_frame': None, 'cb_switches': None, 'upload_ms': None, 'upload_ms_p95': None,
         **{k: None for k, _ in GPUCTR_KEYS.values()},
     }
     if route['reach']:
@@ -1032,6 +1042,8 @@ def judge_run(run, route):
             sws = [r[3] for r in rs if len(r) > 3 and r[3]]
             if sws: out['cb_switches'] = dict(zip(('chunk', 'gate', 'flush_wait'), (round(statistics.median(x[i] for x in sws), 2) for i in range(3))))   # a frame
             if gpus: out['gpu_busy_p50_ms'] = round(statistics.median(gpus), 2)
+            up = [v for f, v in run.get('uploads') or [] if ta['frame'] < f <= tb['frame']]   # --upload-ms: texture upload time of each frame in the window
+            if up: out['upload_ms'], out['upload_ms_p95'] = round(statistics.median(up), 3), round(sorted(up)[int(0.95 * (len(up) - 1))], 3)
             pe = [r for r in run.get('pass_ends') or [] if ta['frame'] < r[0] <= tb['frame']]   # the window's own lines only: their sums are counts
             nfr = sum(r[1] for r in pe)
             if nfr:
@@ -1283,6 +1295,7 @@ def write_report(rep, out):
             if r.get('att_load_mb_per_frame') is not None:
                 tel.append(f'attachments loaded/stored {r["att_load_mb_per_frame"]}/{r["att_store_mb_per_frame"]} MB a frame ('
                            + ', '.join(f'{k} load/clear/dont_care {v[0]:g}/{v[1]:g}/{v[2]:g}, store/dont_care {v[3]:g}/{v[4]:g}' for k, v in r['attachments'].items()) + ')')
+            if r.get('upload_ms') is not None: tel.append(f'texture uploads {r["upload_ms"]} ms a frame (p95 {r["upload_ms_p95"]})')
             if r.get('cb_switches'): tel.append('command buffer switches ' + ', '.join(f'{k.replace("_", " ")} {v:g}' for k, v in r['cb_switches'].items()) + ' a frame')
             if r.get('shadow_mb_per_frame') is not None: tel.append(f'shadow copies {r["shadow_mb_per_frame"]} MB / {r.get("shadow_cpu_ms")} ms a frame')
             if r.get('ext_rd_mb_per_frame') is not None:
@@ -1335,6 +1348,8 @@ def run_game(dev, kept, gid, route, a, apks, out, rep):
         base_env = _parse_env_args(getattr(a, 'baseline_env', []))
         cand_env = _parse_env_args(getattr(a, 'candidate_env', []))
         extra_env = env_for(cand_env if side == 'candidate' else base_env, gid)
+        if dev.nvn_tsv:   # the timing rows only (DM_NVN_TSV_CALLS=0: the call rows are about 2/3 of the file), from an empty file
+            dev.sh(f'rm -f {dev.nvn_tsv}'); dev.app(f'rm -f {dev.nvn_tsv}'); extra_env = extra_env + [f'DM_NVN_TSV={dev.nvn_tsv}', 'DM_NVN_TSV_CALLS=0']
         copy, nfiles = put_save(dev, kept, gid, route, a.saves, extra_env=extra_env)
         dev.launcher()
         if a.run_fan_mode is not None:
@@ -1358,7 +1373,7 @@ def run_game(dev, kept, gid, route, a, apks, out, rep):
             if b is not None and f.startswith('./'): (rd / 'save' / f[2:]).parent.mkdir(parents=True, exist_ok=True); (rd / 'save' / f[2:]).write_bytes(b)
         r.update(n=n, side=side, prepared_s=prepared, save_files=nfiles, battery_start_c=start_battery_c, battery_c=dev.battery_c())
         r.pop('timing', None); r.pop('interval', None); r.pop('pace', None)
-        r.pop('pace_perf', None); r.pop('pace_cost', None); r.pop('replay_stats', None); r.pop('shadow', None); r.pop('pass_ends', None)
+        r.pop('pace_perf', None); r.pop('pace_cost', None); r.pop('replay_stats', None); r.pop('shadow', None); r.pop('pass_ends', None); r.pop('uploads', None)
         g['runs'].append(r)
         tel_msg = []
         if r.get('power_w') is not None: tel_msg.append(f'{r["power_w"]} W ({r.get("mw_per_frame")} mW/f)')
@@ -1421,6 +1436,7 @@ def cmd_run(a):
             dev.sh(f'mkdir -p -m 755 {TMP}')
             dev.perf = True
             rep['device']['simpleperf'] = ver.splitlines()[0] if ver else None
+        if a.upload_ms: dev.nvn_tsv = f'{dev.files}/smoke-nvn.tsv'
         if a.run_fan_mode is not None:
             dev.put_setting('fan_mode', a.run_fan_mode)
             rep['device']['env'] = dev.env_snapshot()
@@ -1479,11 +1495,13 @@ def cmd_rejudge(a):
         for r in g.get('runs', []):
             log = out / gid / f'{r["n"]:02d}-{r["side"]}' / 'game.log'
             if not log.is_file(): continue
-            r.update(read_log(log.read_text(encoding='utf-8', errors='replace'))); r.update(judge_run(r, route))
+            r.update(read_log(log.read_text(encoding='utf-8', errors='replace')))
+            if (log.parent / 'nvn-upload.tsv').is_file(): r['uploads'] = read_uploads((log.parent / 'nvn-upload.tsv').read_bytes())
+            r.update(judge_run(r, route))
             shots = {f.stem[5:]: h for f in sorted(log.parent.glob('shot-*.png')) for h in [shot_hashes(f.read_bytes())] if h}
             if shots: r['shots'] = shots
             r.pop('timing', None); r.pop('interval', None); r.pop('pace', None)
-        r.pop('pace_perf', None); r.pop('pace_cost', None); r.pop('replay_stats', None); r.pop('shadow', None); r.pop('pass_ends', None)
+            r.pop('pace_perf', None); r.pop('pace_cost', None); r.pop('replay_stats', None); r.pop('shadow', None); r.pop('pass_ends', None); r.pop('uploads', None)
         base = [r for r in g.get('runs', []) if r['side'] == 'baseline']; cand = [r for r in g.get('runs', []) if r['side'] == 'candidate']
         if base and cand: g['status'], g['reasons'], g['known'], g['diff'] = judge(base, cand, route, drivers_on_purpose(rep, gid))
     write_report(rep, out)
@@ -1520,6 +1538,7 @@ def main(argv):
     r.add_argument('--candidate-env', action='append', default=[], metavar='KEY=VAL', help='Extra env-<id>.txt line(s) for candidate runs; <title id>:KEY=VAL for one game only')
     r.add_argument('--soak', type=int, metavar='MINUTES', help='each route stretched to this many minutes, measured from its window to the end (the soak set: --games soak)')
     r.add_argument('--gpu-counters', metavar='GPUCTR', help='tools/gpuctr build (Mali): external memory bytes and GPU cycles per frame over the route window')
+    r.add_argument('--upload-ms', action='store_true', help="texture upload time a frame over the route window (the game's DM_NVN_TSV timing rows, @upload_ms): each run's nvn-upload.tsv")
     r.add_argument('--simpleperf', action='store_true', help="the game's CPU profile over the route window (simpleperf as the app): each run's perf.txt, per thread and symbol")
     a = p.parse_args(argv)
     sys.stdout.reconfigure(errors='replace')   # a console in a code page without the report's arrows

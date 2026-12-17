@@ -465,6 +465,14 @@ class Telemetry(unittest.TestCase):
         rep = {'baseline': {'env': ['010015100B514000:DM_VK_DRIVER=/a']}, 'candidate': {'env': ['010015100B514000:DM_VK_DRIVER=/b']}}
         self.assertEqual((ds.drivers_on_purpose(rep, '010015100B514000'), ds.drivers_on_purpose(rep, '0100B99019412000')), (True, False))
 
+    def test_upload_ms(self):   # --upload-ms: DM_NVN_TSV's @upload_ms rows, a frame's texture upload time, median and p95 over the route window
+        tsv = b''.join(b'%d\t@upload_ms\t%.3f\n%d\t@present_ms\t1.0\n' % (f, 9.0 if f < 3600 else 2.0 + (f % 4), f) for f in range(3500, 6100, 10))
+        ups = ds.read_uploads(tsv)
+        self.assertEqual(ups[0], (3500, 9.0))
+        j = ds.judge_run(run(ticks=ticks((60, 3600), (100, 6000)), pace=[], uploads=ups), ds.read_route(ROUTE))
+        self.assertEqual((j['upload_ms'], j['upload_ms_p95']), (3.0, 4.0))   # frames up to 3600 are before the window
+        self.assertIsNone(ds.judge_run(run(ticks=ticks((60, 3600), (100, 6000)), pace=[]), ds.read_route(ROUTE))['upload_ms'])
+
     def test_faults(self):   # a job's failure named by kind: the runner's own, adb losing the device, or the game
         rep = {'games': {'g': {'name': 'G', 'status': 'ERROR', 'reasons': ['install of c.apk failed (installed now: none, after 20 s): Success'],
                                'runs': [dict(n=1, side='baseline', exit='died', max_frame=486), dict(n=2, side='candidate', exit=None, error='adb shell did not answer in 180 s')]}},
