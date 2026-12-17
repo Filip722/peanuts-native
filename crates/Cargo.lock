@@ -478,7 +478,7 @@ dependencies = [
 [[package]]
 name = "pnk"
 version = "0.1.0"
-source = "git+https://github.com/davdxpx/pnk-crates?rev=1979e3c57dc922c6cb0b5bded084ba9ff8c64830#1979e3c57dc922c6cb0b5bded084ba9ff8c64830"
+source = "git+https://github.com/davdxpx/pnk-crates?rev=0ccfd2b31b1886152734e9aca6d62d6abdc0dbfd#0ccfd2b31b1886152734e9aca6d62d6abdc0dbfd"
 dependencies = [
  "ed25519-dalek",
  "hex",
@@ -492,7 +492,7 @@ dependencies = [
 [[package]]
 name = "pnk-format"
 version = "0.1.0"
-source = "git+https://github.com/davdxpx/pnk-crates?rev=1979e3c57dc922c6cb0b5bded084ba9ff8c64830#1979e3c57dc922c6cb0b5bded084ba9ff8c64830"
+source = "git+https://github.com/davdxpx/pnk-crates?rev=0ccfd2b31b1886152734e9aca6d62d6abdc0dbfd#0ccfd2b31b1886152734e9aca6d62d6abdc0dbfd"
 dependencies = [
  "base64",
  "crc32fast",
@@ -507,7 +507,7 @@ dependencies = [
 [[package]]
 name = "pnk-patchops"
 version = "0.1.0"
-source = "git+https://github.com/davdxpx/pnk-crates?rev=1979e3c57dc922c6cb0b5bded084ba9ff8c64830#1979e3c57dc922c6cb0b5bded084ba9ff8c64830"
+source = "git+https://github.com/davdxpx/pnk-crates?rev=0ccfd2b31b1886152734e9aca6d62d6abdc0dbfd#0ccfd2b31b1886152734e9aca6d62d6abdc0dbfd"
 dependencies = [
  "pnk-format",
  "toml",
@@ -516,7 +516,7 @@ dependencies = [
 [[package]]
 name = "pnk-profile"
 version = "0.1.0"
-source = "git+https://github.com/davdxpx/pnk-crates?rev=1979e3c57dc922c6cb0b5bded084ba9ff8c64830#1979e3c57dc922c6cb0b5bded084ba9ff8c64830"
+source = "git+https://github.com/davdxpx/pnk-crates?rev=0ccfd2b31b1886152734e9aca6d62d6abdc0dbfd#0ccfd2b31b1886152734e9aca6d62d6abdc0dbfd"
 dependencies = [
  "crc32fast",
  "pnk-format",
