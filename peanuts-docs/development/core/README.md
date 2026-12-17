@@ -313,6 +313,7 @@ Checked on Windows (`cargo test --manifest-path crates/Cargo.toml --release --of
 | 11 | [validation/README.md](validation/README.md) | Multi-GPU field-testing ledger (`core-0.1.0` to `core-0.1.3`), wave timeline, Adreno/Mali/Xclipse reports, and real-game playtest/build logs |
 | 12 | [command-ir.md](command-ir.md) | Command IR schema (`engine/gfx/nvn/ir/ops.toml`), the generator (`crates/nvn-ir-gen`), the read-only Rust view (`crates/rt-ir`), record lengths, effects and versioning |
 | 13 | [ledger/README.md](ledger/README.md) | Knowledge ledger: issue references and driver notes per C source, and the check that keeps open rows with their code |
+| 14 | [functions/README.md](functions/README.md) | Function ledger: where each C function or driver and switch branch went when it left the C, to Rust with its test or gone with the reason |
 
 Related kit specifications live in [pnk-kits.md](../pnk-kits.md) and [BUILD-KITS.md](../BUILD-KITS.md).
 
