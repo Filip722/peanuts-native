@@ -55,5 +55,22 @@ class Nvn2SlotTests(unittest.TestCase):
         self.assertEqual([st for _, st, _, _ in found], ['vs', 'ps'])
 
 
+class PrimitiveDrawerTests(unittest.TestCase):
+    def test_nvn_control_and_code_offsets(self):
+        blob = bytearray(0x1400)
+        struct.pack_into('<4I', blob, 0, 0x10, 0x890, 0x1200, 0x1300)
+        for c, k, stage in ((0x10, 0x1200, 1), (0x890, 0x1300, 5)):
+            blob[c:c+4] = split.CTL_MAGIC
+            struct.pack_into('<I', blob, c + 0x20, 0x87f)
+            struct.pack_into('<I', blob, c + 0x704, 0x100)
+            blob[k:k+4] = split.GFX_MAGIC
+            struct.pack_into('<I', blob, k + 0x30, stage << 10)
+        pair = split.sead_prim_shaders(bytes(blob), 'primitive.bin')
+        self.assertEqual([(st, len(c)) for _, st, c, _ in pair], [('vs', 0x87f), ('ps', 0x87f)])
+        self.assertEqual(split.sead_prim_shaders(bytes(blob[:-1]), 'short.bin'), [])
+        struct.pack_into('<I', blob, 0x1330, 1 << 10)
+        self.assertEqual(split.sead_prim_shaders(bytes(blob), 'wrong-stage.bin'), [])
+
+
 if __name__ == '__main__':
     unittest.main()
