@@ -4404,7 +4404,7 @@ static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int stor
     uint32_t dmax = img3d ? (im->depth ? im->depth : 1) : im->layers;
     uint32_t a0 = v && v->set_layers ? v->min_layer : 0, na = v && v->set_layers && v->nlayers ? v->nlayers : (a0 < dmax ? dmax - a0 : 1);
     cube_view_layers(v, im, v && v->set_target ? v->target : e->t.d.target, vt_want == VK_IMAGE_VIEW_TYPE_CUBE || vt_want == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY, &a0, &na);   // PEANUTS(upstream-candidate): cubes → faces
-    if (l0 >= im->levels || a0 >= dmax) return VK_NULL_HANDLE;
+    if (l0 >= im->levels || a0 >= dmax) { MEM_SH(if (vt_want >= 0) pn_mem_sh_shape_miss((uint64_t)(uintptr_t)im, PN_MEM_SH_SHAPE_RANGE)); return VK_NULL_HANDLE; }
     if (l0 + nl > im->levels) nl = im->levels - l0;
     if (a0 + na > dmax) na = dmax - a0;
     // PEANUTS(upstream-candidate) begin: the pinned level alone, else the levels below (fb_view_levels; upstream cut to the levels below only)
@@ -4428,12 +4428,12 @@ static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int stor
     // PEANUTS: a 3D image also takes a 2D or 2D-array view of one or more of its depth slices (img_create's VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT, Vulkan 1.1
     // maintenance1), which the mismatch below used to reject outright for every non-3D view of a 3D image ("texture ID N has no view of shape 0x1" for an 8x8x8 3D
     // texture viewed through a registration whose target was overridden to 2D for one Z slice: it read as unbound instead of that slice)
-    if (vt == VK_IMAGE_VIEW_TYPE_1D || vt == VK_IMAGE_VIEW_TYPE_1D_ARRAY) return VK_NULL_HANDLE;   // no 1D images (img_create)
-    if (img3d ? (vt != VK_IMAGE_VIEW_TYPE_3D && vt != VK_IMAGE_VIEW_TYPE_2D && vt != VK_IMAGE_VIEW_TYPE_2D_ARRAY) : vt == VK_IMAGE_VIEW_TYPE_3D) return VK_NULL_HANDLE;
+    if (vt == VK_IMAGE_VIEW_TYPE_1D || vt == VK_IMAGE_VIEW_TYPE_1D_ARRAY) { MEM_SH(if (vt_want >= 0) pn_mem_sh_shape_miss((uint64_t)(uintptr_t)im, PN_MEM_SH_SHAPE_1D)); return VK_NULL_HANDLE; }   // no 1D images (img_create)
+    if (img3d ? (vt != VK_IMAGE_VIEW_TYPE_3D && vt != VK_IMAGE_VIEW_TYPE_2D && vt != VK_IMAGE_VIEW_TYPE_2D_ARRAY) : vt == VK_IMAGE_VIEW_TYPE_3D) { MEM_SH(if (vt_want >= 0) pn_mem_sh_shape_miss((uint64_t)(uintptr_t)im, img3d ? PN_MEM_SH_SHAPE_CUBE : PN_MEM_SH_SHAPE_3D)); return VK_NULL_HANDLE; }
     if (img3d && vt != VK_IMAGE_VIEW_TYPE_3D) nl = 1;   // PEANUTS: a slice view of a 3D image is one level (Vulkan: levelCount 1 for a 2D/2D-array view of a 3D image)
     if (vt == VK_IMAGE_VIEW_TYPE_CUBE || vt == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY) {
         // (a cube view needs a cube-compatible image, img_create: not a sparse one, nor a 3D or 1D one)
-        if (!(im->cflags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT) || im->w != im->h || im->layers < 6 || im->layers % 6 || im->samples > 1 || na < 6) return VK_NULL_HANDLE;
+        if (!(im->cflags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT) || im->w != im->h || im->layers < 6 || im->layers % 6 || im->samples > 1 || na < 6) { MEM_SH(if (vt_want >= 0) pn_mem_sh_shape_miss((uint64_t)(uintptr_t)im, PN_MEM_SH_SHAPE_CUBE)); return VK_NULL_HANDLE; }
         if (vt == VK_IMAGE_VIEW_TYPE_CUBE) na = 6; else na -= na % 6;
     } else if (vt == VK_IMAGE_VIEW_TYPE_1D || vt == VK_IMAGE_VIEW_TYPE_2D) na = 1;
     else if (vt == VK_IMAGE_VIEW_TYPE_3D) { a0 = 0; na = 1; }

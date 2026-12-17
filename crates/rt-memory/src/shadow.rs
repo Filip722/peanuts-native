@@ -10,6 +10,11 @@
 //! - `use_view`: a view was handed out for GPU work in submission `fence`. A view of an image the
 //!   cache had destroyed, or released with a retire fence older than `fence`, counts as a stale
 //!   use: the case that crashed Mali's driver in `vkUpdateDescriptorSets`.
+//! - `shape_miss`: a lookup found no view of the shape a shader binding asks for (`reason`:
+//!   [`PN_MEM_SH_SHAPE_RANGE`], [`PN_MEM_SH_SHAPE_1D`], [`PN_MEM_SH_SHAPE_3D`] a 3D view of an image
+//!   that is not 3D, [`PN_MEM_SH_SHAPE_CUBE`] a cube view of an image that is not cube-compatible).
+//!   Counted by reason, and apart those whose image was already released (a lookup may still
+//!   hold the image while it is released, so these are worth a look, not a difference).
 //! - `move_views`: an image's views went to the image that holds its old storage (a swap); they
 //!   are destroyed with that one.
 //! - `release`: the cache let the image go with retire fence `c_fence`; shorter than the newest
@@ -21,6 +26,15 @@ use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
 
 use crate::lifetime::{Fence, Lifetimes, PnResHandle};
+
+/// No view: its levels or layers are outside the image.
+pub const PN_MEM_SH_SHAPE_RANGE: u32 = 0;
+/// No view: a 1D view (the cache makes no 1D images).
+pub const PN_MEM_SH_SHAPE_1D: u32 = 1;
+/// No view: a 3D view of an image that is not 3D (Vulkan has no such view).
+pub const PN_MEM_SH_SHAPE_3D: u32 = 2;
+/// No view: a cube view of an image that is not cube-compatible.
+pub const PN_MEM_SH_SHAPE_CUBE: u32 = 3;
 
 /// The counts so far. `stale_uses`, `retire_short` and `destroy_early` are differences; the rest
 /// say how much the shadow saw.
@@ -37,6 +51,9 @@ pub struct PnMemShadowStats {
     pub retire_short: u64,
     pub destroys: u64,
     pub destroy_early: u64,
+    /// Lookups that found no view of the asked shape, by reason (`PN_MEM_SH_SHAPE_*`).
+    pub shape_misses: [u64; 4],
+    pub shape_of_released: u64,
 }
 
 impl PnMemShadowStats {
@@ -223,6 +240,14 @@ impl MemShadow {
         }
     }
 
+    /// A lookup of `image` found no view of the asked shape for the reason `reason`.
+    pub fn shape_miss(&mut self, image: u64, reason: u32) {
+        self.stats.shape_misses[reason.min(3) as usize] += 1;
+        if !self.images.contains_key(&image) && self.released.contains_key(&image) {
+            self.stats.shape_of_released += 1;
+        }
+    }
+
     /// Once per limit update. Off: forgets everything (so a later run starts clean) and answers
     /// `false`; on: `true` every 30th call, when the cache logs the counts.
     pub fn tick(&mut self, on: bool) -> bool {
@@ -240,7 +265,7 @@ impl MemShadow {
         let mut t = String::new();
         let _ = write!(
             t,
-            "memory shadow (DM_VK_MEM_SHADOW): {} differences; views {}, uses {} ({} unknown, {} of a released image), releases {} ({} with a shorter fence than the newest use), destroys {} ({} before the newest use was done), {} live, {} retiring",
+            "memory shadow (DM_VK_MEM_SHADOW): {} differences; views {}, uses {} ({} unknown, {} of a released image), releases {} ({} with a shorter fence than the newest use), destroys {} ({} before the newest use was done), lookups with no view of the asked shape {} (out of range {}, 1D {}, 3D of a non-3D image {}, cube of a non-cube image {}; {} of a released image), {} live, {} retiring",
             s.differences(),
             s.views,
             s.uses,
@@ -250,6 +275,12 @@ impl MemShadow {
             s.retire_short,
             s.destroys,
             s.destroy_early,
+            s.shape_misses.iter().sum::<u64>(),
+            s.shape_misses[0],
+            s.shape_misses[1],
+            s.shape_misses[2],
+            s.shape_misses[3],
+            s.shape_of_released,
             self.lt.live_count(),
             self.lt.retiring_count(),
         );

@@ -36,6 +36,10 @@ include = [
     "PnMemProbe",
     "PnMemChoice",
     "PnMemShadowStats",
+    "PN_MEM_SH_SHAPE_RANGE",
+    "PN_MEM_SH_SHAPE_1D",
+    "PN_MEM_SH_SHAPE_3D",
+    "PN_MEM_SH_SHAPE_CUBE",
 ]
 
 [enum]

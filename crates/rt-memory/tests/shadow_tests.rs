@@ -132,6 +132,14 @@ fn the_process_shadow_through_the_abi() {
         assert_eq!(pn_mem_sh_line(core::ptr::null_mut(), 0), 1);
         assert_eq!(pn_mem_sh_stats(core::ptr::null_mut()), 1);
     }
+    pn_mem_sh_shape_miss(IMG_A, PN_MEM_SH_SHAPE_CUBE);
+    let mut sm = PnMemShadowStats::default();
+    assert_eq!(
+        unsafe { pn_mem_sh_stats(&mut sm) },
+        1,
+        "a shape miss is no difference"
+    );
+    assert_eq!(sm.shape_misses[PN_MEM_SH_SHAPE_CUBE as usize], 1);
     assert!(!pn_mem_sh_tick(false));
     assert_eq!(
         unsafe { pn_mem_sh_stats(core::ptr::null_mut()) },
@@ -206,5 +214,29 @@ fn ticks_log_every_thirtieth_and_off_forgets() {
     assert!(
         s.use_view(VIEW_1, 3),
         "after a reset the old release is forgotten"
+    );
+}
+
+#[test]
+fn shape_misses_are_counted_by_reason_and_released_images_are_differences() {
+    let mut s = MemShadow::new();
+    s.view(VIEW_1, IMG_A);
+    s.shape_miss(IMG_A, PN_MEM_SH_SHAPE_3D); // a cube array in a 3D binding
+    s.shape_miss(IMG_A, PN_MEM_SH_SHAPE_CUBE);
+    s.shape_miss(0x5555, PN_MEM_SH_SHAPE_RANGE); // an image the shadow never saw
+    s.shape_miss(IMG_A, 99); // (an unknown reason counts with the last)
+    assert_eq!(s.stats.shape_misses, [1, 0, 1, 2]);
+    assert_eq!(s.stats.differences(), 0);
+    s.release(IMG_A, 3, 3);
+    s.shape_miss(IMG_A, PN_MEM_SH_SHAPE_3D);
+    assert_eq!(
+        s.stats.shape_of_released, 1,
+        "a lookup still reaching a released image"
+    );
+    assert!(s.line().contains("3D of a non-3D image 2"), "{}", s.line());
+    assert_eq!(
+        s.stats.differences(),
+        0,
+        "counted apart, not as a difference"
     );
 }

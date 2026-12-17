@@ -25,6 +25,26 @@
 
 #define PN_MEM_TL_PSI_SHRINK 25.0
 
+/**
+ * No view: its levels or layers are outside the image.
+ */
+#define PN_MEM_SH_SHAPE_RANGE 0
+
+/**
+ * No view: a 1D view (the cache makes no 1D images).
+ */
+#define PN_MEM_SH_SHAPE_1D 1
+
+/**
+ * No view: a 3D view of an image that is not 3D (Vulkan has no such view).
+ */
+#define PN_MEM_SH_SHAPE_3D 2
+
+/**
+ * No view: a cube view of an image that is not cube-compatible.
+ */
+#define PN_MEM_SH_SHAPE_CUBE 3
+
 #define MIB (1 << 20)
 
 /**
@@ -211,6 +231,11 @@ typedef struct PnMemShadowStats {
     uint64_t retire_short;
     uint64_t destroys;
     uint64_t destroy_early;
+    /**
+     * Lookups that found no view of the asked shape, by reason (`PN_MEM_SH_SHAPE_*`).
+     */
+    uint64_t shape_misses[4];
+    uint64_t shape_of_released;
 } PnMemShadowStats;
 
 #ifdef __cplusplus
@@ -489,6 +514,12 @@ uint64_t pn_mem_sh_stats(struct PnMemShadowStats *out);
  * `buf` is null or holds `cap` bytes.
  */
 uint64_t pn_mem_sh_line(char *buf, size_t cap);
+
+/**
+ * A lookup of `image` found no view of the shape a binding asks for (`reason`: `PN_MEM_SH_SHAPE_*`).
+ */
+void pn_mem_sh_shape_miss(uint64_t image,
+                          uint32_t reason);
 
 /**
  * The views of image `from` went to image `to`, which holds its old storage and is destroyed

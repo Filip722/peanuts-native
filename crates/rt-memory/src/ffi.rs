@@ -564,6 +564,12 @@ pub unsafe extern "C" fn pn_mem_sh_line(buf: *mut c_char, cap: usize) -> u64 {
     diff
 }
 
+/// A lookup of `image` found no view of the shape a binding asks for (`reason`: `PN_MEM_SH_SHAPE_*`).
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_sh_shape_miss(image: u64, reason: u32) {
+    shadow((), |s| s.shape_miss(image, reason))
+}
+
 /// The views of image `from` went to image `to`, which holds its old storage and is destroyed
 /// later (a swap in place).
 #[unsafe(no_mangle)]
