@@ -111,7 +111,7 @@ class BuildInjectionTests(unittest.TestCase):
         (llvm / "llvm-ar").write_text("#!/bin/sh\n", encoding="utf-8")
         release = repo / "crates" / "target" / "aarch64-linux-android" / "release"
         release.mkdir(parents=True)
-        for name in ("librt_config.a", "librt_gpu_hal.a", "librt_framegen.a", "librt_companion.a", "librt_rendergraph.a", "librt_memory.a", "librt_scheduler.a"):
+        for name in ("librt_config.a", "librt_gpu_hal.a", "librt_framegen.a", "librt_companion.a", "librt_rendergraph.a", "librt_memory.a", "librt_scheduler.a", "librt_pso.a"):
             (release / name).write_bytes(b"")
         return repo, ndk
 
@@ -572,10 +572,10 @@ class CMakeInjectionTests(unittest.TestCase):
             "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
             "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
         ]
-        # configure only checks that the seven required Rust libraries exist (nothing is linked here)
+        # configure only checks that the eight required Rust libraries exist (nothing is linked here)
         rt_dir = build_dir / "rt-libs"
         rt_dir.mkdir(parents=True, exist_ok=True)
-        for name in ("config", "gpu_hal", "framegen", "companion", "rendergraph", "memory", "scheduler"):
+        for name in ("config", "gpu_hal", "framegen", "companion", "rendergraph", "memory", "scheduler", "pso"):
             lib = rt_dir / f"librt_{name}.a"
             lib.touch()
             cmd.append(f"-DPN_RT_{name.upper()}_LIB={lib.as_posix()}")

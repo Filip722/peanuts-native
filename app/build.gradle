@@ -64,7 +64,7 @@ def peanutsVersion = providers.gradleProperty('nxVersion').getOrElse(peanutsVers
 def nxPeanutsId = nxApp == 'peanuts' ? "peanuts-native-${peanutsVersion}" + (nxRelease ? '' : '-dev') : ''
 // Lossless Scaling frame generation (GPL-3.0-or-later, engine/gfx/vk_android/lsfg): in by default, which makes the APK GPL-3.0-or-later; -PnxLsfg=false builds without it (the packer's libdmsh_xlate.so is GPL-3.0-or-later too: app/NOTICE.md)
 def nxLsfg = providers.gradleProperty('nxLsfg').getOrElse('true') != 'false'
-// The Rust core (crates/rt-*) is part of every build: the host does not configure without its seven static libraries (app/host/CMakeLists.txt)
+// The Rust core (crates/rt-*) is part of every build: the host does not configure without its eight static libraries (app/host/CMakeLists.txt)
 if (providers.gradleProperty('nxRust').getOrElse('true') == 'false') throw new GradleException('-PnxRust=false is no longer supported: the Rust core libraries (crates/rt-*) are required by every build')
 def nxRustDir = layout.buildDirectory.dir('nxrust')
 def nxRustRtLib = nxRustDir.map { it.file('lib/arm64-v8a/librt_config.a') }.get().asFile.absolutePath.replace('\\', '/')
@@ -74,6 +74,7 @@ def nxRustCompLib = nxRustDir.map { it.file('lib/arm64-v8a/librt_companion.a') }
 def nxRustRgLib = nxRustDir.map { it.file('lib/arm64-v8a/librt_rendergraph.a') }.get().asFile.absolutePath.replace('\\', '/')
 def nxRustMemLib = nxRustDir.map { it.file('lib/arm64-v8a/librt_memory.a') }.get().asFile.absolutePath.replace('\\', '/')
 def nxRustSchedLib = nxRustDir.map { it.file('lib/arm64-v8a/librt_scheduler.a') }.get().asFile.absolutePath.replace('\\', '/')
+def nxRustPsoLib = nxRustDir.map { it.file('lib/arm64-v8a/librt_pso.a') }.get().asFile.absolutePath.replace('\\', '/')
 // Preparing the game on the phone (android/ONDEVICE.md): "+ Add game" on a dump without a usable pack offers Prepare, which runs PackService (a foreground service
 // in :pack) with the embedded packer: CPython 3.14 with the repository's tools, the translator (libdmsh_xlate.so) and SPIRV-Tools (libSPIRV-Tools-shared.so). Part of
 // every APK (test and play). -PnxPackStage=<packer/android/build.sh work dir>/stage (or NX_PACK_STAGE) names the native side's stage; -PnxPackEngine=fake builds a
@@ -517,7 +518,7 @@ android {
             cmake {
                 // PEANUTS: -PnxGenericHost=true builds one libnxhost.so/libnxlaunch.so that loads any of nxGames' profiles at
                 // run time, instead of a compiled-in pair per title - gated here, not on by default, so the per-title path (today's APK) stays available.
-                def cmakeRustArgs = ["-DPN_RT_CONFIG_LIB=$nxRustRtLib".toString(), "-DPN_RT_GPU_HAL_LIB=$nxRustHalLib".toString(), "-DPN_RT_FRAMEGEN_LIB=$nxRustFgLib".toString(), "-DPN_RT_COMPANION_LIB=$nxRustCompLib".toString(), "-DPN_RT_RENDERGRAPH_LIB=$nxRustRgLib".toString(), "-DPN_RT_MEMORY_LIB=$nxRustMemLib".toString(), "-DPN_RT_SCHEDULER_LIB=$nxRustSchedLib".toString()]
+                def cmakeRustArgs = ["-DPN_RT_CONFIG_LIB=$nxRustRtLib".toString(), "-DPN_RT_GPU_HAL_LIB=$nxRustHalLib".toString(), "-DPN_RT_FRAMEGEN_LIB=$nxRustFgLib".toString(), "-DPN_RT_COMPANION_LIB=$nxRustCompLib".toString(), "-DPN_RT_RENDERGRAPH_LIB=$nxRustRgLib".toString(), "-DPN_RT_MEMORY_LIB=$nxRustMemLib".toString(), "-DPN_RT_SCHEDULER_LIB=$nxRustSchedLib".toString(), "-DPN_RT_PSO_LIB=$nxRustPsoLib".toString()]
                 if (nxGenericHost) {
                     arguments(*(['-DNX_GENERIC_HOST=ON', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DNX_LSFG=${nxLsfg ? 'ON' : 'OFF'}"] + cmakeRustArgs))
                     targets(*(['nxhost', 'nxlaunch', 'nxadreno', 'hook_impl', 'main_hook'] + nxModLibs + (nxApp == 'peanuts' ? ['nximport'] : [])))
@@ -593,6 +594,7 @@ def nxRustAndroid = tasks.register('nxRustAndroid') {
     inputs.dir(new File(cratesDir, 'rt-ir/src'))
     inputs.dir(new File(cratesDir, 'rt-memory/src'))
     inputs.dir(new File(cratesDir, 'rt-scheduler/src'))
+    inputs.dir(new File(cratesDir, 'rt-pso/src'))
     inputs.dir(new File(cratesDir, 'android-pack-jni/src'))
     inputs.files(new File(cratesDir, 'Cargo.toml'), new File(cratesDir, 'Cargo.lock'), new File(cratesDir, 'archives/build.rs'), new File(repo, 'third_party/zstd/zstddeclib.c'))
     outputs.dir(nxRustDir)
@@ -605,7 +607,7 @@ def nxRustAndroid = tasks.register('nxRustAndroid') {
         def cc = new File(llvmBin, win ? 'aarch64-linux-android33-clang.cmd' : 'aarch64-linux-android33-clang')
         def ar = new File(llvmBin, win ? 'llvm-ar.exe' : 'llvm-ar')
         if (!cc.isFile() || !ar.isFile()) throw new GradleException("nxRustAndroid: NDK LLVM tools missing under $llvmBin")
-        def pb = new ProcessBuilder([cargo, 'build', '--manifest-path', new File(cratesDir, 'Cargo.toml').path, '--release', '--target', 'aarch64-linux-android', '-p', 'rt-config', '-p', 'rt-gpu-hal', '-p', 'rt-framegen', '-p', 'rt-companion', '-p', 'rt-rendergraph', '-p', 'rt-memory', '-p', 'rt-scheduler', '-p', 'android-pack-jni', '--locked'])
+        def pb = new ProcessBuilder([cargo, 'build', '--manifest-path', new File(cratesDir, 'Cargo.toml').path, '--release', '--target', 'aarch64-linux-android', '-p', 'rt-config', '-p', 'rt-gpu-hal', '-p', 'rt-framegen', '-p', 'rt-companion', '-p', 'rt-rendergraph', '-p', 'rt-memory', '-p', 'rt-scheduler', '-p', 'rt-pso', '-p', 'android-pack-jni', '--locked'])
         pb.directory(repo)
         pb.environment().put('CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER', cc.absolutePath)
         pb.environment().put('CARGO_TARGET_AARCH64_LINUX_ANDROID_AR', ar.absolutePath)
@@ -625,6 +627,7 @@ def nxRustAndroid = tasks.register('nxRustAndroid') {
         def rgOut = new File(nxRustDir.get().asFile, 'lib/arm64-v8a/librt_rendergraph.a')
         def memOut = new File(nxRustDir.get().asFile, 'lib/arm64-v8a/librt_memory.a')
         def schedOut = new File(nxRustDir.get().asFile, 'lib/arm64-v8a/librt_scheduler.a')
+        def psoOut = new File(nxRustDir.get().asFile, 'lib/arm64-v8a/librt_pso.a')
         soOut.parentFile.mkdirs(); aOut.parentFile.mkdirs()
         java.nio.file.Files.copy(new File(relDir, 'libpeanuts_pack.so').toPath(), soOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         java.nio.file.Files.copy(new File(relDir, 'librt_config.a').toPath(), aOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
@@ -634,6 +637,7 @@ def nxRustAndroid = tasks.register('nxRustAndroid') {
         java.nio.file.Files.copy(new File(relDir, 'librt_rendergraph.a').toPath(), rgOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         java.nio.file.Files.copy(new File(relDir, 'librt_memory.a').toPath(), memOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         java.nio.file.Files.copy(new File(relDir, 'librt_scheduler.a').toPath(), schedOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        java.nio.file.Files.copy(new File(relDir, 'librt_pso.a').toPath(), psoOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
 }
 android.sourceSets.main.jniLibs.srcDir(nxRustDir.map { it.dir('jni') })

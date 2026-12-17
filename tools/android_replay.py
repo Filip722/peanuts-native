@@ -24,7 +24,7 @@ def sh(cmd, **kw):
     return subprocess.run(cmd, **kw)
 
 
-RUST_LIBS = ('config', 'gpu_hal', 'framegen', 'companion', 'rendergraph', 'memory', 'scheduler')   # app/host/CMakeLists.txt requires all seven (PN_RT_*_LIB)
+RUST_LIBS = ('config', 'gpu_hal', 'framegen', 'companion', 'rendergraph', 'memory', 'scheduler', 'pso')   # app/host/CMakeLists.txt requires all eight (PN_RT_*_LIB)
 
 
 def rust_libs():
