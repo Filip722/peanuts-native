@@ -10,7 +10,7 @@ The SDK sizes its heap from the reported memory usage. The default 64 MiB leaves
 
 AYN Thor, Snapdragon 8 Gen 2 / Adreno 740, 12 GB RAM, Android 13. Turnip 27.0.0-R2 (Mesa 27.0.0-devel, `git-2648b2059f`) reached walking, swimming, shooting, the grate section and the final wall-climb prompt on Game owned. Startup graphics pipeline prewarming was off. The process did not crash during that run. The Android-only smoke route was replayed from a new save on Turnip with `DM_VK_PSO_PREP=0` and `DM_VK_PSO_ASYNC=0`.
 
-The full and targeted scans agreed on 31,224 shader keys, including 3,937 first found in Side Order. Strict Android Prepare matched the generated tables and used a PC-made NUP with Battle-Boosting Bonuses, Inkopolis and Side Order.
+The full and targeted scans agreed on 31,224 shader keys, including 3,937 first found in Side Order. [DLC shader discovery](https://github.com/igawa6/peanuts-native/pull/3063) has landed on `dev`. Strict Android Prepare matched the generated tables and used a PC-made NUP with Battle-Boosting Bonuses, Inkopolis and Side Order.
 
 ## Builds
 
@@ -20,7 +20,7 @@ The full and targeted scans agreed on 31,224 shader keys, including 3,937 first 
 
 ## Open
 
-- Android Prepare with DLC depends on [the shared DLC shader discovery fix](https://github.com/igawa6/peanuts-native/pull/1570). On-device NUP creation from the raw backups was killed under memory pressure.
+- Android killed NUP creation from raw backups under memory pressure. The successful Prepare run used a PC-made NUP.
 - [Compressed render-target shadows](../../peanuts-docs/reference/rendering.md#block-compressed-textures-as-render-targets-on-the-vulkan-replay) restored character materials and menu labels. Separately, a warm pipeline cache or turning off Background pipelines restores the tutorial lighting and visible ink on Turnip. Correct cold startup with default pipeline settings remains open.
 - Android killed the game during cold startup with graphics pipeline prewarming enabled. With both startup prewarming and Background pipelines off, the cold Turnip run passed the smoke route but Android still killed it near the first shooting area. A full active soak, progression to Splatsville, and both Expansion Pass destinations in game remain unverified. There is no second-screen companion.
 - Qualcomm's stock driver reached character creation, but rendered corrupted character geometry and Android killed that run before player control, even with RAM saver on.
