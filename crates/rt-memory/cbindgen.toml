@@ -9,7 +9,7 @@ tab_width = 4
 style = "both"
 usize_is_size_t = true
 trailer = """
-/* The texture cache's shadow calls (DM_VK_MEM_SHADOW): PN_MEM_SH_IF(on, statements...) runs them when on is
+/* The texture cache's calls into the lifetime table (DM_VK_MEM_SHADOW, DM_VK_MEM_LIFETIME): PN_MEM_SH_IF(on, statements...) runs them when on is
  * true, and is nothing in a build without librt_memory.a (PN_HAS_RT_MEMORY unset). */
 #if defined(PN_HAS_RT_MEMORY) && PN_HAS_RT_MEMORY
 #define PN_MEM_SH_IF(on, ...) do { if (on) { __VA_ARGS__; } } while (0)

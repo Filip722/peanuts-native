@@ -1840,6 +1840,10 @@ typedef struct PnLiveControls {
      * `DM_VK_MEM_SHADOW`: the texture cache tells `crates/rt-memory` about its views and images, which follows their lifetime and counts where it differs (default `false`).
      */
     PN_ATOMIC(bool) mem_shadow;
+    /**
+     * `DM_VK_MEM_LIFETIME`: `crates/rt-memory`'s lifetime table decides with the texture cache: an image is destroyed no earlier than the table's retire fence, and a view of an image the table released is not handed out (default `false`).
+     */
+    PN_ATOMIC(bool) mem_lifetime;
 } PnLiveControls;
 
 /**

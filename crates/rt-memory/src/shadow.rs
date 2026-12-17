@@ -16,9 +16,10 @@
 //!   Counted by reason, and apart those whose image was already released (a lookup may still
 //!   hold the image while it is released, so these are worth a look, not a difference).
 //! - `move_views`: an image's views went to the image that holds its old storage (a swap); they
-//!   are destroyed with that one.
+//!   count as released with the fence the cache destroys that storage after.
 //! - `release`: the cache let the image go with retire fence `c_fence`; shorter than the newest
-//!   use the shadow saw counts as a short retire.
+//!   use the shadow saw counts as a short retire. Returns the table's own retire fence, which the
+//!   cache takes with `DM_VK_MEM_LIFETIME` (the table decides with it).
 //! - `destroyed`: the cache destroys the image now, `done` being the newest finished submission;
 //!   before the image's newest use is done counts as an early destroy.
 
@@ -144,9 +145,12 @@ impl MemShadow {
         true
     }
 
-    pub fn release(&mut self, image: u64, recorded: Fence, c_fence: Fence) {
+    /// Returns the table's retire fence for `image`: the newest submission it saw use one of the
+    /// image's views, or `recorded`, whichever is later (`c_fence` for an image it never saw). With
+    /// `DM_VK_MEM_LIFETIME` the cache destroys the image no earlier than this.
+    pub fn release(&mut self, image: u64, recorded: Fence, c_fence: Fence) -> Fence {
         let Some(h) = self.images.remove(&image) else {
-            return;
+            return c_fence;
         };
         self.stats.releases += 1;
         let keys = self.image_views.remove(&image).unwrap_or_default();
@@ -161,7 +165,7 @@ impl MemShadow {
             }
         }
         let Ok(at) = self.lt.release(h, recorded) else {
-            return;
+            return c_fence;
         };
         if c_fence < at {
             self.stats.retire_short += 1;
@@ -178,13 +182,14 @@ impl MemShadow {
                 views,
             },
         );
+        at
     }
 
     pub fn destroyed(&mut self, image: u64, done: Fence) {
         if self.images.contains_key(&image) {
             // destroyed without a release (an image swapped out in place): its views go with it,
             // retired at their newest use
-            self.release(image, 0, Fence::MAX);
+            let _ = self.release(image, 0, Fence::MAX);
             self.stats.releases -= 1;
         }
         let Some(r) = self.released.remove(&image) else {
@@ -213,9 +218,10 @@ impl MemShadow {
         self.lt.forget(r.image);
     }
 
-    /// The views of image `from` now belong to image `to` (the old storage after a swap), and are
-    /// destroyed with it; `from` keeps living with none.
-    pub fn move_views(&mut self, from: u64, to: u64) {
+    /// The views of image `from` now belong to image `to` (the old storage after a swap), which the
+    /// cache destroys after `c_fence`: they count as released with it (a later hand-out of one is
+    /// stale); `from` keeps living with none.
+    pub fn move_views(&mut self, from: u64, to: u64, c_fence: Fence) {
         let Some(keys) = self.image_views.remove(&from) else {
             return;
         };
@@ -237,6 +243,10 @@ impl MemShadow {
             self.stats.views -= 1;
             self.use_view(k, last);
             self.stats.uses -= 1;
+        }
+        if self.images.contains_key(&to) {
+            let _ = self.release(to, 0, c_fence);
+            self.stats.releases -= 1; // (a swap, not a release of the cache's)
         }
     }
 
@@ -265,7 +275,7 @@ impl MemShadow {
         let mut t = String::new();
         let _ = write!(
             t,
-            "memory shadow (DM_VK_MEM_SHADOW): {} differences; views {}, uses {} ({} unknown, {} of a released image), releases {} ({} with a shorter fence than the newest use), destroys {} ({} before the newest use was done), lookups with no view of the asked shape {} (out of range {}, 1D {}, 3D of a non-3D image {}, cube of a non-cube image {}; {} of a released image), {} live, {} retiring",
+            "memory lifetime table (DM_VK_MEM_SHADOW / DM_VK_MEM_LIFETIME): {} differences; views {}, uses {} ({} unknown, {} of a released image), releases {} ({} with a shorter fence than the newest use), destroys {} ({} before the newest use was done), lookups with no view of the asked shape {} (out of range {}, 1D {}, 3D of a non-3D image {}, cube of a non-cube image {}; {} of a released image), {} live, {} retiring",
             s.differences(),
             s.views,
             s.uses,

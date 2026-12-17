@@ -490,8 +490,10 @@ bool pn_mem_sh_use(uint64_t view, uint64_t fence);
 
 /**
  * The cache let `image` go while `recorded` was being recorded, to be destroyed after `c_fence`.
+ * Returns the table's retire fence (`c_fence` for an image it never saw, or on a failure), which
+ * the cache takes when it is later (`DM_VK_MEM_LIFETIME`).
  */
-void pn_mem_sh_release(uint64_t image, uint64_t recorded, uint64_t c_fence);
+uint64_t pn_mem_sh_release(uint64_t image, uint64_t recorded, uint64_t c_fence);
 
 /**
  * The cache destroys `image` (and its views) now; `done` is the newest finished submission.
@@ -523,9 +525,9 @@ void pn_mem_sh_shape_miss(uint64_t image,
 
 /**
  * The views of image `from` went to image `to`, which holds its old storage and is destroyed
- * later (a swap in place).
+ * after `c_fence` (a swap in place).
  */
-void pn_mem_sh_move(uint64_t from, uint64_t to);
+void pn_mem_sh_move(uint64_t from, uint64_t to, uint64_t c_fence);
 
 /**
  * Once per texture limit update, whether the switch is on or not. Off: the shadow forgets
@@ -544,7 +546,7 @@ void pn_mem_sh_reset(void);
 
 #endif  /* PN_MEMORY_H */
 
-/* The texture cache's shadow calls (DM_VK_MEM_SHADOW): PN_MEM_SH_IF(on, statements...) runs them when on is
+/* The texture cache's calls into the lifetime table (DM_VK_MEM_SHADOW, DM_VK_MEM_LIFETIME): PN_MEM_SH_IF(on, statements...) runs them when on is
  * true, and is nothing in a build without librt_memory.a (PN_HAS_RT_MEMORY unset). */
 #if defined(PN_HAS_RT_MEMORY) && PN_HAS_RT_MEMORY
 #define PN_MEM_SH_IF(on, ...) do { if (on) { __VA_ARGS__; } } while (0)

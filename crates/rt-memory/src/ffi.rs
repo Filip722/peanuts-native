@@ -520,9 +520,11 @@ pub extern "C" fn pn_mem_sh_use(view: u64, fence: u64) -> bool {
 }
 
 /// The cache let `image` go while `recorded` was being recorded, to be destroyed after `c_fence`.
+/// Returns the table's retire fence (`c_fence` for an image it never saw, or on a failure), which
+/// the cache takes when it is later (`DM_VK_MEM_LIFETIME`).
 #[unsafe(no_mangle)]
-pub extern "C" fn pn_mem_sh_release(image: u64, recorded: u64, c_fence: u64) {
-    shadow((), |s| s.release(image, recorded, c_fence))
+pub extern "C" fn pn_mem_sh_release(image: u64, recorded: u64, c_fence: u64) -> u64 {
+    shadow(c_fence, |s| s.release(image, recorded, c_fence))
 }
 
 /// The cache destroys `image` (and its views) now; `done` is the newest finished submission.
@@ -571,10 +573,10 @@ pub extern "C" fn pn_mem_sh_shape_miss(image: u64, reason: u32) {
 }
 
 /// The views of image `from` went to image `to`, which holds its old storage and is destroyed
-/// later (a swap in place).
+/// after `c_fence` (a swap in place).
 #[unsafe(no_mangle)]
-pub extern "C" fn pn_mem_sh_move(from: u64, to: u64) {
-    shadow((), |s| s.move_views(from, to))
+pub extern "C" fn pn_mem_sh_move(from: u64, to: u64, c_fence: u64) {
+    shadow((), |s| s.move_views(from, to, c_fence))
 }
 
 /// Once per texture limit update, whether the switch is on or not. Off: the shadow forgets

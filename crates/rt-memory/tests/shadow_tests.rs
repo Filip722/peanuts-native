@@ -125,7 +125,7 @@ fn the_process_shadow_through_the_abi() {
         .to_str()
         .unwrap();
     assert!(
-        text.starts_with("memory shadow") && text.len() == 47,
+        text.starts_with("memory lifetime table") && text.len() == 47,
         "cut to the buffer: {text}"
     );
     unsafe {
@@ -186,7 +186,7 @@ fn a_swap_moves_the_views_to_the_old_storage() {
     let mut s = MemShadow::new();
     s.view(VIEW_1, IMG_A);
     s.use_view(VIEW_1, 7);
-    s.move_views(IMG_A, IMG_B); // IMG_B now holds A's old image and its views
+    s.move_views(IMG_A, IMG_B, 8); // IMG_B now holds A's old image and its views, destroyed after 8
     s.view(VIEW_2, IMG_A); // A's new image gets a new view
     s.destroyed(IMG_B, 7);
     assert_eq!(s.stats.differences(), 0, "{}", s.line());
@@ -195,6 +195,10 @@ fn a_swap_moves_the_views_to_the_old_storage() {
         "the old image's view, destroyed with it"
     );
     assert!(s.use_view(VIEW_2, 8));
+    assert_eq!(
+        s.stats.releases, 0,
+        "a swap is not a release of the cache's"
+    );
     s.release(IMG_A, 8, 8);
     assert!(!s.use_view(VIEW_2, 9));
     assert_eq!(s.stats.stale_uses, 2);
@@ -239,4 +243,43 @@ fn shape_misses_are_counted_by_reason_and_released_images_are_differences() {
         0,
         "counted apart, not as a difference"
     );
+}
+
+#[test]
+fn release_returns_the_table_retire_fence_for_the_cache_to_take() {
+    let mut s = MemShadow::new();
+    s.view(VIEW_1, IMG_A);
+    s.use_view(VIEW_1, 10);
+    assert_eq!(
+        s.release(IMG_A, 6, 8),
+        10,
+        "the newest use the table saw, past the cache's 8"
+    );
+    s.view(VIEW_2, IMG_B);
+    s.use_view(VIEW_2, 3);
+    assert_eq!(
+        s.release(IMG_B, 7, 9),
+        7,
+        "the recording submission covers the release"
+    );
+    assert_eq!(
+        s.release(0x777, 1, 4),
+        4,
+        "an image the table never saw: the cache's fence"
+    );
+}
+
+#[test]
+fn a_swapped_out_view_handed_out_later_is_stale_before_its_storage_goes() {
+    let mut s = MemShadow::new();
+    s.view(VIEW_1, IMG_A);
+    s.use_view(VIEW_1, 5);
+    s.move_views(IMG_A, IMG_B, 6);
+    assert!(
+        s.use_view(VIEW_1, 6),
+        "the recording submission may still use it"
+    );
+    assert!(!s.use_view(VIEW_1, 7), "a later submission must not");
+    s.destroyed(IMG_B, 6);
+    assert_eq!((s.stats.stale_uses, s.stats.destroy_early), (1, 0));
 }
