@@ -314,13 +314,22 @@ public final class KitImportUi {
                                 PnkStore.deleteQuietly(staged);
                             }
                             Upstream.reloadProfiles();
+                            String kitControls;
+                            try {
+                                kitControls = dev.peanuts.app.TouchPage.keepKitControls(app, destDir, probe.titleId);   // its ux/controls.pnc, this game only
+                            } catch (Throwable t) {   // never in the way of the install's end
+                                android.util.Log.w("peanuts", "pnk " + probe.titleId + ": controller layout failed: " + t);
+                                kitControls = null;
+                            }
+                            String controls = kitControls;
+                            if (controls != null) android.util.Log.i("peanuts", "pnk " + probe.titleId + ": " + controls);
                             a.runOnUiThread(() -> {
                                 if (a.isFinishing() || a.isDestroyed()) {
                                     finishOnce.run();
                                     return;
                                 }
                                 Library.kitsChanged();
-                                Toasts.makeText(a, "Kit installed for " + probe.name, Toast.LENGTH_LONG).show();
+                                Toasts.makeText(a, "Kit installed for " + probe.name + (controls != null ? ": " + controls : ""), Toast.LENGTH_LONG).show();
                                 Library.rescan(a, () -> {
                                     if (!a.isFinishing() && !a.isDestroyed() && afterInstalled != null) {
                                         afterInstalled.run();

@@ -449,11 +449,13 @@ public final class TouchPage extends Activity {
                 }
                 b = Pnc.read(in, screen, wh[0], wh[1]);
                 room(root, b);
-                for (Map.Entry<String, Map<String, byte[]>> s : b.skins.entrySet()) {
-                    SkinZip.Skin k = skin(root, s.getKey(), s.getValue());   // checked as the skin page checks one, then thrown away until the answer
-                    SkinZip.discard(root);
-                    skins.put(s.getKey(), k);
-                    if (!k.unused.isEmpty()) b.left.add(k.name + "'s " + String.join(", ", k.unused));
+                synchronized (Skins.class) {   // the skins' .installing is shared with a kit's import (keep)
+                    for (Map.Entry<String, Map<String, byte[]>> s : b.skins.entrySet()) {
+                        SkinZip.Skin k = skin(root, s.getKey(), s.getValue());   // checked as the skin page checks one, then thrown away until the answer
+                        SkinZip.discard(root);
+                        skins.put(s.getKey(), k);
+                        if (!k.unused.isEmpty()) b.left.add(k.name + "'s " + String.join(", ", k.unused));
+                    }
                 }
             } catch (IllegalArgumentException e) {
                 why = e.getMessage();
@@ -525,23 +527,48 @@ public final class TouchPage extends Activity {
 
     /** The answer was yes: the skins installed, then the prefs written in one go */
     private void keep(Pnc.Bundle b) {
-        File root = Skins.root(this);
         ControlsDoc all = TouchColors.layout(this);
-        Map<String, ?> now = new LinkedHashMap<>(prefs().getAll());
         new Thread(() -> {
+            String w = keep(this, b, all, null);
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                if (w != null) { failed("The file was not imported", "It could not be kept on this device (" + w + ")."); return; }
+                getIntent().putExtra("import_toast", b.layout == null ? "Skin imported and in use" : "Layout imported");
+                recreate();
+            });
+        }, "controls-import").start();
+    }
+
+    /**
+     * A checked bundle kept: its skins installed, then the touch_controls prefs written in one go. all: the layout for all games as drawn now (null for a
+     * bundle without one). kitGame: null for the player's own import; a build kit's game (its title ID) keeps every skin and pref the player has
+     * (Pnc.kitEdits), naming them in the bundle's left. Off the page's thread. Returns null, or why it was not kept (nothing changed then).
+     */
+    static String keep(android.content.Context c, Pnc.Bundle b, ControlsDoc all, String kitGame) {
+        File root = Skins.root(c);
+        synchronized (Skins.class) {   // one skin unpacked at a time: the page's import and a kit's share the skins' .installing
+            SharedPreferences p = Prefs.open(c, "touch_controls");
+            Map<String, ?> now = new LinkedHashMap<>(p.getAll());
             Map<String, String> folders = new LinkedHashMap<>();
-            String why = null;
             try {
                 room(root, b);
                 for (Map.Entry<String, Map<String, byte[]>> s : b.skins.entrySet()) {
                     SkinZip.Skin k = skin(root, s.getKey(), s.getValue());
-                    SkinZip.commit(root, k);
+                    if (kitGame != null && SkinZip.installed(root, k.folder)) {   // a skin of that name is on the device: the game uses it, it is not replaced
+                        SkinZip.discard(root);
+                        b.left.add("its skin " + k.name + " (one of that name is on this device)");
+                    } else SkinZip.commit(root, k);
                     folders.put(s.getKey(), k.folder);
                 }
                 Map<String, Object> edits = Pnc.edits(b, now, all, folders);
-                if (b.backdrop != null && !EditorBackdrop.own(this, b.backdrop) && EditorBackdrop.OWN.equals(edits.get(EditorBackdrop.PREF)))
+                if (kitGame != null) {
+                    java.util.Set<String> kept = new java.util.TreeSet<>();
+                    edits = Pnc.kitEdits(edits, now, kitGame, kept);
+                    if (!kept.isEmpty()) b.left.add("your own " + String.join(", ", kept));
+                }
+                if (b.backdrop != null && !EditorBackdrop.own(c, b.backdrop) && EditorBackdrop.OWN.equals(edits.get(EditorBackdrop.PREF)))
                     edits.put(EditorBackdrop.PREF, EditorBackdrop.GAME);   // its picture did not decode: the last game played instead
-                SharedPreferences.Editor e = prefs().edit();
+                SharedPreferences.Editor e = p.edit();
                 for (Map.Entry<String, Object> x : edits.entrySet()) {
                     Object v = x.getValue();
                     if (v == null) e.remove(x.getKey());
@@ -551,19 +578,42 @@ public final class TouchPage extends Activity {
                     else e.putString(x.getKey(), String.valueOf(v));
                 }
                 e.commit();
+                return null;
             } catch (IllegalArgumentException | IOException e) {
                 android.util.Log.w("nxnative", "on-screen controls: import not kept: " + e);
                 SkinZip.discard(root);
-                why = e.getMessage();
+                return e.getMessage() != null ? e.getMessage() : String.valueOf(e);
             }
-            String w = why;
-            runOnUiThread(() -> {
-                if (isDestroyed() || isFinishing()) return;
-                if (w != null) { failed("The file was not imported", "It could not be kept on this device (" + w + ")."); return; }
-                getIntent().putExtra("import_toast", b.layout == null ? "Skin imported and in use" : "Layout imported");
-                recreate();
-            });
-        }, "controls-import").start();
+        }
+    }
+
+    /** The most a build kit's controller file may be: one game's layouts and a skin or two */
+    private static final long KIT_MAX = 16L << 20;
+
+    /**
+     * A build kit's ux/controls.pnc, kept for its game only (Pnc.forGame); what the player has for that game stays (Pnc.kitEdits). Off the main thread.
+     * Returns what happened, for the log and the kit's note: null when the kit has no controller layout.
+     */
+    public static String keepKitControls(android.content.Context c, File kitDir, String titleId) {
+        File f = new File(kitDir, "ux/controls.pnc");
+        if (!f.isFile()) return null;
+        String id = titleId == null ? "" : titleId.toUpperCase(java.util.Locale.ROOT);
+        if (GameLayouts.key(id) == null) return "its controller layout names no game";
+        try {
+            if (f.length() > KIT_MAX) throw new IllegalArgumentException("its controller file is larger than " + (KIT_MAX >> 20) + " MB");
+            List<Pnc.Input> in = new ArrayList<>();
+            in.add(new Pnc.Input(f.getName(), java.nio.file.Files.readAllBytes(f.toPath())));
+            Pnc.Bundle read = Pnc.read(in, "", 0f, 0f);
+            if (read.screensOnly) return "its controller file is a converted layout, not a Peanuts .pnc; it is not used";
+            Pnc.Bundle g = Pnc.forGame(read, id);
+            if (g.games.isEmpty() && g.presets.isEmpty() && g.gameSettings.isEmpty()) return "its controller file has nothing for this game";
+            String why = keep(c, g, null, id);   // no layout for all games in it: all is not read
+            if (why != null) return "its controller layout was not kept: " + why;
+            return g.left.isEmpty() ? "controller layout for this game kept" : "controller layout for this game kept; left as they are: " + String.join(", ", g.left);
+        } catch (IOException | RuntimeException e) {   // an untrusted file: whatever it does, the install goes on
+            android.util.Log.w("nxnative", "on-screen controls: kit layout not read: " + e);
+            return "its controller layout could not be read: " + (e.getMessage() != null ? e.getMessage() : String.valueOf(e));
+        }
     }
 
     /** A picked file's bytes, null when it is larger than Pnc.MAX_FILE */

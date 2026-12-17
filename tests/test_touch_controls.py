@@ -163,7 +163,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('row("picture", "Editor background", backdropLabel(), v -> backdrop())', page)
         # a .pnc carries the player's own background picture; one that does not decode on import leaves the last game played
         self.assertIn('Pnc.collect(all, p, Skins.root(this), new File(EditorBackdrop.dir(this), "own.jpg"))', page)
-        self.assertIn('if (b.backdrop != null && !EditorBackdrop.own(this, b.backdrop) && EditorBackdrop.OWN.equals(edits.get(EditorBackdrop.PREF)))', page)
+        self.assertIn('if (b.backdrop != null && !EditorBackdrop.own(c, b.backdrop) && EditorBackdrop.OWN.equals(edits.get(EditorBackdrop.PREF)))', page)
 
     def test_look_and_colours(self):
         t = VIEW.read_text(encoding='utf-8')
