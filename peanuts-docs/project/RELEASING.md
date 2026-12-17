@@ -34,7 +34,11 @@ over the one before. Releases up to `core-0.1.5` were built as `0.3.0-core.1.<n>
 `core-0.1.6` is the first with the version in this form.
 
 `scripts/check_core_release.py` refuses a tag, version or version code that does not follow it, a tag that exists, and a release that is not above the
-newest `core-0.1.<m>` tag. `release-preview.yml` runs it against the remote's tags before it builds anything. Before a release built on a PC:
+newest `core-0.1.<m>` tag. `release-preview.yml` runs it against the remote's tags before it builds anything. David makes each release himself, with his
+account and real notes: `git tag core-0.1.<n> <commit>` and `git push origin core-0.1.<n>`, then `gh release create core-0.1.<n> --verify-tag
+--prerelease --notes-file …` (without the tag pushed first, gh would put a new one on the default branch). A workflow never makes a release.
+`release-preview.yml` with `upload_to_release`, run on the tag's commit, then uploads the built APK and `SHA256SUMS.txt` to it (`check_core_release.py
+--upload`: the tag exists and is the newest; the run refuses a tag on another commit). Before a release built on a PC:
 
 ```sh
 python3 scripts/check_core_release.py --tag core-0.1.6 --version 0.3.0.6-core.1.6 --version-code 300006 --remote origin

@@ -17,8 +17,8 @@ on:
         required: true
         default: '300006'
         type: string
-      create_draft_release:
-        description: Create a GitHub draft prerelease (maintainers only)
+      upload_to_release:
+        description: Upload the APK and SHA256SUMS.txt to the release of this tag, which David made with its notes (maintainers only)
         required: false
         default: false
         type: boolean
@@ -56,7 +56,16 @@ jobs:
           TAG: ${{ inputs.tag }}
           VERSION: ${{ inputs.version }}
           VERSION_CODE: ${{ inputs.version_code }}
-        run: python3 scripts/check_core_release.py --tag "$TAG" --version "$VERSION" --version-code "$VERSION_CODE" --remote origin
+          UPLOAD: ${{ inputs.upload_to_release }}
+        run: |
+          UPLOAD_ARG=""
+          if [ "$UPLOAD" = "true" ]; then UPLOAD_ARG="--upload"; fi   # the files of David's release: its tag exists and is the newest
+          python3 scripts/check_core_release.py --tag "$TAG" --version "$VERSION" --version-code "$VERSION_CODE" --remote origin $UPLOAD_ARG
+          if [ "$UPLOAD" = "true" ]; then   # the files go to the release of the commit they are built from: the tag names this run's commit
+            TAG_SHA="$(git ls-remote origin "refs/tags/$TAG^{}" | cut -f1)"
+            [ -n "$TAG_SHA" ] || TAG_SHA="$(git ls-remote origin "refs/tags/$TAG" | cut -f1)"
+            if [ "$TAG_SHA" != "$GITHUB_SHA" ]; then echo "::error::tag $TAG is on ${TAG_SHA:-nothing}, this run builds $GITHUB_SHA: run it on the tag's commit"; exit 1; fi
+          fi
       - name: Cache Cargo registry and build artifacts
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -137,13 +146,19 @@ jobs:
           name: preview-release-${{ inputs.tag }}
           path: out-release/*
           if-no-files-found: error
-      - name: Create GitHub draft prerelease (maintainers only)
-        if: inputs.create_draft_release && (github.actor == 'davdxpx' || github.actor == 'igawa6')
+      # A workflow never makes a release: David makes it (tag, title, notes) with his own account, and this step only adds the built files to it
+      - name: Upload to David's release (maintainers only)
+        if: inputs.upload_to_release && (github.actor == 'davdxpx' || github.actor == 'igawa6')
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
         run: |
-          gh release create "${{ inputs.tag }}" \
-            --draft --prerelease \
-            --title "Peanuts Native Core (${{ inputs.tag }})" \
-            --notes "Draft preview build from commit ${GITHUB_SHA}." \
-            out-release/*
+          AUTHOR="$(gh release view "$TAG" --json author --jq .author.login)" || { echo "::error::no release $TAG: David makes it first, with its notes"; exit 1; }
+          if [ "$AUTHOR" != "davdxpx" ]; then echo "::error::release $TAG was made by $AUTHOR, not David"; exit 1; fi
+          gh release upload "$TAG" out-release/* --clobber
+      - name: Say that the upload was left out
+        if: inputs.upload_to_release && github.actor != 'davdxpx' && github.actor != 'igawa6'
+        env:
+          ACTOR: ${{ github.actor }}
+        run: echo "::warning::upload_to_release is for the maintainers; $ACTOR gets the artifact only"
