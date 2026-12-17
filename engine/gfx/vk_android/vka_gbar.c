@@ -1,4 +1,4 @@
-// The game's barriers between compute dispatches (Android): recorded as the narrowest Vulkan barrier that keeps NVN's ordering (the choice: vka_gbar.h).
+// The game's barriers between compute dispatches (Android): recorded as the narrowest Vulkan barrier that keeps NVN's ordering (the choice: crates/rt-rendergraph gbar.rs).
 // A game whose compute dispatches are many and small (Pokémon Pokopia's GPU particle emitters: up to 1,500 1-group dispatches a frame, each followed by the game's barrier)
 // paid a full ALL_COMMANDS barrier for each, about 8 us of Adreno GPU time apiece (peanuts-docs/reference/rendering.md "A full barrier between the game's compute dispatches").
 // A game barrier taken outside a draw pass (vka_exec.c OP_BARRIER) is left pending here when nothing but dispatches and state was recorded since the last full barrier; the
@@ -9,7 +9,7 @@
 // DM_VK_BAR_NARROW=0 (live) records every game barrier as a full barrier at once, as before.
 #if defined(__ANDROID__)
 #include "vka.h"
-#include "../../include/pn_rendergraph.h"   // the choice of barrier: crates/rt-rendergraph gbar.rs (the rule vka_gbar.h describes)
+#include "../../include/pn_rendergraph.h"   // the choice of barrier: crates/rt-rendergraph gbar.rs
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
 #include "../../include/pn_engine_config.h"
 #define GBAR_LIVE_BOOL(field, def) \

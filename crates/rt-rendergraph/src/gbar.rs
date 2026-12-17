@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 davdxpx
 // The game's barriers outside draw passes, as the narrowest Vulkan barrier that keeps NVN's
-// ordering: the rule of engine/gfx/vk_android/vka_gbar.h, ported with its test
-// (engine/host/tests/t_android_gbar.c). The replay's hook (vka_gbar.c) runs it through the
-// `pn_rg_gbar_*` functions on a `PnRgGbar` it keeps.
+// ordering. The replay's hook (vka_gbar.c) runs it through the `pn_rg_gbar_*` functions on a
+// `PnRgGbar` it keeps. It was the C of vka_gbar.h with its host test (t_android_gbar.c), which
+// the exhaustive test below replaces.
 //
 // NVN orders the work before a barrier against the work after it. A full barrier (every stage,
 // every write to every read) drains a tiler's whole GPU; between two small compute dispatches
