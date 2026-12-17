@@ -4798,3 +4798,5 @@ vs_other.bin	1327	vertex	eefb1e47731a7344	/System/Agl/agl_resource.Nin_NX_NVN.re
 ps_other.bin	3425	pixel	aaa875b249dfd40d	/System/Agl/agl_resource.Nin_NX_NVN.release.sarc/agl_technique_shdw.sharcb#BAHS@0xf6d8
 vs_other.bin	1328	vertex	cb6dae9d5a36ae2b	/System/Agl/agl_resource.Nin_NX_NVN.release.sarc/agl_technique_shdw.sharcb#BAHS@0xff28
 ps_other.bin	3426	pixel	829d4be2b6cc0875	/System/Agl/agl_resource.Nin_NX_NVN.release.sarc/agl_technique_shdw.sharcb#BAHS@0xffd8
+vs_other.bin	1329	vertex	d79a1aad09d1bfb9	/System/PrimitiveRenderer/primitive_drawer_nvn_shader.bin#SEADPRIM@0x10
+ps_other.bin	3427	pixel	494d94d8f9efbd70	/System/PrimitiveRenderer/primitive_drawer_nvn_shader.bin#SEADPRIM@0xb48

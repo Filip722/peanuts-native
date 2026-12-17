@@ -2,6 +2,6 @@
 android_save	new
 android_keys	26:L+R~.8,34:A,36:A,38:Left,40:A,42:A,148:Right~.5*8/2,165:A~.2*4/2,197:Right~.6,200:A+Right~.6
 android_secs	215
-android_reach	11700@205
+android_reach	11700@210
 android_window	190	20
 android_shots	40,160,203
