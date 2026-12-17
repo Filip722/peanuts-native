@@ -25,8 +25,8 @@ use crate::abi::{
     PN_RG_RULE_L2_CLEAR, PnRenderGraph,
 };
 use crate::lower::{
-    Bindings, COND_GPU, Facts, Lowered, MdiGpu, ProgramFacts, QueueState, UNCERTAIN_DROPPED,
-    UNCERTAIN_NAMES, UNCERTAIN_RENDER_COND, lower,
+    Bindings, COND_GPU, Facts, FsFacts, Lowered, MdiGpu, ProgramFacts, QueueState,
+    UNCERTAIN_DROPPED, UNCERTAIN_NAMES, UNCERTAIN_RENDER_COND, lower,
 };
 use crate::plan::{AttId, EndBarrier, RtSet, SkeletonConfig, SkeletonPlan};
 
@@ -87,6 +87,15 @@ pub struct PnRgProgramFacts {
     pub bound: bool,
     /// false: the replay cannot tell the facts yet without side effects (shaders not resolved).
     pub known: bool,
+    /// ABI 1.3, the pixel shader's facts (`pn_pso_facts_get`; read only with `facts_known`): the
+    /// colour output locations it has (bit per target), whether it discards, writes the sample mask or
+    /// depth, and its unbounded reads (`PN_PSO_UNBOUNDED_*`: bit 0 buffers, bit 1 images).
+    pub fs_outputs: u8,
+    pub fs_discard: bool,
+    pub fs_sample_mask: bool,
+    pub fs_depth_write: bool,
+    pub unbounded_reads: u8,
+    pub facts_known: bool,
 }
 
 /// Callbacks into the replay, used only during `pn_rg_shadow_submit`. All three are required.
@@ -338,6 +347,13 @@ impl Facts for HookFacts<'_> {
             writing_stages: out.writing_stages,
             tf_capture: out.tf_capture,
             known: out.known,
+            fs: out.facts_known.then_some(FsFacts {
+                outputs: out.fs_outputs,
+                discard: out.fs_discard,
+                sample_mask: out.fs_sample_mask,
+                depth_write: out.fs_depth_write,
+                unbounded_reads: out.unbounded_reads,
+            }),
         });
         (mask, facts)
     }
@@ -1098,6 +1114,7 @@ mod tests {
                 tf_capture: false,
                 bound: prog != 0,
                 known: true,
+                ..Default::default()
             }
         };
         stages
@@ -1731,7 +1748,7 @@ mod tests {
     fn layouts_are_stable() {
         assert_eq!(size_of::<PnRgAttachment>(), 40);
         assert_eq!(size_of::<PnRgTargets>(), 376);
-        assert_eq!(size_of::<PnRgProgramFacts>(), 16);
+        assert_eq!(size_of::<PnRgProgramFacts>(), 24);
         assert_eq!(size_of::<PnRgShadowSwitches>(), 24);
         assert_eq!(size_of::<PnRgShadowStats>(), 7 * 8 + 6 * 32 * 8);
     }

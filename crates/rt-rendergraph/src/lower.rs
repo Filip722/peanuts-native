@@ -53,6 +53,22 @@ pub struct ProgramFacts {
     /// The replay could tell the facts without side effects (its shaders were resolved before);
     /// a draw with an unknown program makes the comparison uncertain.
     pub known: bool,
+    /// The pixel shader's facts, when its module was scanned.
+    pub fs: Option<FsFacts>,
+}
+
+/// What a program's pixel shader does that the stream does not show (crates/rt-pso's scan).
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct FsFacts {
+    /// Colour output locations it has, bit per target (a superset: an output of another number
+    /// class than its target is dropped at the draw).
+    pub outputs: u8,
+    pub discard: bool,
+    pub sample_mask: bool,
+    pub depth_write: bool,
+    /// `PN_PSO_UNBOUNDED_*`: bit 0 buffers of no fixed size or by address, bit 1 images through
+    /// a descriptor array.
+    pub unbounded_reads: u8,
 }
 
 /// The facts only the replay can supply, asked once per record that carries an object reference
@@ -186,20 +202,24 @@ impl QueueState {
         }
     }
 
-    /// The colour slots a draw may write: those its write mask enables, none with rasterizer
-    /// discard. A superset: the fragment outputs (program facts, task 1.6) would narrow it.
+    /// The colour slots a draw may write: those its write mask enables and its pixel shader has an
+    /// output for (when its facts are known), none with rasterizer discard.
     /// shortcut: the replay keeps the state of 8 queues (`NQS`) and starts an evicted queue over
     /// (mask all on, discard off) while this keeps 256; mirror its eviction before C1 is on.
     fn colors(&self) -> u8 {
         if self.rast_discard && !self.discard_unsure {
             return 0;
         }
+        let outputs = self.programs[STAGE_FRAGMENT as usize]
+            .and_then(|p| p.fs)
+            .map_or(COLORS_UNKNOWN, |f| f.outputs);
         let Some(m) = self.chmask else {
-            return COLORS_UNKNOWN;
+            return outputs;
         };
         (0..8)
             .filter(|i| m >> (4 * i) & 0xf != 0)
             .fold(0, |c, i| c | 1 << i)
+            & outputs
     }
 
     /// After a malformed walk the replay may have applied records this walk did not see: the
@@ -867,6 +887,7 @@ mod tests {
     const FS_STORE_PROG: u64 = 0x6000;
     const TF_PROG: u64 = 0x7000;
     const UNKNOWN_PROG: u64 = 0x8000;
+    const ONE_OUTPUT_PROG: u64 = 0x9000;
 
     struct Mock;
 
@@ -917,6 +938,10 @@ mod tests {
                 writing_stages,
                 tf_capture: prog == TF_PROG,
                 known: prog != UNKNOWN_PROG,
+                fs: (prog == ONE_OUTPUT_PROG).then_some(FsFacts {
+                    outputs: 0b1,
+                    ..FsFacts::default()
+                }),
             };
             (stages, (prog != 0).then_some(facts))
         }
@@ -1690,5 +1715,17 @@ mod tests {
         assert!(get(own, READ_INDEX).is_empty());
         assert_eq!(get(own, READ_INDEX_GPU), ByteRange::at(0x8000, u64::MAX));
         assert_eq!(get(own, READ_INDIRECT), ByteRange::at(0x9000, 20));
+    }
+
+    #[test]
+    fn a_pixel_shaders_outputs_narrow_the_slots_a_draw_writes() {
+        let mut q = QueueState::default();
+        let l = lower_seg(
+            &[set_rt(7, 0), draw(), bind(ONE_OUTPUT_PROG, 0x3), draw()],
+            &mut q,
+        )
+        .unwrap();
+        assert!(matches!(l.ops[1], PlanOp::Draw { colors, .. } if colors == COLORS_UNKNOWN));
+        assert!(matches!(l.ops[3], PlanOp::Draw { colors, .. } if colors == 0b1));
     }
 }

@@ -254,8 +254,8 @@ pub enum PlanOp {
         masked: bool,
     },
     /// A draw; `storage_writes`: its program writes memory through stores (resolver program facts);
-    /// `colors`: the colour slots it may write (for now the write mask's, a superset; the fragment
-    /// outputs would narrow it), `COLORS_UNKNOWN` when not known.
+    /// `colors`: the colour slots it may write (the write mask's that its pixel shader has an
+    /// output location for, a superset), `COLORS_UNKNOWN` when not known.
     /// `overwrites`: colour slots the stream shows it covers entirely (rule L6 candidates: no
     /// blend reading the target, full write mask, scissor and viewport over the render area, depth
     /// and stencil tests off, no discard or sample mask, no alpha to coverage, no logic op, no read of

@@ -1648,6 +1648,7 @@ mod tests {
                     tf_capture: false,
                     bound: p != 0,
                     known: true,
+                    ..Default::default()
                 }
             };
             s

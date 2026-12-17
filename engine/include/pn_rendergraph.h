@@ -569,6 +569,17 @@ typedef struct PnRgProgramFacts {
      * false: the replay cannot tell the facts yet without side effects (shaders not resolved).
      */
     bool known;
+    /**
+     * ABI 1.3, the pixel shader's facts (`pn_pso_facts_get`; read only with `facts_known`): the
+     * colour output locations it has (bit per target), whether it discards, writes the sample mask or
+     * depth, and its unbounded reads (`PN_PSO_UNBOUNDED_*`: bit 0 buffers, bit 1 images).
+     */
+    uint8_t fs_outputs;
+    bool fs_discard;
+    bool fs_sample_mask;
+    bool fs_depth_write;
+    uint8_t unbounded_reads;
+    bool facts_known;
 } PnRgProgramFacts;
 
 /**

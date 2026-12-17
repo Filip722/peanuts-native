@@ -13,6 +13,7 @@
 #include "vka_hal.h"
 #include "vka_tf.h"
 #include "../../include/pn_rendergraph.h"
+#include "../../include/pn_pso.h"
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
 #include "../../include/pn_engine_config.h"
 #define RG_LIVE_ON() ({ struct PnLiveControls *l_ = vka_rt_live(); l_ && atomic_load_explicit(&l_->rg_shadow, memory_order_relaxed); })
@@ -107,10 +108,10 @@ static uint32_t bind_cb(void *ctx, uint64_t prog, uint32_t stages, PnRgProgramFa
     vka_progsh ps = {0}; int known = p->serial && vka_prog_shaders_peek(p, &ps) && !(ps.bad & VKA_BAD_MISSING);
     if (m & 1) m = vka_bindprog_mask(m, 1, known, known && (ps.sh[0] || (ps.bad & 1)), known && (ps.sh[6] || ps.sh[7] || (ps.bad & 0xc0)));
     else m &= ~VKA_BINDPROG_COMPUTE;
-    out->key = p->serial;
-    out->bound = true;
-    out->known = known;
+    out->key = p->serial; out->bound = true; out->known = known;
     if (!known) return m;
+    PnPsoFsFacts ff; const vka_shader *fs = ps.sh[1];   // the pixel shader's facts (crates/rt-pso, scanned when its base module was made) and its colour output locations
+    if (fs && fs->e && pn_pso_facts_get(fs->key, &ff)) { *out = (PnRgProgramFacts){.key = out->key, .bound = true, .known = true, .facts_known = true, .fs_discard = ff.discard, .fs_sample_mask = ff.sample_mask, .fs_depth_write = ff.depth_write, .unbounded_reads = ff.unbounded_reads}; out->fs_outputs = fs->e->fout_mask; }   // (all output locations: a blended target is written even where fcomp has no component)
     for (int st = 0; st < VKA_NSTAGE; st++) {
         const vka_shader *s = ps.sh[st];
         if (s && ((st == 2 && s->gs_fx > 0) || sh_writes(s))) out->writing_stages |= 1u << st;
