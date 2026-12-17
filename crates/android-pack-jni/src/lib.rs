@@ -13,6 +13,7 @@
 //! - `nativeRewriteNso`
 //! - `nativeRewritePack`
 //! - `nativeSplitShaders`
+//! - `nativeSplitShadersProfile`
 //! - `nativeExtractArchive`
 //! - `nativeSpvPassesRun`
 //! - `nativeInspectContainer`
@@ -21,6 +22,7 @@
 //! - `nativeSetTrust`
 
 pub mod feed;
+mod jvm;
 pub mod nsp_direct;
 pub mod streaming_overlay;
 pub mod trust;
@@ -41,9 +43,7 @@ use archives::uepak::{parse_pak_footer, ShaderCodeArchiveV2Reader, UePakReader};
 use archives::unityfs::{is_serialized_head, UnityFsReader, UNITYFS_MAGIC};
 use archives::yaz0::{Yaz0Reader, YAZ0_MAGIC};
 use archives::ArchiveError;
-use jni::objects::{JByteArray, JClass, JString};
-use jni::sys::{jboolean, jlong, jstring, JNI_TRUE};
-use jni::JNIEnv;
+use jni_sys::{jboolean, jbyteArray, jclass, jlong, jstring, JNIEnv, JNI_TRUE};
 use pnk::ops::{
     compile_profile_file as pnk_compile_profile_file, diff_kit_impact_files as pnk_diff_kit_impact_files, error_json,
     install_kit_file as pnk_install_kit_file, probe_kit_bytes as pnk_probe_kit_bytes,
@@ -1670,65 +1670,51 @@ pub fn extract_archive_to_dir(
     to_json_string(&res)
 }
 
-fn jstring_to_rust(env: &mut JNIEnv, s: &JString) -> Result<String, PnkError> {
-    env.get_string(s)
-        .map(|js| js.into())
-        .map_err(|e| PnkError::new("jni", format!("JNI string error: {e}")))
+// `env` below is always the JVM's for the export that passes it on (the exports' only callers are the JVM's native calls)
+fn jstring_to_rust(env: *mut JNIEnv, s: jstring) -> Result<String, PnkError> {
+    unsafe { jvm::string(env, s) }.map_err(|e| PnkError::new("jni", format!("JNI string error: {e}")))
 }
 
-fn make_jstring(env: &mut JNIEnv, s: &str) -> jstring {
-    match env.new_string(s) {
-        Ok(js) => js.into_raw(),
-        Err(_) => std::ptr::null_mut(),
-    }
+fn make_jstring(env: *mut JNIEnv, s: &str) -> jstring {
+    unsafe { jvm::new_string(env, s) }
 }
 
-fn run_json_op(mut panic_env: JNIEnv, f: impl FnOnce() -> Result<String, PnkError>) -> jstring {
-    catch_unwind(AssertUnwindSafe(|| {
-        let mut ok_env = unsafe { panic_env.unsafe_clone() };
-        match f() {
-            Ok(json) => make_jstring(&mut ok_env, &json),
-            Err(err) => make_jstring(&mut ok_env, &error_json(&err)),
-        }
+fn run_json_op(env: *mut JNIEnv, f: impl FnOnce() -> Result<String, PnkError>) -> jstring {
+    catch_unwind(AssertUnwindSafe(|| match f() {
+        Ok(json) => make_jstring(env, &json),
+        Err(err) => make_jstring(env, &error_json(&err)),
     }))
-    .unwrap_or_else(|_| {
-        make_jstring(
-            &mut panic_env,
-            "{\"ok\":false,\"code\":\"panic\",\"error\":\"internal panic\"}",
-        )
-    })
+    .unwrap_or_else(|_| make_jstring(env, "{\"ok\":false,\"code\":\"panic\",\"error\":\"internal panic\"}"))
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeVersion(mut env: JNIEnv, _cls: JClass) -> jstring {
-    catch_unwind(AssertUnwindSafe(|| make_jstring(&mut env, pack_version()))).unwrap_or(std::ptr::null_mut())
+pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeVersion(env: *mut JNIEnv, _cls: jclass) -> jstring {
+    catch_unwind(AssertUnwindSafe(|| make_jstring(env, pack_version()))).unwrap_or(std::ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeProbeKit(
-    mut env: JNIEnv,
-    _cls: JClass,
-    pnk_path: JString,
+    env: *mut JNIEnv,
+    _cls: jclass,
+    pnk_path: jstring,
 ) -> jstring {
-    let panic_env = unsafe { env.unsafe_clone() };
-    run_json_op(panic_env, || {
-        let path = jstring_to_rust(&mut env, &pnk_path)?;
+    run_json_op(env, || {
+        let path = jstring_to_rust(env, pnk_path)?;
         trust::probe_kit_file_trusted(Path::new(&path))
     })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeInstallKit(
-    mut env: JNIEnv,
-    _cls: JClass,
-    pnk_path: JString,
-    dest_dir: JString,
+    env: *mut JNIEnv,
+    _cls: jclass,
+    pnk_path: jstring,
+    dest_dir: jstring,
     allow_tier2: jboolean,
 ) -> jstring {
-    let panic_env = unsafe { env.unsafe_clone() };
-    run_json_op(panic_env, || {
-        let pnk = jstring_to_rust(&mut env, &pnk_path)?;
-        let dest = jstring_to_rust(&mut env, &dest_dir)?;
+    run_json_op(env, || {
+        let pnk = jstring_to_rust(env, pnk_path)?;
+        let dest = jstring_to_rust(env, dest_dir)?;
         install_kit_file(
             Path::new(&pnk),
             Path::new(&dest),
@@ -1740,49 +1726,46 @@ pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeInstallKit(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeCompileProfile(
-    mut env: JNIEnv,
-    _cls: JClass,
-    runtime_toml_path: JString,
-    out_profile_bin_path: JString,
+    env: *mut JNIEnv,
+    _cls: jclass,
+    runtime_toml_path: jstring,
+    out_profile_bin_path: jstring,
 ) -> jstring {
-    let panic_env = unsafe { env.unsafe_clone() };
-    run_json_op(panic_env, || {
-        let rt = jstring_to_rust(&mut env, &runtime_toml_path)?;
-        let out = jstring_to_rust(&mut env, &out_profile_bin_path)?;
+    run_json_op(env, || {
+        let rt = jstring_to_rust(env, runtime_toml_path)?;
+        let out = jstring_to_rust(env, out_profile_bin_path)?;
         compile_profile_file(Path::new(&rt), Path::new(&out))
     })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeDiffKitImpact(
-    mut env: JNIEnv,
-    _cls: JClass,
-    pnk_path: JString,
-    current_pack_dir: JString,
+    env: *mut JNIEnv,
+    _cls: jclass,
+    pnk_path: jstring,
+    current_pack_dir: jstring,
 ) -> jstring {
-    let panic_env = unsafe { env.unsafe_clone() };
-    run_json_op(panic_env, || {
-        let pnk = jstring_to_rust(&mut env, &pnk_path)?;
-        let cur = jstring_to_rust(&mut env, &current_pack_dir)?;
+    run_json_op(env, || {
+        let pnk = jstring_to_rust(env, pnk_path)?;
+        let cur = jstring_to_rust(env, current_pack_dir)?;
         diff_kit_impact_files(Path::new(&pnk), Path::new(&cur), &trust::policy_for_kit_file(Path::new(&pnk))?)
     })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeRewriteNso(
-    mut env: JNIEnv,
-    _cls: JClass,
-    nso_path: JString,
-    out_dir: JString,
-    module_name: JString,
-    target: JString,
+    env: *mut JNIEnv,
+    _cls: jclass,
+    nso_path: jstring,
+    out_dir: jstring,
+    module_name: jstring,
+    target: jstring,
 ) -> jstring {
-    let panic_env = unsafe { env.unsafe_clone() };
-    run_json_op(panic_env, || {
-        let nso = jstring_to_rust(&mut env, &nso_path)?;
-        let out = jstring_to_rust(&mut env, &out_dir)?;
-        let name = jstring_to_rust(&mut env, &module_name)?;
-        let tgt = jstring_to_rust(&mut env, &target)?;
+    run_json_op(env, || {
+        let nso = jstring_to_rust(env, nso_path)?;
+        let out = jstring_to_rust(env, out_dir)?;
+        let name = jstring_to_rust(env, module_name)?;
+        let tgt = jstring_to_rust(env, target)?;
         let sha = rewrite_nso_file(Path::new(&nso), Path::new(&out), &name, &tgt)?;
         Ok(format!("{{\"ok\":true,\"patched_sha256\":\"{sha}\"}}"))
     })
@@ -1790,23 +1773,22 @@ pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeRewriteNso(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeRewritePack(
-    mut env: JNIEnv,
-    _cls: JClass,
-    dump_path: JString,
-    out_pack_dir: JString,
-    game_dir: JString,
-    sdk_patches_tsv_path: JString,
-    modules_csv: JString,
-    variant: JString,
+    env: *mut JNIEnv,
+    _cls: jclass,
+    dump_path: jstring,
+    out_pack_dir: jstring,
+    game_dir: jstring,
+    sdk_patches_tsv_path: jstring,
+    modules_csv: jstring,
+    variant: jstring,
 ) -> jstring {
-    let panic_env = unsafe { env.unsafe_clone() };
-    run_json_op(panic_env, || {
-        let dump = jstring_to_rust(&mut env, &dump_path)?;
-        let out = jstring_to_rust(&mut env, &out_pack_dir)?;
-        let game = jstring_to_rust(&mut env, &game_dir)?;
-        let sdk_tsv = jstring_to_rust(&mut env, &sdk_patches_tsv_path)?;
-        let mods = jstring_to_rust(&mut env, &modules_csv)?;
-        let var = jstring_to_rust(&mut env, &variant)?;
+    run_json_op(env, || {
+        let dump = jstring_to_rust(env, dump_path)?;
+        let out = jstring_to_rust(env, out_pack_dir)?;
+        let game = jstring_to_rust(env, game_dir)?;
+        let sdk_tsv = jstring_to_rust(env, sdk_patches_tsv_path)?;
+        let mods = jstring_to_rust(env, modules_csv)?;
+        let var = jstring_to_rust(env, variant)?;
         let sdk_opt = if sdk_tsv.trim().is_empty() {
             None
         } else {
@@ -1823,17 +1805,16 @@ pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeRewritePack(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeSplitShaders(
-    mut env: JNIEnv,
-    _cls: JClass,
-    input_path: JString,
-    out_dir: JString,
-    mode_str: JString,
+    env: *mut JNIEnv,
+    _cls: jclass,
+    input_path: jstring,
+    out_dir: jstring,
+    mode_str: jstring,
 ) -> jstring {
-    let panic_env = unsafe { env.unsafe_clone() };
-    run_json_op(panic_env, || {
-        let input = jstring_to_rust(&mut env, &input_path)?;
-        let out = jstring_to_rust(&mut env, &out_dir)?;
-        let mode = jstring_to_rust(&mut env, &mode_str)?;
+    run_json_op(env, || {
+        let input = jstring_to_rust(env, input_path)?;
+        let out = jstring_to_rust(env, out_dir)?;
+        let mode = jstring_to_rust(env, mode_str)?;
         split_shaders_to_dir(Path::new(&input), Path::new(&out), &mode)
     })
 }
@@ -1841,19 +1822,18 @@ pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeSplitShaders(
 /// `nativeSplitShaders` with the game profile's `game.tsv` (its split settings); an empty path = no profile
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeSplitShadersProfile(
-    mut env: JNIEnv,
-    _cls: JClass,
-    input_path: JString,
-    out_dir: JString,
-    mode_str: JString,
-    game_tsv: JString,
+    env: *mut JNIEnv,
+    _cls: jclass,
+    input_path: jstring,
+    out_dir: jstring,
+    mode_str: jstring,
+    game_tsv: jstring,
 ) -> jstring {
-    let panic_env = unsafe { env.unsafe_clone() };
-    run_json_op(panic_env, || {
-        let input = jstring_to_rust(&mut env, &input_path)?;
-        let out = jstring_to_rust(&mut env, &out_dir)?;
-        let mode = jstring_to_rust(&mut env, &mode_str)?;
-        let game = jstring_to_rust(&mut env, &game_tsv)?;
+    run_json_op(env, || {
+        let input = jstring_to_rust(env, input_path)?;
+        let out = jstring_to_rust(env, out_dir)?;
+        let mode = jstring_to_rust(env, mode_str)?;
+        let game = jstring_to_rust(env, game_tsv)?;
         let game = game.trim();
         split_shaders_to_dir_with_profile(Path::new(&input), Path::new(&out), &mode, (!game.is_empty()).then(|| Path::new(game)))
     })
@@ -2480,34 +2460,32 @@ pub fn inspect_container_json_safe(path: &Path) -> String {
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeExtractArchive(
-    mut env: JNIEnv,
-    _cls: JClass,
-    archive_path: JString,
-    out_dir: JString,
-    filter: JString,
+    env: *mut JNIEnv,
+    _cls: jclass,
+    archive_path: jstring,
+    out_dir: jstring,
+    filter: jstring,
 ) -> jstring {
-    let panic_env = unsafe { env.unsafe_clone() };
-    run_json_op(panic_env, || {
-        let arch = jstring_to_rust(&mut env, &archive_path)?;
-        let out = jstring_to_rust(&mut env, &out_dir)?;
-        let flt = jstring_to_rust(&mut env, &filter)?;
+    run_json_op(env, || {
+        let arch = jstring_to_rust(env, archive_path)?;
+        let out = jstring_to_rust(env, out_dir)?;
+        let flt = jstring_to_rust(env, filter)?;
         extract_archive_to_dir(Path::new(&arch), Path::new(&out), &flt)
     })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeSpvPassesRun(
-    mut env: JNIEnv,
-    _cls: JClass,
-    in_path: JString,
-    out_path: JString,
-    pass_spec: JString,
+    env: *mut JNIEnv,
+    _cls: jclass,
+    in_path: jstring,
+    out_path: jstring,
+    pass_spec: jstring,
 ) -> jstring {
-    let panic_env = unsafe { env.unsafe_clone() };
-    run_json_op(panic_env, || {
-        let src = jstring_to_rust(&mut env, &in_path)?;
-        let dst = jstring_to_rust(&mut env, &out_path)?;
-        let spec = jstring_to_rust(&mut env, &pass_spec)?;
+    run_json_op(env, || {
+        let src = jstring_to_rust(env, in_path)?;
+        let dst = jstring_to_rust(env, out_path)?;
+        let spec = jstring_to_rust(env, pass_spec)?;
         let passes = parse_spv_pass_spec(&spec)?;
         let out_opt = if dst.trim().is_empty() {
             None
@@ -2520,32 +2498,30 @@ pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeSpvPassesRun(
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeInspectContainer(
-    mut env: JNIEnv,
-    _cls: JClass,
-    container_path: JString,
+    env: *mut JNIEnv,
+    _cls: jclass,
+    container_path: jstring,
 ) -> jstring {
-    let panic_env = unsafe { env.unsafe_clone() };
-    run_json_op(panic_env, || {
-        let p = jstring_to_rust(&mut env, &container_path)?;
+    run_json_op(env, || {
+        let p = jstring_to_rust(env, container_path)?;
         inspect_container_json(Path::new(&p))
     })
 }
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeVerifyAndFilterFeed(
-    mut env: JNIEnv,
-    _cls: JClass,
-    feed_json: JString,
-    sig_hex: JString,
-    pubkey_hex: JString,
-    installed_json: JString,
+    env: *mut JNIEnv,
+    _cls: jclass,
+    feed_json: jstring,
+    sig_hex: jstring,
+    pubkey_hex: jstring,
+    installed_json: jstring,
 ) -> jstring {
-    let panic_env = unsafe { env.unsafe_clone() };
-    run_json_op(panic_env, || {
-        let feed = jstring_to_rust(&mut env, &feed_json)?;
-        let sig = jstring_to_rust(&mut env, &sig_hex)?;
-        let pubkey = jstring_to_rust(&mut env, &pubkey_hex)?;
-        let installed = jstring_to_rust(&mut env, &installed_json)?;
+    run_json_op(env, || {
+        let feed = jstring_to_rust(env, feed_json)?;
+        let sig = jstring_to_rust(env, sig_hex)?;
+        let pubkey = jstring_to_rust(env, pubkey_hex)?;
+        let installed = jstring_to_rust(env, installed_json)?;
         Ok(feed::verify_and_filter_feed_json(
             &feed,
             &sig,
@@ -2559,49 +2535,42 @@ pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeVerifyAndFilterFee
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativePlanStreamingOverlay(
-    mut env: JNIEnv,
-    _cls: JClass,
-    pnk_path: JString,
-    input_path: JString,
-    spec_json: JString,
+    env: *mut JNIEnv,
+    _cls: jclass,
+    pnk_path: jstring,
+    input_path: jstring,
+    spec_json: jstring,
 ) -> jstring {
-    let panic_env = unsafe { env.unsafe_clone() };
-    run_json_op(panic_env, || {
-        let pnk = jstring_to_rust(&mut env, &pnk_path)?;
-        let input = jstring_to_rust(&mut env, &input_path)?;
-        let spec = jstring_to_rust(&mut env, &spec_json)?;
+    run_json_op(env, || {
+        let pnk = jstring_to_rust(env, pnk_path)?;
+        let input = jstring_to_rust(env, input_path)?;
+        let spec = jstring_to_rust(env, spec_json)?;
         Ok(streaming_overlay::plan_streaming_overlay_json(
             &pnk, &input, &spec,
         ))
     })
 }
 
-fn opt_byte_array(env: &mut JNIEnv, arr: &JByteArray) -> Result<Option<Vec<u8>>, PnkError> {
-    if arr.is_null() {
-        return Ok(None);
-    }
-    env.convert_byte_array(arr)
-        .map(Some)
-        .map_err(|e| PnkError::new("jni", format!("read byte[]: {e}")))
+fn opt_byte_array(env: *mut JNIEnv, arr: jbyteArray) -> Result<Option<Vec<u8>>, PnkError> {
+    unsafe { jvm::bytes(env, arr) }.map_err(|e| PnkError::new("jni", format!("read byte[]: {e}")))
 }
 
 /// Loads the app's bundled `.pnk` trust files (`root_keys.toml`, optional `delegations.toml` / `revocations.toml`)
 /// for every later kit call in this process; see [`trust::set_trust`].
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeSetTrust(
-    mut env: JNIEnv,
-    _cls: JClass,
-    root_keys: JByteArray,
-    delegations: JByteArray,
-    revocations: JByteArray,
+    env: *mut JNIEnv,
+    _cls: jclass,
+    root_keys: jbyteArray,
+    delegations: jbyteArray,
+    revocations: jbyteArray,
     min_delegations_serial: jlong,
     min_revocations_serial: jlong,
 ) -> jstring {
-    let panic_env = unsafe { env.unsafe_clone() };
-    run_json_op(panic_env, || {
-        let root = opt_byte_array(&mut env, &root_keys)?;
-        let del = opt_byte_array(&mut env, &delegations)?;
-        let rev = opt_byte_array(&mut env, &revocations)?;
+    run_json_op(env, || {
+        let root = opt_byte_array(env, root_keys)?;
+        let del = opt_byte_array(env, delegations)?;
+        let rev = opt_byte_array(env, revocations)?;
         trust::set_trust(
             root.as_deref(),
             del.as_deref(),

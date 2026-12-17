@@ -259,7 +259,9 @@ Both mobile and desktop entry points invoke the exact same Rust crates and excha
 
 ### Android JNI (`PnkNative.java` and `RustPackBridge.java` in `crates/android-pack-jni`)
 
-`libpeanuts_pack.so` (`PACK_ENGINE_VERSION = "peanuts-pack-rust/0.2.1"`) enforces `MAX_NSO_FILE_BYTES = 512 MiB` and `MAX_SPV_FILE_BYTES = 256 MiB`, exports the `spvn_*` C symbols, and binds 11 JNI methods consumed via `RustPackBridge` (`SplitResult`, `ExtractResult`, `RewriteResult`, `RewritePackResult`, `CompileResult`, and `PackBridgeException`):
+The exports use `jni-sys` alone (raw `JNIEnv` calls, no `jni` crate and so no `windows-sys` among the dependencies): `src/jvm.rs` reads a Java string as UTF-16 (`GetStringChars`), makes one from UTF-16 (`NewString`), copies a byte array, and makes no string while a Java exception is pending. `tests/test_pack_jni_host.py` loads the host build into a JDK and calls the app's `PnkNative` through real JNI (a path outside the BMP both ways, byte arrays, a null string; under `-Xcheck:jni`).
+
+`libpeanuts_pack.so` (`PACK_ENGINE_VERSION = "peanuts-pack-rust/0.2.1"`) enforces `MAX_NSO_FILE_BYTES = 512 MiB` and `MAX_SPV_FILE_BYTES = 256 MiB`, exports the `spvn_*` C symbols, and binds 15 JNI exports (13 of them declared in `PnkNative.java`; the table lists the main ones), consumed via `RustPackBridge` (`SplitResult`, `ExtractResult`, `RewriteResult`, `RewritePackResult`, `CompileResult`, and `PackBridgeException`):
 
 | JNI method | Purpose |
 |---|---|

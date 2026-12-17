@@ -33,7 +33,7 @@ capstone = { version = "0.14", default-features = false, features = ["full", "ar
 crc32fast = "1.5"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast"] }
 hex = "0.4"
-jni = "0.21"
+jni-sys = "0.4"
 mimalloc = { version = "0.1", default-features = false, features = ["local_dynamic_tls"] }
 miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
 pnk = { git = "https://github.com/davdxpx/pnk-crates", rev = "50fa86e2d833b3828c900c373f901f0d99a41a33" }

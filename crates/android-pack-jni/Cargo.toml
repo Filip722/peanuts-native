@@ -14,7 +14,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 archives = { path = "../archives" }
 hex.workspace = true
-jni.workspace = true
+jni-sys.workspace = true
 pnk.workspace = true
 pnk-format.workspace = true
 rewriter = { path = "../rewriter" }
