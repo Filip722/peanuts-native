@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 davdxpx
 """Parity: rt-pso's rewrites (crates/rt-pso) write the same bytes as their C functions in engine/gfx/vk_android/vka_spvpatch.c, or leave the same
-modules alone (dual_src: with the same reason; fout_comps: the same masks; precise_depth: the same decorations), on small modules of every kind each rewrite tells apart and on the SPIR-V fixtures in tests/fixtures/spvn.
+modules alone (dual_src: with the same reason; fout_comps: the same masks; precise_depth: the same decorations; vin_retype: with the same reason), on small modules of every kind each rewrite tells apart and on the SPIR-V fixtures in tests/fixtures/spvn.
 spec_freeze is run for several SpecIds and values. One host program links both (the C file and rt-pso's static library for the host). Skipped without a
 host C compiler or cargo."""
 from __future__ import annotations
@@ -28,10 +28,20 @@ int pn_pso_spec_freeze(const uint32_t *w, size_t nw, uint32_t spec_id, uint32_t 
 int pn_pso_dual_src(const uint32_t *w, size_t nw, uint32_t *out, size_t out_cap, size_t *out_nw, char *err, size_t errn);
 int pn_pso_fout_comps(const uint32_t *w, size_t nw, uint8_t *comp);
 int pn_pso_precise_depth(const uint32_t *w, size_t nw, uint32_t *out, size_t out_cap, size_t *out_nw);
-/* argv: module spec_id value (spec_freeze), module "dual" (dual_src), "comps" (fout_comps) or "depth" (precise_depth); prints "same", "both none" or what differs */
+int pn_pso_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint32_t smask, uint32_t *out, size_t out_cap, size_t *out_nw, char *err, size_t errn);
+/* argv: module spec_id value (spec_freeze), module "dual" (dual_src), "comps" (fout_comps), "depth" (precise_depth) or module "vin" umask smask (vin_retype); prints "same", "both none" or what differs */
 int main(int c, char **v) {
     FILE *f = fopen(v[1], "rb"); fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f);
     uint32_t *w = malloc(n); if (fread(w, 1, n, f) != (size_t)n) return 2; fclose(f);
+    if (c == 5 && !strcmp(v[2], "vin")) {
+        uint32_t um = (uint32_t)strtoul(v[3], 0, 0), sm = (uint32_t)strtoul(v[4], 0, 0);
+        char ce[256] = "", re[256] = ""; size_t cn = 0, rn = 0; uint32_t *co = vka_spv_vin_retype(w, n / 4, um, sm, &cn, ce, sizeof ce);
+        int r = pn_pso_vin_retype(w, n / 4, um, sm, NULL, 0, &rn, re, sizeof re); uint32_t *ro = r == -2 ? malloc(rn * 4) : NULL;
+        if (ro) r = pn_pso_vin_retype(w, n / 4, um, sm, ro, rn, &rn, re, sizeof re);
+        if (!co && r == 0 && !strcmp(ce, re)) { printf("both none: %s\n", ce); return 0; }
+        if (co && r == 1 && cn == rn && !memcmp(co, ro, cn * 4)) { printf("same +%zu\n", cn - n / 4); return 0; }
+        printf("differ: C %s %zu words '%s', Rust %d %zu words '%s'\n", co ? "rewrote" : "none", cn, ce, r, rn, re); return 1;
+    }
     if (c == 3 && !strcmp(v[2], "depth")) {
         size_t cn = 0, rn = 0; uint32_t *co = vka_spv_precise_depth(w, n / 4, &cn);
         int r = pn_pso_precise_depth(w, n / 4, NULL, 0, &rn); uint32_t *ro = r == -2 ? malloc(rn * 4) : NULL;
@@ -164,6 +174,33 @@ def depth(precise=(), no_depth=False, store_twice=False):
     return struct.pack(f'<{5 + len(w)}I', 0x07230203, 0x00010000, 0, 30, 0, *w)
 
 
+def selftest_modules():
+    """The SPIR-V modules of engine/gfx/vk_android/vka_selftest_spv.h by name"""
+    text = (ROOT / "engine" / "gfx" / "vk_android" / "vka_selftest_spv.h").read_text(encoding="utf-8")
+    out = {}
+    for name, body in re.findall(r'static const uint32_t (SPV_\w+)\[\d+\] = \{(.*?)\};', text, re.S):
+        words = [int(x, 16) for x in re.findall(r'0x[0-9a-fA-F]+', body)]
+        out[name] = struct.pack(f'<{len(words)}I', *words)
+    return out
+
+
+def vert(chain=None, call=False, switch64=False, extra_loc=None):
+    """A vertex module with vec4 float Inputs %20 (Location 0) and %21 (Location 1, or extra_loc) read by OpLoad; chain: an access chain into %20 with
+    these index ids (one: a component), call: %20 passed to a function, switch64: an OpSwitch on a 64-bit constant whose case literal's high word is 20"""
+    w = ins(17, 1) + ins(17, 11) + ins(14, 0, 1) + ins(15, 0, 2, *struct.unpack('<2I', b'main\0\0\0\0'), 20, 21)
+    w += ins(71, 20, 30, 0) + ins(71, 21, 30, 1 if extra_loc is None else extra_loc)
+    w += ins(19, 3) + ins(33, 4, 3) + ins(22, 5, 32) + ins(23, 6, 5, 4) + ins(32, 7, 1, 6) + ins(32, 8, 1, 5) + ins(21, 9, 32, 0) + ins(21, 10, 64, 0)
+    w += ins(43, 9, 11, 2) + ins(43, 10, 12, 7, 0) + ins(33, 13, 3, 7)
+    w += ins(59, 7, 20, 1) + ins(59, 7, 21, 1)
+    if call: w += ins(54, 3, 14, 0, 13) + ins(55, 7, 15) + ins(248, 16) + ins(253) + ins(56)
+    w += ins(54, 3, 2, 0, 4) + ins(248, 17) + ins(61, 6, 22, 20) + ins(61, 6, 23, 21)
+    if chain is not None: w += ins(65, 8, 24, 20, *chain) + ins(61, 5, 25, 24)
+    if call: w += ins(57, 3, 26, 14, 20)
+    if switch64: w += ins(251, 12, 18, 7, 20, 19) + ins(248, 18) + ins(249, 19) + ins(248, 19)   # 20 in the literal's high word: an id only if read as 1 word
+    w += ins(253) + ins(56)
+    return struct.pack(f'<{5 + len(w)}I', 0x07230203, 0x00010300, 0, 40, 0, *w)
+
+
 def host_rt_pso_lib() -> Path:
     cargo = shutil.which("cargo")
     if cargo is None:
@@ -240,6 +277,25 @@ class PsoParity(unittest.TestCase):
         for p in sorted((ROOT / "tests" / "fixtures" / "spvn").glob("*.spv")):
             with self.subTest(fixture=p.name):
                 self.run_mode(p.read_bytes(), "depth")
+
+    def test_vin_retype(self):
+        st = selftest_modules()
+        masks = ((1, 2), (1, 0), (0, 2), (3, 0), (2, 1), (4, 0), (1, 1), (0, 0), (1 | 1 << 16, 2), (1, 2 | 2 << 16), (1 | 4 << 16, 0), (0xffff, 0))
+        cases = {('tri', m): st["SPV_TRI_VERT"] for m in masks}
+        cases.update({('frag', m): st["SPV_TRI_FRAG"] for m in ((1, 0), (2, 0))})
+        cases.update({(n, (1, 2)): d for n, d in (('plain', vert()), ('component', vert(chain=(11,))), ('vector_chain', vert(chain=())),
+                                                     ('deep_chain', vert(chain=(11, 11))), ('call', vert(call=True)), ('switch64', vert(switch64=True)),
+                                                     ('loc5', vert(extra_loc=5)), ('not_spirv', b'\x00' * 24))})
+        cases.update({(p.name, m): p.read_bytes() for p in sorted((ROOT / "tests" / "fixtures" / "spvn").glob("*.vs.spv")) for m in ((1, 0), (1, 2), (3, 0))})
+        rewritten = 0
+        for (name, (um, sm)), data in cases.items():
+            with self.subTest(case=name, umask=hex(um), smask=hex(sm)):
+                p = Path(self.d.name) / "m.spv"
+                p.write_bytes(data)
+                r = subprocess.run([str(self.exe), str(p), "vin", str(um), str(sm)], capture_output=True, text=True, check=False)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                rewritten += r.stdout.startswith("same")
+        self.assertGreater(rewritten, 3, "too few cases were rewritten")
 
     def run_mode(self, data: bytes, mode: str) -> str:
         p = Path(self.d.name) / "m.spv"
