@@ -1607,6 +1607,8 @@ mod tests {
             pass_keep: true,
             bar_keep: true,
             pass_clears: true,
+            mdi_kinds: 0,
+            mdi_max_draws: 0,
         };
         let handles = [0x1000u64];
 

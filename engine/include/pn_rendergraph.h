@@ -594,6 +594,15 @@ typedef struct PnRgShadowSwitches {
     bool pass_keep;
     bool bar_keep;
     bool pass_clears;
+    /**
+     * Indirect-count multi-draws the GPU issues whole (`vka_mdi_gpu`): bit 0 plain, bit 1
+     * indexed; 0 = none. Their later records then record nothing.
+     */
+    uint32_t mdi_kinds;
+    /**
+     * The device's `maxDrawIndirectCount`.
+     */
+    uint32_t mdi_max_draws;
 } PnRgShadowSwitches;
 
 /**

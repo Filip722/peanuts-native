@@ -22,7 +22,7 @@ use rt_ir::{PSetRt, Segments, SubmissionView};
 
 use crate::abi::{PN_RG_END_CAUSE_MASK, PN_RG_END_SUBMISSION, PnRenderGraph};
 use crate::lower::{
-    COND_GPU, Facts, Lowered, ProgramFacts, QueueState, UNCERTAIN_DROPPED, UNCERTAIN_NAMES,
+    COND_GPU, Facts, Lowered, MdiGpu, ProgramFacts, QueueState, UNCERTAIN_DROPPED, UNCERTAIN_NAMES,
     UNCERTAIN_RENDER_COND, lower,
 };
 use crate::plan::{AttId, RtSet, SkeletonConfig, SkeletonPlan};
@@ -114,6 +114,11 @@ pub struct PnRgShadowSwitches {
     pub pass_keep: bool,
     pub bar_keep: bool,
     pub pass_clears: bool,
+    /// Indirect-count multi-draws the GPU issues whole (`vka_mdi_gpu`): bit 0 plain, bit 1
+    /// indexed; 0 = none. Their later records then record nothing.
+    pub mdi_kinds: u32,
+    /// The device's `maxDrawIndirectCount`.
+    pub mdi_max_draws: u32,
 }
 
 /// Counters, per cause code (index = `PN_RG_END_*`).
@@ -261,9 +266,13 @@ impl Hooks {
     }
 }
 
-struct HookFacts<'h>(&'h Hooks);
+struct HookFacts<'h>(&'h Hooks, MdiGpu);
 
 impl Facts for HookFacts<'_> {
+    fn mdi_gpu(&self, indexed: bool, prim: i32, n: u32, stride: u32) -> bool {
+        self.1.issues(indexed, prim, n, stride)
+    }
+
     fn targets(&mut self, rt: &PSetRt) -> RtSet {
         let mut out = PnRgTargets::default();
         // SAFETY: the hook contract: `out` is a valid PnRgTargets, the payload a p_set_rt copy.
@@ -388,6 +397,7 @@ impl ShadowState {
         handles: &[u64],
         hooks: &Hooks,
         cfg: SkeletonConfig,
+        mdi: MdiGpu,
     ) {
         if !self.queues.contains_key(&queue) && self.queues.len() >= MAX_QUEUES {
             self.queues.clear();
@@ -402,7 +412,7 @@ impl ShadowState {
         });
         let segs = HookSegments(hooks);
         let view = SubmissionView::new(handles, &segs);
-        match lower(view.ops(), &mut HookFacts(hooks), q) {
+        match lower(view.ops(), &mut HookFacts(hooks, mdi), q) {
             Ok(lowered) => {
                 let ops = u32::try_from(lowered.ops.len()).unwrap_or(u32::MAX);
                 let uncertain = lowered.uncertain_why;
@@ -561,6 +571,10 @@ pub unsafe extern "C" fn pn_rg_shadow_submit(
         (
             Hooks::from_raw(&*hooks),
             SkeletonConfig::from(&*switches),
+            MdiGpu {
+                kinds: (*switches).mdi_kinds,
+                max_draws: (*switches).mdi_max_draws,
+            },
             if n == 0 {
                 &[][..]
             } else {
@@ -571,9 +585,9 @@ pub unsafe extern "C" fn pn_rg_shadow_submit(
     let r = inner.guarded(|g| {
         g.shadow.start(sub);
         match parsed {
-            Some((Some(hooks), cfg, handles)) => {
+            Some((Some(hooks), cfg, mdi, handles)) => {
                 // SAFETY: the callbacks and their memory are valid during this call.
-                unsafe { g.shadow.submit(queue, sub, handles, &hooks, cfg) };
+                unsafe { g.shadow.submit(queue, sub, handles, &hooks, cfg, mdi) };
                 if matches!(g.shadow.open.get(&sub), Some(Current::Failed)) {
                     -2
                 } else {
@@ -954,6 +968,8 @@ mod tests {
             pass_keep: true,
             bar_keep: true,
             pass_clears: true,
+            mdi_kinds: 3,
+            mdi_max_draws: 1024,
         }
     }
 
@@ -1373,7 +1389,7 @@ mod tests {
         assert_eq!(size_of::<PnRgAttachment>(), 40);
         assert_eq!(size_of::<PnRgTargets>(), 376);
         assert_eq!(size_of::<PnRgProgramFacts>(), 16);
-        assert_eq!(size_of::<PnRgShadowSwitches>(), 16);
+        assert_eq!(size_of::<PnRgShadowSwitches>(), 24);
         assert_eq!(size_of::<PnRgShadowStats>(), 7 * 8 + 6 * 32 * 8);
     }
 }

@@ -16,8 +16,8 @@ use rt_ir::{
     OP_PUSH_CONST, OP_RAST_DISCARD, OP_RENDER_COND, OP_REPORT_COUNTER, OP_RESET_COUNTER,
     OP_SCISSOR, OP_SET_RT, OP_SET_SAMP_POOL, OP_SET_TEX_POOL, OP_SIGNAL_EVENT, OP_STENCIL,
     OP_TF_BIND, OP_TF_STATE, OP_TILED_CACHE, OP_UPDATE_UB, OP_VIEWPORTS, OP_VP_SWIZZLE,
-    OP_WAIT_EVENT, OP_WAIT_SYNC, PBindProgram, PClearColor, PClearDs, PDiscard, PRastDiscard,
-    PRenderCond, PScissor, PSetRt, PTfState, PUpdateUb, Record,
+    OP_WAIT_EVENT, OP_WAIT_SYNC, PBindProgram, PClearColor, PClearDs, PDiscard, PDraw, PDrawIdx,
+    PRastDiscard, PRenderCond, PScissor, PSetRt, PTfState, PUpdateUb, Record,
 };
 
 use crate::plan::{
@@ -62,6 +62,35 @@ pub trait Facts {
     /// A program bind for NVN `stages`: the stages it really binds (the replay's rule for programs
     /// without a vertex shader) and the program's facts; `None` unbinds those stages.
     fn bind(&mut self, prog: u64, stages: u32) -> (u32, Option<ProgramFacts>);
+    /// Whether the replay issues an indirect-count multi-draw of `n` records `stride` bytes apart
+    /// as one native multi-draw (`vka_mdi_gpu`); its later records then record nothing.
+    fn mdi_gpu(&self, _indexed: bool, _prim: i32, _n: u32, _stride: u32) -> bool {
+        false
+    }
+}
+
+/// What the replay's `vka_mdi_gpu` depends on, per submission.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct MdiGpu {
+    /// Bit 0: plain multi-draws can, bit 1: indexed ones can (0: never, as with the switch off).
+    pub kinds: u32,
+    /// The device's `maxDrawIndirectCount`.
+    pub max_draws: u32,
+}
+
+impl MdiGpu {
+    /// `vka_mdi_gpu`: a native topology (no line loop, quads or unknown primitive, which the
+    /// replay expands one record at a time), a count the device takes and a usable stride.
+    pub fn issues(&self, indexed: bool, prim: i32, n: u32, stride: u32) -> bool {
+        let expanded = !(0..=0xe).contains(&prim) || prim == 2 || prim == 7;
+        let min_stride = if indexed { 20 } else { 16 };
+        self.kinds >> u32::from(indexed) & 1 != 0
+            && !expanded
+            && n != 0
+            && n <= self.max_draws
+            && stride >= min_stride
+            && stride & 3 == 0
+    }
 }
 
 /// The render condition (`OP_RENDER_COND`) as far as the stream decides it.
@@ -345,6 +374,24 @@ fn lower_one(
     }
     if q.stale {
         out.doubt(UNCERTAIN_STALE);
+    }
+    // the replay's mdi_rest: a later record of a multi-draw the GPU issues whole is skipped
+    // before anything else, so it is no draw at all
+    let mdi = match r.op {
+        OP_DRAW => {
+            let d = r.read::<PDraw>();
+            (d.mdi_cnt != 0 && d.mdi_i > 0)
+                .then(|| facts.mdi_gpu(false, d.prim, d.mdi_n.into(), d.mdi_stride.into()))
+        }
+        OP_DRAW_IDX => {
+            let d = r.read::<PDrawIdx>();
+            (d.mdi_cnt != 0 && d.mdi_i > 0)
+                .then(|| facts.mdi_gpu(true, d.prim, d.mdi_n.into(), d.mdi_stride.into()))
+        }
+        _ => None,
+    };
+    if mdi == Some(true) {
+        return PlanOp::State;
     }
     match r.op {
         OP_SET_RT => {
@@ -959,6 +1006,82 @@ mod tests {
         // set by an earlier submission: its outcome was reported there
         let l = lower_seg(&[draw()], &mut q).unwrap();
         assert_eq!((l.uncertain_why, l.conds), (UNCERTAIN_RENDER_COND, 0));
+    }
+
+    #[test]
+    fn mdi_gpu_follows_the_replays_rule() {
+        let m = MdiGpu {
+            kinds: 1,
+            max_draws: 100,
+        };
+        assert!(m.issues(false, 4, 10, 16));
+        assert!(!m.issues(true, 4, 10, 20), "indexed not supported here");
+        assert!(!m.issues(false, 7, 10, 16), "quads are expanded");
+        assert!(!m.issues(false, 2, 10, 16), "line loops are expanded");
+        assert!(
+            !m.issues(false, 0x20, 10, 16),
+            "an unknown primitive is expanded"
+        );
+        assert!(!m.issues(false, 4, 0, 16));
+        assert!(!m.issues(false, 4, 101, 16));
+        assert!(!m.issues(false, 4, 10, 12));
+        assert!(!m.issues(false, 4, 10, 18));
+        assert!(m.issues(false, 4, 100, 16), "up to the device's count");
+        assert!(!m.issues(false, -1, 10, 16));
+        let indexed = MdiGpu {
+            kinds: 2,
+            max_draws: 100,
+        };
+        assert!(indexed.issues(true, 4, 10, 20) && !indexed.issues(false, 4, 10, 16));
+        assert!(MdiGpu::default().kinds == 0 && !MdiGpu::default().issues(false, 4, 1, 16));
+    }
+
+    #[test]
+    fn later_records_of_a_gpu_multi_draw_are_no_draws() {
+        struct Gpu;
+        impl Facts for Gpu {
+            fn targets(&mut self, rt: &PSetRt) -> RtSet {
+                Mock.targets(rt)
+            }
+            fn bind(&mut self, prog: u64, stages: u32) -> (u32, Option<ProgramFacts>) {
+                Mock.bind(prog, stages)
+            }
+            fn mdi_gpu(&self, indexed: bool, prim: i32, n: u32, stride: u32) -> bool {
+                MdiGpu {
+                    kinds: 3,
+                    max_draws: 64,
+                }
+                .issues(indexed, prim, n, stride)
+            }
+        }
+        let rec_i = |i: i32| {
+            let mut d: PDraw = zeroed();
+            d.prim = 4;
+            d.mdi_cnt = 0x9000;
+            d.mdi_i = i;
+            d.mdi_n = 8;
+            d.mdi_stride = 16;
+            rec(OP_DRAW, &bytes(&d))
+        };
+        let mut seg: Vec<u8> = [set_rt(7, 0), rec_i(0), rec_i(1), rec_i(2)].concat();
+        seg.extend(rec(OP_END, &[]));
+        let segs: HashMap<u64, &[u8]> = HashMap::from([(0x1000u64, seg.as_slice())]);
+        let handles = [0x1000u64];
+        let mut q = QueueState::default();
+        let l = lower(SubmissionView::new(&handles, &segs).ops(), &mut Gpu, &mut q).unwrap();
+        assert!(
+            matches!(l.ops[1], PlanOp::Draw { .. }),
+            "the first record draws them all"
+        );
+        assert_eq!(l.ops[2..], [PlanOp::State, PlanOp::State]);
+        // the replay draws each record when the GPU cannot (Mock: never)
+        let l = lower(
+            SubmissionView::new(&handles, &segs).ops(),
+            &mut Mock,
+            &mut q,
+        )
+        .unwrap();
+        assert!(l.ops[1..].iter().all(|o| matches!(o, PlanOp::Draw { .. })));
     }
 
     #[test]
