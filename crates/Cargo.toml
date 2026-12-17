@@ -17,6 +17,7 @@ members = [
     "conformance",
     "nvn-ir-gen",
     "rt-ir",
+    "rt-scheduler",
 ]
 
 [workspace.package]

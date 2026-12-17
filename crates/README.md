@@ -14,6 +14,7 @@ This Cargo workspace is the shared Rust foundation for Peanuts Native: modular `
 | `golden` | Byte-for-byte SHA-256 equivalence & timing harness comparing legacy Python vs. Rust crates | Hard parity gate before any Python tool is retired |
 | `android-pack-jni` | `cdylib` (`libpeanuts_pack.so`) JNI bridge exporting `PnkNative` (`dev.peanuts.build`) | Eliminates Python/Scudo OOM & speeds up Prepare |
 | `rt-config` | Central immutable `PnEngineConfig`, atomic `PnLiveControls` (41 quick-menu controls), `PnLaunchSession`, Universal Epoch Gates, `cbindgen` C/C++ header (`engine/include/pn_engine_config.h`) | Eliminates hot-path `getenv()` / `VKA_ENV` sprawl |
+| `rt-scheduler` | Thread and clock decisions: the audio renderer's update and catch-up rule and update boost, the output's block queue depth (shadow), underrun concealment, the stall watchdog's look and episode rule; `cbindgen` header `engine/include/pn_scheduler.h` | The inline decisions in `engine/host/hle_audren.c`, `hle_audio.c` and the watchdog in `vka_dev.c`; not linked yet |
 
 ### Planned Next Crates (Follow the Same Strict Boundaries)
 - **Build Engine:** `archives` (streaming RomFS/.nup/UnityFS/UE PAK), `shader-split` (replaces `packer/shader_split.py`), `spv-passes`, `reuse` (`vk_delta`), `pack` (`peanuts-pack` CLI).
