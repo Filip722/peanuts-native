@@ -122,6 +122,8 @@ int main(void) {
 #include <assert.h>
 #include <stdatomic.h>
 #include <vulkan/vulkan_core.h>
+#include "engine/gfx/vk_android/vka_acqwait.h"
+static int g_acq_to;
 static struct { VkFence fence; } g_fr[1];
 static _Atomic int vka_rb_on = 1;
 static int lost, drops, polls, acquires, g_recreate;
@@ -152,7 +154,7 @@ int main(void) {
 '''
         with tempfile.TemporaryDirectory() as td:
             exe = Path(td) / 'present'
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-I', str(ROOT / 'third_party/vulkan-headers/include'),
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-I', str(ROOT), '-I', str(ROOT / 'third_party/vulkan-headers/include'),
                             '-x', 'c', '-', '-o', str(exe)], input=code, encoding='utf-8', check=True)
             subprocess.run([str(exe)], check=True)
 
