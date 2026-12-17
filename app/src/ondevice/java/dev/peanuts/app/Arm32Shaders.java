@@ -17,7 +17,8 @@ final class Arm32Shaders {
     private Arm32Shaders() {}
 
     // prepare_arm32_shaders.py RECORD. Only the packer publishes this marker.
-    static File library(Path base, long title, byte[] token, String chain, String vk, String abi) {
+    static File library(Path base, long title, byte[] token, String chain, String vk, String abi,
+                        java.util.function.ToLongFunction<Path> modifiedMillis) {
         Path shaders = base.resolve("shaders"), root = shaders.resolve("v-" + vk);
         Path marker = root.resolve("current");
         LinkOption noLinks = LinkOption.NOFOLLOW_LINKS;
@@ -37,7 +38,7 @@ final class Arm32Shaders {
             Path image = base.resolve("romfs/arm32.romfs");
             if (romSize != 0) {
                 if (!Files.isDirectory(image.getParent(), noLinks) || !Files.isRegularFile(image, noLinks)
-                        || Files.size(image) != romSize || Files.getLastModifiedTime(image, noLinks).toMillis() != modified)
+                        || Files.size(image) != romSize || modifiedMillis.applyAsLong(image) != modified)
                     return null;
             } else if (!Files.notExists(image, noLinks)) return null;
             Path dir = root.resolve(Integer.toString(slot)), lib = dir.resolve("dmsh_vk.lib");

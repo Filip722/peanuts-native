@@ -13,7 +13,7 @@ public final class Arm32ShadersTest {
     private static final byte[] TOKEN = new byte[32];
 
     private static void check(Path base, boolean expected) {
-        if ((Arm32Shaders.library(base, TITLE, TOKEN, CHAIN, VK, ABI) != null) != expected)
+        if ((Arm32Shaders.library(base, TITLE, TOKEN, CHAIN, VK, ABI, path -> 1_234L) != null) != expected)
             throw new AssertionError("unexpected ARM32 library selection");
     }
 
@@ -35,7 +35,7 @@ public final class Arm32ShadersTest {
             check(base, false);
             ByteBuffer record = ByteBuffer.allocate(69).order(ByteOrder.LITTLE_ENDIAN);
             record.put(TOKEN).put((byte)1).putLong(160).put(inputs);
-            record.putLong(Files.size(rom)).putLong(Files.getLastModifiedTime(rom).toMillis());
+            record.putLong(Files.size(rom)).putLong(1_234L);
             Files.write(marker, record.array());
             check(base, true);
             for (int offset : new int[]{0, 32, 33, 41, 53, 61}) {

@@ -46,9 +46,20 @@ final class Arm32Workflow {
         }).token();
     }
 
+    // Android 13 can truncate Files.getLastModifiedTime to whole seconds.
+    // Compare the same milliseconds the packer records from st_mtime_ns.
+    private static long modifiedMillis(Path image) {
+        try {
+            android.system.StructTimespec time = android.system.Os.lstat(image.toString()).st_mtim;
+            return time.tv_sec * 1000L + time.tv_nsec / 1_000_000L;
+        } catch (android.system.ErrnoException invalid) {
+            return -1;
+        }
+    }
+
     private static File library(Path base, long title, byte[] token) {
         return Arm32Shaders.library(base, title, token, BuildConfig.NX_DMSH_CHAIN,
-                BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI);
+                BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, Arm32Workflow::modifiedMillis);
     }
 
     static boolean shadersReady(Context context, long title, long version, byte[] token) {
