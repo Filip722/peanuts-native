@@ -1,0 +1,5 @@
+kind	name	function	commit	fate	where	test	why
+function	vkgb_cmd		b01e0f3a74	moved	crates/rt-rendergraph/src/gbar.rs::cmd	crates/rt-rendergraph/src/gbar.rs::every_sequence_of_up_to_seven_commands_keeps_nvns_order	
+function	vkgb_game		b01e0f3a74	moved	crates/rt-rendergraph/src/gbar.rs::game	crates/rt-rendergraph/src/gbar.rs::barriers_with_nothing_between_them_merge	
+function	vkgb_host_bar		b01e0f3a74	moved	crates/rt-rendergraph/src/gbar.rs::classify	crates/rt-rendergraph/src/gbar.rs::host_barriers_scoped_and_as_before	
+function	vkgb_reset		b01e0f3a74	moved	crates/rt-rendergraph/src/gbar.rs::reset	crates/rt-rendergraph/src/gbar.rs::the_replays_state_runs_the_same_rule	

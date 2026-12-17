@@ -1,0 +1,11 @@
+kind	name	function	commit	fate	where	test	why
+function	check_seq		b01e0f3a74	gone			replaced by crates/rt-rendergraph/src/gbar.rs::every_sequence_of_up_to_seven_commands_keeps_nvns_order (the same check of NVN's order over every short sequence, in Rust)
+function	cmd		b01e0f3a74	gone			replaced by crates/rt-rendergraph/src/gbar.rs::every_sequence_of_up_to_seven_commands_keeps_nvns_order (the same check of NVN's order over every short sequence, in Rust)
+function	fresh		b01e0f3a74	gone			replaced by crates/rt-rendergraph/src/gbar.rs::every_sequence_of_up_to_seven_commands_keeps_nvns_order (the same check of NVN's order over every short sequence, in Rust)
+function	main		b01e0f3a74	gone			replaced by crates/rt-rendergraph/src/gbar.rs::every_sequence_of_up_to_seven_commands_keeps_nvns_order (the same check of NVN's order over every short sequence, in Rust)
+function	need_of		b01e0f3a74	gone			replaced by crates/rt-rendergraph/src/gbar.rs::every_sequence_of_up_to_seven_commands_keeps_nvns_order (the same check of NVN's order over every short sequence, in Rust)
+function	put_bar		b01e0f3a74	gone			replaced by crates/rt-rendergraph/src/gbar.rs::every_sequence_of_up_to_seven_commands_keeps_nvns_order (the same check of NVN's order over every short sequence, in Rust)
+function	put_cmd		b01e0f3a74	gone			replaced by crates/rt-rendergraph/src/gbar.rs::every_sequence_of_up_to_seven_commands_keeps_nvns_order (the same check of NVN's order over every short sequence, in Rust)
+function	put_mark		b01e0f3a74	gone			replaced by crates/rt-rendergraph/src/gbar.rs::every_sequence_of_up_to_seven_commands_keeps_nvns_order (the same check of NVN's order over every short sequence, in Rust)
+function	put_vk		b01e0f3a74	gone			replaced by crates/rt-rendergraph/src/gbar.rs::every_sequence_of_up_to_seven_commands_keeps_nvns_order (the same check of NVN's order over every short sequence, in Rust)
+function	src_of		b01e0f3a74	gone			replaced by crates/rt-rendergraph/src/gbar.rs::every_sequence_of_up_to_seven_commands_keeps_nvns_order (the same check of NVN's order over every short sequence, in Rust)
