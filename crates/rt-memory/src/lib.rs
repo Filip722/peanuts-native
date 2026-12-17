@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 davdxpx
+//! Guest memory and resource lifetime for the Vulkan replay.
+//!
+//! - [`lifetime`]: images and views reached only through generation-checked handles, destroyed
+//!   only after the last submission that used them is done.
+//! - [`texlimit`]: the texture cache's limit and which images it may evict, in which order.
+//! - [`strategy`]: placed maps, the exported alias, the AHardwareBuffer alias or shadow buffers,
+//!   from the startup probes.
+//! - [`ffi`]: the C ABI (`engine/include/pn_memory.h`), called per resource lifetime event, per
+//!   prune and once at device setup.
+
+pub mod ffi;
+pub mod lifetime;
+pub mod strategy;
+pub mod texlimit;
+
+pub use ffi::*;
+pub use lifetime::{Fence, Lifetimes, PnResHandle, ReleaseError};
+pub use strategy::{PnMemChoice, PnMemProbe, ahb_probe_due, choose};
+pub use texlimit::{PnEvictCand, PnTexLimitCfg, PnTexLimitIn};

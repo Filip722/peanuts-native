@@ -1,0 +1,801 @@
+// The texture cache's limit and eviction policy, with the cases of
+// engine/host/tests/t_android_texlimit.c (the C rules in vka_texlimit.h): the same inputs give the
+// same answers, the simulated scenes keep their working set, and v0.3.1's limit (limit_031) stays
+// re-derived so "the fix changes the churn" remains an assertion.
+
+use rt_memory::texlimit::*;
+
+const GIB: u64 = 1024 * MIB;
+
+fn fix() -> PnTexLimitCfg {
+    PnTexLimitCfg::default()
+}
+fn off() -> PnTexLimitCfg {
+    PnTexLimitCfg {
+        psi: 0,
+        ..PnTexLimitCfg::default()
+    }
+}
+
+fn limit_031(i: &PnTexLimitIn) -> u64 {
+    let small = (i.mem_total / 32).max(512 * MIB);
+    let res = if i.mem_total != 0 && i.mem_total <= CLASS_12GB {
+        i.mem_total / 8
+    } else {
+        small
+    };
+    let mut lim = i.img_bytes + sub(i.mem_avail, res);
+    let psi = i.psi_some10;
+    if psi >= 15.0 {
+        lim = lim.min(i.img_bytes - i.img_bytes / 8);
+    } else if psi >= 5.0 {
+        lim = lim.min(i.img_bytes);
+    }
+    lim.max(FLOOR)
+}
+
+#[test]
+fn reserve_rules() {
+    let (fix, off) = (fix(), off());
+    assert!(
+        reserve(15 * GIB, &fix, false) == 512 * MIB && reserve(15 * GIB, &fix, true) == 512 * MIB
+    );
+    assert_eq!(reserve(64 * GIB, &fix, false), 2 * GIB);
+    assert_eq!(reserve(11 * GIB, &fix, false), 512 * MIB);
+    assert_eq!(reserve(11 * GIB, &fix, true), 11 * GIB / 8);
+    assert!(
+        reserve(12 * GIB, &fix, true) == 12 * GIB / 8
+            && reserve(12 * GIB + MIB, &fix, true) == 512 * MIB
+    );
+    let pin = PnTexLimitCfg { mb: 800, ..fix };
+    assert!(
+        reserve(11 * GIB, &pin, false) == 800 * MIB && reserve(11 * GIB, &pin, true) == 800 * MIB
+    );
+    assert_eq!(reserve(11 * GIB, &off, false), 11 * GIB / 8);
+    assert!(
+        reserve(3 * GIB, &off, false) == 3 * GIB / 8 && reserve(3 * GIB, &fix, false) == 512 * MIB
+    );
+    assert_eq!(reserve(15 * GIB, &off, true), 512 * MIB);
+}
+
+#[test]
+fn limit_rules() {
+    let (fix, off) = (fix(), off());
+    let a = PnTexLimitIn {
+        mem_total: 15 * GIB,
+        mem_avail: 4 * GIB,
+        img_bytes: GIB,
+        ..Default::default()
+    };
+    assert_eq!(limit(&a, &fix, false), GIB + 4 * GIB - 512 * MIB);
+    let b = PnTexLimitIn {
+        heap_budget: 6 * GIB,
+        heap_usage: 4 * GIB,
+        ..a
+    };
+    assert_eq!(limit(&b, &fix, false), 6 * GIB - 6 * GIB / 16 - 3 * GIB);
+    let h = PnTexLimitIn {
+        heap_size: 12 * GIB,
+        ..Default::default()
+    };
+    assert_eq!(limit(&h, &fix, false), 6 * GIB);
+    assert_eq!(limit(&PnTexLimitIn::default(), &fix, false), FLOOR);
+    let lo = PnTexLimitIn {
+        mem_total: 4 * GIB,
+        mem_avail: 300 * MIB,
+        img_bytes: 100 * MIB,
+        ..Default::default()
+    };
+    assert_eq!(limit(&lo, &fix, false), FLOOR);
+    let full = PnTexLimitIn {
+        mem_total: 15 * GIB,
+        mem_avail: 700 * MIB,
+        img_bytes: 3 * GIB,
+        ..Default::default()
+    };
+    assert_eq!(limit(&full, &fix, false), 3 * GIB + 188 * MIB);
+    let s24 = PnTexLimitIn {
+        mem_total: 11203 * MIB,
+        mem_avail: 2116 * MIB,
+        img_bytes: 96 * MIB,
+        ..Default::default()
+    };
+    assert_eq!(
+        limit(&s24, &off, false),
+        96 * MIB + 2116 * MIB - 11203 * MIB / 8
+    );
+    assert_eq!(limit(&s24, &fix, false), 96 * MIB + 2116 * MIB - 512 * MIB);
+    assert_eq!(limit(&s24, &fix, true), limit(&s24, &off, false));
+}
+
+#[test]
+fn pressure_hysteresis_and_checked_marks() {
+    let (fix, off) = (fix(), off());
+    let mut st = PsiState::default();
+    assert!(!psi_update(&mut st, &fix, 5.0, 11 * GIB, 4 * GIB));
+    assert!(psi_update(&mut st, &fix, PSI_HOLD, 11 * GIB, 4 * GIB));
+    assert!(psi_update(&mut st, &fix, 5.0, 11 * GIB, 4 * GIB));
+    assert!(psi_update(&mut st, &fix, 2.0, 11 * GIB, 600 * MIB));
+    assert!(!psi_update(&mut st, &fix, 2.0, 11 * GIB, 4 * GIB));
+    assert!(!psi_update(&mut st, &fix, -1.0, 11 * GIB, 0));
+    st.pressed = true;
+    assert!(psi_update(&mut st, &fix, -1.0, 11 * GIB, 0));
+    st.pressed = false;
+    assert!(!psi_update(&mut st, &off, 40.0, 11 * GIB, 4 * GIB));
+    let pin = PnTexLimitCfg { mb: 800, ..fix };
+    st.pressed = true;
+    assert!(psi_update(&mut st, &pin, 2.0, 11 * GIB, 1000 * MIB));
+    assert!(!psi_update(&mut st, &pin, 2.0, 11 * GIB, 1056 * MIB));
+    let ok = PnTexLimitCfg { ease: 2.0, ..fix };
+    assert_eq!(cfg_check(ok).ease, 2.0);
+    let safe = cfg_check(PnTexLimitCfg { hold: 2.0, ..fix });
+    assert!(safe.hold == PSI_HOLD && safe.ease == PSI_EASE);
+    assert_eq!(
+        cfg_check(PnTexLimitCfg {
+            shrink: f64::NAN,
+            ..fix
+        })
+        .shrink,
+        PSI_SHRINK
+    );
+    assert_eq!(cfg_check(PnTexLimitCfg { psi: 2, ..fix }).psi, 1);
+    st.pressed = false;
+    assert!(!psi_update(&mut st, &safe, 2.5, 11 * GIB, 4 * GIB));
+}
+
+#[test]
+fn pressure_term() {
+    let (fix, off) = (fix(), off());
+    let mut w = PnTexLimitIn {
+        mem_total: 11 * GIB,
+        mem_avail: 4 * GIB,
+        img_bytes: 2 * GIB,
+        ws_bytes: GIB,
+        psi_some10: 20.0,
+        ..Default::default()
+    };
+    assert_eq!(limit(&w, &fix, false), 2 * GIB + 4 * GIB - 512 * MIB);
+    assert_eq!(limit(&w, &fix, true), 2 * GIB + 4 * GIB - 11 * GIB / 8);
+    assert_eq!(limit(&w, &fix, true), limit(&w, &off, false));
+    let just = PnTexLimitIn {
+        psi_some10: PSI_SHRINK - 0.1,
+        ..w
+    };
+    assert_eq!(limit(&just, &fix, true), 2 * GIB + 4 * GIB - 11 * GIB / 8);
+    w.psi_some10 = PSI_SHRINK;
+    assert_eq!(limit(&w, &fix, true), 2 * GIB - GIB / PSI_STEP);
+    w.psi_some10 = 90.0;
+    w.ws_bytes = 2 * GIB;
+    assert_eq!(limit(&w, &fix, true), 2 * GIB + 4 * GIB - 11 * GIB / 8);
+    let small = PnTexLimitIn {
+        mem_total: 11 * GIB,
+        mem_avail: 4 * GIB,
+        img_bytes: 300 * MIB,
+        ws_bytes: 200 * MIB,
+        psi_some10: 90.0,
+        ..Default::default()
+    };
+    assert_eq!(limit(&small, &fix, true), FLOOR);
+    let wk = PnTexLimitIn {
+        mem_total: 11 * GIB,
+        mem_avail: 700 * MIB,
+        img_bytes: 2 * GIB,
+        ws_bytes: 512 * MIB,
+        psi_some10: 40.0,
+        ..Default::default()
+    };
+    assert_eq!(
+        limit(&wk, &fix, true),
+        2 * GIB - (2 * GIB - 512 * MIB) / PSI_STEP
+    );
+    let p4 = PnTexLimitIn {
+        psi_some10: -1.0,
+        ..w
+    };
+    assert_eq!(limit(&p4, &fix, false), 2 * GIB + 4 * GIB - 512 * MIB);
+    assert_eq!(limit(&p4, &fix, true), limit(&p4, &off, false));
+    let mut v1 = PnTexLimitIn {
+        mem_total: 11 * GIB,
+        mem_avail: 4 * GIB,
+        img_bytes: 2 * GIB,
+        ws_bytes: GIB,
+        psi_some10: 1.0,
+        ..Default::default()
+    };
+    assert_eq!(limit_031(&v1), 2 * GIB + 4 * GIB - 11 * GIB / 8);
+    v1.psi_some10 = 5.0;
+    assert_eq!(limit_031(&v1), 2 * GIB);
+    v1.psi_some10 = 40.0;
+    assert_eq!(limit_031(&v1), 2 * GIB - 2 * GIB / 8);
+    v1.psi_some10 = 20.0;
+    assert_eq!(limit_031(&v1), 2 * GIB - 2 * GIB / 8);
+    assert_eq!(limit(&v1, &fix, true), 2 * GIB + 4 * GIB - 11 * GIB / 8);
+}
+
+#[test]
+fn target_and_working_set() {
+    let (fix, off) = (fix(), off());
+    assert_eq!(
+        target(1536 * MIB, 0, &fix, false),
+        1536 * MIB - 1536 * MIB / 16
+    );
+    assert_eq!(target(1536 * MIB, 0, &fix, true), 1536 * MIB);
+    assert_eq!(target(1536 * MIB, 1500 * MIB, &fix, false), 1500 * MIB);
+    assert_eq!(target(1792 * MIB, 1800 * MIB, &fix, false), 1800 * MIB);
+    assert!(
+        target(1536 * MIB, 0, &off, false) == 1536 * MIB - 1536 * MIB / 16
+            && target(1536 * MIB, 0, &off, true) == 1536 * MIB - 1536 * MIB / 16
+    );
+    assert!(keep_ws(100, 92) && !keep_ws(100, 91) && !keep_ws(100, 0));
+    assert!(skip_ws(&fix, false, 100, 95) && !skip_ws(&fix, false, 100, 50));
+    assert!(!skip_ws(&fix, true, 100, 95) && !skip_ws(&off, false, 100, 95));
+    assert!(ws_active(&fix, false) && !ws_active(&fix, true) && !ws_active(&off, false));
+    assert!(
+        guard_ws(&fix, false, 600 * MIB, 128 * MIB, 472 * MIB)
+            && !guard_ws(&fix, false, 600 * MIB, 32 * MIB, 472 * MIB)
+    );
+    assert!(
+        !guard_ws(&fix, true, 600 * MIB, 128 * MIB, 472 * MIB)
+            && !guard_ws(&off, false, 600 * MIB, 128 * MIB, 472 * MIB)
+    );
+    assert!(
+        guard_ws(&fix, false, 2000 * MIB, 128 * MIB, 1900 * MIB)
+            && keep_bytes(1900 * MIB) == 1900 * MIB
+    );
+    assert!(sub(600 * MIB, 600 * MIB) < keep_bytes(0));
+    assert!(sub(600 * MIB, 32 * MIB) >= keep_bytes(0) && sub(600 * MIB, 128 * MIB) < keep_bytes(0));
+}
+
+#[test]
+fn candidates_and_gpu_written_images() {
+    assert!(!evictable(100, 100, false, false, false, false, false));
+    assert!(!evictable(100, 99, false, false, false, false, false));
+    assert!(evictable(100, 98, false, false, false, false, false));
+    assert!(!evictable(100, 50, true, false, false, false, false));
+    assert!(!evictable(100, 50, false, false, true, false, false));
+    assert!(!evictable(100, 50, false, false, false, true, false));
+    assert!(!evictable(100, 0, false, false, false, false, false));
+    assert!(
+        !evictable(100, 50, false, true, false, false, false)
+            && !evictable(100_000, 50, false, true, false, false, false)
+    );
+    assert!(
+        !evictable(100, 50, false, true, false, false, true)
+            && evictable(200, 50, false, true, false, false, true)
+    );
+    assert!(
+        !evictable(200, 50, true, true, false, false, true)
+            && !evictable(200, 50, false, true, false, true, true)
+    );
+
+    let (mut wl, mut run) = (0u64, 0u32);
+    gpu_wrote(&mut wl, &mut run, 10);
+    gpu_wrote(&mut wl, &mut run, 10);
+    gpu_wrote(&mut wl, &mut run, 0);
+    assert!(wl == 10 && run == 1);
+    gpu_wrote(&mut wl, &mut run, 11);
+    assert!(wl == 11 && run == 2 && !gpu_redrawn(11, wl, run) && !gpu_redrawn(4000, wl, run));
+    gpu_wrote(&mut wl, &mut run, 15);
+    assert!(
+        wl == 15
+            && run == 3
+            && gpu_redrawn(15, wl, run)
+            && gpu_redrawn(19, wl, run)
+            && !gpu_redrawn(20, wl, run)
+    );
+    gpu_wrote(&mut wl, &mut run, 3000);
+    assert!(wl == 3000 && run == 1 && !gpu_redrawn(3000, wl, run));
+    for f in 3001..3400 {
+        gpu_wrote(&mut wl, &mut run, f);
+    }
+    assert_eq!(run, 255);
+    let (mut wl, mut run) = (0u64, 0u32);
+    gpu_wrote(&mut wl, &mut run, 5);
+    gpu_wrote(&mut wl, &mut run, 10);
+    assert_eq!(run, 1);
+    assert!(!gpu_redrawn(300, 10, 1) && !gpu_redrawn(4000, 300, 200) && !gpu_redrawn(300, 0, 0));
+    assert!(!gpu_allow(false, true, 300, 300, 3) && !gpu_allow(false, false, 300, 10, 1));
+    assert!(
+        gpu_allow(true, true, 300, 300, 3)
+            && !gpu_allow(true, true, 300, 10, 1)
+            && !gpu_allow(true, true, 301, 300, 2)
+    );
+    assert!(gpu_allow(true, false, 300, 10, 1) && gpu_allow(true, false, 300, 300, 3));
+    assert!(
+        order(false, 90, true, 10).is_lt()
+            && order(false, 10, false, 90).is_lt()
+            && order(true, 10, true, 90).is_lt()
+    );
+
+    let (f, old, recent) = (1000u64, 1000 - GPU_FRAMES, 1000 - GPU_FRAMES + 1);
+    assert_eq!(dead_kind(f, old, true, false, false, true, false), 2);
+    assert_eq!(dead_kind(f, old, true, false, false, false, true), 1);
+    assert_eq!(dead_kind(f, old, true, false, false, true, true), 2);
+    assert_eq!(dead_kind(f, old, true, false, false, false, false), 0);
+    assert_eq!(dead_kind(f, recent, true, false, false, true, true), 0);
+    assert_eq!(dead_kind(f, old, false, false, false, true, true), 0);
+    assert!(
+        dead_kind(f, old, true, true, false, true, true) == 0
+            && dead_kind(f, old, true, false, true, true, true) == 0
+    );
+    assert!(
+        dead_kind(f, 0, true, false, false, true, true) == 0
+            && dead_kind(5, 9, true, false, false, true, true) == 0
+    );
+}
+
+#[test]
+fn prune_spreading_and_hal_cap() {
+    let fix = fix();
+    let lim = 2300 * MIB;
+    let tg = target(lim, 0, &fix, false);
+    assert!(
+        !prune_due(lim, lim, tg, false)
+            && prune_due(lim + 1, lim, tg, false)
+            && prune_due(lim, lim, tg, true)
+    );
+    assert!(!prune_due(tg, lim, tg, true) && !prune_due(lim + 1, 0, tg, true));
+    assert!(
+        !budget_spent(0, 8, u64::MAX)
+            && !budget_spent(5, 0, 9)
+            && !budget_spent(5, 7, 9)
+            && budget_spent(5, 8, 5)
+            && !budget_spent(5, 8, 4)
+    );
+
+    let base = PnTexLimitIn {
+        mem_total: 7322 * MIB,
+        mem_avail: 1197 * MIB,
+        img_bytes: 800 * MIB,
+        ws_bytes: 300 * MIB,
+        psi_some10: 0.0,
+        ..Default::default()
+    };
+    assert_eq!(
+        limit(&base, &fix, false),
+        800 * MIB + 1197 * MIB - 512 * MIB
+    );
+    assert_eq!(
+        limit(
+            &PnTexLimitIn {
+                hal_cap_bytes: 768 * MIB,
+                ..base
+            },
+            &fix,
+            false
+        ),
+        768 * MIB
+    );
+    assert_eq!(
+        limit(
+            &PnTexLimitIn {
+                hal_cap_bytes: 512 * MIB,
+                ..base
+            },
+            &fix,
+            true
+        ),
+        512 * MIB
+    );
+    assert_eq!(
+        limit(
+            &PnTexLimitIn {
+                ws_bytes: 680 * MIB,
+                hal_cap_bytes: 512 * MIB,
+                ..base
+            },
+            &fix,
+            false
+        ),
+        680 * MIB
+    );
+    assert_eq!(
+        limit(
+            &PnTexLimitIn {
+                hal_cap_bytes: 256 * MIB,
+                ..base
+            },
+            &fix,
+            false
+        ),
+        FLOOR
+    );
+}
+
+#[test]
+fn pressure_reader() {
+    let real = "some avg10=2.35 avg60=1.02 avg300=0.41 total=12345678\nfull avg10=1.10 avg60=0.44 avg300=0.12 total=2345678\n";
+    assert!((psi_field(real, PSI_SOME) - 2.35).abs() < 0.01);
+    assert!((psi_field(real, PSI_FULL) - 1.10).abs() < 0.01);
+    assert!(psi_field("some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n", PSI_FULL) < 0.0);
+    assert!(psi_field("", PSI_SOME) < 0.0);
+    assert!(psi_field("garbage\n", PSI_SOME) < 0.0);
+    assert!(psi_field("notfull avg10=25.00 some avg10=1.00\n", PSI_FULL) < 0.0);
+    assert!((psi_field("some avg10=\nsome avg10=0.25\n", PSI_SOME) - 0.25).abs() < 0.001);
+    assert!(psi_field("some avg10=garbage\n", PSI_SOME) < 0.0);
+    assert!(psi_field("some avg10=\n25.00\n", PSI_SOME) < 0.0);
+    assert!(
+        psi_field("some avg10=inf avg60=1\n", PSI_SOME) < 0.0
+            && psi_field("some avg10=500.00\n", PSI_SOME) < 0.0
+    );
+    assert!(
+        (psi_field("some avg10=7", PSI_SOME) - 7.0).abs() < 0.001,
+        "a figure at the end of the text"
+    );
+}
+
+#[test]
+fn evict_order_filters_and_sorts_like_the_prune_loop() {
+    let fix = fix();
+    let c = |last_frame, gpu_owned| PnEvictCand {
+        last_frame,
+        bytes: MIB,
+        gpu_owned,
+        ..Default::default()
+    };
+    let cands = [
+        c(10, false), // 0: old, uploadable
+        c(95, false), // 1: working set (within 8 frames of 100)
+        c(5, true),   // 2: GPU-written, no door
+        PnEvictCand {
+            holds: true,
+            ..c(3, false)
+        }, // 3: held
+        PnEvictCand {
+            last_fence: 9,
+            ..c(4, false)
+        }, // 4: its submission is not done
+        PnEvictCand {
+            has_kids: true,
+            ..c(2, false)
+        }, // 5: a level parent
+        c(1, false),  // 6: oldest uploadable
+        PnEvictCand {
+            gpu_allow: true,
+            ..c(0, true)
+        }, // 7: never used (last 0): kept
+        PnEvictCand {
+            gpu_allow: true,
+            ..c(1, true)
+        }, // 8: GPU-written, door open, 99 frames: too young
+        PnEvictCand {
+            video: true,
+            ..c(6, false)
+        }, // 9: a playing video's
+        PnEvictCand {
+            pool_keep: true,
+            ..c(7, false)
+        }, // 10: named by a pool slot
+    ];
+    let mut out = Vec::new();
+    evict_order(&cands, 100, 8, &fix, false, &mut out);
+    assert_eq!(out, vec![6, 0]);
+    // a pinned limit has no working set: image 1 becomes a candidate, still after the older ones
+    evict_order(&cands, 100, 8, &fix, true, &mut out);
+    assert_eq!(out, vec![6, 0, 1]);
+    // its fence done: image 4 joins; a GPU-written image with the door open after GPU_FRAMES goes last
+    let mut more = cands.to_vec();
+    more[8].last_frame = 1;
+    evict_order(&more, 1 + GPU_FRAMES, 9, &fix, false, &mut out);
+    assert_eq!(out, vec![6, 4, 0, 1, 8]);
+}
+
+// ---------- the scene simulation (t_android_texlimit.c sim_run) ----------
+
+#[derive(Clone, Copy, Default)]
+struct Img {
+    last: u64,
+    wr: u64,
+    run: u32,
+    live: bool,
+    gpu: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Sim {
+    n: usize,
+    use_: usize,
+    adv: u64,
+    frames: u64,
+    gpu_every: usize,
+    old_rule: bool,
+    gpu_once: bool,
+    once_guard: bool,
+    each: u64,
+    mem_total: u64,
+    avail0: u64,
+    psi: f64,
+    cfg: PnTexLimitCfg,
+}
+
+#[derive(Default, Debug)]
+struct SimOut {
+    up: u32,
+    up_steady: u32,
+    ev: u32,
+    regret: u32,
+    gpu_ev: u32,
+    ws_kept: bool,
+    once_lost: u32,
+    resident: u64,
+    ws: u64,
+}
+
+fn sim_run(s: &Sim) -> SimOut {
+    let mut im: Vec<Img> = (0..s.n)
+        .map(|i| Img {
+            gpu: s.gpu_every > 1 && i % s.gpu_every == 1,
+            ..Default::default()
+        })
+        .collect();
+    let mut evicted_at = vec![0u64; s.n];
+    let mut drawn = vec![false; s.n];
+    let (mut bytes, mut lim, mut lim_frame, mut ws, mut dry) = (0u64, 0u64, 0u64, 0u64, 0u64);
+    let mut st = PsiState::default();
+    let mut o = SimOut::default();
+    for f in 1..=s.frames {
+        let mut pressed = st.pressed;
+        if lim == 0 || f >= lim_frame + if pressed { 15 } else { 60 } {
+            let avail = s.avail0.saturating_sub(bytes);
+            ws = im
+                .iter()
+                .filter(|m| m.live && m.last != 0 && f - m.last <= WS_FRAMES)
+                .count() as u64
+                * s.each;
+            let input = PnTexLimitIn {
+                mem_total: s.mem_total,
+                mem_avail: avail,
+                img_bytes: bytes,
+                ws_bytes: ws,
+                psi_some10: s.psi,
+                ..Default::default()
+            };
+            if s.old_rule {
+                pressed = s.psi >= 5.0;
+                lim = limit_031(&input);
+            } else {
+                pressed = psi_update(&mut st, &s.cfg, s.psi, s.mem_total, avail);
+                lim = limit(&input, &s.cfg, pressed);
+            }
+            lim_frame = f;
+        }
+        let allow_gpu = if s.old_rule {
+            true
+        } else {
+            s.cfg.psi == 1 && st.pressed && s.psi >= s.cfg.shrink
+        };
+        for k in 0..s.use_ {
+            let id = ((f * s.adv + k as u64) % s.n as u64) as usize;
+            if !im[id].live {
+                if bytes > lim && dry != f {
+                    let mut c: Vec<usize> = (0..s.n)
+                        .filter(|&i| {
+                            let m = &im[i];
+                            let ag = if s.old_rule {
+                                allow_gpu
+                            } else {
+                                gpu_allow(allow_gpu, s.once_guard, m.last, m.wr, m.run)
+                            };
+                            m.live
+                                && evictable(f, m.last, false, m.gpu, false, false, ag)
+                                && (s.old_rule || !skip_ws(&s.cfg, false, f, m.last))
+                        })
+                        .collect();
+                    c.sort_by(|&a, &b| order(im[a].gpu, im[a].last, im[b].gpu, im[b].last));
+                    let tgt = if s.old_rule {
+                        lim - lim / 16
+                    } else {
+                        target(lim, ws, &s.cfg, pressed)
+                    };
+                    for &i in &c {
+                        if bytes <= tgt {
+                            break;
+                        }
+                        if !s.old_rule && guard_ws(&s.cfg, false, bytes, s.each, ws) {
+                            continue;
+                        }
+                        im[i].live = false;
+                        im[i].wr = 0;
+                        im[i].run = 0;
+                        bytes -= s.each;
+                        evicted_at[i] = f;
+                        o.ev += 1;
+                        if im[i].gpu {
+                            o.gpu_ev += 1;
+                        }
+                    }
+                    if bytes > lim {
+                        dry = f;
+                    }
+                }
+                im[id].live = true;
+                bytes += s.each;
+                o.up += 1;
+                if f > s.frames / 2 {
+                    o.up_steady += 1;
+                }
+                if evicted_at[id] != 0 {
+                    if f - evicted_at[id] <= WS_FRAMES {
+                        o.regret += 1;
+                    }
+                    evicted_at[id] = 0;
+                    if im[id].gpu && s.gpu_once {
+                        o.once_lost += 1;
+                    }
+                }
+            }
+            if im[id].gpu && (!s.gpu_once || !drawn[id]) {
+                let m = &mut im[id];
+                gpu_wrote(&mut m.wr, &mut m.run, f);
+                drawn[id] = true;
+            }
+            im[id].last = f;
+        }
+    }
+    o.resident = bytes;
+    o.ws = im
+        .iter()
+        .filter(|m| m.live && m.last != 0 && s.frames - m.last <= WS_FRAMES)
+        .count() as u64
+        * s.each;
+    o.ws_kept = !im
+        .iter()
+        .any(|m| m.last != 0 && s.frames - m.last <= WS_FRAMES && !m.live);
+    o
+}
+
+fn scene() -> Sim {
+    Sim {
+        n: 500,
+        use_: 100,
+        adv: 50,
+        frames: 300,
+        gpu_every: 0,
+        old_rule: false,
+        gpu_once: false,
+        once_guard: false,
+        each: 4 * MIB,
+        mem_total: 11203 * MIB,
+        avail0: 3 * GIB,
+        psi: 0.0,
+        cfg: fix(),
+    }
+}
+
+#[test]
+fn a_working_set_over_the_limit_is_uploaded_once() {
+    let w1 = Sim {
+        n: 1200,
+        use_: 900,
+        adv: 0,
+        frames: 120,
+        each: 2 * MIB,
+        mem_total: 16 * GIB,
+        avail0: 2048 * MIB,
+        cfg: off(),
+        ..scene()
+    };
+    let o = sim_run(&w1);
+    assert!(o.up == 900 && o.up_steady == 0 && o.ev == 0, "{o:?}");
+}
+
+#[test]
+fn the_scene_keeps_its_working_set_where_v031_churned() {
+    let of = sim_run(&scene());
+    assert!(
+        of.up == 500 && of.up_steady == 0 && of.ev == 0 && of.regret == 0,
+        "{of:?}"
+    );
+    let ob = sim_run(&Sim {
+        old_rule: true,
+        ..scene()
+    });
+    assert!(ob.ev >= 14000 && ob.regret >= 14000, "{ob:?}");
+    assert_eq!(ob.up, 500 + ob.regret);
+    assert!(!ob.ws_kept);
+    let oc = sim_run(&Sim {
+        old_rule: true,
+        psi: 20.0,
+        ..scene()
+    });
+    let od = sim_run(&Sim {
+        psi: 20.0,
+        ..scene()
+    });
+    assert!(od.ws_kept && od.regret == 0 && od.up_steady == 0, "{od:?}");
+    assert!(oc.regret > 0 && !oc.ws_kept);
+    assert!(od.ev <= oc.ev);
+    let oe = sim_run(&Sim {
+        psi: 40.0,
+        ..scene()
+    });
+    assert!(
+        oe.ws_kept && oe.regret == 0 && oe.up_steady == 0 && oe.resident >= oe.ws,
+        "{oe:?}"
+    );
+    let og = sim_run(&Sim {
+        cfg: off(),
+        psi: 20.0,
+        ..scene()
+    });
+    assert!(og.regret > 0 && !og.ws_kept);
+}
+
+#[test]
+fn gpu_written_images_stay_unless_pressed_and_redrawn() {
+    let gs = Sim {
+        n: 600,
+        use_: 4,
+        adv: 4,
+        gpu_every: 2,
+        frames: 600,
+        avail0: 300 * MIB,
+        old_rule: true,
+        ..scene()
+    };
+    let g0 = sim_run(&gs);
+    let gs_fix = Sim {
+        old_rule: false,
+        ..gs
+    };
+    let g1 = sim_run(&gs_fix);
+    assert!(g0.gpu_ev > 0);
+    assert_eq!(g1.gpu_ev, 0);
+    assert_eq!(
+        sim_run(&Sim {
+            cfg: off(),
+            ..gs_fix
+        })
+        .gpu_ev,
+        0
+    );
+    let gs_pressed = Sim {
+        psi: 40.0,
+        ..gs_fix
+    };
+    assert!(sim_run(&gs_pressed).gpu_ev > 0);
+    let r = Sim {
+        use_: 12,
+        once_guard: true,
+        ..gs_pressed
+    };
+    let o1 = sim_run(&r);
+    assert!(o1.gpu_ev > 0 && o1.once_lost == 0, "{o1:?}");
+    assert_eq!(sim_run(&Sim { use_: 8, ..r }).gpu_ev, 0);
+    let d = Sim {
+        gpu_once: true,
+        ..r
+    };
+    let o2 = sim_run(&d);
+    assert!(o2.gpu_ev == 0 && o2.once_lost == 0, "{o2:?}");
+    let o3 = sim_run(&Sim {
+        once_guard: false,
+        ..d
+    });
+    assert!(o3.gpu_ev > 0 && o3.once_lost > 0, "{o3:?}");
+
+    // a cache over the limit, half GPU-written, all long unused: only the uploadable ones go
+    let fix = fix();
+    let mut cands: Vec<PnEvictCand> = (0..200)
+        .map(|i| PnEvictCand {
+            last_frame: 10 + i as u64,
+            bytes: 8 * MIB,
+            gpu_owned: i % 2 == 1,
+            ..Default::default()
+        })
+        .collect();
+    let mut out = Vec::new();
+    evict_order(&cands, 5000, 0, &fix, false, &mut out);
+    let (mut bytes, limit_b) = (200 * 8 * MIB, 700 * MIB);
+    let tgt = target(limit_b, 0, &fix, false);
+    let mut gpu_evicted = 0;
+    for &i in &out {
+        if bytes <= tgt {
+            break;
+        }
+        gpu_evicted += cands[i as usize].gpu_owned as u32;
+        cands[i as usize].last_frame = 0;
+        bytes -= 8 * MIB;
+    }
+    assert!(out.len() == 100 && gpu_evicted == 0 && bytes > limit_b);
+}

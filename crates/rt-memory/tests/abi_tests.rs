@@ -1,0 +1,256 @@
+// The C ABI: null pointers answer safely, the lifetime table works through it, the strategy choice
+// follows the probes, and the checked-in header matches cbindgen.
+
+use core::ffi::c_void;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use rt_memory::*;
+
+#[test]
+fn null_pointers_answer_safely() {
+    unsafe {
+        assert_eq!(
+            pn_mem_tl_limit(core::ptr::null(), core::ptr::null(), false),
+            PN_MEM_TL_FLOOR
+        );
+        assert_eq!(pn_mem_tl_target(1000, 0, core::ptr::null(), false), 1000);
+        assert!(!pn_mem_tl_psi_update(
+            core::ptr::null_mut(),
+            core::ptr::null(),
+            50.0,
+            0,
+            0
+        ));
+        let c = PnTexLimitCfg::default();
+        assert_eq!(
+            pn_mem_tl_evict_order(
+                core::ptr::null(),
+                3,
+                10,
+                0,
+                &c,
+                false,
+                core::ptr::null_mut(),
+                0
+            ),
+            0
+        );
+        assert_eq!(
+            pn_mem_tl_cfg_check(core::ptr::null()),
+            PnTexLimitCfg::default()
+        );
+        let lt = core::ptr::null_mut();
+        assert!(pn_mem_lt_create(lt, 1, PnResHandle::NULL).is_null());
+        assert_eq!(
+            pn_mem_lt_release(lt, PnResHandle::NULL, 0, core::ptr::null_mut()),
+            PnLtRelease::Failed
+        );
+        assert_eq!(pn_mem_lt_collect(lt, 0, None, core::ptr::null_mut()), 0);
+        assert_eq!(
+            pn_mem_choose(core::ptr::null()),
+            PnMemChoice::ShadowBufferPool
+        );
+        assert!(!pn_mem_ahb_probe_due(core::ptr::null()));
+    }
+    assert_eq!(pn_mem_abi_version(), PN_MEM_ABI_VERSION);
+}
+
+unsafe extern "C" fn push(ctx: *mut c_void, payload: u64) {
+    unsafe { (*(ctx as *mut Vec<u64>)).push(payload) };
+}
+
+#[test]
+fn lifetime_table_through_the_abi() {
+    unsafe {
+        let lt = pn_mem_lt_new();
+        assert!(!lt.is_null());
+        let img = pn_mem_lt_create(lt, 0x1000, PnResHandle::NULL);
+        let view = pn_mem_lt_create(lt, 0x2000, img);
+        assert!(!img.is_null() && !view.is_null());
+        let mut p = 0;
+        assert!(pn_mem_lt_use(lt, view, 7, &mut p) && p == 0x2000);
+        assert!(pn_mem_lt_pin(lt, img));
+        let mut at = 0;
+        assert_eq!(pn_mem_lt_release(lt, img, 5, &mut at), PnLtRelease::Pinned);
+        assert!(pn_mem_lt_unpin(lt, img));
+        assert_eq!(pn_mem_lt_release(lt, img, 5, &mut at), PnLtRelease::Ok);
+        assert_eq!(at, 7);
+        assert!(!pn_mem_lt_live(lt, view) && !pn_mem_lt_use(lt, view, 8, &mut p));
+        assert_eq!(pn_mem_lt_release(lt, img, 5, &mut at), PnLtRelease::Stale);
+        let mut got: Vec<u64> = Vec::new();
+        let ctx = &mut got as *mut Vec<u64> as *mut c_void;
+        assert_eq!(pn_mem_lt_collect(lt, 6, Some(push), ctx), 0);
+        assert_eq!(pn_mem_lt_collect(lt, 7, Some(push), ctx), 2);
+        assert_eq!(got, vec![0x2000, 0x1000]);
+        pn_mem_lt_free(lt);
+    }
+}
+
+#[test]
+fn evict_order_through_the_abi_respects_out_cap() {
+    let c = PnTexLimitCfg::default();
+    let cands: Vec<PnEvictCand> = (0..5)
+        .map(|i| PnEvictCand {
+            last_frame: 50 - i,
+            bytes: 1,
+            ..Default::default()
+        })
+        .collect();
+    let mut out = [u32::MAX; 3];
+    let n = unsafe {
+        pn_mem_tl_evict_order(
+            cands.as_ptr(),
+            cands.len(),
+            100,
+            0,
+            &c,
+            false,
+            out.as_mut_ptr(),
+            out.len(),
+        )
+    };
+    assert_eq!(n, 3);
+    assert_eq!(out, [4, 3, 2], "oldest first");
+}
+
+#[test]
+fn strategy_follows_the_probes() {
+    let p = |force_shadow, placed_ok, fd_ok, prefer_fd, ahb_wanted, ahb_ok| PnMemProbe {
+        force_shadow,
+        placed_ok,
+        fd_ok,
+        prefer_fd,
+        ahb_wanted,
+        ahb_ok,
+    };
+    // Mali's system driver: no placed maps, no exportable fd (export allocation -8), AHB probe passed
+    assert_eq!(
+        choose(&p(false, false, false, false, true, true)),
+        PnMemChoice::AhbAlias
+    );
+    assert!(ahb_probe_due(&p(false, false, false, false, true, false)));
+    // its probe failed, or it is not wanted: shadow buffers
+    assert_eq!(
+        choose(&p(false, false, false, false, true, false)),
+        PnMemChoice::ShadowBufferPool
+    );
+    assert_eq!(
+        choose(&p(false, false, false, false, false, true)),
+        PnMemChoice::ShadowBufferPool
+    );
+    // force_shadow wins and skips the AHB probe
+    assert_eq!(
+        choose(&p(true, true, true, true, true, true)),
+        PnMemChoice::ShadowBufferPool
+    );
+    assert!(!ahb_probe_due(&p(true, false, false, false, true, false)));
+    // placed maps and the driver's own fd come before AHB, and AHB is not probed then
+    assert_eq!(
+        choose(&p(false, true, false, false, true, true)),
+        PnMemChoice::PlacedMap
+    );
+    assert_eq!(
+        choose(&p(false, false, true, false, true, true)),
+        PnMemChoice::ExportedAlias
+    );
+    assert!(
+        !ahb_probe_due(&p(false, true, false, false, true, false))
+            && !ahb_probe_due(&p(false, false, true, false, true, false))
+    );
+    // Qualcomm's driver prefers its fd over placed maps
+    assert_eq!(
+        choose(&p(false, true, true, true, false, false)),
+        PnMemChoice::ExportedAlias
+    );
+    assert_eq!(
+        choose(&p(false, true, true, false, false, false)),
+        PnMemChoice::PlacedMap
+    );
+    assert_eq!(
+        unsafe { pn_mem_choose(&p(false, false, false, false, true, true)) },
+        PnMemChoice::AhbAlias
+    );
+}
+
+fn find_cbindgen() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("CBINDGEN") {
+        let pb = PathBuf::from(p);
+        if pb.is_file() {
+            return Some(pb);
+        }
+    }
+    let exe = if cfg!(windows) {
+        "cbindgen.exe"
+    } else {
+        "cbindgen"
+    };
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let cand = dir.join(exe);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    for home_var in ["CARGO_HOME", "USERPROFILE", "HOME"] {
+        if let Ok(base) = std::env::var(home_var) {
+            let cand = if home_var == "CARGO_HOME" {
+                Path::new(&base).join("bin").join(exe)
+            } else {
+                Path::new(&base).join(".cargo").join("bin").join(exe)
+            };
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn checked_in_header_matches_cbindgen() {
+    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let repo_root = crate_dir
+        .parent()
+        .and_then(|p| p.parent())
+        .expect("crates/rt-memory lives two levels below the repo root");
+    let header_path = repo_root.join("engine").join("include").join("pn_memory.h");
+    assert!(
+        header_path.is_file(),
+        "missing checked-in header at {}",
+        header_path.display()
+    );
+    let Some(cbindgen_bin) = find_cbindgen() else {
+        if std::env::var("CI").is_ok() {
+            panic!("cbindgen binary must be installed in CI to verify header parity");
+        }
+        eprintln!("skipping checked_in_header_matches_cbindgen: cbindgen not found locally");
+        return;
+    };
+    let output = Command::new(cbindgen_bin)
+        .arg("--config")
+        .arg(crate_dir.join("cbindgen.toml"))
+        .arg("--crate")
+        .arg("rt-memory")
+        .arg(crate_dir)
+        .output()
+        .expect("failed to invoke cbindgen");
+    assert!(
+        output.status.success(),
+        "cbindgen failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let generated = String::from_utf8(output.stdout)
+        .expect("cbindgen output must be UTF-8")
+        .replace("\r\n", "\n");
+    let checked_in = std::fs::read_to_string(&header_path).expect("read pn_memory.h");
+    assert!(
+        !checked_in.contains('\r'),
+        "pn_memory.h must use LF line endings"
+    );
+    assert_eq!(
+        checked_in, generated,
+        "pn_memory.h is stale: regenerate it with cbindgen from crates/rt-memory"
+    );
+}

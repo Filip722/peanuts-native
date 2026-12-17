@@ -113,6 +113,7 @@ Every crate, C bridge, Java module, and pull request must uphold six engineering
 | `rt-companion` | `crates/rt-companion` | Versioned `PnCoreHostApi` (`PN_CORE_HOST_API_VERSION_1`), `CompanionRegistry` (max 32 extensions), `anchors.rs`, zero-idle guard | Bridges `peanuts.c` & `peanuts_services.c` |
 | `nvn-ir-gen` | `crates/nvn-ir-gen` | Host tool: writes the command IR's C header (`nvn_ir_gen.h`) and Rust types from `engine/gfx/nvn/ir/ops.toml` ([command-ir.md](command-ir.md)) | Replaces the hand-written op enum and payload structs in `nvn_obj.h` |
 | `rt-ir` | `crates/rt-ir` | Read-only view over the NVN command records (`segment_records`, `SubmissionView`, generated payload types) | Input of the Phase 1 pass planner |
+| `rt-memory` | `crates/rt-memory` | Image and view lifetime by generation-checked handles retired after their last fence (`Lifetimes`), the texture cache's limit and eviction order (port of `vka_texlimit.h`), the guest memory strategy from the startup probes (`PnMemChoice`, incl. the AHardwareBuffer alias), C ABI `engine/include/pn_memory.h` | Not linked yet; `vka_tex.c` / `vka_mem.c` move onto it behind a live switch |
 
 ## Build and runtime pipelines end-to-end
 

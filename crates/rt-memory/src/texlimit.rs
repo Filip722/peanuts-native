@@ -1,0 +1,436 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 davdxpx
+//! The texture cache's size and eviction policy: the rules of `engine/gfx/vk_android/vka_texlimit.h`
+//! (used by `vka_tex.c vka_tex_prune_locked`), one function for each, with the same answers.
+//!
+//! The limit is the most image memory the device can hold without pushing the game or the system
+//! out of RAM: the images' own bytes plus what the process could still allocate (the smaller of
+//! MemAvailable less a reserve and the image heap's budget less what else uses that heap), never
+//! under a floor, and no more than what is not the working set while the system stalls on memory.
+//! Eviction is least recently used first, uploadable images before GPU-written ones, and never
+//! takes an image used in the current or the previous frame, one that is held, or one whose last
+//! submission is not done.
+
+pub const MIB: u64 = 1 << 20;
+/// An image used in the current or the previous frame stays.
+pub const KEEP_FRAMES: u64 = 2;
+/// An image used in this frame or the `WS_FRAMES` before it is the scene's working set.
+pub const WS_FRAMES: u64 = 8;
+/// A GPU-written image goes only after this many unused frames, and only under hard pressure.
+pub const GPU_FRAMES: u64 = 120;
+/// The limit is never under this.
+pub const FLOOR: u64 = 512 * MIB;
+/// The 12 GB class: the reserve rules treat MemTotal at or under this differently.
+pub const CLASS_12GB: u64 = 12 * 1024 * MIB;
+pub const PSI_HOLD: f64 = 10.0;
+pub const PSI_EASE: f64 = 3.0;
+pub const PSI_SHRINK: f64 = 25.0;
+/// Under pressure the cache gives back at most an eighth of what is not the working set per update.
+pub const PSI_STEP: u64 = 8;
+/// The most frames between two GPU writes of one run, and between the last write and the last use,
+/// of an image the game redraws.
+pub const REDRAW_FRAMES: u64 = 4;
+/// The distinct frames a run of GPU writes needs to count as redrawn.
+pub const REDRAW_RUN: u32 = 3;
+
+/// The switches: `DM_VK_IMG_RESERVE_MB` (`mb`), `DM_VK_IMG_PSI` (`psi`, 0 or 1) and its marks.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PnTexLimitCfg {
+    pub mb: i32,
+    pub psi: i32,
+    pub hold: f64,
+    pub ease: f64,
+    pub shrink: f64,
+}
+
+impl Default for PnTexLimitCfg {
+    fn default() -> Self {
+        Self {
+            mb: 0,
+            psi: 1,
+            hold: PSI_HOLD,
+            ease: PSI_EASE,
+            shrink: PSI_SHRINK,
+        }
+    }
+}
+
+/// What the limit is measured from (0 = not known, `psi_some10 < 0` = not known).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PnTexLimitIn {
+    pub mem_total: u64,
+    pub mem_avail: u64,
+    pub heap_size: u64,
+    pub heap_budget: u64,
+    pub heap_usage: u64,
+    pub img_bytes: u64,
+    pub ws_bytes: u64,
+    pub psi_some10: f64,
+    pub hal_cap_bytes: u64,
+}
+
+fn mark_ok(v: f64) -> bool {
+    v > 0.0 && v < 1e9
+}
+
+/// The values an env switch gave, made safe: a mark that is not a finite positive percent, or an
+/// ease mark at or above the hold mark, falls back to the default; `psi` is 0 or 1.
+pub fn cfg_check(mut c: PnTexLimitCfg) -> PnTexLimitCfg {
+    if c.psi != 0 && c.psi != 1 {
+        c.psi = 1;
+    }
+    if !mark_ok(c.hold) {
+        c.hold = PSI_HOLD;
+    }
+    if !mark_ok(c.ease) {
+        c.ease = PSI_EASE;
+    }
+    if !mark_ok(c.shrink) {
+        c.shrink = PSI_SHRINK;
+    }
+    if c.ease >= c.hold {
+        c.hold = PSI_HOLD;
+        c.ease = PSI_EASE;
+    }
+    c
+}
+
+pub fn sub(a: u64, b: u64) -> u64 {
+    a.saturating_sub(b)
+}
+
+/// What RAM keeps free for the game's own growth, the rest of the process and the system: a pinned
+/// `mb`, or a 32nd (at least 512 MiB), an eighth on the 12 GB class while pressed. With `psi` off
+/// the eighth is permanent on that class, with no floor (the rule before the pressure term).
+pub fn reserve(mem_total: u64, c: &PnTexLimitCfg, pressed: bool) -> u64 {
+    let small = (mem_total / 32).max(512 * MIB);
+    if c.mb > 0 {
+        return (c.mb as u64) << 20;
+    }
+    if c.psi == 0 {
+        return if mem_total != 0 && mem_total <= CLASS_12GB {
+            mem_total / 8
+        } else {
+            small
+        };
+    }
+    if pressed && mem_total != 0 && mem_total <= CLASS_12GB {
+        let big = mem_total / 8;
+        if big > small {
+            return big;
+        }
+    }
+    small
+}
+
+/// The pressure state carried between limit updates (the hysteresis).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PsiState {
+    pub pressed: bool,
+}
+
+/// Enter pressure at `hold`; leave it under `ease` and only with the reserve plus 256 MiB free.
+/// `psi < 0` (not known) keeps the state.
+pub fn psi_update(
+    s: &mut PsiState,
+    c: &PnTexLimitCfg,
+    psi: f64,
+    mem_total: u64,
+    mem_avail: u64,
+) -> bool {
+    if c.psi == 0 {
+        s.pressed = false;
+        return false;
+    }
+    if psi < 0.0 {
+        return s.pressed;
+    }
+    if !s.pressed {
+        if psi >= c.hold {
+            s.pressed = true;
+        }
+        return s.pressed;
+    }
+    if psi < c.ease && mem_avail >= reserve(mem_total, c, false) + 256 * MIB {
+        s.pressed = false;
+    }
+    s.pressed
+}
+
+/// Past the shrink mark the cache gives back an eighth of what is not the working set, never under
+/// the floor.
+pub fn pressure_limit(lim: u64, i: &PnTexLimitIn, c: &PnTexLimitCfg, pressed: bool) -> u64 {
+    if !pressed || i.psi_some10 < c.shrink || i.img_bytes <= i.ws_bytes {
+        return lim;
+    }
+    let l = i.img_bytes - (i.img_bytes - i.ws_bytes) / PSI_STEP;
+    lim.min(l).max(FLOOR)
+}
+
+/// The limit in bytes; the floor when nothing is known.
+pub fn limit(i: &PnTexLimitIn, c: &PnTexLimitCfg, pressed: bool) -> u64 {
+    let mut lim = u64::MAX;
+    if i.mem_total != 0 && i.mem_avail != 0 {
+        lim = lim.min(
+            i.img_bytes
+                .wrapping_add(sub(i.mem_avail, reserve(i.mem_total, c, pressed))),
+        );
+    }
+    if i.heap_budget != 0 {
+        let other = sub(i.heap_usage, i.img_bytes);
+        lim = lim.min(sub(i.heap_budget - i.heap_budget / 16, other));
+    } else if i.heap_size != 0 {
+        lim = lim.min(i.heap_size / 2);
+    }
+    if lim == u64::MAX || lim < FLOOR {
+        lim = FLOOR;
+    }
+    if c.psi != 0 {
+        lim = pressure_limit(lim, i, c, pressed);
+    }
+    if i.hal_cap_bytes != 0 {
+        let cap = i.hal_cap_bytes.max(FLOOR).max(i.ws_bytes);
+        lim = lim.min(cap);
+    }
+    lim
+}
+
+/// Prune down to this once over the limit: a 16th's margin, none while pressed under the shipped
+/// policy, never under the working set.
+pub fn target(limit: u64, ws_bytes: u64, c: &PnTexLimitCfg, pressed: bool) -> u64 {
+    let t = if c.psi == 1 && pressed {
+        limit
+    } else {
+        limit - limit / 16
+    };
+    ws_bytes.max(t)
+}
+
+pub fn keep_bytes(ws_bytes: u64) -> u64 {
+    ws_bytes.max(FLOOR)
+}
+
+/// Whether the working set is protected: by the shipped policy and not under a pinned limit.
+pub fn ws_active(c: &PnTexLimitCfg, pinned: bool) -> bool {
+    c.psi == 1 && !pinned
+}
+
+pub fn keep_ws(cur_frame: u64, last_frame: u64) -> bool {
+    last_frame != 0 && cur_frame >= last_frame && cur_frame - last_frame <= WS_FRAMES
+}
+
+pub fn skip_ws(c: &PnTexLimitCfg, pinned: bool, cur_frame: u64, last_frame: u64) -> bool {
+    ws_active(c, pinned) && keep_ws(cur_frame, last_frame)
+}
+
+/// Whether taking `evict_bytes` out would leave less than the policy keeps.
+pub fn guard_ws(
+    c: &PnTexLimitCfg,
+    pinned: bool,
+    total_bytes: u64,
+    evict_bytes: u64,
+    ws_bytes: u64,
+) -> bool {
+    ws_active(c, pinned) && sub(total_bytes, evict_bytes) < keep_bytes(ws_bytes)
+}
+
+pub fn prune_due(total: u64, limit: u64, target: u64, more: bool) -> bool {
+    limit != 0 && (total > limit || (more && total > target))
+}
+
+/// Whether the eviction loop stops before candidate `k`: the clock is read every 8 evictions and
+/// the first is always made.
+pub fn budget_spent(budget_ns: u64, k: u32, spent_ns: u64) -> bool {
+    budget_ns != 0 && k != 0 && k & 7 == 0 && spent_ns >= budget_ns
+}
+
+/// Whether an image may be evicted now (see `vka_texlimit.h vktl_evictable`).
+pub fn evictable(
+    cur_frame: u64,
+    last_frame: u64,
+    holds: bool,
+    gpu_owned: bool,
+    video_playing: bool,
+    fence_pending: bool,
+    allow_gpu: bool,
+) -> bool {
+    if holds || video_playing || fence_pending || last_frame == 0 || cur_frame <= last_frame {
+        return false;
+    }
+    if gpu_owned {
+        return allow_gpu && cur_frame - last_frame >= GPU_FRAMES;
+    }
+    cur_frame - last_frame >= KEEP_FRAMES
+}
+
+/// 0 = live, 1 = orphaned, 2 = superseded (a dead GPU-written image).
+pub fn dead_kind(
+    cur_frame: u64,
+    last_frame: u64,
+    gpu_owned: bool,
+    busy: bool,
+    fence_pending: bool,
+    newer_used: bool,
+    owner_gone: bool,
+) -> u32 {
+    if !gpu_owned
+        || busy
+        || fence_pending
+        || last_frame == 0
+        || cur_frame <= last_frame
+        || cur_frame - last_frame < GPU_FRAMES
+    {
+        return 0;
+    }
+    if newer_used {
+        2
+    } else if owner_gone {
+        1
+    } else {
+        0
+    }
+}
+
+/// A GPU write in `frame` (0: not counted): the newest frame written and the run of close frames.
+pub fn gpu_wrote(last: &mut u64, run: &mut u32, frame: u64) {
+    if frame == 0 || frame == *last {
+        return;
+    }
+    if *last != 0 && frame > *last && frame - *last <= REDRAW_FRAMES {
+        if *run < 255 {
+            *run += 1;
+        }
+    } else {
+        *run = 1;
+    }
+    *last = frame;
+}
+
+pub fn gpu_redrawn(last_frame: u64, wr_last: u64, wr_run: u32) -> bool {
+    wr_last != 0 && wr_run >= REDRAW_RUN && last_frame <= wr_last.wrapping_add(REDRAW_FRAMES)
+}
+
+pub fn gpu_allow(shrink: bool, guard: bool, last_frame: u64, wr_last: u64, wr_run: u32) -> bool {
+    shrink && (!guard || gpu_redrawn(last_frame, wr_last, wr_run))
+}
+
+/// Eviction order: uploadable before GPU-only, then least recently used first.
+pub fn order(gpu_a: bool, last_a: u64, gpu_b: bool, last_b: u64) -> core::cmp::Ordering {
+    gpu_a.cmp(&gpu_b).then(last_a.cmp(&last_b))
+}
+
+/// `/proc/pressure/memory`'s text into a percentage: the avg10 of the line that starts with `key`,
+/// or -1 when the line or a figure is not there. The number must start right after the key, be a
+/// plain decimal (digits, optional fraction and exponent) and end at a space, a line end or the
+/// end of the text; a figure past 100 is not a percentage. Unlike the C reader's `strtod` it
+/// takes no hexadecimal figure and does not stop at an embedded NUL; the kernel writes neither.
+pub fn psi_field(b: &str, key: &str) -> f64 {
+    let bytes = b.as_bytes();
+    let mut from = 0;
+    while let Some(rel) = b[from..].find(key) {
+        let s = from + rel;
+        from = s + key.len();
+        if s != 0 && bytes[s - 1] != b'\n' {
+            continue;
+        }
+        let num = &bytes[from..];
+        let mut n = 0;
+        while n < num.len() && num[n].is_ascii_digit() {
+            n += 1;
+        }
+        if n == 0 {
+            continue;
+        }
+        if n < num.len() && num[n] == b'.' {
+            n += 1;
+            while n < num.len() && num[n].is_ascii_digit() {
+                n += 1;
+            }
+        }
+        if n < num.len() && (num[n] == b'e' || num[n] == b'E') {
+            let mut m = n + 1;
+            if m < num.len() && (num[m] == b'+' || num[m] == b'-') {
+                m += 1;
+            }
+            let d = m;
+            while m < num.len() && num[m].is_ascii_digit() {
+                m += 1;
+            }
+            if m > d {
+                n = m;
+            }
+        }
+        if n < num.len() && !matches!(num[n], b' ' | b'\n' | b'\r') {
+            continue;
+        }
+        let Ok(v) = core::str::from_utf8(&num[..n]).unwrap_or("").parse::<f64>() else {
+            continue;
+        };
+        if !(0.0..=100.0).contains(&v) {
+            continue;
+        }
+        return v;
+    }
+    -1.0
+}
+
+pub const PSI_SOME: &str = "some avg10=";
+pub const PSI_FULL: &str = "full avg10=";
+
+/// One image the prune may look at, as the replay knows it. The flags are C `bool` (0 or 1 only).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PnEvictCand {
+    pub last_frame: u64,
+    pub last_fence: u64,
+    pub bytes: u64,
+    /// Held from outside the recording thread, region writes or a redo upload pending.
+    pub holds: bool,
+    pub gpu_owned: bool,
+    /// A playing video's image.
+    pub video: bool,
+    /// A level child's parent (its children see its image).
+    pub has_kids: bool,
+    /// Named by a live texture pool slot this frame (`DM_VK_EAGER_TEX=1` only).
+    pub pool_keep: bool,
+    /// The pressure door for this GPU-written image (`gpu_allow`).
+    pub gpu_allow: bool,
+}
+
+/// The order the prune takes candidates in: the images that may be evicted now, uploadable before
+/// GPU-written, least recently used first. Indices into `cands` go to `out`.
+/// The prune still walks this list against its target and the working-set guard with the bytes it
+/// measures (zero-shared images free nothing of their own).
+pub fn evict_order(
+    cands: &[PnEvictCand],
+    cur_frame: u64,
+    done_fence: u64,
+    c: &PnTexLimitCfg,
+    pinned: bool,
+    out: &mut Vec<u32>,
+) {
+    out.clear();
+    for (i, e) in cands.iter().enumerate() {
+        if e.pool_keep || e.has_kids || skip_ws(c, pinned, cur_frame, e.last_frame) {
+            continue;
+        }
+        let fence_pending = e.last_fence != 0 && done_fence < e.last_fence;
+        if evictable(
+            cur_frame,
+            e.last_frame,
+            e.holds,
+            e.gpu_owned,
+            e.video,
+            fence_pending,
+            e.gpu_owned && e.gpu_allow,
+        ) {
+            out.push(i as u32);
+        }
+    }
+    out.sort_by(|&a, &b| {
+        let (x, y) = (&cands[a as usize], &cands[b as usize]);
+        order(x.gpu_owned, x.last_frame, y.gpu_owned, y.last_frame)
+    });
+}

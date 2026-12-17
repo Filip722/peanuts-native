@@ -644,6 +644,10 @@ name = "rt-ir"
 version = "0.3.0-alpha.1"
 
 [[package]]
+name = "rt-memory"
+version = "0.3.0-alpha.1"
+
+[[package]]
 name = "rt-rendergraph"
 version = "0.3.0-alpha.1"
 dependencies = [
