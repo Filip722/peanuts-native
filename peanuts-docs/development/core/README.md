@@ -128,7 +128,7 @@ One topic per crate, and dependencies point one way (`scripts/check_crate_layers
 | build | `archives`, `shader-split`, `spv-passes`, `rewriter`, `android-pack-jni`, `peanuts-pack`, `golden` | build crates and `rt-config` |
 | tool | `nvn-ir-gen`, `conformance` | base crates only |
 
-A new crate takes its layer in the script's table, or the check fails; dev-dependencies are no layers (tests may use any crate). A runtime part that needs another one (a draw or pipeline crate on `rt-memory`, say) moves the shared piece down into a base crate instead. Every C header cbindgen writes into `engine/include/` has a test in its crate that compares it with cbindgen's output; `pn_scheduler.h` (`crates/rt-scheduler`) has none yet and is listed in the script as the one gap.
+A new crate takes its layer in the script's table, or the check fails; dev-dependencies are no layers (tests may use any crate). A runtime part that needs another one (a draw or pipeline crate on `rt-memory`, say) moves the shared piece down into a base crate instead. Every C header cbindgen writes into `engine/include/` has a test in its crate that compares it with cbindgen's output.
 
 ## Build and runtime pipelines end-to-end
 

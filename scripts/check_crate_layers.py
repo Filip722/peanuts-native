@@ -31,9 +31,7 @@ LAYERS = {
     "peanuts-pack": "build", "golden": "build",
     "nvn-ir-gen": "tool", "conformance": "tool",
 }
-HEADER_GAPS = {
-    "pn_scheduler.h": "crates/rt-scheduler has no cbindgen parity test yet",
-}
+HEADER_GAPS: dict[str, str] = {}
 
 
 def allowed(layer: str, dep: str) -> bool:
