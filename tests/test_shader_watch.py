@@ -94,9 +94,12 @@ class OffMeansOff(unittest.TestCase):
     def setUp(self): self.s = read(PSO)
 
     def test_the_switch_is_the_environment(self):
+        # PN_SHADERWATCH reaches the replay through rt-config (crates/rt-config parse.rs -> PnPsoConfig.shaderwatch), read once
         on = body(self.s, 'static int sw_on(void)')
-        self.assertIn('getenv("PN_SHADERWATCH")', on)
-        self.assertIn('!strcmp(e, "1")', on)
+        self.assertIn('PSO_CFG_GET(shaderwatch, false)', on)
+        parse = read(REPO / 'crates/rt-config/src/parse.rs')
+        self.assertIn('get_nonempty("PN_SHADERWATCH")', parse)
+        self.assertIn('self.pso.shaderwatch = parse_c_bool', parse)
 
     def test_every_step_asks_the_switch(self):
         for head in ('static void sw_load(void)', 'static void sw_save(void)', 'static uint32_t sw_order('):
@@ -119,8 +122,8 @@ class OffMeansOff(unittest.TestCase):
 
     def test_an_explicit_prewarm_off_wins(self):
         start = body(self.s, 'static void pw_start(int wait)')
-        self.assertIn('nt <= 0 && !getenv("DM_VK_PREWARM")', start)
-        self.assertIn('(!enabled || atoi(enabled) > 0)', body(self.s, 'void vka_pso_prepare_launch(void)'))
+        self.assertIn('nt <= 0 && !prewarm_set && sw_on()', start)   # prewarm_set: DM_VK_PREWARM set explicitly (pso_prewarm_raw)
+        self.assertIn('(!prewarm_set || prewarm_raw > 0)', body(self.s, 'void vka_pso_prepare_launch(void)'))
 
     def test_no_cost_on_the_frame_path(self):
         # the lookups test one field of an entry they hold already; the record's hash is made by the prewarm thread, never by a draw
