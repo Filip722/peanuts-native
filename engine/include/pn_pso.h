@@ -175,6 +175,76 @@ int32_t pn_pso_pool_fb(const uint32_t *w,
                        size_t errn);
 
 /**
+ * C ABI of [`relay_plan`]: true with the plan in `*out_location`, `*out_slots` and `*out_sites` (each may be null;
+ * all 0 on false); false also on a null `vs` or `fs`, or a panic.
+ *
+ * # Safety
+ * `vs` must point to `vn` readable words and `fs` to `fn_`, and each out pointer be null or point to a writable
+ * `uint32_t`.
+ */
+bool pn_pso_relay_plan(const uint32_t *vs,
+                       size_t vn,
+                       const uint32_t *fs,
+                       size_t fn_,
+                       uint32_t set,
+                       uint32_t tex_binding,
+                       uint32_t max_locations,
+                       uint32_t *out_location,
+                       uint32_t *out_slots,
+                       uint32_t *out_sites);
+
+/**
+ * C ABI of [`relay_vertex`]. Returns 1 with the module in `out` and its length in `*out_nw`; -2 when `out` is null
+ * or `out_cap` too small, with the length needed in `*out_nw`; -3 when refused, with the reason in `err` (`errn`
+ * bytes, NUL-terminated and cut to fit); -1 on a null `w` or `out_nw`, or a panic. `err` may be null.
+ *
+ * # Safety
+ * `w` must point to `nw` readable words, `out` be null or point to `out_cap` writable words, `out_nw` point to a
+ * writable `usize`, and `err` be null or point to `errn` writable bytes.
+ */
+int32_t pn_pso_relay_vertex(const uint32_t *w,
+                            size_t nw,
+                            uint32_t set,
+                            uint32_t tex_binding,
+                            uint32_t location,
+                            uint32_t slots,
+                            uint32_t *out,
+                            size_t out_cap,
+                            size_t *out_nw,
+                            char *err,
+                            size_t errn);
+
+/**
+ * C ABI of [`relay_pixel`]. Returns 1 with the module in `out`, its length in `*out_nw`, the reads and IDs given the
+ * code in `*sites` and the mode added in `*early`; -2 when `out` is null or `out_cap` too small, with the length
+ * needed in `*out_nw`; -3 when refused, with the reason in `err` (`errn` bytes, NUL-terminated and cut to fit); -1
+ * on a null `w` or `out_nw`, or a panic. `*sites` and `*early` are 0 unless the module was made; `sites`, `early`
+ * and `err` may be null.
+ *
+ * # Safety
+ * `w` must point to `nw` readable words, `out` be null or point to `out_cap` writable words, `out_nw` point to a
+ * writable `usize`, `sites` and `early` each be null or point to a writable `int32_t`, and `err` be null or point to
+ * `errn` writable bytes.
+ */
+int32_t pn_pso_relay_pixel(const uint32_t *w,
+                           size_t nw,
+                           uint32_t set,
+                           uint32_t tex_binding,
+                           uint32_t fb_set,
+                           uint32_t fb_binding,
+                           uint32_t flags,
+                           uint32_t alpha_spec,
+                           uint32_t location,
+                           uint32_t slots,
+                           uint32_t *out,
+                           size_t out_cap,
+                           size_t *out_nw,
+                           int32_t *sites,
+                           int32_t *early,
+                           char *err,
+                           size_t errn);
+
+/**
  * C ABI of [`precise_depth`]. Returns 1 with the rewritten module in `out` and its length in `*out_nw`; 0 when
  * there is nothing to do; -2 when `out` is null or `out_cap` too small, with the length needed in `*out_nw` (call
  * again with that much room); -1 on a null `w` or `out_nw`, or a panic.

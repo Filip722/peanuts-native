@@ -25,7 +25,9 @@ pub use facts::{
 pub use fout_comps::{fout_comps, pn_pso_fout_comps};
 pub use has_cap::{has_cap, pn_pso_has_cap};
 pub use pool_fb::{
-    PN_PSO_PFB_EARLY, PN_PSO_PFB_VTX_STORES, PoolFbArgs, PoolFbOut, pn_pso_pool_fb, pool_fb,
+    PN_PSO_PFB_EARLY, PN_PSO_PFB_VTX_STORES, PoolFbArgs, PoolFbOut, RelayPlan, pn_pso_pool_fb,
+    pn_pso_relay_pixel, pn_pso_relay_plan, pn_pso_relay_vertex, pool_fb, relay_pixel, relay_plan,
+    relay_vertex,
 };
 pub use precise_depth::{pn_pso_precise_depth, precise_depth};
 pub use shadow::{
