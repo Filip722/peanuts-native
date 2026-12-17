@@ -1,6 +1,7 @@
 # New Super Mario Bros. U Deluxe 1.0.2, AArch32, NVN.
 title_id	0100EA80032EA000
 program_id	0100EA80032EA000
+arch	32
 name	New Super Mario Bros. U Deluxe
 build	v131072	1.0.2	main=aee6dccc06d9c05b42061e2019123a61	sdk=f0d9307b48e4e8f147a40e44a9cbc555
 package	v131072
