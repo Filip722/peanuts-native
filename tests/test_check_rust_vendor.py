@@ -39,7 +39,7 @@ class CheckRustVendorTest(unittest.TestCase):
         self.assertEqual(bad, [
             "binary-2.0.0/assets/pic.png: a binary file the repository would carry",
             "nolicence-0.1.0: no licence file, nor has a crate of its repository",
-            "gone/x.bin: no longer vendored; take it out of KNOWN_BINARIES",
+            "gone/x.bin: no longer vendored, or no longer binary; take it out of KNOWN_BINARIES",
         ])
         self.assertEqual(len(sizes), 5)
 
@@ -51,7 +51,7 @@ class CheckRustVendorTest(unittest.TestCase):
             bad, _ = crv.faults(self.v)
         self.assertEqual(bad, [
             "old: has a licence file now, or is gone; take it out of KNOWN_NO_LICENCE",
-            "the vendored dependencies are 2 MB, over SIZE_CEILING_MB = 1",
+            "the vendored dependencies are 2.0 MiB, over SIZE_CEILING_MB = 1",
         ])
 
 

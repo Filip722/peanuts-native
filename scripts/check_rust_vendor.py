@@ -9,7 +9,6 @@ SIZE_CEILING_MB. KNOWN_BINARIES, KNOWN_NO_LICENCE and SIZE_CEILING_MB only go do
   check_rust_vendor.py           exit 1 listing what fails; prints the crate count, the size and the largest crates"""
 from __future__ import annotations
 
-import os
 import re
 import subprocess
 import sys
@@ -18,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SIZE_CEILING_MB = 90
-KNOWN_BINARIES = {   # vendored file (the version left out of the folder name) -> why it is still there
+KNOWN_BINARIES = {   # vendored file (the version left out of the folder name, so another version of the crate with it passes too) -> why it is there
     "capstone/test-inputs/x86_64.bin_ls.bin": "capstone's example input; the rewriter's disassembler (crates/rewriter)",
     "capstone-sys/capstone/bindings/vb6/screenshot.png": "capstone's VB6 binding screenshot; the rewriter's disassembler",
     "ed25519-dalek/docs/assets/ed25519-malleability.png": "a documentation picture of the .pnk signature crate",
@@ -38,7 +37,10 @@ def has_licence(crate: Path) -> bool:
 
 
 def repository(crate: Path) -> str | None:
-    m = re.search(r'(?m)^repository = "([^"]*)"$', (crate / "Cargo.toml").read_text(encoding="utf-8", errors="replace"))
+    """repository = of the [package] table only (cargo writes it normalized), as rust_vendor.py reads it"""
+    text = (crate / "Cargo.toml").read_text(encoding="utf-8", errors="replace")
+    package = text.split("\n[package]\n", 1)[-1].split("\n[", 1)[0]
+    m = re.search(r'(?m)^repository = "([^"]*)"$', package)
     return m.group(1) if m else None
 
 
@@ -69,12 +71,12 @@ def faults(vendor: Path) -> tuple[list[str], list[tuple[int, str]]]:
             if unversioned(c.name) not in KNOWN_NO_LICENCE:
                 out.append(f"{c.name}: no licence file, nor has a crate of its repository")
     for gone in sorted(set(KNOWN_BINARIES) - seen):
-        out.append(f"{gone}: no longer vendored; take it out of KNOWN_BINARIES")
+        out.append(f"{gone}: no longer vendored, or no longer binary; take it out of KNOWN_BINARIES")
     for gone in sorted(set(KNOWN_NO_LICENCE) - seen):
         out.append(f"{gone}: has a licence file now, or is gone; take it out of KNOWN_NO_LICENCE")
-    total = sum(s for s, _ in sizes) / 2**20
+    total = sum(s for s, _ in sizes) / 2**20   # MiB, every file cargo vendor writes (the binary test data rust_vendor.py leaves out too)
     if total > SIZE_CEILING_MB:
-        out.append(f"the vendored dependencies are {total:.0f} MB, over SIZE_CEILING_MB = {SIZE_CEILING_MB}")
+        out.append(f"the vendored dependencies are {total:.1f} MiB, over SIZE_CEILING_MB = {SIZE_CEILING_MB}")
     return out, sizes
 
 
@@ -82,15 +84,16 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as td:
         vendor = Path(td) / "vendor"
         r = subprocess.run(["cargo", "vendor", "--locked", "--versioned-dirs", "--manifest-path", str(ROOT / "crates" / "Cargo.toml"), str(vendor)],
-                           capture_output=True, text=True, env={**os.environ, "CARGO_TARGET_DIR": str(Path(td) / "target")})
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode != 0:
-            print("check_rust_vendor: cargo vendor failed:\n" + r.stderr[-2000:], file=sys.stderr)
+            print("check_rust_vendor: cargo vendor failed (offline, it needs every platform's crates in cargo's cache: run cargo fetch --manifest-path"
+                  " crates/Cargo.toml once with the network):\n" + r.stderr[-2000:], file=sys.stderr)
             return 1
         bad, sizes = faults(vendor)
-    largest = ", ".join(f"{n} {s / 2**20:.0f} MB" for s, n in sorted(sizes, reverse=True)[:3])
+    largest = ", ".join(f"{n} {s / 2**20:.0f} MiB" for s, n in sorted(sizes, reverse=True)[:3])
     for b in bad:
         print("check_rust_vendor: " + b, file=sys.stderr)
-    print(f"check_rust_vendor: {'FAILED' if bad else 'ok'} ({len(sizes)} crates, {sum(s for s, _ in sizes) / 2**20:.0f} MB; largest {largest};"
+    print(f"check_rust_vendor: {'FAILED' if bad else 'ok'} ({len(sizes)} crates, {sum(s for s, _ in sizes) / 2**20:.1f} MiB; largest {largest};"
           f" {len(KNOWN_BINARIES)} known binaries)")
     return 1 if bad else 0
 
