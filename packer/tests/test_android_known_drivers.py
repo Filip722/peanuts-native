@@ -21,7 +21,7 @@ class Wiring(unittest.TestCase):
     def test_start_notice(self):
         m = read(SRC / 'MainActivity.java')
         start = m[m.index('private void start(Game g) {'):m.index('private void startWithDriver(Game g)')]
-        self.assertIn('GpuDriver.problem(this, GpuDriver.selected(this, g.titleId))', start)
+        self.assertIn('GpuDriver.problem(this, GpuDriver.selected(this, g.titleId, fallbackId))', start)
         self.assertIn('KnownDrivers.notice(bad)', start)
         self.assertIn('setTitle(KnownDrivers.NOTICE_TITLE)', start)
         self.assertIn('"Change driver"', start)

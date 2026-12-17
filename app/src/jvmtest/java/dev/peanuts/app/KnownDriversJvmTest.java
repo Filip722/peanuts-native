@@ -5,7 +5,7 @@ import java.util.Map;
 
 /**
  * PEANUTS: KnownDrivers (known bad GPU driver builds) on the JVM: Turnip v27.0.0-R3 matches on the AYN Thor's Adreno 740 by its driverInfo and, before any check
- * on it, by its meta.json; Turnip 27.0.0-R2, Qualcomm's driver and another GPU do not. Prints "ok" or throws
+ * on it, by its meta.json; Turnip 27.0.0-R2, Qualcomm's driver and another GPU do not. PanVK Mesa 27.0.0-devel (git-58f2c55854) matches on a Mali only. Prints "ok" or throws
  */
 public final class KnownDriversJvmTest {
     private static void check(boolean c, String what) { if (!c) throw new AssertionError(what); }
@@ -71,6 +71,23 @@ public final class KnownDriversJvmTest {
         String log = KnownDrivers.logLine(b, "Turnip v27.0.0-R3 (Vulkan 1.4.368)");
         check(log.startsWith("[RED] GPU driver: Turnip v27.0.0-R3 (Vulkan 1.4.368) is a known broken build") && log.contains("git-c5ef4bdfab") && log.contains("Adreno 7xx"), log);
         for (String t : new String[] {KnownDrivers.pickerText(b), KnownDrivers.notice(b), log, KnownDrivers.NOTICE_TITLE}) check(t.indexOf('—') < 0 && t.indexOf('–') < 0, "no dashes: " + t);
+
+        // PanVK Mesa 27.0.0-devel (git-58f2c55854) on a Mali-G57 (vendor 0x13b5; the device ID here is a stand-in); Mesa 26.3 PanVK does not match, nor an Adreno
+        Map<String, String> g57 = facts("gpu.name", "Mali-G57 MC4", "gpu.vendor", "0x13b5", "gpu.device", "0x74021000", "driver.id", "20", "driver.version", "0x6863063",
+                "driver.info", "Mesa 27.0.0-devel (git-58f2c55854)");
+        KnownDrivers.Bad p = KnownDrivers.find(g57, null);
+        check(p != null && p.name.equals("PanVK Mesa 27.0.0-devel"), "PanVK 27.0.0-devel on a Mali matches");
+        Map<String, String> g57old = new LinkedHashMap<>(g57); g57old.put("driver.info", "Mesa 26.3.0 (git-1a2b3c4d5e)");
+        check(KnownDrivers.find(g57old, null) == null, "Mesa 26.3 PanVK does not");
+        Map<String, String> onAdreno = new LinkedHashMap<>(r3); onAdreno.put("driver.info", "Mesa 27.0.0-devel (git-58f2c55854)");
+        check(KnownDrivers.find(onAdreno, null) == null, "the same hash on an Adreno does not");
+        check(KnownDrivers.find(facts(), facts("gpu.vendor", "0x13b5"), "PanVK", "Mesa 27.0.0-devel (git-58f2c55854)") != null, "picker: a Mali without its device ID yet is marked");
+        check(KnownDrivers.find(facts(), facts("gpu.vendor", "0x5143"), "PanVK", "Mesa 27.0.0-devel (git-58f2c55854)") == null, "picker: an Adreno is not");
+        check(KnownDrivers.pickerText(p).equals("PanVK Mesa 27.0.0-devel: can crash on this phone. Use another driver."), KnownDrivers.pickerText(p));
+        check(KnownDrivers.notice(p).equals("This GPU driver can crash on this phone: the game can close after about 40 s of play (seen on a Mali-G57). Mesa 26.3 PanVK or another driver works."), KnownDrivers.notice(p));
+        String plog = KnownDrivers.logLine(p, null);
+        check(plog.equals("[RED] GPU driver: a known broken build, PanVK Mesa 27.0.0-devel (Mesa git-58f2c55854) on Mali: the game can close after about 40 s of play (seen on a Mali-G57); Mesa 26.3 PanVK or another driver works"), plog);
+        for (String t : new String[] {KnownDrivers.pickerText(p), KnownDrivers.notice(p), plog}) check(t.indexOf('—') < 0 && t.indexOf('–') < 0, "no dashes: " + t);
         System.out.println("ok");
     }
 

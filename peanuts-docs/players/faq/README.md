@@ -144,7 +144,7 @@ When something goes wrong, start at [Troubleshooting](../troubleshooting/README.
 - [What is a GPU driver here, and do I need a custom one?](gpu-drivers.md#what-is-a-gpu-driver-here-and-do-i-need-a-custom-one)
 - [Which driver is recommended?](gpu-drivers.md#which-driver-is-recommended)
 - [Why does the app ask about Turnip before a game starts?](gpu-drivers.md#why-does-the-app-ask-about-turnip-before-a-game-starts)
-- [Why does the app say a driver draws broken on this phone?](gpu-drivers.md#why-does-the-app-say-a-driver-draws-broken-on-this-phone)
+- [Why does the app say a driver draws broken or can crash on this phone?](gpu-drivers.md#why-does-the-app-say-a-driver-draws-broken-or-can-crash-on-this-phone)
 - [How do I install a driver from the app's Download list?](gpu-drivers.md#how-do-i-install-a-driver-from-the-apps-download-list)
 - [How do I install a driver from a zip I already have?](gpu-drivers.md#how-do-i-install-a-driver-from-a-zip-i-already-have)
 - [Can a Mali or other non-Adreno device use a custom driver?](gpu-drivers.md#can-a-mali-or-other-non-adreno-device-use-a-custom-driver)

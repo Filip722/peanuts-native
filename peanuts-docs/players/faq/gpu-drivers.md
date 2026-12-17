@@ -31,7 +31,7 @@ mark one build as the best. To choose one:
 - open a source under **Add a driver**. The line above the sources names your GPU and the family to look for, for
   example "This phone's GPU is Adreno 740. Look for drivers made for Adreno 7xx." Each file says which GPUs it is made
   for, and a file made for another family says **Not made for this phone's** GPU;
-- leave out a build the app marks as broken on your device ([below](#why-does-the-app-say-a-driver-draws-broken-on-this-phone));
+- leave out a build the app marks as broken on your device ([below](#why-does-the-app-say-a-driver-draws-broken-or-can-crash-on-this-phone));
 - on a Mali or Immortalis GPU, take a PanVK build with placed memory maps
   ([below](#can-a-mali-or-other-non-adreno-device-use-a-custom-driver)).
 
@@ -53,17 +53,21 @@ system driver", a driver is picked, but a driver line elsewhere makes the game s
 Developer › **Advanced**, in the game's **Advanced** area (its switches or its **Extra environment**), or in an
 `env.txt` file. Change that line to use the driver you picked.
 
-### Why does the app say a driver draws broken on this phone?
+### Why does the app say a driver draws broken or can crash on this phone?
 
-Some driver builds are known to draw wrongly on some GPUs. The app marks such a driver and asks before a game starts
+Some driver builds are known to draw wrongly or crash on some GPUs. The app marks such a driver and asks before a game starts
 with it, but blocks nothing.
 
-The one known so far is **Turnip v27.0.0-R3** on Adreno 7xx GPUs, such as the AYN Thor's Adreno 740: the game's
-picture is striped, and the app's own screens (the stats page, the in-game menus) blink or break. Turnip 27.0.0-R2 or
-another driver works.
+Two are known so far:
 
-- On both GPU driver pages, the driver's row has a line in red: "Turnip v27.0.0-R3: draws broken on this phone (striped
-  picture, broken menus). Use another driver."
+- **Turnip v27.0.0-R3** on Adreno 7xx GPUs, such as the AYN Thor's Adreno 740: the game's picture is striped, and the
+  app's own screens (the stats page, the in-game menus) blink or break. Turnip 27.0.0-R2 or another driver works.
+- **PanVK Mesa 27.0.0-devel** (git-58f2c55854) on Mali GPUs: the game can close after about 40 s of play, seen on a
+  Mali-G57. Mesa 26.3 PanVK or another driver works. For it, the texts below say "can crash on this phone" instead
+  of "draws broken".
+
+- For Turnip v27.0.0-R3: on both GPU driver pages, the driver's row has a line in red: "Turnip v27.0.0-R3: draws
+  broken on this phone (striped picture, broken menus). Use another driver."
 - At each start of a game with it, the app asks: **GPU driver problem**, "This GPU driver draws broken on this phone:
   the picture and the app's own screens can be striped or blink. Turnip 27.0.0-R2 or another driver works." **Change
   driver** opens the game's GPU driver page, **Play anyway** starts the game with it, **Cancel** stays on Home.
