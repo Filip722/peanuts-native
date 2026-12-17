@@ -302,6 +302,7 @@ static PFNNVNGENERICFUNCPTRPROC pproc(const NVNdevice *d, const char *name) {
     return NULL;
 }
 static void *pboot(const char *name) {
+    if (!strcmp(name, "nvnCommandBufferSetMemoryCallbackData")) return NULL;
     assert(!strcmp(name, "nvnDeviceGetProcAddress"));
     return (void *)pproc;
 }
