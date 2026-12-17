@@ -829,6 +829,17 @@ void pn_rg_shadow_end(struct PnRenderGraph *rg,
                       uint32_t fallback_bits);
 
 /**
+ * The replay decided a render condition of submission `sub` from memory (`OP_RENDER_COND` mode 0
+ * or 1): `outcome` bit 0 = its draws run, bit 1 = its clears run, bit 2 = the GPU decides the
+ * draws (`DM_VK_RC_GPU`; the submission is then not compared). Call once per such record, in
+ * record order, only for a compared submission.
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null.
+ */
+void pn_rg_shadow_cond(struct PnRenderGraph *rg, uint64_t sub, uint32_t outcome);
+
+/**
  * Submission `sub` is finally committed (not a partial commit at a park): compare, count and
  * publish the counters.
  *

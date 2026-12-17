@@ -91,6 +91,9 @@ pub struct QueueState {
     /// An earlier walk stopped at a malformed record, where the replay may have gone on: the
     /// state is only a prefix of the replay's until the next `OP_SET_RT`.
     pub stale: bool,
+    /// How the replay decided the render condition in force, when the submission that set it
+    /// reported it (`COND_*` bits).
+    pub cond_outcome: Option<u8>,
 }
 
 impl QueueState {
@@ -122,16 +125,30 @@ pub struct Lowered {
     pub targets: Vec<RtSet>,
     /// The queue's targets when the submission begins.
     pub initial: Option<u32>,
-    /// Clears and draws under a render condition only memory decides: the comparison with the
-    /// replay is uncertain for this submission when this is not 0.
+    /// Records that make the comparison uncertain (`uncertain_why` says why); 0 = it can compare.
     pub uncertain: u32,
     /// Why it is uncertain: `UNCERTAIN_*` bits.
     pub uncertain_why: u32,
+    /// Render conditions from memory met in this submission, in record order; the replay reports
+    /// how it decided each (`resolve`).
+    pub conds: u32,
+    /// Clears and draws under such a condition: (op index, condition, is a clear).
+    pub cond_ops: Vec<(u32, u32, bool)>,
+    /// The condition in force, when this submission set it.
+    cur_cond: Option<u32>,
 }
+
+/// How the replay decided one render condition: its draws run, its clears run, and the GPU
+/// decides the draws (`DM_VK_RC_GPU`: the replay may still fall back to the record-time answer
+/// later in the block, so such a condition cannot be planned).
+pub(crate) const COND_DRAWS: u8 = 1 << 0;
+pub(crate) const COND_CLEARS: u8 = 1 << 1;
+pub(crate) const COND_GPU: u8 = 1 << 2;
 
 /// The queue was stale (a malformed walk or a queue reset before this submission).
 pub(crate) const UNCERTAIN_STALE: u32 = 1 << 0;
-/// A clear or draw under a render condition only memory decides.
+/// A clear or draw under a render condition only memory decides, whose outcome the replay did not
+/// report, could not be paired, or left to the GPU.
 pub(crate) const UNCERTAIN_RENDER_COND: u32 = 1 << 1;
 /// A draw with a program whose shaders the replay had not resolved (`ProgramFacts::known`).
 pub(crate) const UNCERTAIN_PROGRAM: u32 = 1 << 2;
@@ -165,6 +182,26 @@ impl Lowered {
                 self.targets.len() - 1
             });
         u32::try_from(i).unwrap_or(u32::MAX)
+    }
+
+    /// The clears and draws under conditions the replay skipped become state, as the replay calls
+    /// neither path for them. False when the outcomes do not match the conditions met.
+    pub fn resolve(&mut self, outcomes: &[u8]) -> bool {
+        if outcomes.len() != self.conds as usize {
+            return false;
+        }
+        for &(i, c, clear) in &self.cond_ops {
+            let runs = if clear { COND_CLEARS } else { COND_DRAWS };
+            if outcomes[c as usize] & runs == 0 {
+                self.ops[i as usize] = PlanOp::State;
+            }
+        }
+        true
+    }
+
+    /// The condition of this submission still in force at its end, if it set one from memory.
+    pub fn cond_in_force(&self) -> Option<u32> {
+        self.cur_cond
     }
 
     /// The pass skeleton of this submission.
@@ -341,6 +378,11 @@ fn lower_one(
                 m if m >= 2 => RenderCond::Draw,
                 _ => RenderCond::Unknown,
             };
+            q.cond_outcome = None;
+            out.cur_cond = (q.render_cond == RenderCond::Unknown).then(|| {
+                out.conds += 1;
+                out.conds - 1
+            });
             PlanOp::State
         }
         OP_TF_STATE => {
@@ -370,7 +412,23 @@ fn lower_one(
             RenderCond::Skip => PlanOp::State,
             cond => {
                 if cond == RenderCond::Unknown {
-                    out.doubt(UNCERTAIN_RENDER_COND);
+                    let clear = r.op != OP_DRAW && r.op != OP_DRAW_IDX;
+                    let runs = if clear { COND_CLEARS } else { COND_DRAWS };
+                    match out.cur_cond {
+                        // shortcut: what a skipped draw would have done to the queue state (TF
+                        // capture) stays applied; resolve this when TF games show mismatches
+                        Some(c) => {
+                            let i = u32::try_from(out.ops.len()).unwrap_or(u32::MAX);
+                            out.cond_ops.push((i, c, clear));
+                        }
+                        // set by an earlier submission: its outcome was reported there
+                        None => match q.cond_outcome {
+                            Some(o) if o & COND_GPU != 0 => out.doubt(UNCERTAIN_RENDER_COND),
+                            Some(o) if o & runs == 0 => return PlanOp::State,
+                            Some(_) => {}
+                            None => out.doubt(UNCERTAIN_RENDER_COND),
+                        },
+                    }
                 }
                 match r.op {
                     OP_CLEAR_COLOR => clear_color(q, &r.read::<PClearColor>()),
@@ -870,20 +928,58 @@ mod tests {
     }
 
     #[test]
-    fn a_render_condition_from_memory_makes_the_submission_uncertain() {
+    fn a_render_condition_from_memory_waits_for_the_replays_outcome() {
         let mut q = QueueState::default();
-        let l = lower_seg(
+        let mut l = lower_seg(
             &[set_rt(7, 0), render_cond(0), clear_color(0xf), draw()],
             &mut q,
         )
         .unwrap();
-        assert_eq!(l.uncertain, 2);
-        assert_eq!(l.uncertain_why, UNCERTAIN_RENDER_COND);
+        assert_eq!((l.uncertain, l.conds), (0, 1));
+        assert_eq!(l.cond_ops, vec![(2, 0, true), (3, 0, false)]);
         assert_eq!(
             q.render_cond,
             RenderCond::Unknown,
             "it carries into the next submission"
         );
+        assert!(!l.resolve(&[]), "one outcome per condition");
+        let mut skipped = l.clone();
+        assert!(skipped.resolve(&[0]));
+        assert_eq!(skipped.ops[2..], [PlanOp::State, PlanOp::State]);
+        assert!(
+            l.resolve(&[COND_DRAWS]),
+            "the clear is skipped, the draw runs"
+        );
+        assert_eq!(l.ops[2], PlanOp::State);
+        assert!(matches!(l.ops[3], PlanOp::Draw { .. }));
+
+        // set by an earlier submission: its outcome was reported there
+        let l = lower_seg(&[draw()], &mut q).unwrap();
+        assert_eq!((l.uncertain_why, l.conds), (UNCERTAIN_RENDER_COND, 0));
+    }
+
+    #[test]
+    fn a_carried_render_condition_follows_the_reported_outcome() {
+        let mut q = QueueState::default();
+        let l = lower_seg(&[set_rt(7, 0), render_cond(0)], &mut q).unwrap();
+        assert_eq!(l.cond_in_force(), Some(0));
+        // its submission's done carries this; clears run, draws are skipped
+        q.cond_outcome = Some(COND_CLEARS);
+        let l = lower_seg(&[clear_color(0xf), draw()], &mut q).unwrap();
+        assert_eq!(l.uncertain, 0);
+        assert!(matches!(l.ops[0], PlanOp::Clear { .. }));
+        assert_eq!(l.ops[1], PlanOp::State);
+        // the GPU decided it: the replay may still fall back, so it cannot be planned
+        q.cond_outcome = Some(COND_DRAWS | COND_GPU);
+        let l = lower_seg(&[draw()], &mut q).unwrap();
+        assert_eq!(l.uncertain_why, UNCERTAIN_RENDER_COND);
+        // a condition the stream decides ends the memory one: nothing to report or carry
+        let l = lower_seg(&[render_cond(2), draw()], &mut q).unwrap();
+        assert_eq!(
+            (l.conds, l.cond_in_force(), q.cond_outcome),
+            (0, None, None)
+        );
+        assert_eq!(l.uncertain, 0);
     }
 
     #[test]

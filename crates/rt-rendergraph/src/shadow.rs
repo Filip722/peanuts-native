@@ -4,11 +4,13 @@
 // replay keeps deciding them itself; the replay reports every pass end it takes (record index and
 // cause), and the two are compared per cause. Nothing here changes what the replay does.
 //
-// C ABI 1.1. The replay calls, on its replay thread, with a key per submission (its fence), because
+// C ABI 1.2. The replay calls, on its replay thread, with a key per submission (its fence), because
 // a parked submission stays open while other queues' submissions run:
 //   pn_rg_shadow_submit  once at the start of a submission (lowers and plans it for its queue)
 //   pn_rg_shadow_end     from vka_rp_end when a pass really ends (record index, PN_RG_END_* cause);
 //                        the pass a park ends is reported as PN_RG_END_GATE
+//   pn_rg_shadow_cond    at each render condition it decides from memory: whether its draws and
+//                        clears run (the plan waits for these until done)
 //   pn_rg_shadow_done    when the submission is finally committed (compares, counts, publishes)
 // Any thread may read the published counters with pn_rg_shadow_stats.
 
@@ -19,7 +21,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use rt_ir::{PSetRt, Segments, SubmissionView};
 
 use crate::abi::{PN_RG_END_CAUSE_MASK, PN_RG_END_SUBMISSION, PnRenderGraph};
-use crate::lower::{Facts, ProgramFacts, QueueState, UNCERTAIN_DROPPED, UNCERTAIN_NAMES, lower};
+use crate::lower::{
+    COND_GPU, Facts, Lowered, ProgramFacts, QueueState, UNCERTAIN_DROPPED, UNCERTAIN_NAMES,
+    UNCERTAIN_RENDER_COND, lower,
+};
 use crate::plan::{AttId, RtSet, SkeletonConfig, SkeletonPlan};
 
 /// Cause codes are below this (`PN_RG_END_*`); larger ones count as `other`.
@@ -170,6 +175,10 @@ struct Pending {
     ops: u32,
     /// Why the comparison is uncertain (`UNCERTAIN_*` bits); 0 = compared.
     uncertain: u32,
+    /// Lowered with render conditions from memory: planned at done, with the replay's outcomes.
+    deferred: Option<Box<(Lowered, SkeletonConfig)>>,
+    outcomes: Vec<u8>,
+    queue: u64,
     observed: Vec<(u32, u32)>,
 }
 
@@ -393,10 +402,20 @@ impl ShadowState {
         let view = SubmissionView::new(handles, &segs);
         match lower(view.ops(), &mut HookFacts(hooks), q) {
             Ok(lowered) => {
+                let ops = u32::try_from(lowered.ops.len()).unwrap_or(u32::MAX);
+                let uncertain = lowered.uncertain_why;
+                let (plan, deferred) = if lowered.conds == 0 {
+                    (lowered.plan(cfg), None)
+                } else {
+                    (SkeletonPlan::default(), Some(Box::new((lowered, cfg))))
+                };
                 let planned = Current::Planned(Pending {
-                    plan: lowered.plan(cfg),
-                    ops: u32::try_from(lowered.ops.len()).unwrap_or(u32::MAX),
-                    uncertain: lowered.uncertain_why,
+                    plan,
+                    ops,
+                    uncertain,
+                    deferred,
+                    outcomes: Vec::new(),
+                    queue,
                     observed: Vec::with_capacity(64),
                 });
                 self.open.insert(sub, planned);
@@ -416,12 +435,48 @@ impl ShadowState {
         }
     }
 
+    fn cond(&mut self, sub: u64, outcome: u8) {
+        if let Some(Current::Planned(p)) = self.open.get_mut(&sub) {
+            if outcome & COND_GPU != 0 {
+                p.uncertain |= UNCERTAIN_RENDER_COND;
+            }
+            if p.outcomes.len() < MAX_OBSERVED {
+                p.outcomes.push(outcome);
+            } else {
+                p.uncertain |= UNCERTAIN_RENDER_COND;
+            }
+        }
+    }
+
     fn done(&mut self, sub: u64) {
         match self.open.remove(&sub).unwrap_or_default() {
             Current::None if self.dropped_keys.remove(&sub) => {}
             Current::None => self.stats.unpaired += 1,
             Current::Failed => {}
-            Current::Planned(p) => {
+            Current::Planned(mut p) => {
+                // one outcome per condition the lowering met, or they cannot be paired
+                let paired = match p.deferred.take() {
+                    Some(d) => {
+                        let (mut l, cfg) = *d;
+                        let ok = l.resolve(&p.outcomes);
+                        if ok {
+                            p.plan = l.plan(cfg);
+                        }
+                        // the queue's next submission goes on under the condition still in force
+                        // shortcut: assumes no later submission of this queue was lowered before
+                        // this done; a parked submission would need the outcome per queue sequence
+                        if let (Some(c), Some(q)) =
+                            (l.cond_in_force(), self.queues.get_mut(&p.queue))
+                        {
+                            q.cond_outcome = ok.then(|| p.outcomes[c as usize]);
+                        }
+                        ok
+                    }
+                    None => p.outcomes.is_empty(),
+                };
+                if !paired {
+                    p.uncertain |= UNCERTAIN_RENDER_COND;
+                }
                 self.stats.submissions += 1;
                 if p.uncertain != 0 {
                     self.stats.uncertain += 1;
@@ -454,7 +509,7 @@ impl ShadowState {
 
     pub(crate) fn plan_of(&self, sub: u64) -> Option<&SkeletonPlan> {
         match self.open.get(&sub) {
-            Some(Current::Planned(p)) if p.uncertain == 0 => Some(&p.plan),
+            Some(Current::Planned(p)) if p.uncertain == 0 && p.deferred.is_none() => Some(&p.plan),
             _ => None,
         }
     }
@@ -549,6 +604,21 @@ pub unsafe extern "C" fn pn_rg_shadow_end(
     // SAFETY: the caller guarantees `rg` is live or null.
     if let Some(inner) = (unsafe { rg.as_ref() }).and_then(|h| unsafe { h.enter() }) {
         let _ = inner.guarded(|g| g.shadow.end(sub, op_seq, fallback_bits));
+    }
+}
+
+/// The replay decided a render condition of submission `sub` from memory (`OP_RENDER_COND` mode 0
+/// or 1): `outcome` bit 0 = its draws run, bit 1 = its clears run, bit 2 = the GPU decides the
+/// draws (`DM_VK_RC_GPU`; the submission is then not compared). Call once per such record, in
+/// record order, only for a compared submission.
+///
+/// # Safety
+/// `rg` from `pn_rg_create` or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_shadow_cond(rg: *mut PnRenderGraph, sub: u64, outcome: u32) {
+    // SAFETY: the caller guarantees `rg` is live or null.
+    if let Some(inner) = (unsafe { rg.as_ref() }).and_then(|h| unsafe { h.enter() }) {
+        let _ = inner.guarded(|g| g.shadow.cond(sub, (outcome & 7) as u8));
     }
 }
 
@@ -761,7 +831,7 @@ mod tests {
         PN_RG_END_DEPTH, PN_RG_END_TARGETS, PN_RG_END_WORK, PnRgConfig, PnRgStatsV1,
         pn_rg_abi_version, pn_rg_create, pn_rg_destroy, pn_rg_stats,
     };
-    use rt_ir::{OP_DISPATCH, OP_DRAW, OP_END, OP_SET_RT};
+    use rt_ir::{OP_DISPATCH, OP_DRAW, OP_END, OP_RENDER_COND, OP_SET_RT, PRenderCond};
 
     struct World {
         segs: HashMap<u64, Vec<u8>>,
@@ -840,6 +910,20 @@ mod tests {
 
     fn draw() -> Vec<u8> {
         rec(OP_DRAW, &[0u8; 64])
+    }
+
+    /// A render condition decided from memory (mode 0: draw if equal).
+    fn render_cond() -> Vec<u8> {
+        // SAFETY: all-zero is a valid payload.
+        let p: PRenderCond = unsafe { std::mem::zeroed() };
+        // SAFETY: plain-data payload with zeroed padding.
+        let b = unsafe {
+            std::slice::from_raw_parts(
+                (&p as *const PRenderCond).cast::<u8>(),
+                size_of::<PRenderCond>(),
+            )
+        };
+        rec(OP_RENDER_COND, b)
     }
 
     fn world(parts: &[Vec<u8>]) -> World {
@@ -926,6 +1010,40 @@ mod tests {
     }
 
     const SUB: u32 = PN_RG_END_SUBMISSION;
+
+    #[test]
+    fn render_conditions_are_planned_with_the_replays_outcomes() {
+        let rg = create();
+        // 0 set_rt(1), 1 draw, 2 render condition, 3 set_rt(2), 4 draw under it, end at 5.
+        let w = world(&[set_rt(1), draw(), render_cond(), set_rt(2), draw()]);
+        // drawn: the draw under it ends the pass over 1
+        assert_eq!(submit(rg, 7, &w), 0);
+        unsafe { pn_rg_shadow_cond(rg, S1, 3) };
+        end(rg, 4, PN_RG_END_TARGETS);
+        end(rg, 5, SUB);
+        done(rg);
+        // the first draw runs under the condition still in force; the new one is skipped, so the
+        // pass over 1 stays open to the end
+        assert_eq!(submit(rg, 7, &w), 0);
+        unsafe { pn_rg_shadow_cond(rg, S1, 0) };
+        end(rg, 5, SUB);
+        done(rg);
+        let s = stats(rg);
+        assert_eq!((s.submissions, s.uncertain), (2, 0));
+        assert_eq!(s.matched[SUB as usize], 2);
+        assert_eq!(s.matched[PN_RG_END_TARGETS as usize], 1);
+        assert_eq!(
+            s.missed.iter().sum::<u64>() + s.extra.iter().sum::<u64>(),
+            0
+        );
+        // no outcome reported: it cannot be paired
+        assert_eq!(submit(rg, 7, &w), 0);
+        end(rg, 5, SUB);
+        done(rg);
+        assert_eq!(stats(rg).uncertain, 1);
+        assert!(summary(rg).contains("; uncertain render_cond=1"));
+        unsafe { pn_rg_destroy(rg) };
+    }
 
     #[test]
     fn matching_ends_are_counted_per_cause() {
