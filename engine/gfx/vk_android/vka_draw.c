@@ -970,7 +970,7 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
             rmask = draw_rast_colors(sh, d);
             if (rp_keeps_color_store(rmask, rw_img ? draw_img_alias_colors(sh, d, R.catt, (int)R.ncolor) : 0)) return 1;
         }
-        g_ub_draw_end = 1;
+        g_ub_draw_end = !d->tf_on;   // (with transform feedback on, its captures are copied at the pass end: the older updates go first)
         vka_rp_end_why(!same_targets ? PN_RG_END_TARGETS : !fits ? PN_RG_END_AREA : PN_RG_END_COLOR_STORE);
         if (!g_cb) return 0;
     }   // PEANUTS(upstream-candidate): different targets or image-only store-op boundary ends the pass at its draw

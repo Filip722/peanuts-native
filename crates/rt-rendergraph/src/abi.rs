@@ -31,7 +31,7 @@ pub const PN_RG_RULE_C1_DUP_SLOTS: u32 = 1 << 6;
 /// no barrier of its own before it (`pn_rg_end_barrier`).
 pub const PN_RG_RULE_B1_UB_BARRIER: u32 = 1 << 7;
 /// Inline updates deferred in a pass stay deferred past a pass end a draw causes (other targets,
-/// render area or colour stores). They are copied at any other pass end, before other GPU work
+/// render area or colour stores; not while transform feedback is on). They are copied at any other pass end, before other GPU work
 /// outside a pass, before any draw while mesh shaders run (their look-ahead reads memory), before
 /// a draw whose vertex, index, indirect or storage ranges, buffer textures or raw global memory
 /// read them, and at a part's or the submission's end (`pn_rg_rule_on`).
