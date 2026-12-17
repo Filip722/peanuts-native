@@ -1,4 +1,4 @@
-# Peanuts Native Core v2 — HAL & Runtime Migration Verification Tests
+# Peanuts Native — HAL & Runtime Migration Verification Tests
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 davdxpx
 """Verification tests for Track B: HAL/BCn Rust FFI wiring, ctl->PnLiveControls sync,

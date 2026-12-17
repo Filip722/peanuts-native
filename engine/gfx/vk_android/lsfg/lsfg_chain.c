@@ -11,7 +11,7 @@
 // Ported to C for Banana Native from Eden's src/video_core/renderer_vulkan/present/lsfg_{common,chain,mipmaps,alpha,beta,gamma,delta,generate}.cpp: the compute passes of
 // Lossless Scaling's frame generation (performance set) over two input frames. Per game frame: mipmaps of the luminance-like flow input (7 levels), alpha (4 stages per
 // level, history of 3 frames), beta (5 stages); per generated frame: gamma at each level and delta at the 3 finest, then generate into the output image.
-// Core v2 upgrade: sampled read-only images transition to VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL with scoped VkImageMemoryBarriers instead of permanent GENERAL / global
+// Sampled read-only images transition to VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL with scoped VkImageMemoryBarriers instead of permanent GENERAL / global
 // barriers, preserving Mali AFBC and Adreno UBWC alongside pooled slab memory, 1x1 dummy descriptor fallback, and shared VkPipelineCache.
 #if defined(__ANDROID__)
 #include "../vka.h"

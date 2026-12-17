@@ -1,4 +1,4 @@
-# Peanuts Native Core v2 — WP-20 Companion Host API & PackService Rewrite Cutover Tests
+# Peanuts Native — WP-20 Companion Host API & PackService Rewrite Cutover Tests
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 davdxpx
 """Verification tests for WP-20: crates/rt-companion FFI & header, peanuts.c/peanuts_services.c

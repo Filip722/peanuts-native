@@ -71,6 +71,8 @@ jobs:
           fi
       - name: Enforce driver checks only in the HAL (driver-branch ratchet)
         run: python3 scripts/check_driver_branches.py
+      - name: Enforce no version in the runtime's name
+        run: python3 scripts/check_no_working_name.py
       - name: Enforce static Java dispatch (no internal reflection)
         run: python3 scripts/check_no_internal_reflection.py
       - name: Keep open knowledge-ledger rows with their C code
@@ -90,6 +92,7 @@ jobs:
             tests/test_check_no_hotpath_env.py \
             tests/test_no_new_c_subsystems.py \
             tests/test_check_driver_branches.py \
+            tests/test_no_working_name.py \
             tests/test_no_internal_reflection.py \
             tests/test_knowledge_ledger.py \
             tests/test_protected_files.py

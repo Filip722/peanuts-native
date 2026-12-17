@@ -22,7 +22,7 @@
 
 /**
  * Current epoch `E`: highest epoch supported by this runtime build.
- * Epochs 1..=3 mirror `vka_dgates.h`; epoch 4 introduces Core v2 multi-subsystem gates.
+ * Epochs 1..=3 mirror `vka_dgates.h`; epoch 4 introduces the multi-subsystem gates.
  */
 #define PN_EPOCH_CURRENT 4
 

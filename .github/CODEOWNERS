@@ -28,5 +28,6 @@
 /scripts/check_no_hotpath_env.py @igawa6 @davdxpx
 /scripts/check_no_new_c_subsystems.py @igawa6 @davdxpx
 /scripts/check_driver_branches.py @igawa6 @davdxpx
+/scripts/check_no_working_name.py @igawa6 @davdxpx
 /scripts/check_no_internal_reflection.py @igawa6 @davdxpx
 /scripts/rust_core_gate.py @igawa6 @davdxpx

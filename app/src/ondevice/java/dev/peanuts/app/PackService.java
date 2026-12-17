@@ -1499,7 +1499,7 @@ public final class PackService extends Service {
     }
 
     /**
-     * Core v2: attempts the `split` step via {@link RustPackCutover} ({@code libpeanuts_pack.so})
+     * Attempts the `split` step via {@link RustPackCutover} ({@code libpeanuts_pack.so})
      * and falls back cleanly to CPython {@code packer/shader_split.py} whenever ineligible,
      * unavailable, failing, empty, or differing from the profile's {@code shader_map.tsv}.
      */
@@ -1572,7 +1572,7 @@ public final class PackService extends Service {
     }
 
     /**
-     * Core v2: attempts eligible single/multi-module `rewrite` (folder or `.nup`, `patches.tsv`,
+     * Attempts eligible single/multi-module `rewrite` (folder or `.nup`, `patches.tsv`,
      * `sdk_patches.tsv`, variants) via {@link RustPackCutover#tryRewritePack}
      * ({@code PnkNative.nativeRewritePack}) and falls back cleanly to CPython {@code scripts/pack_android.py}
      * only when simulated, opted out, `program > 0`, mod-overlaid, NRR-backed, `patches.py`-backed,

@@ -380,7 +380,7 @@ impl PnEngineConfig {
         }
         self.dev.auto_env_set_mask = auto_mask;
 
-        // ---- Existing Core v2 policy / feature switches ----
+        // ---- Existing policy / feature switches ----
         if let Some(v) = get("DM_VK_CHUNK").and_then(|s| s.parse::<u32>().ok()) {
             self.gpu.chunk_draws = v;
         }

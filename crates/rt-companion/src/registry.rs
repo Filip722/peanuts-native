@@ -62,7 +62,7 @@ pub struct PnRuntimeExtension {
     pub on_shutdown: Option<unsafe extern "C" fn(user_data: *mut c_void)>,
 }
 
-// SAFETY: Registered extensions follow the Core v2 Send + Sync RuntimeExtension contract.
+// SAFETY: Registered extensions follow the Send + Sync RuntimeExtension contract.
 unsafe impl Send for PnRuntimeExtension {}
 // SAFETY: Extension descriptor pointers/callbacks are safe to dispatch across threads.
 unsafe impl Sync for PnRuntimeExtension {}

@@ -1,7 +1,7 @@
-# Peanuts Native Core v2 — Internal Reflection Guardrail Tests
+# Peanuts Native — Internal Reflection Guardrail Tests
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 davdxpx
-"""Unit tests for the Core v2 no-internal-reflection CI guardrail."""
+"""Unit tests for the no-internal-reflection CI guardrail."""
 
 from __future__ import annotations
 

@@ -294,7 +294,7 @@ class Telemetry(unittest.TestCase):
 
 
     def test_read_ext_fallback(self):
-        dev = ds.Device('serial', 'dev.nxnative.android.peanutscorev2')
+        dev = ds.Device('serial', 'dev.nxnative.android.peanutscore')
         calls = []
         def fake_read(path, as_app=False):
             calls.append((path, as_app))
@@ -312,7 +312,7 @@ class Telemetry(unittest.TestCase):
         self.assertEqual(calls, [('/sdcard/Android/data/p/files/ctl/status.json', False), ('/sdcard/Android/data/p/files/ctl/status.json', True)])
 
     def test_fan_mode_settings_and_cli(self):
-        dev = ds.Device('serial', 'dev.nxnative.android.peanutscorev2')
+        dev = ds.Device('serial', 'dev.nxnative.android.peanutscore')
         seen = []
         dev.sh = lambda cmd, timeout=180: (seen.append(cmd), '5' if 'settings get' in cmd else '')[1]
         self.assertEqual(dev.get_setting('fan_mode'), '5')

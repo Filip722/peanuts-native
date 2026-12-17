@@ -1,4 +1,4 @@
-# Peanuts Native Core v2 — PackService Rust Shader-Split Cutover Tests
+# Peanuts Native — PackService Rust Shader-Split Cutover Tests
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 davdxpx
 """Unit, JVM, and live Cargo contract tests for RustPackCutover, PackService wiring, and conformance-apk.yml."""
@@ -323,7 +323,7 @@ class PackServiceRustCutoverTests(unittest.TestCase):
 
         # Least privilege
         self.assertRegex(wf, r"(?m)^permissions:\s*\n\s+contents:\s*read\s*$")
-        # Triggers: workflow_dispatch + push/PR on dev and core-v2 with scoped paths
+        # Triggers: workflow_dispatch + push/PR on dev and the core branch with scoped paths
         self.assertIn("workflow_dispatch:", wf)
         self.assertIn("branches: [dev, core-v2]", wf)
         self.assertIn("pull_request:", wf)

@@ -16,6 +16,7 @@ UNITTEST_MODULES = [
     "tests/test_check_no_hotpath_env.py",
     "tests/test_no_new_c_subsystems.py",
     "tests/test_check_driver_branches.py",
+    "tests/test_no_working_name.py",
     "tests/test_no_internal_reflection.py",
     "tests/test_knowledge_ledger.py",
     "tests/test_copyright_headers.py",
@@ -91,6 +92,7 @@ LF_CHECK_ROOTS = [
     "scripts/check_no_hotpath_env.py",
     "scripts/check_no_new_c_subsystems.py",
     "scripts/check_driver_branches.py",
+    "scripts/check_no_working_name.py",
     "scripts/check_no_internal_reflection.py",
     "scripts/check_copyright_headers.py",
     "scripts/check_core_purity.py",
@@ -105,6 +107,7 @@ LF_CHECK_ROOTS = [
     "tests/test_check_no_hotpath_env.py",
     "tests/test_no_new_c_subsystems.py",
     "tests/test_check_driver_branches.py",
+    "tests/test_no_working_name.py",
     "tests/test_no_internal_reflection.py",
     "tests/test_copyright_headers.py",
     "tests/test_core_purity.py",
@@ -259,6 +262,14 @@ def main() -> int:
         rc = run_step(name, [py, script, "--check"], env)
         if rc != 0:
             return rc
+
+    rc = run_step(
+        "3b5. No version in the runtime's name",
+        [py, "scripts/check_no_working_name.py"],
+        env,
+    )
+    if rc != 0:
+        return rc
 
     rc = run_step(
         "3c. No-internal-reflection guardrail",

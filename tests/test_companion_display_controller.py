@@ -1,4 +1,4 @@
-# Peanuts Native Core v2 - CompanionDisplayController & Brightness Observer Tests
+# Peanuts Native - CompanionDisplayController & Brightness Observer Tests
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 davdxpx
 """Verifies Activity-scoped CompanionDisplayController extraction and CompanionPage pause/stop behavior:

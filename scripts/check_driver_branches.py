@@ -126,18 +126,18 @@ def check(found: dict[str, list[tuple[int, str]]], ceilings: dict[str, int]) -> 
 
 
 
-# --- Quirks have readers (render-core plan 01 P4): every PN_QUIRK_* bit that evaluate_hal may set is read outside the HAL, either by name or through a
+# --- Quirks have readers (driver decisions only in the HAL): every PN_QUIRK_* bit that evaluate_hal may set is read outside the HAL, either by name or through a
 # vka_hal.h helper; a bit with no reader yet sits in PN_QUIRK_RESERVED_MASK (never set) or, for a probed capability that is only reported, in
 # PN_QUIRK_FACT_MASK. A reserved bit that gains a reader must leave the mask. The LSFG profile flags follow the same rule with RESERVED_PROFILE_FLAGS.
 HAL_RS = "crates/rt-gpu-hal/src/hal.rs"
 HAL_H = "engine/gfx/vk_android/vka_hal.h"
 LSFG_FLAGS = ("use_dummy_descriptor", "prefer_async_compute", "prefer_slab_aliasing", "prefer_afbc_readonly_layouts", "recommended_mult")
-# flag -> where its reader is planned (render-core plan)
+# flag -> where its reader is planned
 RESERVED_PROFILE_FLAGS = {
     "use_dummy_descriptor": "frame generation decides its dummy view from V.null_desc and its switch today (lsfg_chain.c)",
-    "prefer_async_compute": "frame generation queue choice (rt-scheduler, plan 10)",
-    "prefer_slab_aliasing": "frame generation image memory (rt-memory, plan 07)",
-    "prefer_afbc_readonly_layouts": "tile-friendly layouts (rt-texture, plan 08)",
+    "prefer_async_compute": "frame generation queue choice (rt-scheduler)",
+    "prefer_slab_aliasing": "frame generation image memory (rt-memory)",
+    "prefer_afbc_readonly_layouts": "tile-friendly layouts (rt-texture)",
     "recommended_mult": "frame generation multiplier default (not wired)",
 }
 

@@ -57,7 +57,7 @@ void lsfg_chain_generate(lsfg_chain *c, VkCommandBuffer cb, uint64_t count, size
 // Diagnostics (DM_LSFG_DUMP, vka_framegen.c): the chain's images worth looking at, with their current layout. The count returned
 typedef struct { VkImage img; VkExtent2D ext; VkFormat fmt; VkImageLayout layout; const char *name; } lsfg_dbg_img;
 int lsfg_chain_debug_images(lsfg_chain *c, lsfg_dbg_img *out, int max);
-// Core v2 dummy-descriptor fallback, slab memory pooling, and persistent pipeline cache telemetry/control
+// Dummy-descriptor fallback, slab memory pooling, and persistent pipeline cache telemetry/control
 void lsfg_chain_set_force_dummy(int force);
 int lsfg_chain_dummy_active(const lsfg_chain *c);
 int lsfg_chain_slab_count(const lsfg_chain *c);

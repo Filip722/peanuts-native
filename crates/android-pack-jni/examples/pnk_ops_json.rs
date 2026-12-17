@@ -56,7 +56,7 @@ fn make_kit(
     }
     let kit_toml = format!(
         "format = \"pnk/1\"\nid = \"peanuts/0100000000010000\"\ntitle_id = \"0100000000010000\"\n\
-        name = \"Super Mario Odyssey\"\nversion = \"{version}\"\nsummary = \"Core v2 test kit\"\n\
+        name = \"Super Mario Odyssey\"\nversion = \"{version}\"\nsummary = \"Test kit\"\n\
         authors = [\"davdxpx\"]\nlicense = \"GPL-3.0-only\"\n\
         [abi]\ncore_api = 2\nmin_app = \"0.3.0\"\nprofile_schema = 8\nshader_chain = 2\n\
         engine_baseline = {baseline}\n\

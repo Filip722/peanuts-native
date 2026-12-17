@@ -48,7 +48,7 @@ Eleven workflows under `.github/workflows/` partition verification across fast p
 
 | Workflow | Triggers | Scope & Internal Mechanics |
 |---|---|---|
-| `policy.yml` | PR (`opened`, `reopened`, `synchronize`, `edited`, `labeled`, `unlabeled`) & push to `main`, `dev`, integration branches | Runs `check_copyright_headers.py`, `check_game_ids.py --new`, `check_core_purity.py` (writing a scope table to `GITHUB_STEP_SUMMARY`), `check_no_hotpath_env.py`, `check_no_new_c_subsystems.py --base`, `check_driver_branches.py`, `check_no_internal_reflection.py`, `py_compile`, 7 guardrail `unittest` suites, and `scripts/check-publish.sh` on PR diffs |
+| `policy.yml` | PR (`opened`, `reopened`, `synchronize`, `edited`, `labeled`, `unlabeled`) & push to `main`, `dev`, integration branches | Runs `check_copyright_headers.py`, `check_game_ids.py --new`, `check_core_purity.py` (writing a scope table to `GITHUB_STEP_SUMMARY`), `check_no_hotpath_env.py`, `check_no_new_c_subsystems.py --base`, `check_driver_branches.py`, `check_no_working_name.py`, `check_no_internal_reflection.py`, `py_compile`, 8 guardrail `unittest` suites, and `scripts/check-publish.sh` on PR diffs |
 | `rust-core.yml` | PR & push to `main`, `dev`, integration branches | Job `copyright-guard` validates maintainer headers first. Job `rust-core-gate` checks `cargo fmt --edition 2024 --check` on `spv-passes` and changed `crates/**/*.rs`, runs `scripts/rust_core_gate.py`, compiles and executes `engine/host/tests/t_android_texlimit.c` with `gcc -std=c11 -Wall -Wextra -Werror`, and runs Android NDK `aarch64-linux-android31-clang` C11 / `clang++` C++17 syntax checks over the four cbindgen-generated `engine/include/pn_*.h` headers (not the hand-written `pn_rt_env.h`) plus `aarch64-linux-android33-clang` checks over `vka_readiness.c`, `vka_conformance.c`, `vka_hal.c`, `vka_rt_config.c`, `vka_shadow.c`, and `vka_bcn_fallback.c` |
 | `conformance-apk.yml` | Path-filtered PR & push (`vka_conformance.c`, `vka_hal.*`, `vka_shadow.c`, `vka_bcn_fallback.c`, `vka_framegen.c`, `lsfg/**`, `app/src/conformance/**`, `ConformanceActivity.java`, `rt-config`, `rt-gpu-hal`, `rt-framegen`, `spv-passes`, `archives`) | Builds `app/out/nxnative-android-conformance.apk` with `aarch64-linux-android` + `cbindgen` (`-PnxApp=conformance -PnxGenericHost=true -PnxPackEngine=fake -PnxLabel="Peanuts Conformance"`), verifies package integrity via `scripts/check-apk-holes.py` and `aapt2 dump badging`, and uploads `nxnative-android-conformance` |
 | `peanuts.yml` | PR & push (`main`) | Job `checks` executes all `tests/test_*.py`, builds and runs `ctest` on `engine/peanuts/import` (including `ncz_test`), runs `check-profiles.sh`, `check-runtime-profile.sh`, `check-runtime-version.sh`, `game_levels.py`, and `check_game_ids.py --new`. Job `pr-checks` runs `scripts/pr_checks.sh` comparing PR head against merge-base on `dev` and `dev-0.1*` PRs |
@@ -81,7 +81,7 @@ Three supporting workflows maintain parser hardening, catalog consistency, and s
 
 ### Step-by-step execution of `policy.yml` and `rust-core.yml`
 
-`policy.yml` (`Policy & Architecture Guards`) executes ten sequential checks inside `ubuntu-24.04` (`timeout-minutes: 5`, `contents: read`):
+`policy.yml` (`Policy & Architecture Guards`) executes eleven sequential checks inside `ubuntu-24.04` (`timeout-minutes: 5`, `contents: read`):
 
 1. `check_copyright_headers.py` (with `--base` and `--pr-author` on PRs; full tree on push).
 2. `check_game_ids.py --new`.
@@ -89,10 +89,11 @@ Three supporting workflows maintain parser hardening, catalog consistency, and s
 4. `check_no_hotpath_env.py`.
 5. `check_no_new_c_subsystems.py` (with `--base` on PRs).
 6. `check_driver_branches.py`.
-7. `check_no_internal_reflection.py`.
-8. `python3 -m py_compile scripts/check_*.py scripts/rust_core_gate.py`.
-9. Unit tests for all seven guardrails (`tests/test_copyright_headers.py`, `test_core_purity.py`, `test_check_no_hotpath_env.py`, `test_no_new_c_subsystems.py`, `test_check_driver_branches.py`, `test_no_internal_reflection.py`, `test_protected_files.py`).
-10. `sh scripts/check-publish.sh "${{ github.event.pull_request.base.sha }}..HEAD"` (on pull requests).
+7. `check_no_working_name.py` (the runtime has no version in its name; only a workflow's `branches:` list may name the git branch).
+8. `check_no_internal_reflection.py`.
+9. `python3 -m py_compile scripts/check_*.py scripts/rust_core_gate.py`.
+10. Unit tests for all eight guardrails (`tests/test_copyright_headers.py`, `test_core_purity.py`, `test_check_no_hotpath_env.py`, `test_no_new_c_subsystems.py`, `test_check_driver_branches.py`, `test_no_working_name.py`, `test_no_internal_reflection.py`, `test_protected_files.py`).
+11. `sh scripts/check-publish.sh "${{ github.event.pull_request.base.sha }}..HEAD"` (on pull requests).
 
 `rust-core.yml` (`Core Engine & Rust Workspace`) gates `rust-core-gate` (`timeout-minutes: 20`) behind `copyright-guard`:
 

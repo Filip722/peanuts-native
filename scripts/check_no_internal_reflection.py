@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-# Peanuts Native Core v2 — Internal Reflection CI Guardrail
+# Peanuts Native — Internal Reflection CI Guardrail
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 davdxpx
-"""Enforce Core v2 rule: no internal Class.forName(...) reflection in Java sources.
+"""Enforce the rule: no internal Class.forName(...) reflection in Java sources.
 
 Scans app/src/main/java and app/src/ondevice/java for Class.forName(...) calls
 targeting internal dev.peanuts.* or dev.nxnative.* classes (including multiline
@@ -244,7 +244,7 @@ def main() -> int:
     violations, files_scanned = find_violations(args.root, DEFAULT_ROOTS)
     if violations:
         print(
-            "check_no_internal_reflection: FAILED — internal Class.forName(...) reflection is forbidden in Core v2.\n"
+            "check_no_internal_reflection: FAILED — internal Class.forName(...) reflection is forbidden.\n"
             "Call public classes/methods directly (or use an explicit callback interface) instead of reflecting on dev.peanuts.* / dev.nxnative.*:",
             file=sys.stderr,
         )

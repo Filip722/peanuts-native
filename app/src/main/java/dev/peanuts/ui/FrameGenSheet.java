@@ -14,7 +14,7 @@ import dev.peanuts.app.R;
 import java.util.Locale;
 
 /**
- * Core v2 modal sheet for Lossless Scaling frame generation settings, GPU readiness,
+ * Modal sheet for Lossless Scaling frame generation settings, GPU readiness,
  * and Lossless.dll selection.
  */
 public final class FrameGenSheet {

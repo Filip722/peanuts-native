@@ -1,4 +1,4 @@
-// Core v2 bridge to Rust crates/rt-config (PnEngineConfig + PnLiveControls + Epoch Gates).
+// Bridge to Rust crates/rt-config (PnEngineConfig + PnLiveControls + Epoch Gates).
 // Compiled into libnxhost.so and initialized once inside vka_init() before device creation.
 #if defined(__ANDROID__)
 #include "vka.h"

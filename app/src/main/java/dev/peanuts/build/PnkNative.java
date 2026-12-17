@@ -6,7 +6,7 @@
 package dev.peanuts.build;
 
 /**
- * JNI bridge to the Rust Core v2 `.pnk` / build engine (`libpeanuts_pack.so`).
+ * JNI bridge to the Rust `.pnk` / build engine (`libpeanuts_pack.so`).
  * Covers `.pnk` kit contracts, NSO rewriting, streaming archive extraction, and streaming shader splitting
  * without duplicating TOML/ZIP/archive/shader-split logic in Java.
  */

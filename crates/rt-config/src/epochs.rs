@@ -7,7 +7,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 pub const PN_EPOCH_FLOOR: u32 = 0;
 
 /// Current epoch `E`: highest epoch supported by this runtime build.
-/// Epochs 1..=3 mirror `vka_dgates.h`; epoch 4 introduces Core v2 multi-subsystem gates.
+/// Epochs 1..=3 mirror `vka_dgates.h`; epoch 4 introduces the multi-subsystem gates.
 pub const PN_EPOCH_CURRENT: u32 = 4;
 
 /// Subsystem owning an Epoch Gate.

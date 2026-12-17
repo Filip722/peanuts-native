@@ -3,7 +3,7 @@
 // Copyright (C) 2026 davdxpx
 // Based on upstream Peanuts Native packer architecture by igawa6.
 
-//! Thin JNI bridge (`libpeanuts_pack.so`) exporting the Core v2 `.pnk` kit operations,
+//! Thin JNI bridge (`libpeanuts_pack.so`) exporting the `.pnk` kit operations,
 //! NSO rewriting, streaming Switch archive extraction, and streaming shader splitting:
 //! - `nativeVersion`
 //! - `nativeProbeKit`
@@ -121,7 +121,7 @@ pub fn pack_version() -> &'static str {
     PACK_ENGINE_VERSION
 }
 
-/// Active Core v2 baseline epoch window `[F .. E]` from `rt-config`.
+/// Active baseline epoch window `[F .. E]` from `rt-config`.
 pub fn app_baseline_window() -> BaselineWindow {
     BaselineWindow {
         floor: rt_config::PN_EPOCH_FLOOR,
