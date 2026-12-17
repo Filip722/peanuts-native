@@ -213,6 +213,13 @@ static uint32_t mock_ip_cfg(uint32_t *a, uint32_t *b, uint32_t *c, uint32_t *d, 
 }
 static uint32_t mock_ac_ev(void *self, void *ev) { (void)self; (void)ev; abort(); }
 
+static uint32_t mock_mii(void *self, int *out, void *buf, int n, int src) {
+    assert(!self && n == 2 && src == 1);
+    memset(buf, 0xab, 2 * 0x5c);
+    *out = 2;
+    return 0;
+}
+
 static const char *const sys_names[] = {
     "_ZN2nn8settings12LanguageCode4MakeENS0_8LanguageE",
     "_ZN2nn8settingseqERKNS0_8LanguageERKNS0_12LanguageCodeE",
@@ -222,6 +229,7 @@ static const char *const sys_names[] = {
     "_ZN2nn4time48CalculateStandardUserSystemClockDifferenceByUserERKNS0_13ClockSnapshotES3_",
     "_ZN2nn4nifm22GetCurrentIpConfigInfoEP7in_addrS2_S2_S2_S2_",
     "_ZN2nn7account12AsyncContext14GetSystemEventEPNS_2os11SystemEventE",
+    "_ZN2nn3mii8Database3GetEPiPNS0_15CharInfoElementEii",
 };
 static void *sys_lookup(const char *name) {
     if (!strcmp(name, sys_names[0])) return (void *)mock_lang_make;
@@ -232,6 +240,7 @@ static void *sys_lookup(const char *name) {
     if (!strcmp(name, sys_names[5])) return (void *)mock_user_diff;
     if (!strcmp(name, sys_names[6])) return (void *)mock_ip_cfg;
     if (!strcmp(name, sys_names[7])) return (void *)mock_ac_ev;
+    if (!strcmp(name, sys_names[8])) return (void *)mock_mii;
     return NULL;
 }
 static void test_sys_bridges(void) {
@@ -244,9 +253,9 @@ static void test_sys_bridges(void) {
     m->tag[SYMTAB] = 64;
     m->tag[STRTAB] = 512;
     m->tag[JMPREL] = 2048;
-    m->tag[PLTRELSZ] = 8 * 8;
+    m->tag[PLTRELSZ] = 9 * 8;
     uint32_t off = 1;
-    for (unsigned i = 0; i < 8; ++i) {
+    for (unsigned i = 0; i < 9; ++i) {
         strcpy((char *)m->data + 512 + off, sys_names[i]);
         data[20 + i * 4] = off;
         off += (uint32_t)strlen(sys_names[i]) + 1;
@@ -255,7 +264,7 @@ static void test_sys_bridges(void) {
         data[513 + i * 2] = ((i + 1) << 8) | 22;
     }
     A32Bindings b;
-    assert(!a32_bind_forced(&b, set, sys_lookup) && b.count == 8);
+    assert(!a32_bind_forced(&b, set, sys_lookup) && b.count == 9);
     b.map = hid_map;
     memset(hid_mem, 0, sizeof hid_mem);
     uint32_t r[16] = {0};
@@ -303,6 +312,15 @@ static void test_sys_bridges(void) {
     // 8) AsyncContext::GetSystemEvent -> A32_CALL_SYS_EV_SIG
     r[0] = 1020; r[1] = 1024;
     assert(a32_call_forced(&b, (data[640 + 7] - ARM32_HLE_BASE) / 4, r) == A32_CALL_SYS_EV_SIG);
+    // 9) Mii CharInfoElement array and stack source mask.
+    uint32_t src = 1, slot = (data[648] - ARM32_HLE_BASE) / 4;
+    memcpy(hid_mem + 1200, &src, 4);
+    r[1] = 1000; r[2] = 4096 - 2 * 0x5c; r[3] = 2; r[13] = 1200;
+    assert(a32_call_forced(&b, slot, r) == 1 && !r[0] && hid_mem[4095] == 0xab);
+    memcpy(&z, hid_mem + 1000, 4);
+    assert(z == 2);
+    r[3] = 3;
+    assert(a32_call_forced(&b, slot, r) == -1);
     free(set);
     puts("PASS system HLE bridges (settings/account/time/nifm sret, 4B->8B alignment, size_t and stack args)");
 }

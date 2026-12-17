@@ -1,6 +1,7 @@
 // PN's optional AArch32 pack consumer. The standard ARM64 loader never calls it.
 #include "launch.h"
 #include "memory.h"
+#include "mii_romfs.h"
 #ifdef NX_ARM32_PREPARED
 #include "bridges.h"
 #endif
@@ -216,6 +217,8 @@ struct NxArm32 {
     int audio_volume_set;
     FsProxy proxies[SM_SLOTS];
     int romfs_fd;
+    uint8_t *mii_model;
+    size_t mii_bytes;
     uint64_t romfs_bytes;
     char save_dir[512];
 #ifdef NX_ARM32_PREPARED
@@ -509,6 +512,7 @@ void nxhost_arm32_close(NxArm32 *h) {
     }
     for (size_t i = 0; i < MODULES; ++i)
         if (h->banks[i].mapping) munmap(h->banks[i].mapping, h->banks[i].length);
+    free(h->mii_model);
     if (h->romfs_bytes) close(h->romfs_fd);
     if (h->window) munmap(h->window, WINDOW);
     free(h);
@@ -1643,7 +1647,8 @@ static const char *storage_buffer_error(NxArm32 *h, uint32_t addr, uint32_t len)
 // Accept one HIPC receive buffer and no other descriptors. Stage reads
 // outside the instance lock before committing to guest memory so short
 // reads have no side effects and disk I/O does not stall other threads.
-static int storage_read(NxArm32 *h, const uint8_t *bdesc, const uint8_t *in) {
+static int storage_read(NxArm32 *h, int model, const uint8_t *bdesc, const uint8_t *in) {
+    uint64_t bytes = model ? h->mii_bytes : h->romfs_bytes;
     uint32_t capacity = rd(bdesc), addr = rd(bdesc + 4), flags = rd(bdesc + 8);
     uint64_t off = read_u64(in), n = read_u64(in + 8);
     const char *reason = NULL;
@@ -1651,8 +1656,8 @@ static int storage_read(NxArm32 *h, const uint8_t *bdesc, const uint8_t *in) {
     if (flags != 0 && flags != 1 && flags != 3) reason = "descriptor-flags";
     else if (n > MAX_ROMFS_READ) reason = "read-limit";
     else if (n > capacity) reason = "buffer-capacity";
-    else if (off > h->romfs_bytes) reason = "offset-past-end";
-    else if (n > h->romfs_bytes - off) reason = "read-past-end";
+    else if (off > bytes) reason = "offset-past-end";
+    else if (n > bytes - off) reason = "read-past-end";
     if (reason) goto rejected;
     if (!n) return 1;
     uint32_t len = (uint32_t)n;
@@ -1666,7 +1671,10 @@ static int storage_read(NxArm32 *h, const uint8_t *bdesc, const uint8_t *in) {
     }
     int fd = h->romfs_fd;
     pthread_mutex_unlock(&h->lock);
-    read_complete = read_exact(fd, tmp, len, ROMFS_PREFIX + off, &error);
+    if (model) {
+        memcpy(tmp, h->mii_model + off, len);
+        read_complete = 1;
+    } else read_complete = read_exact(fd, tmp, len, ROMFS_PREFIX + off, &error);
     pthread_mutex_lock(&h->lock);
     if (!read_complete) reason = error ? "pread" : "short-read";
     else if (h->stopping) reason = "host-stopping";
@@ -1691,7 +1699,7 @@ rejected:
     fprintf(stderr, "[a32] IStorage Read rejected reason=%s offset=%llu length=%llu capacity=%u "
             "flags=0x%08x guest=0x%08x romfs_bytes=%llu limit=%u read_complete=%d errno=%d\n",
             reason, (unsigned long long)off, (unsigned long long)n, capacity, flags, addr,
-            (unsigned long long)h->romfs_bytes, (unsigned)MAX_ROMFS_READ, read_complete, error);
+            (unsigned long long)bytes, (unsigned)MAX_ROMFS_READ, read_complete, error);
 #endif
     return 0;
 }
@@ -2190,11 +2198,12 @@ static int send_sm(NxArm32 *h, uint32_t *r) {
     if (obj) {
         if (obj->kind == FS_OBJ_STORAGE) {
             if (b_cnt == 1 && !x_cnt && !a_cnt && !cmd && words == 12) {
-                if (!storage_read(h, msg + b_off, msg + cm + 16)) return 0;
+                if (!storage_read(h, obj->mode, msg + b_off, msg + cm + 16)) return 0;
             } else if (!pid && !x_cnt && !a_cnt && !b_cnt && cmd == 4 && words == 8) {
                 reply[1] = 10;
-                reply[8] = (uint32_t)h->romfs_bytes;
-                reply[9] = (uint32_t)(h->romfs_bytes >> 32);
+                uint64_t size = obj->mode ? h->mii_bytes : h->romfs_bytes;
+                reply[8] = (uint32_t)size;
+                reply[9] = (uint32_t)(size >> 32);
 #ifdef NX_ARM32_PREPARED
                 fprintf(stderr, "[a32] IStorage GetSize ok\n");
 #endif
@@ -2218,14 +2227,21 @@ static int send_sm(NxArm32 *h, uint32_t *r) {
         } else {
             return 0;
         }
-    } else if (domain && fs->initialized && !pid && cmd == 200 && words == 8 && h->romfs_bytes) {
+    } else if (domain && fs->initialized && !pid && ((cmd == 200 && words == 8 && h->romfs_bytes) ||
+            (cmd == 202 && words == 12 && read_u64(msg + cm + 24) == 0x0100000000000802ull))) {
+        // OpenDataStorageByDataId: only the host's built-in MiiModel.
+        if (cmd == 202 && !h->mii_model) {
+            h->mii_model = mii_romfs(&h->mii_bytes);
+            if (!h->mii_model) { r[0] = NO_RESOURCES; return 1; }
+        }
         FsObj *so = fs_obj_alloc(fs, FS_OBJ_STORAGE);
         if (!so) { r[0] = NO_RESOURCES; return 1; }
+        so->mode = cmd == 202;
         returned = so->id;
         reply[1] = 9;
         reply[8] = returned;
 #ifdef NX_ARM32_PREPARED
-        fprintf(stderr, "[a32] fsp-srv OpenDataStorageByCurrentProcess ok\n");
+        fprintf(stderr, "[a32] fsp-srv %s ok\n", so->mode ? "MiiModel" : "OpenDataStorageByCurrentProcess");
 #endif
     } else if (domain && fs->initialized && !pid && (cmd == 51 || cmd == 52 || cmd == 53) &&
                in_bytes >= 72) {

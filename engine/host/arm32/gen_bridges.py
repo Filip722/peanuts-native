@@ -270,6 +270,13 @@ TIME = (
 )
 
 
+MII = (
+    ('h_mii_Init', 'Result', 'void *self', 'A32_U32_OBJ', 0, None),
+    ('h_mii_GetE', 'Result', 'void *self, int *out, void *buf, int n, int src',
+     'A32_MII_GET', 0x5c, None),  # CharInfo and its source
+)
+
+
 # Reviewed nn::account bridges in engine/host/hle_account.c.
 ACCOUNT = (
     ('h_acc_Init', 'void', 'void', 'A32_VOID', 0, None),
@@ -562,6 +569,7 @@ def generate(host):
         result.append(f'{{"{guest}", "{native}", {abi}, {aux}}},')
     for filename, entries, label in (
         ('hle_oe.c', OE, 'OE'),
+        ('hle_mii.c', MII, 'MII'),
         ('hle_sdk16.c', SDK16, 'SDK16'),
         ('hle_time.c', TIME, 'TIME'),
         ('hle_account.c', ACCOUNT, 'ACCOUNT'),
