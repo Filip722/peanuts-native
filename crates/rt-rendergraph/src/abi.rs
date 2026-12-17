@@ -316,6 +316,13 @@ pub(crate) struct Inner {
     pub(crate) shadow: crate::shadow::ShadowState,
 }
 
+impl Inner {
+    /// The backend's split policy, as the replay's side filled it from the HAL.
+    pub(crate) fn policy(&self) -> PnSubmitPolicy {
+        self.config.policy
+    }
+}
+
 impl PnRenderGraph {
     fn new(config: PnRgConfig) -> Self {
         Self {

@@ -211,6 +211,8 @@ pub(crate) struct ShadowState {
     /// Uncertain submissions by reason (index = `UNCERTAIN_*` bit); one may count under several.
     uncertain_why: [u64; UNCERTAIN_NAMES.len()],
     barriers: EndBarrierStats,
+    /// Submissions whose switches split as the HAL's policy does, and those that do not.
+    policy: [u64; 2],
 }
 
 /// The barriers at pass ends the plan and the replay both ended there: equal, or differing in
@@ -229,6 +231,7 @@ pub(crate) struct Snapshot {
     pub(crate) stats: PnRgShadowStats,
     pub(crate) uncertain_why: [u64; UNCERTAIN_NAMES.len()],
     pub(crate) barriers: EndBarrierStats,
+    pub(crate) policy: [u64; 2],
 }
 
 fn att(a: &PnRgAttachment) -> Option<AttId> {
@@ -549,6 +552,7 @@ impl ShadowState {
             stats: self.stats,
             uncertain_why: self.uncertain_why,
             barriers: self.barriers,
+            policy: self.policy,
         }
     }
 
@@ -619,6 +623,11 @@ pub unsafe extern "C" fn pn_rg_shadow_submit(
         g.shadow.start(sub);
         match parsed {
             Some((Some(hooks), cfg, mdi, handles)) => {
+                // would the HAL's split policy split as the replay's switches do?
+                let pol = SkeletonConfig::for_policy(&g.policy());
+                let same = (pol.chunk_draws, pol.chunk_pass_draws, pol.max_parts)
+                    == (cfg.chunk_draws, cfg.chunk_pass_draws, cfg.max_parts);
+                g.shadow.policy[usize::from(!same)] += 1;
                 // SAFETY: the callbacks and their memory are valid during this call.
                 unsafe { g.shadow.submit(queue, sub, handles, &hooks, cfg, mdi) };
                 if matches!(g.shadow.open.get(&sub), Some(Current::Failed)) {
@@ -826,6 +835,7 @@ unsafe fn shadow_summary(rg: *mut PnRenderGraph, buf: *mut std::ffi::c_char, len
         stats: s,
         uncertain_why,
         barriers,
+        policy,
     } = unsafe { snapshot(rg) };
     let m: u64 = s.matched.iter().sum();
     let w: u64 = s.wrong_cause.iter().sum();
@@ -865,6 +875,14 @@ unsafe fn shadow_summary(rg: *mut PnRenderGraph, buf: *mut std::ffi::c_char, len
     append_cause_list(&mut text, "runtime", &s.runtime);
     append_cause_list(&mut text, "missed", &s.missed);
     append_cause_list(&mut text, "extra", &s.extra);
+    if policy != [0, 0] {
+        use std::fmt::Write;
+        let _ = write!(
+            text,
+            "; split policy as the HAL's {}, other {}",
+            policy[0], policy[1]
+        );
+    }
     if barriers != EndBarrierStats::default() {
         use std::fmt::Write;
         let _ = write!(
@@ -1104,6 +1122,32 @@ mod tests {
         assert_eq!(stats(rg).uncertain, 1);
         assert!(summary(rg).contains("; uncertain render_cond=1"));
         unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn the_hals_split_policy_is_compared_with_the_replays_switches() {
+        let w = world(&[set_rt(1), draw()]);
+        // the test switches split inside a pass every 150 draws, as a policy that allows it
+        for (inside, want) in [
+            (true, "as the HAL's 1, other 0"),
+            (false, "as the HAL's 0, other 1"),
+        ] {
+            let cfg = PnRgConfig {
+                abi_version: pn_rg_abi_version(),
+                policy: crate::abi::PnSubmitPolicy {
+                    split_inside_pass: inside,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let rg = unsafe { pn_rg_create(&cfg) };
+            assert_eq!(submit(rg, 7, &w), 0);
+            end(rg, 2, SUB);
+            done(rg);
+            let t = summary(rg);
+            assert!(t.contains(&format!("; split policy {want}")), "{t}");
+            unsafe { pn_rg_destroy(rg) };
+        }
     }
 
     #[test]
