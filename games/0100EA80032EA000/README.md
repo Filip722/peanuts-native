@@ -6,11 +6,11 @@ Story Mode reaches Acorn Plains Way on the experimental [ARM32 loader](https://g
 
 ## Tested on
 
-AYN Thor, Snapdragon 8 Gen 2, 12 GB, Android 13, Turnip 27.0.0-R2. Android prepared the code and shaders from staged files. The experimental launcher used the full merged RomFS. A fresh Story Mode slot reached the first course with Nabbit, moved, jumped and collected coins. The smoke inputs need the ARM32 host to read DM_KEYS.
+AYN Thor, Snapdragon 8 Gen 2, 12 GB, Android 13, Turnip 27.0.0-R2. Android prepared the code and shaders from staged files. The experimental launcher used the full merged RomFS. A fresh Story Mode slot reached the first course with Nabbit, moved, jumped and collected coins. Quick Save restored the same character and lives after relaunch. The smoke inputs need [scripted ARM32 input](https://github.com/darth0n3/peanuts-native/pull/8).
 
 ## Builds
 
-1.0.2 (v131072), SDK 4.4.0, main `aee6dccc06d9c05b42061e2019123a61`. Full and targeted scans found 4,797 shaders and produced identical tables. All 5,206 Vulkan modules passed spirv-val.
+1.0.2 (v131072), SDK 4.4.0, main `aee6dccc06d9c05b42061e2019123a61`. Full and targeted scans found 4,799 shaders and produced identical tables. All 5,208 Vulkan modules passed spirv-val.
 
 ## Open
 
@@ -18,4 +18,4 @@ The regular launcher on dev cannot start this profile yet. The experimental buil
 
 The experimental ARM32 host reserves its own guest address space. The profile values for `mem_reserve` and `mem_alias` are unmeasured placeholders.
 
-Course entry can take about 20 seconds. The renderer reports two missing shaders at startup and unbound textures at file selection. The host's Mii stand-in has no visible head geometry. Multiplayer, Mii modes, later worlds and the system driver are untested.
+Course entry can take about 20 seconds. The renderer reports unbound textures at file selection. The two primitive drawer shaders need [the NVN reader](https://github.com/igawa6/peanuts-native/pull/3369). The host's Mii stand-in has no visible head geometry. Multiplayer, Mii modes, later worlds and the system driver are untested.

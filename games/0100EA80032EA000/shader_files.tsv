@@ -433,3 +433,4 @@ Shader/RedProS_Proc.Nin_NX_NVN.release.szs
 Shader/apkg.Nin_NX_NVN.release.szs
 System/Agl/agl_resource.Nin_NX_NVN.release.sarc
 System/Agl/agl_resource_min.Nin_NX_NVN.release.sarc
+System/PrimitiveRenderer/primitive_drawer_nvn_shader.bin
