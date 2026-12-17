@@ -1544,6 +1544,15 @@ mod tests {
         let levels = view_identity(0x10, true, &v);
         v[1] = 1 | 3 << 8;
         assert_ne!(view_identity(0x10, true, &v), levels);
+        v[0] = 1 | 2; // and the layers: first layer and count
+        v[3] = 4;
+        v[4] = 2;
+        let layers = view_identity(0x10, true, &v);
+        v[4] = 3;
+        assert_ne!(view_identity(0x10, true, &v), layers);
+        v[3] = 5;
+        v[4] = 2;
+        assert_ne!(view_identity(0x10, true, &v), layers);
         v[0] = 1 | 4; // and the format
         let fmt = view_identity(0x10, true, &v);
         v[2] = 0x56;

@@ -65,8 +65,8 @@ W(vkCmdDispatchBase, PN_RG_GBAR_C_DISPATCH, (VkCommandBuffer cb, uint32_t bx, ui
 // toward the host) is work of its own: what is pending is recorded before it
 static void VKAPI_CALL g_vkCmdPipelineBarrier(VkCommandBuffer cb, VkPipelineStageFlags s, VkPipelineStageFlags d, VkDependencyFlags f, uint32_t nm, const VkMemoryBarrier *m,
                                               uint32_t nb, const VkBufferMemoryBarrier *b, uint32_t ni, const VkImageMemoryBarrier *i) {
-    // PEANUTS begin: treat COMPUTE->ALL as VKGB_C_FULL (avoids duplicate settle) and reset since=VKGB_NONE after non-compute scoped barriers to ALL_COMMANDS
-    // (vkgb_host_bar); DM_VK_BAR_SCOPED=0 (live) keeps the rule from before them
+    // PEANUTS begin: treat COMPUTE->ALL as PN_RG_GBAR_C_FULL (avoids duplicate settle) and reset since to none after non-compute scoped barriers to ALL_COMMANDS
+    // (pn_rg_gbar_host); DM_VK_BAR_SCOPED=0 (live) keeps the rule from before them
     int full = 0, dst_all = 0, scoped = vka_bar_scoped();
     for (uint32_t k = 0; k < nm && !full; k++) {
         uint32_t h = pn_rg_gbar_host(s, d, m[k].srcAccessMask, m[k].dstAccessMask, nb || ni, scoped);
