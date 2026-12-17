@@ -1,0 +1,408 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 davdxpx
+//! The format plan: which Vulkan format an NVN format is made and viewed in, its block (bytes,
+//! width, height) and how its texels get there. Formerly `vka_tex.c` (`fmt_ent_of`,
+//! `fmt_of_slow`) and `nvn_tex.c` (`fmt_of`); `tests/data/nvn_formats.tsv` is what that code
+//! answered for every NVN format.
+
+/// VkFormat values (`vulkan_core.h`; C has them there).
+/// cbindgen:ignore
+pub mod vk {
+    pub const ASTC_4X4_UNORM_BLOCK: i32 = 157;
+    pub const ASTC_12X12_SRGB_BLOCK: i32 = 184;
+    pub const UNDEFINED: i32 = 0;
+    pub const R5G6B5_UNORM_PACK16: i32 = 4;
+    pub const B5G6R5_UNORM_PACK16: i32 = 5;
+    pub const A1R5G5B5_UNORM_PACK16: i32 = 8;
+    pub const R8_UNORM: i32 = 9;
+    pub const R8_SNORM: i32 = 10;
+    pub const R8_UINT: i32 = 13;
+    pub const R8_SINT: i32 = 14;
+    pub const R8G8_UNORM: i32 = 16;
+    pub const R8G8_SNORM: i32 = 17;
+    pub const R8G8_UINT: i32 = 20;
+    pub const R8G8_SINT: i32 = 21;
+    pub const R8G8B8A8_UNORM: i32 = 37;
+    pub const R8G8B8A8_SNORM: i32 = 38;
+    pub const R8G8B8A8_UINT: i32 = 41;
+    pub const R8G8B8A8_SINT: i32 = 42;
+    pub const R8G8B8A8_SRGB: i32 = 43;
+    pub const B8G8R8A8_UNORM: i32 = 44;
+    pub const B8G8R8A8_SRGB: i32 = 50;
+    pub const A8B8G8R8_UNORM_PACK32: i32 = 51;
+    pub const A8B8G8R8_SRGB_PACK32: i32 = 57;
+    pub const A2B10G10R10_UNORM_PACK32: i32 = 64;
+    pub const A2B10G10R10_SNORM_PACK32: i32 = 65;
+    pub const A2B10G10R10_UINT_PACK32: i32 = 68;
+    pub const A2B10G10R10_SINT_PACK32: i32 = 69;
+    pub const R16_UNORM: i32 = 70;
+    pub const R16_SNORM: i32 = 71;
+    pub const R16_UINT: i32 = 74;
+    pub const R16_SINT: i32 = 75;
+    pub const R16_SFLOAT: i32 = 76;
+    pub const R16G16_UNORM: i32 = 77;
+    pub const R16G16_SNORM: i32 = 78;
+    pub const R16G16_UINT: i32 = 81;
+    pub const R16G16_SINT: i32 = 82;
+    pub const R16G16_SFLOAT: i32 = 83;
+    pub const R16G16B16A16_UNORM: i32 = 91;
+    pub const R16G16B16A16_SNORM: i32 = 92;
+    pub const R16G16B16A16_UINT: i32 = 95;
+    pub const R16G16B16A16_SINT: i32 = 96;
+    pub const R16G16B16A16_SFLOAT: i32 = 97;
+    pub const R32_UINT: i32 = 98;
+    pub const R32_SINT: i32 = 99;
+    pub const R32_SFLOAT: i32 = 100;
+    pub const R32G32_UINT: i32 = 101;
+    pub const R32G32_SINT: i32 = 102;
+    pub const R32G32_SFLOAT: i32 = 103;
+    pub const R32G32B32_UINT: i32 = 104;
+    pub const R32G32B32_SINT: i32 = 105;
+    pub const R32G32B32_SFLOAT: i32 = 106;
+    pub const R32G32B32A32_UINT: i32 = 107;
+    pub const R32G32B32A32_SINT: i32 = 108;
+    pub const R32G32B32A32_SFLOAT: i32 = 109;
+    pub const B10G11R11_UFLOAT_PACK32: i32 = 122;
+    pub const E5B9G9R9_UFLOAT_PACK32: i32 = 123;
+    pub const D16_UNORM: i32 = 124;
+    pub const X8_D24_UNORM_PACK32: i32 = 125;
+    pub const D32_SFLOAT: i32 = 126;
+    pub const S8_UINT: i32 = 127;
+    pub const D24_UNORM_S8_UINT: i32 = 129;
+    pub const D32_SFLOAT_S8_UINT: i32 = 130;
+    pub const BC1_RGB_UNORM_BLOCK: i32 = 131;
+    pub const BC1_RGB_SRGB_BLOCK: i32 = 132;
+    pub const BC1_RGBA_UNORM_BLOCK: i32 = 133;
+    pub const BC1_RGBA_SRGB_BLOCK: i32 = 134;
+    pub const BC2_UNORM_BLOCK: i32 = 135;
+    pub const BC2_SRGB_BLOCK: i32 = 136;
+    pub const BC3_UNORM_BLOCK: i32 = 137;
+    pub const BC3_SRGB_BLOCK: i32 = 138;
+    pub const BC4_UNORM_BLOCK: i32 = 139;
+    pub const BC4_SNORM_BLOCK: i32 = 140;
+    pub const BC5_UNORM_BLOCK: i32 = 141;
+    pub const BC5_SNORM_BLOCK: i32 = 142;
+    pub const BC6H_UFLOAT_BLOCK: i32 = 143;
+    pub const BC6H_SFLOAT_BLOCK: i32 = 144;
+    pub const BC7_UNORM_BLOCK: i32 = 145;
+    pub const BC7_SRGB_BLOCK: i32 = 146;
+    pub const A4B4G4R4_UNORM_PACK16: i32 = 1000340001;
+    pub const A1B5G5R5_UNORM_PACK16: i32 = 1000470000;
+}
+
+/// `VkFormatFeatureFlagBits` the plan asks about.
+pub const FEAT_SAMPLED_IMAGE: u32 = 0x0000_0001;
+pub const FEAT_DEPTH_STENCIL_ATTACHMENT: u32 = 0x0000_0200;
+pub const FEAT_TRANSFER_DST: u32 = 0x0000_8000;
+
+/// How the texels reach the image.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PnTexDecode {
+    /// The GPU reads the format itself.
+    #[default]
+    Native = 0,
+    /// Block-compressed (BCn) blocks decoded on the CPU into an uncompressed format.
+    CpuBcn = 1,
+}
+
+/// One NVN format's plan on this device (`vka_fmt` in C).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PnFormatPlan {
+    /// The image's VkFormat.
+    pub vk: i32,
+    /// The view's VkFormat (the sRGB twin of `vk` for an sRGB format).
+    pub view: i32,
+    /// 0 float / unorm / snorm, 1 uint, 2 sint, 3 depth, 4 stencil, 5 depth-stencil.
+    pub kind: u8,
+    /// Stored as UNORM, viewed and cleared as sRGB.
+    pub srgb: u8,
+    /// Bytes per block, block width and height (1 and 1 when uncompressed, also after a decode).
+    pub bpb: u8,
+    pub bw: u8,
+    pub bh: u8,
+    pub decode: PnTexDecode,
+}
+
+/// An NVN format's Vulkan format, kind and sRGB flag (`vk::UNDEFINED` when it has none).
+pub fn nvn_vk(f: i32) -> (i32, u8, u8) {
+    use vk::*;
+    if (0x79..=0x86).contains(&f) {
+        return (ASTC_4X4_UNORM_BLOCK + 2 * (f - 0x79), 0, 0); // the 14 ASTC block sizes are in the same order in both enums
+    }
+    if (0x87..=0x94).contains(&f) {
+        return (ASTC_4X4_UNORM_BLOCK + 2 * (f - 0x87), 0, 1);
+    }
+    let c = |v| (v, 0, 0);
+    let u = |v| (v, 1, 0);
+    let s = |v| (v, 2, 0);
+    let srgb = |v| (v, 0, 1);
+    match f {
+        0x01 => c(R8_UNORM),
+        0x51 | 0x03 => u(R8_UINT),
+        0x52 | 0x04 => s(R8_SINT),
+        0x02 => c(R8_SNORM),
+        0x05 => c(R16_SFLOAT),
+        0x06 => c(R16_UNORM),
+        0x07 => c(R16_SNORM),
+        0x08 | 0x53 => u(R16_UINT),
+        0x09 | 0x54 => s(R16_SINT),
+        0x0A => c(R32_SFLOAT),
+        0x0B | 0x55 => u(R32_UINT),
+        0x0C | 0x56 => s(R32_SINT),
+        0x0D => c(R8G8_UNORM),
+        0x0E => c(R8G8_SNORM),
+        0x0F | 0x57 => u(R8G8_UINT),
+        0x10 | 0x58 => s(R8G8_SINT),
+        0x11 => c(R16G16_SFLOAT),
+        0x12 => c(R16G16_UNORM),
+        0x13 => c(R16G16_SNORM),
+        0x14 | 0x59 => u(R16G16_UINT),
+        0x15 | 0x5A => s(R16G16_SINT),
+        0x16 => c(R32G32_SFLOAT),
+        0x17 | 0x5B => u(R32G32_UINT),
+        0x18 | 0x5C => s(R32G32_SINT),
+        0x22 => c(R32G32B32_SFLOAT),
+        0x23 | 0x61 => u(R32G32B32_UINT),
+        0x24 | 0x62 => s(R32G32B32_SINT),
+        0x25 | 0x6D => c(R8G8B8A8_UNORM),
+        0x26 | 0x6E => c(R8G8B8A8_SNORM),
+        0x27 | 0x6F | 0x63 => u(R8G8B8A8_UINT),
+        0x28 | 0x70 | 0x64 => s(R8G8B8A8_SINT),
+        0x29 | 0x71 => c(R16G16B16A16_SFLOAT),
+        0x2A | 0x72 => c(R16G16B16A16_UNORM),
+        0x2B | 0x73 => c(R16G16B16A16_SNORM),
+        0x2C | 0x74 | 0x65 => u(R16G16B16A16_UINT),
+        0x2D | 0x75 | 0x66 => s(R16G16B16A16_SINT),
+        0x2E | 0x76 => c(R32G32B32A32_SFLOAT),
+        0x2F | 0x77 | 0x67 => u(R32G32B32A32_UINT),
+        0x30 | 0x78 | 0x68 => s(R32G32B32A32_SINT),
+        0x31 => (S8_UINT, 4, 0),
+        0x32 => (D16_UNORM, 3, 0),
+        0x33 => (X8_D24_UNORM_PACK32, 3, 0),
+        0x34 => (D32_SFLOAT, 3, 0),
+        0x35 => (D24_UNORM_S8_UINT, 5, 0),
+        0x36 => (D32_SFLOAT_S8_UINT, 5, 0),
+        0x37 | 0x38 => srgb(R8G8B8A8_UNORM),
+        0x39 => c(A4B4G4R4_UNORM_PACK16), // Maxwell's packed formats start with R in the low bits
+        0x3A | 0x3B => c(A1B5G5R5_UNORM_PACK16),
+        0x3C => c(B5G6R5_UNORM_PACK16),
+        0x95 => c(R5G6B5_UNORM_PACK16),
+        0x97 => c(A1R5G5B5_UNORM_PACK16), // BGR5A1: blue in the low bits, alpha in the top one (Naruto x Boruto Ultimate Ninja Storm Connections)
+        0x3D => c(A2B10G10R10_UNORM_PACK32),
+        0x3E | 0x6B => u(A2B10G10R10_UINT_PACK32),
+        0x69 => c(A2B10G10R10_SNORM_PACK32),
+        0x6A | 0x6C => s(A2B10G10R10_SINT_PACK32),
+        0x3F => c(B10G11R11_UFLOAT_PACK32),
+        0x40 => c(E5B9G9R9_UFLOAT_PACK32),
+        0x41 => c(BC1_RGB_UNORM_BLOCK),
+        0x42 => c(BC1_RGBA_UNORM_BLOCK),
+        0x43 => c(BC2_UNORM_BLOCK),
+        0x44 => c(BC3_UNORM_BLOCK),
+        0x45 => srgb(BC1_RGB_UNORM_BLOCK),
+        0x46 => srgb(BC1_RGBA_UNORM_BLOCK),
+        0x47 => srgb(BC2_UNORM_BLOCK),
+        0x48 => srgb(BC3_UNORM_BLOCK),
+        0x49 => c(BC4_UNORM_BLOCK),
+        0x4A => c(BC4_SNORM_BLOCK),
+        0x4B => c(BC5_UNORM_BLOCK),
+        0x4C => c(BC5_SNORM_BLOCK),
+        0x4D => c(BC7_UNORM_BLOCK),
+        0x4E => srgb(BC7_UNORM_BLOCK),
+        0x4F => c(BC6H_SFLOAT_BLOCK),
+        0x50 => c(BC6H_UFLOAT_BLOCK),
+        0x99 | 0x9A => c(B8G8R8A8_UNORM),
+        0x9B | 0x9C => srgb(B8G8R8A8_UNORM),
+        _ => (UNDEFINED, 0, 0),
+    }
+}
+
+/// An NVN format's block: bytes per block (0 for an unknown format), block width and height.
+pub fn nvn_block(f: i32) -> (u8, u8, u8) {
+    const ASTC: [(u8, u8); 14] = [
+        (4, 4),
+        (5, 4),
+        (5, 5),
+        (6, 5),
+        (6, 6),
+        (8, 5),
+        (8, 6),
+        (8, 8),
+        (10, 5),
+        (10, 6),
+        (10, 8),
+        (10, 10),
+        (12, 10),
+        (12, 12),
+    ];
+    if (0x79..=0x94).contains(&f) {
+        let (w, h) = ASTC[((f - 0x79) % 14) as usize];
+        return (16, w, h);
+    }
+    if (0x41..=0x50).contains(&f) {
+        let b8 = matches!(f, 0x41 | 0x42 | 0x45 | 0x46 | 0x49 | 0x4A);
+        return (if b8 { 8 } else { 16 }, 4, 4);
+    }
+    const RANGES: [(i32, i32, u8); 37] = [
+        (0x01, 0x04, 1),
+        (0x05, 0x09, 2),
+        (0x0A, 0x0C, 4),
+        (0x0D, 0x10, 2),
+        (0x11, 0x15, 4),
+        (0x16, 0x18, 8),
+        (0x19, 0x1C, 3),
+        (0x1D, 0x21, 6),
+        (0x22, 0x24, 12),
+        (0x25, 0x28, 4),
+        (0x29, 0x2D, 8),
+        (0x2E, 0x30, 16),
+        (0x31, 0x31, 1),
+        (0x32, 0x32, 2),
+        (0x33, 0x35, 4),
+        (0x36, 0x36, 8),
+        (0x37, 0x38, 4),
+        (0x39, 0x3C, 2),
+        (0x3D, 0x40, 4),
+        (0x51, 0x52, 1),
+        (0x53, 0x54, 2),
+        (0x55, 0x56, 4),
+        (0x57, 0x58, 2),
+        (0x59, 0x5A, 4),
+        (0x5B, 0x5C, 8),
+        (0x5D, 0x5E, 3),
+        (0x5F, 0x60, 6),
+        (0x61, 0x62, 12),
+        (0x63, 0x64, 4),
+        (0x65, 0x66, 8),
+        (0x67, 0x68, 16),
+        (0x69, 0x6C, 4),
+        (0x6D, 0x70, 4),
+        (0x71, 0x75, 8),
+        (0x76, 0x78, 16),
+        (0x95, 0x98, 2),
+        (0x99, 0x9C, 4),
+    ];
+    RANGES
+        .iter()
+        .find(|r| (r.0..=r.1).contains(&f))
+        .map_or((0, 1, 1), |r| (r.2, 1, 1))
+}
+
+/// The sRGB VkFormat viewing a UNORM one (itself when it has none).
+pub fn srgb_twin(f: i32) -> i32 {
+    use vk::*;
+    match f {
+        R8G8B8A8_UNORM => R8G8B8A8_SRGB,
+        B8G8R8A8_UNORM => B8G8R8A8_SRGB,
+        BC1_RGB_UNORM_BLOCK => BC1_RGB_SRGB_BLOCK,
+        BC1_RGBA_UNORM_BLOCK => BC1_RGBA_SRGB_BLOCK,
+        BC2_UNORM_BLOCK => BC2_SRGB_BLOCK,
+        BC3_UNORM_BLOCK => BC3_SRGB_BLOCK,
+        BC7_UNORM_BLOCK => BC7_SRGB_BLOCK,
+        _ if (ASTC_4X4_UNORM_BLOCK..=ASTC_12X12_SRGB_BLOCK).contains(&f) => f + 1,
+        _ => f,
+    }
+}
+
+/// The UNORM VkFormat an sRGB one stores (itself when it is no sRGB format of the textures).
+pub fn raw_unorm_twin(f: i32) -> i32 {
+    use vk::*;
+    match f {
+        R8G8B8A8_SRGB => R8G8B8A8_UNORM,
+        B8G8R8A8_SRGB => B8G8R8A8_UNORM,
+        A8B8G8R8_SRGB_PACK32 => A8B8G8R8_UNORM_PACK32,
+        _ => f,
+    }
+}
+
+/// Bytes per texel of an uncompressed colour VkFormat the textures use (an NVN format's own, its
+/// sRGB view or the UNORM one an sRGB view stores), else 0: the first NVN format naming it decides.
+pub fn texel_bytes(v: i32) -> u8 {
+    for f in 1..0x100 {
+        let (e, kind, srgb) = nvn_vk(f);
+        if e == vk::UNDEFINED
+            || !(e == v || (srgb != 0 && srgb_twin(e) == v) || raw_unorm_twin(e) == v)
+        {
+            continue;
+        }
+        let (bpb, bw, bh) = nvn_block(f);
+        return if kind <= 2 && bpb != 0 && bw == 1 && bh == 1 {
+            bpb
+        } else {
+            0
+        };
+    }
+    0
+}
+
+/// A BCn format decoded on the CPU: the image's format, the view's, sRGB, bytes per texel (the
+/// decoder's targets, rt-gpu-hal `bcn_format_info`; a test holds the two together).
+pub fn bcn_decoded(f: i32) -> Option<(i32, i32, u8, u8)> {
+    use vk::*;
+    Some(match f {
+        0x45..=0x48 | 0x4E => (R8G8B8A8_UNORM, R8G8B8A8_SRGB, 1, 4),
+        0x49 => (R8_UNORM, R8_UNORM, 0, 1),
+        0x4A => (R8_SNORM, R8_SNORM, 0, 1),
+        0x4B => (R8G8_UNORM, R8G8_UNORM, 0, 2),
+        0x4C => (R8G8_SNORM, R8G8_SNORM, 0, 2),
+        0x4F | 0x50 => (R16G16B16A16_SFLOAT, R16G16B16A16_SFLOAT, 0, 8),
+        0x41..=0x50 => (R8G8B8A8_UNORM, R8G8B8A8_UNORM, 0, 4),
+        _ => return None,
+    })
+}
+
+/// NVN format `f`'s plan on a device whose optimal-tiling features for a VkFormat are
+/// `feats(vk)`. `bcn_fallback`: the GPU profile wants BCn decoded on the CPU (no native BCn, or
+/// a broken one). `Err` carries the VkFormat that has no use on this device (the caller logs it).
+/// The rules:
+/// - a 24-bit depth format without depth attachment support becomes its 32-bit float twin;
+/// - a BCn format the profile or the device cannot sample is decoded on the CPU, into a format
+///   the device can copy into or sample;
+/// - otherwise the format is native, if it has a block size and the device can copy into or
+///   sample it.
+pub fn plan(
+    f: i32,
+    bcn_fallback: bool,
+    mut feats: impl FnMut(i32) -> u32,
+) -> Result<PnFormatPlan, i32> {
+    use vk::*;
+    let (mut v, kind, srgb) = nvn_vk(f);
+    let (bpb, bw, bh) = nvn_block(f);
+    if v == D24_UNORM_S8_UINT && feats(v) & FEAT_DEPTH_STENCIL_ATTACHMENT == 0 {
+        v = D32_SFLOAT_S8_UINT;
+    }
+    if v == X8_D24_UNORM_PACK32 && feats(v) & FEAT_DEPTH_STENCIL_ATTACHMENT == 0 {
+        v = D32_SFLOAT;
+    }
+    let use_ = FEAT_TRANSFER_DST | FEAT_SAMPLED_IMAGE;
+    if let Some((img, view, s, b)) = bcn_decoded(f)
+        && (bcn_fallback || v == UNDEFINED || feats(v) & use_ != use_)
+        && feats(img) & use_ != 0
+    {
+        return Ok(PnFormatPlan {
+            vk: img,
+            view,
+            kind,
+            srgb: s,
+            bpb: b,
+            bw: 1,
+            bh: 1,
+            decode: PnTexDecode::CpuBcn,
+        });
+    }
+    if v == UNDEFINED || bpb == 0 || feats(v) & use_ == 0 {
+        return Err(v);
+    }
+    let view = if srgb != 0 { srgb_twin(v) } else { v };
+    Ok(PnFormatPlan {
+        vk: v,
+        view,
+        kind,
+        srgb,
+        bpb,
+        bw,
+        bh,
+        decode: PnTexDecode::Native,
+    })
+}

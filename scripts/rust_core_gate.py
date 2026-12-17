@@ -61,6 +61,7 @@ LF_CHECK_ROOTS = [
     "engine/include/pn_scheduler.h",
     "engine/include/pn_pso.h",
     "engine/include/pn_memory.h",
+    "engine/include/pn_texture.h",
     "engine/include/pn_rendergraph.h",
     "engine/include/pn_core_host_api.h",
     "engine/include/pn_rt_env.h",

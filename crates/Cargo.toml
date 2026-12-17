@@ -12,6 +12,7 @@ members = [
     "rt-gpu-hal",
     "rt-rendergraph",
     "rt-memory",
+    "rt-texture",
     "rt-framegen",
     "rt-companion",
     "conformance",
