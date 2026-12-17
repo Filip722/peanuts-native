@@ -440,6 +440,23 @@ class Telemetry(unittest.TestCase):
         finally: ds.time.sleep = orig
         self.assertEqual(r['exit'], 'nostart'); self.assertFalse(r['error'].startswith('play refused'))
 
+    def test_runs_that_measured_other_scenes(self):   # MvDK 2026-12-17: a cold first start drew frame 1 at 12 s (frame 60 at 13 s), the other run at once; its keys met a loading screen
+        cold = {'ticks': [{'at': 5, 's': None, 'frame': None}, {'at': 10, 's': 11.79, 'frame': 1}, {'at': 15, 's': 15.86, 'frame': 207}],
+                'submits_per_frame': 1.0, 'passes_per_frame': 56.0}
+        warm = {'ticks': [{'at': 0, 's': 1.2, 'frame': 184}, {'at': 5, 's': 6.8, 'frame': 401}], 'submits_per_frame': 2.0, 'passes_per_frame': 60.0}
+        self.assertEqual(ds.start_lag(cold), 13.0)
+        self.assertEqual(ds.start_lag(warm), -2.0)   # frame 184 at 1.2 s and 401 at 6.8 s: frame 60 before the host's line
+        self.assertIsNone(ds.start_lag({'ticks': [{'at': 0, 's': 0.5, 'frame': 3}]}))
+        missed = {'ticks': [{'at': 0, 's': None, 'frame': None}, {'at': 5, 's': 5.0, 'frame': 300}, {'at': 10, 's': 10.0, 'frame': 600}]}
+        self.assertEqual(ds.start_lag(missed), 1.0)   # tick 0 unanswered: back from the rate, not the 5 s tick
+        why = ds.other_scene([cold], [warm])
+        self.assertEqual(len(why), 1); self.assertIn('frame 60 came 13 (baseline run 1), -2 (candidate run 1)', why[0])
+        self.assertEqual(ds.other_scene([warm, dict(warm)], [warm]), [])
+        why = ds.other_scene([warm, dict(warm, passes_per_frame=56.0)], [warm])   # within one side: another scene, whatever the change does
+        self.assertEqual(why, ['the baseline runs measured other scenes: passes_per_frame 60 / 56'])
+        self.assertEqual(ds.other_scene([warm], [dict(warm, passes_per_frame=50.0, submits_per_frame=1.0)]), [], 'the sides may differ')
+        self.assertEqual(ds.judge([cold], [warm], ds.read_route(ROUTE))[0], 'ERROR')
+
     def test_route_behind_its_end(self):   # ticks that come late (slow adb) do not stretch a 110 s route to minutes
         route = {'secs': 110}
         self.assertIsNone(ds.behind(1000.0, route, 1000.0 + 110 + ds.LATE_S))

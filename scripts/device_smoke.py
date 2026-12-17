@@ -1133,6 +1133,37 @@ def failures(run, route):
     return f
 
 
+START_FRAME, START_SPREAD_S = 60, 5.0   # the route's keys count seconds from the host's start: runs whose games drew frame 60 this far apart met the keys in other states
+
+
+def start_lag(run):
+    """Seconds from the host's start to the game's frame START_FRAME, from the run's ticks: between the two around it, else back from the first two past it at
+    their rate (a first tick without an answer would otherwise move it by a tick); None without a tick that far"""
+    ts = [t for t in run.get('ticks') or [] if t.get('frame') is not None and t.get('s') is not None]
+    for i, t in enumerate(ts):
+        if t['frame'] < START_FRAME: continue
+        a, b = (ts[i - 1], t) if i else (t, ts[i + 1] if i + 1 < len(ts) else None)
+        if b is None or b['frame'] <= a['frame']: return t['s']
+        return round(a['s'] + (START_FRAME - a['frame']) * (b['s'] - a['s']) / (b['frame'] - a['frame']), 1)
+    return None
+
+
+def other_scene(base, cand):
+    """Why the runs did not measure the same scene, [] when they did: a start far later in one run (a cold start: the keys meet a loading screen), or a
+    side whose own runs draw a frame with another number of submits or passes (the pass planner may change them between the sides, never within one)"""
+    why = []
+    lags = [(f'{side} run {i}', start_lag(r)) for side, runs in (('baseline', base), ('candidate', cand)) for i, r in enumerate(runs, 1)]
+    lags = [(k, v) for k, v in lags if v is not None]
+    if len(lags) > 1 and max(v for _, v in lags) - min(v for _, v in lags) > START_SPREAD_S:
+        why.append('the runs reached the route at different points: frame %d came %s s after the host started' % (START_FRAME, ', '.join(f'{v:g} ({k})' for k, v in lags)))
+    for side, runs in (('baseline', base), ('candidate', cand)):
+        for k, spread in (('submits_per_frame', 0.5), ('passes_per_frame', 2.0)):
+            v = [r[k] for r in runs if r.get(k) is not None]
+            if len(v) > 1 and max(v) - min(v) > max(spread, 0.05 * max(v)):
+                why.append(f'the {side} runs measured other scenes: {k} ' + ' / '.join(f'{x:g}' for x in v))
+    return why
+
+
 def judge(base, cand, route, drivers_compared=False):
     drivers = sorted({driver_id(r) for r in base + cand} - {None}, key=str)
     if len(drivers) > 1 and not drivers_compared:   # two drivers nobody asked for measure the drivers, not the change: no verdict
@@ -1140,6 +1171,9 @@ def judge(base, cand, route, drivers_compared=False):
     late = [r['error'] for r in base + cand if (r.get('error') or '').startswith(LATE_ERROR)]
     if late:   # a route stopped past its end measured a slow PC, not the change: no verdict
         return 'ERROR', late, [], {}
+    scene = other_scene(base, cand)
+    if scene:   # the runs measured different stretches of the game: their numbers compare the scenes, not the change
+        return 'ERROR', scene, [], {}
     lv = {'NEW-FAIL': [], 'REGRESSION': [], 'CHANGED': []}
     kinds = lambda runs: {re.sub(r' \(.*\)$', '', x) for r in runs for x in failures(r, route)}
     bf, known = kinds(base), []
