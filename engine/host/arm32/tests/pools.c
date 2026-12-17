@@ -1009,6 +1009,18 @@ static void test_textures(NxArm32 *h) {
     // Cannot finalize a texture or device while a window references them.
     invoke("nvnTextureFinalize", T0, 0, 0, -1);
     invoke("nvnDeviceFinalize", DEVICE, 0, 0, -1);
+    // A command buffer reuses a stack temporary after the texture moved to the heap.
+    enum { TEMP = ARM32_STACK_START + BLOCK, COPY = WIN + 1024 };
+    h->main_thread.stack_top = TEMP + STACK;
+    h->main_thread.stack_bytes = STACK;
+    assert(!mprotect(h->window + TEMP, STACK, PROT_READ | PROT_WRITE));
+    invoke("nvnTextureBuilderSetStorage", TBCOPY, POOL, 8192, 1);
+    assert(invoke("nvnTextureInitialize", TEMP, TBCOPY, 0, 1));
+    memcpy(h->window + COPY, h->window + TEMP, 0xC0);
+    assert(invoke("nvnCommandBufferInitialize", TEMP, DEVICE, 0, 1));
+    assert(invoke("nvnTextureGetMemoryOffset", COPY, 0, 0, 1) == 8192);
+    invoke("nvnCommandBufferFinalize", TEMP, 0, 0, 1);
+    invoke("nvnTextureFinalize", COPY, 0, 0, 1);
     // Value-copying a heap texture before re-initializing the source slot must keep the copy valid.
     enum { TSRC = WIN + 512, TCOP = WIN + 1024 };
     invoke("nvnTextureBuilderSetStorage", TBCOPY, POOL, 8192, 1);
@@ -1057,7 +1069,7 @@ static void test_textures(NxArm32 *h) {
     invoke("nvnTextureGetMemoryOffset", TCOP, 0, 0, -1);
     active = NULL;
     nxhost_arm32_close(h);
-    assert(!live_win && win_finis == 1 && tex_finis == 8 && !live && !live_dev);
+    assert(!live_win && win_finis == 1 && tex_finis == 9 && !live && !live_dev);
     puts("PASS texture builder, value-copy ownership/rematerialize, 5-arg stack swizzle/crop, views, window and shutdown");
 }
 
