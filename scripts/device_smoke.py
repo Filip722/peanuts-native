@@ -672,6 +672,16 @@ def starts_later(r):   # Play answered that the app first updates the game's sha
     return 'Then the game starts' in (r.get('message') or '')
 
 
+LATE_S = 30   # a route this far past its end (adb answered slowly: a busy PC) is stopped there; its later ticks would measure another stretch of the game
+LATE_ERROR = 'the route fell behind and was stopped'
+
+
+def behind(t0, route, now):
+    """Seconds a route is past its end plus LATE_S, None while it is on time"""
+    over = now - t0 - route['secs']
+    return round(over, 1) if over > LATE_S else None
+
+
 def one_run(dev, gid, route, rd, keep_minutes, driver_notice=False):
     run = {'exit': None, 'ticks': [], 'error': None}
     # a run that picks its driver (DM_VK_DRIVER, the system's one included) starts past the launcher's driver notices, this start only (CONTROL.md, play)
@@ -712,6 +722,12 @@ def one_run(dev, gid, route, rd, keep_minutes, driver_notice=False):
     try:
         for t in sorted(x for x in at if x <= route['secs']):
             time.sleep(max(0.0, t0 + t - time.time()))
+            late = behind(t0, route, time.time())
+            if late is not None:
+                run['error'] = f'{LATE_ERROR} ({late:g} s past its end, before its {t:g} s tick; adb answered slowly)'
+                if not dev.game_gone(): dev.stop_game()
+                run['exit'] = 'stopped'
+                break
             seen = round(time.time() - t0, 1)
             if dev.game_gone(): run['exit'] = 'died'; run['died_at_s'] = seen; break
             if dev.perf and route['window'] and t == route['window'][0]:   # the game's CPU profile over the window (every process of the app)
@@ -1121,6 +1137,9 @@ def judge(base, cand, route, drivers_compared=False):
     drivers = sorted({driver_id(r) for r in base + cand} - {None}, key=str)
     if len(drivers) > 1 and not drivers_compared:   # two drivers nobody asked for measure the drivers, not the change: no verdict
         return 'ERROR', ['GPU drivers differ between the runs: ' + ' | '.join(' '.join(str(x) for x in d if x) for d in drivers)], [], {'drivers': [list(d) for d in drivers]}
+    late = [r['error'] for r in base + cand if (r.get('error') or '').startswith(LATE_ERROR)]
+    if late:   # a route stopped past its end measured a slow PC, not the change: no verdict
+        return 'ERROR', late, [], {}
     lv = {'NEW-FAIL': [], 'REGRESSION': [], 'CHANGED': []}
     kinds = lambda runs: {re.sub(r' \(.*\)$', '', x) for r in runs for x in failures(r, route)}
     bf, known = kinds(base), []
