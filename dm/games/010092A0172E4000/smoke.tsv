@@ -1,0 +1,9 @@
+# Switch 1.0.5 with the Full Game add-on. Press A at the title on a new
+# save. Leave the first-run choices to the player. See README.md for
+# continuing into local co-op with a second controller.
+save	new
+keys	f1200:A~0.15
+secs	160
+reach	2400@145
+window	135	15
+shots	120,150
