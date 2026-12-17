@@ -13,7 +13,7 @@
 static const struct {
     const char *name, *native;
     enum { A32_NV_INIT, A32_NV_BOOT, A32_VOID, A32_U32, A32_VOID_I32, A32_U32_U32,
-           A32_VI_DISPLAY, A32_VI_LAYER, A32_VI_WINDOW, A32_VI_VSYNC,
+           A32_VI_DISPLAY, A32_VI_LAYER, A32_VI_WINDOW, A32_VI_VSYNC, A32_VI_SCALING,
            A32_VOID_I32_I32, A32_VOID_P32, A32_U32_P32, A32_U8_P32,
            A32_VOID_P32_I32, A32_VOID_P32_P32, A32_U32_P32_P32,
            A32_HID_SET_IDS, A32_HID_STATE_ID, A32_HID_STATES_ID,
@@ -120,6 +120,11 @@ static int call_vi(A32Bindings *b, unsigned i, uint32_t *r) {
     const uint32_t display = A32_VI_DISPLAY_TOKEN, layer = A32_VI_LAYER_TOKEN,
                    window = A32_VI_WINDOW_TOKEN;
     int abi = table[i].abi;
+    if (abi == A32_VI_SCALING) {
+        if (!b->layer || r[0] != layer) return -1;
+        r[0] = ((uint32_t (*)(void *, int))b->functions[i])(b->layer, (int)r[1]);
+        return 1;
+    }
     int open = abi == A32_VI_DISPLAY, native = abi == A32_VI_WINDOW;
     void *parent = native ? b->layer : b->display;
     if (!open && (!parent || r[1] != (native ? layer : display))) return -1;
@@ -168,7 +173,7 @@ int a32_slot_is_read_only(uint32_t slot) {
     if (i >= COUNT) return 0;
     switch (table[i].abi) {
     case A32_NV_INIT: case A32_NV_BOOT:
-    case A32_VI_DISPLAY: case A32_VI_LAYER: case A32_VI_WINDOW: case A32_VI_VSYNC:
+    case A32_VI_DISPLAY: case A32_VI_LAYER: case A32_VI_WINDOW: case A32_VI_VSYNC: case A32_VI_SCALING:
         return 0;
     default: return 1;
     }
@@ -200,7 +205,7 @@ static int call_service(A32Bindings *bindings, uint32_t slot, uint32_t *regs, ui
     }
 #endif
     switch (table[i].abi) {
-    case A32_VI_DISPLAY: case A32_VI_LAYER: case A32_VI_WINDOW: case A32_VI_VSYNC:
+    case A32_VI_DISPLAY: case A32_VI_LAYER: case A32_VI_WINDOW: case A32_VI_VSYNC: case A32_VI_SCALING:
         return call_vi(bindings, i, regs);
     case A32_NV_INIT: {
         if (!bindings->map || !regs[0] || !regs[1]) return -1;
