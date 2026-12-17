@@ -1,0 +1,6 @@
+# Fresh tutorial, open Run Info and play the pair of nines. The GL stats counter counts successful window swaps.
+android_save	new
+android_keys	17:A,27:A,35:Y,36:Y,37:Y,38:Y,44:A,47:Y,48:Y,49:Y,50:Y,55:Y,56:Y,57:Y,58:Y,64:Minus,66:Y,67:B,76:Y,77:Y,78:Y,84:Right,85:Right,86:Right,87:A,88:Right,89:A,94:Y,98:Y,103:Y
+android_secs	110
+android_reach	5599@103
+android_window	80	16

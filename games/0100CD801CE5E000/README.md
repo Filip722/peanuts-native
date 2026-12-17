@@ -4,6 +4,22 @@ Update 1.1.3 (v851968), SDK 18.3.2. LÖVE 11.4 ("Mysterious Mysteries", love-nx)
 
 On the Mac: the intro, the title, a new run by touch and the tutorial's first steps, at 60 fps with sound; about 0.65 GB resident and 0.2 GB of Metal allocations, flat over three minutes in a run.
 
+## Status
+
+On Android the game needs the [GL presenter](https://github.com/igawa6/peanuts-native/pull/995)
+and a [handheld surface](https://github.com/frankzzz/peanuts-native/pull/1) that matches the 1280×720 display.
+A 1920×1080 surface on the Thor repeated part of the picture and left stale pixels at the top.
+
+## Tested on
+
+AYN Thor, Android 13, Adreno 740. The system OpenGL ES driver draws the game. Turnip 27.0.0-R2 was selected for Vulkan.
+Played by touch and controller for 30 minutes from the first pair, reached Ante 4, started a second run and continued
+at The Head after relaunch. The game already presents at 60 fps with Game owned.
+
+## Builds
+
+Android Prepare passed on 1.1.3 (v851968), main `294d920907e888814f9040550861fdf5`. No separate add-ons.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -64,5 +80,7 @@ General host changes first needed here; each applies to every game:
 - **The Tap pad layout** (`pad_layout touch`, `DmGamepad.m`): [games/README.md](../README.md).
 
 ## Open
+
+- Docked Android play and later antes are untested. Continue restored the boss round at an earlier discard.
 
 - The player-facing [README](../../peanuts-docs/reference/nxnative.md) says the games outside its 2D list start in the 3D layout; Balatro starts in Tap (its gallery entry says "played by touch").
