@@ -104,6 +104,7 @@ void vka_floor_commit(int counted);   // DM_VK_GPU_FLOOR_AUTO=2: a submission co
 void vka_floor_done(int counted);
 void vka_gpu_floor(void);               // mtl_sub_begin: DM_VK_GPU_FLOOR's GPU clock floor on the queue (vka_dev.c)
 void vka_ctl_sub(void);                 // mtl_sub_begin: live switches queued since the last frame are applied
+void vka_ctl_gl_present(void);        // answer stats with the GL swap count
 void vka_ctl_frame(uint64_t f);         // mtl_set_frame: per-frame counters for "capture" and "stats"
 void vka_exec_counts(uint64_t *ops, uint64_t *subs, uint64_t *rec_ns);   // vka_exec.c: clears / copies, submissions, recording time so far
 

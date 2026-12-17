@@ -175,6 +175,15 @@ static void stats_line(uint64_t f) {
     { char ss[300]; vka_tex_soft_stats(ss, sizeof ss); VLOG("ctl: %s", ss); }
     vka_tex_kind_log();
 }
+// GL-only titles never reach mtl_set_frame. Count successful swaps on the present
+// thread so a stats request can report progress without reading Vulkan counters.
+void vka_ctl_gl_present(void) {
+    static uint64_t swaps;
+    swaps++;
+    if (atomic_exchange_explicit(&g_stats, 0, memory_order_relaxed))
+        VLOG("ctl: stats at frame %llu, GL swaps", (unsigned long long)swaps);
+}
+
 void vka_ctl_frame(uint64_t f) {   // mtl_set_frame: frame f begins
     snap(&g_rec[f % NREC], f);
     long c = atomic_load_explicit(&g_capture, memory_order_relaxed);

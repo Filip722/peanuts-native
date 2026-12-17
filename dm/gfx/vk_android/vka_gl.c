@@ -1458,6 +1458,7 @@ HOOK(eglSwapBuffers, EGLBoolean, EGLDisplay d, EGLSurface s) {
             // numbers. Without these a GL title showed no graph at all (measured on the AYN Thor, 2026-11-28:
             // "the frametime graph is not working on the second screen"). Same order as the Vulkan present, and
             // one thread: the swap here is the game's own present.
+            vka_ctl_gl_present();
             dm_guest_frame_tick();
             if (peanuts_tick) peanuts_tick();
             nxhost_present_note(1);
