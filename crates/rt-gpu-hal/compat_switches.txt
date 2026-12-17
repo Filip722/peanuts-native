@@ -1,0 +1,9 @@
+# Switches a compat.tsv row may set (effect `switch`), one name per line; `#` starts a comment.
+# A fix sets a switch only when the player did not set it; the player's setting always wins.
+# Keep this list short: a switch here is one a signed kit can turn on any device it matches.
+DM_VK_PREWARM       # threads of the startup pipeline prewarm
+DM_VK_PSO_SLOTS     # background pipeline compiles at once
+DM_VK_CHUNK_PASS    # draws after which an open pass is split and submitted
+DM_VK_POOL_RELAY    # texture IDs of vertex modules relayed through the pixel module
+DM_VK_ADAPT         # the guard and the GPU time budget across starts
+DM_VK_SPV_RT        # which side makes the SPIR-V rewrites

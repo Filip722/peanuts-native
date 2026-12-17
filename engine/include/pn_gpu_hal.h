@@ -20,6 +20,11 @@
 #define PN_BUDGET_MAX_TILES 1024
 
 /**
+ * Days a row past its review date is still applied.
+ */
+#define PN_COMPAT_GRACE_DAYS 90
+
+/**
  * Layout version of `PnBackendDefaults`; bump on any field change.
  */
 #define PN_BACKEND_DEFAULTS_VERSION 3
@@ -725,6 +730,80 @@ bool pn_gfx_clear_readback_check(uint32_t observed_full,
                                  int32_t max_diff,
                                  int32_t *full_px_diff,
                                  int32_t *scissor_px_diff);
+
+/**
+ * Adds a `compat.tsv`'s rows: `from` names its kit in the log, `dir` is the kit's folder (null: none, and its
+ * `spv_replace` rows replace nothing). Each skipped line, a second load of the same `from` and an id another kit has
+ * too become log lines (`pn_compat_line`). The text ends at its first NUL. Returns the rows kept.
+ *
+ * # Safety
+ * `text`, `from` and `dir` must be null or NUL-terminated.
+ */
+uint32_t pn_compat_load(const char *text,
+                        const char *from,
+                        const char *dir);
+
+/**
+ * The running device; `tag` null or empty = the system driver, `title` 0 = none. Rows apply from this call on.
+ *
+ * # Safety
+ * `tag` must be null or NUL-terminated.
+ */
+void pn_compat_facts(uint32_t vendor,
+                     uint32_t device,
+                     uint32_t driver_id,
+                     uint32_t driver_version,
+                     const char *tag,
+                     uint64_t title);
+
+/**
+ * `on` = `DM_COMPAT` (false: no row applies); `skip` = `DM_COMPAT_SKIP`, row ids separated by commas, or null.
+ *
+ * # Safety
+ * `skip` must be null or NUL-terminated.
+ */
+void pn_compat_enable(bool on,
+                      const char *skip);
+
+/**
+ * The value an applied row sets for the switch `name` (the first such row, in the order loaded), NUL-terminated in
+ * `out`; false when none sets it or it does not fit in `n` bytes. The config layer applies it only when the player did
+ * not set the switch.
+ *
+ * # Safety
+ * `name` must be null or NUL-terminated; `out` null or writable for `n` bytes.
+ */
+bool pn_compat_switch(const char *name,
+                      char *out,
+                      uintptr_t n);
+
+/**
+ * The path (`dir/<file>` of the row's kit) of the SPIR-V to use in place of a module with shader key `shader` and
+ * original SPIR-V SHA-256 `sha256` (32 bytes, or null when not known: then only a row without `spv_hash` matches); null
+ * when no applied row of a kit loaded with a folder replaces it. Rows are never removed, so the path is valid for the
+ * process's life.
+ *
+ * # Safety
+ * `sha256` must be null or readable for 32 bytes.
+ */
+const char *pn_compat_spv_replace(uint64_t shader,
+                                  const uint8_t *sha256);
+
+/**
+ * Whether draws with the pixel shader key `key` are skipped. A load when no applied row skips draws, else a read lock.
+ */
+bool pn_compat_draw_skip(uint64_t key);
+
+/**
+ * The next log line, NUL-terminated in `out` (cut to fit `n`): first the skipped lines and files, then each applied
+ * row once (in the order loaded), then the rows `DM_COMPAT_SKIP` turns off and the ids it names that no row has.
+ * Returns its bytes; 0 when none is left (or `out` is null or `n` < 2).
+ *
+ * # Safety
+ * `out` must be null or writable for `n` bytes.
+ */
+uintptr_t pn_compat_line(char *out,
+                         uintptr_t n);
 
 /**
  * Fills `out` with the defaults for `input`. Returns `false` on a null pointer or a panic.

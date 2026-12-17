@@ -6,6 +6,7 @@ pub mod adaptive;
 pub mod bcn;
 pub mod budget;
 pub mod clear_readback;
+pub mod compat;
 pub mod defaults;
 pub mod device_facts;
 pub mod guard;
@@ -23,6 +24,10 @@ pub use bcn::{
     pn_bcn_format_info, pn_bcn_is_nvn_format, PnBcnFormatInfo, PnBcnTargetFormat,
 };
 pub use clear_readback::{check_clear_readback, pn_gfx_clear_readback_check, rgba8_max_diff};
+pub use compat::{
+    pn_compat_draw_skip, pn_compat_enable, pn_compat_facts, pn_compat_line, pn_compat_load,
+    pn_compat_spv_replace, pn_compat_switch, CompatRow, Effect, Facts,
+};
 pub use defaults::{
     backend_defaults, backend_from_u8, driver_profile, pn_hal_backend_defaults,
     pn_hal_driver_profile,

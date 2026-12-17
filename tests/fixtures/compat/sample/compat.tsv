@@ -1,0 +1,9 @@
+# Sample fix table for the tests of crates/rt-gpu-hal compat.rs and scripts/check_compat.py; no real fix.
+id	match	effect	value	evidence	added	review	why
+arm-r40-noise	vendor=0x13b5;driver=0xa000000..0xa3fffff;shader=bff359bda0d159d1;spv_hash=cfd984ef19bad67637a80b7f5661adce0b5177b060c93f495ee209156eec6012	spv_replace	noise.spv	20261217-223721-2345710-hal-smo-hdr	2026-12-17	2099-12-31	Sample: a module replaced on one driver range.
+# a comment between rows
+turnip-one-slot	driver_id=18	switch	DM_VK_PSO_SLOTS=1	tests/fixtures/compat/sample/tester.log	2026-12-17	2099-12-31	Sample: a switch on one driver.
+qcom-title-skip	vendor=0x5143;title=0100000000010000	draw_skip	14a8aaf3e0a9edbd	20261217-152744-2126636-sample	2026-12-17	2099-12-31	Sample: a draw skipped in one title.
+arm-system-adapt	vendor=13b5;driver_tag=-	switch	DM_VK_ADAPT=1	20261217-152744-2126636-sample	2026-12-17	2099-12-31	Sample: a switch on the system driver only.
+arm-device-prewarm	vendor=0x13b5;device=0x1234	switch	DM_VK_PREWARM=1	20261217-152744-2126636-sample	2026-12-17	2099-12-31	Sample: a switch on one device.
+every-device-chunk		switch	DM_VK_CHUNK_PASS=100	20261217-152744-2126636-sample	2026-12-17	2099-12-31	Sample: a row for every device.
