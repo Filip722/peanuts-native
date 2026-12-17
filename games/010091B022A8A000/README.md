@@ -24,6 +24,8 @@ The game uses two refresh intervals. The optional 60 fps target changes Unreal's
 
 - 1.0.3 (v196608), main `b0c003405821082c3e5629629a1ea756`. Unreal Engine 4, FMOD, Nintendo SDK 20.5.28, 64-bit NVN.
 
-## Follow-up on Thor
+## Open
+
+Prewarming reduced the longest frame during the canyon walk from 350 ms to 72 ms in two cold runs (frames 3,301 to 3,600). Loading still paused for 845 ms at frame 1,636 with no new pipelines or shader libraries.
 
 With 60 fps selected from launch, I resumed a copy of the camp autosave, swam as Zuma and returned to land twice without a crash. This was a short replay. In the camp area the game still ran below the optional 60 fps target. The system driver, the camp conversation on this build and later missions are unchecked.
