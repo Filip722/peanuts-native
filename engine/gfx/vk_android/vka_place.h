@@ -44,7 +44,7 @@ static inline int vkp_join(const void *segs, size_t stride, int n, uint64_t a, u
 }
 // The largest run of segments one join takes (vka_mem.c join_cap), in bytes. A join holds the joined bytes twice for a moment (the new allocation before the old ones
 // are freed), so its size is what the phone has free for it, measured when the join is decided: half of what MemAvailable holds past the texture cache's own reserve
-// (vka_texlimit.h vktl_reserve: the RAM the cache keeps free for the game and the system, which a join must not take either), never less than the old fixed 256 MiB (a
+// (crates/rt-memory texlimit.rs reserve: the RAM the cache keeps free for the game and the system, which a join must not take either), never less than the old fixed 256 MiB (a
 // join that size was always taken) and never more than 2048 MiB (the switch's own range). While memory is under pressure as the texture cache reads it (PSI some
 // avg10 at its hold mark, or its policy pressed: vka_tex.c vka_tex_join_mem) only the old 256 MiB: lmkd kills by stall time, and a second copy of a large run is
 // exactly what would stall. A run that is refused stays in parts, and the draws that need it in one piece are skipped for good, so a cap fixed for the smallest phone

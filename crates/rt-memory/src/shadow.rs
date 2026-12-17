@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 davdxpx
-//! The shadow of the replay's texture cache (`DM_VK_MEM_SHADOW`): the C cache stays in charge and
-//! tells this module what it does; the module runs the same events through [`Lifetimes`] and the
-//! [`texlimit`] rules and counts every place where they would have decided otherwise.
+//! The shadow of the replay's texture cache (`DM_VK_MEM_SHADOW`): the C cache stays in charge of its
+//! images and views and tells this module what it does; the module runs the same events through
+//! [`Lifetimes`] and counts every place where it would have decided otherwise. (The cache's limit
+//! and eviction rules are no longer shadowed: they are [`crate::texlimit`] itself.)
 //!
 //! Lifetime, keyed by the C cache's own values (an image's pointer, a view's handle):
 //! - `view`: a view of an image was made (the image is registered with its first view).
@@ -15,18 +16,14 @@
 //!   use the shadow saw counts as a short retire.
 //! - `destroyed`: the cache destroys the image now, `done` being the newest finished submission;
 //!   before the image's newest use is done counts as an early destroy.
-//!
-//! Eviction: `limit` and `order` compare the cache's texture limit and the candidates it took, in
-//! order, with [`texlimit::limit`] and [`texlimit::evict_order`].
 
 use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
 
 use crate::lifetime::{Fence, Lifetimes, PnResHandle};
-use crate::texlimit::{self, PnEvictCand, PnTexLimitCfg, PnTexLimitIn};
 
-/// The counts so far. `stale_uses`, `retire_short`, `destroy_early`, `limit_diffs` and
-/// `order_diffs` are differences; the rest say how much the shadow saw.
+/// The counts so far. `stale_uses`, `retire_short` and `destroy_early` are differences; the rest
+/// say how much the shadow saw.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PnMemShadowStats {
@@ -40,19 +37,11 @@ pub struct PnMemShadowStats {
     pub retire_short: u64,
     pub destroys: u64,
     pub destroy_early: u64,
-    pub limit_checks: u64,
-    pub limit_diffs: u64,
-    pub order_checks: u64,
-    pub order_diffs: u64,
 }
 
 impl PnMemShadowStats {
     pub fn differences(&self) -> u64 {
-        self.stale_uses
-            + self.retire_short
-            + self.destroy_early
-            + self.limit_diffs
-            + self.order_diffs
+        self.stale_uses + self.retire_short + self.destroy_early
     }
 }
 
@@ -245,45 +234,13 @@ impl MemShadow {
         self.ticks % 30 == 0
     }
 
-    pub fn limit(&mut self, i: &PnTexLimitIn, c: &PnTexLimitCfg, pressed: bool, c_limit: u64) {
-        self.stats.limit_checks += 1;
-        if texlimit::limit(i, c, pressed) != c_limit {
-            self.stats.limit_diffs += 1;
-        }
-    }
-
-    /// `c_order`: the indices into `cands` the cache took as candidates, in its order.
-    #[allow(clippy::too_many_arguments)]
-    pub fn order(
-        &mut self,
-        cands: &[PnEvictCand],
-        cur_frame: u64,
-        done_fence: u64,
-        c: &PnTexLimitCfg,
-        pinned: bool,
-        c_order: &[u32],
-    ) {
-        self.stats.order_checks += 1;
-        let mut mine = Vec::new();
-        texlimit::evict_order(cands, cur_frame, done_fence, c, pinned, &mut mine);
-        let key = |i: &u32| cands.get(*i as usize).map(|e| (e.gpu_owned, e.last_frame));
-        let same_keys =
-            mine.len() == c_order.len() && mine.iter().map(key).eq(c_order.iter().map(key));
-        let (mut a, mut b) = (mine, c_order.to_vec());
-        a.sort_unstable();
-        b.sort_unstable();
-        if !same_keys || a != b {
-            self.stats.order_diffs += 1;
-        }
-    }
-
     /// One line for the log.
     pub fn line(&self) -> String {
         let s = &self.stats;
         let mut t = String::new();
         let _ = write!(
             t,
-            "memory shadow (DM_VK_MEM_SHADOW): {} differences; views {}, uses {} ({} unknown, {} of a released image), releases {} ({} with a shorter fence than the newest use), destroys {} ({} before the newest use was done), limits {} ({} other), eviction orders {} ({} other); {} live, {} retiring",
+            "memory shadow (DM_VK_MEM_SHADOW): {} differences; views {}, uses {} ({} unknown, {} of a released image), releases {} ({} with a shorter fence than the newest use), destroys {} ({} before the newest use was done), {} live, {} retiring",
             s.differences(),
             s.views,
             s.uses,
@@ -293,10 +250,6 @@ impl MemShadow {
             s.retire_short,
             s.destroys,
             s.destroy_early,
-            s.limit_checks,
-            s.limit_diffs,
-            s.order_checks,
-            s.order_diffs,
             self.lt.live_count(),
             self.lt.retiring_count(),
         );

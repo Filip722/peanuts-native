@@ -10,7 +10,7 @@ style = "both"
 usize_is_size_t = true
 trailer = """
 /* The texture cache's shadow calls (DM_VK_MEM_SHADOW): PN_MEM_SH_IF(on, statements...) runs them when on is
- * true, and is nothing in a build without librt_memory.a (PN_HAS_RT_MEMORY unset), so nothing is linked. */
+ * true, and is nothing in a build without librt_memory.a (PN_HAS_RT_MEMORY unset). */
 #if defined(PN_HAS_RT_MEMORY) && PN_HAS_RT_MEMORY
 #define PN_MEM_SH_IF(on, ...) do { if (on) { __VA_ARGS__; } } while (0)
 #else
@@ -25,6 +25,9 @@ include = [
     "PN_MEM_TL_WS_FRAMES",
     "PN_MEM_TL_GPU_FRAMES",
     "PN_MEM_TL_FLOOR",
+    "PN_MEM_TL_PSI_HOLD",
+    "PN_MEM_TL_PSI_EASE",
+    "PN_MEM_TL_PSI_SHRINK",
     "PnTexLimitCfg",
     "PnTexLimitIn",
     "PnEvictCand",

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 davdxpx
-//! The C ABI (`engine/include/pn_memory.h`). Every function checks its pointers and catches
-//! panics; a failure answers with the safe value named on each function and never aborts the game.
+//! The C ABI (`engine/include/pn_memory.h`). Every function checks its pointers and catches panics,
+//! or cannot panic (the single rules); a failure answers with the safe value named on each function
+//! and never aborts the game.
 
 use core::ffi::{c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -13,11 +14,15 @@ use crate::strategy::{self, PnMemChoice, PnMemProbe};
 use crate::texlimit::{self, PnEvictCand, PnTexLimitCfg, PnTexLimitIn, PsiState};
 
 pub const PN_MEM_ABI_VERSION: u32 = 1;
-pub const PN_MEM_MIB: u64 = texlimit::MIB;
-pub const PN_MEM_TL_KEEP_FRAMES: u64 = texlimit::KEEP_FRAMES;
-pub const PN_MEM_TL_WS_FRAMES: u64 = texlimit::WS_FRAMES;
-pub const PN_MEM_TL_GPU_FRAMES: u64 = texlimit::GPU_FRAMES;
-pub const PN_MEM_TL_FLOOR: u64 = texlimit::FLOOR;
+// Literal values, so cbindgen writes them into the header; tests/abi_tests.rs checks they are texlimit's.
+pub const PN_MEM_MIB: u64 = 1_048_576;
+pub const PN_MEM_TL_KEEP_FRAMES: u64 = 2;
+pub const PN_MEM_TL_WS_FRAMES: u64 = 8;
+pub const PN_MEM_TL_GPU_FRAMES: u64 = 120;
+pub const PN_MEM_TL_FLOOR: u64 = 536_870_912;
+pub const PN_MEM_TL_PSI_HOLD: f64 = 10.0;
+pub const PN_MEM_TL_PSI_EASE: f64 = 3.0;
+pub const PN_MEM_TL_PSI_SHRINK: f64 = 25.0;
 
 fn guard<R>(fallback: R, f: impl FnOnce() -> R) -> R {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or(fallback)
@@ -77,7 +82,7 @@ pub unsafe extern "C" fn pn_mem_tl_target(
 }
 
 /// One step of the pressure hysteresis on `*pressed` (`texlimit::psi_update`); returns the new
-/// state. `pressed` is a C `bool` (not the `int` of `vktl_psi`). A null pointer leaves it and
+/// state. `pressed` is a C `bool`. A null pointer leaves it and
 /// answers `false`.
 ///
 /// # Safety
@@ -143,6 +148,160 @@ pub unsafe extern "C" fn pn_mem_tl_evict_order(
         }
         k
     })
+}
+
+// The rules one by one, for the texture cache's own loops (each a few comparisons; no lock).
+
+/// `texlimit::reserve`; a null `cfg` takes the defaults.
+///
+/// # Safety
+/// `cfg` is null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_tl_reserve(
+    mem_total: u64,
+    cfg: *const PnTexLimitCfg,
+    pressed: bool,
+) -> u64 {
+    // SAFETY: the caller passes null or a valid pointer.
+    let c = unsafe { cfg.as_ref() }.copied().unwrap_or_default();
+    texlimit::reserve(mem_total, &c, pressed)
+}
+
+/// `texlimit::skip_ws`; `false` on a null `cfg`.
+///
+/// # Safety
+/// `cfg` is null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_tl_skip_ws(
+    cfg: *const PnTexLimitCfg,
+    pinned: bool,
+    cur_frame: u64,
+    last_frame: u64,
+) -> bool {
+    // SAFETY: the caller passes null or a valid pointer.
+    unsafe { cfg.as_ref() }.is_some_and(|c| texlimit::skip_ws(c, pinned, cur_frame, last_frame))
+}
+
+/// `texlimit::guard_ws`; `true` (keep the image) on a null `cfg`.
+///
+/// # Safety
+/// `cfg` is null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_tl_guard_ws(
+    cfg: *const PnTexLimitCfg,
+    pinned: bool,
+    total_bytes: u64,
+    evict_bytes: u64,
+    ws_bytes: u64,
+) -> bool {
+    // SAFETY: the caller passes null or a valid pointer.
+    unsafe { cfg.as_ref() }
+        .is_none_or(|c| texlimit::guard_ws(c, pinned, total_bytes, evict_bytes, ws_bytes))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_tl_prune_due(total: u64, limit: u64, target: u64, more: bool) -> bool {
+    texlimit::prune_due(total, limit, target, more)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_tl_budget_spent(budget_ns: u64, k: u32, spent_ns: u64) -> bool {
+    texlimit::budget_spent(budget_ns, k, spent_ns)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_tl_evictable(
+    cur_frame: u64,
+    last_frame: u64,
+    holds: bool,
+    gpu_owned: bool,
+    video_playing: bool,
+    fence_pending: bool,
+    allow_gpu: bool,
+) -> bool {
+    texlimit::evictable(
+        cur_frame,
+        last_frame,
+        holds,
+        gpu_owned,
+        video_playing,
+        fence_pending,
+        allow_gpu,
+    )
+}
+
+/// 0 live, 1 orphaned, 2 superseded (`texlimit::dead_kind`).
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_tl_dead_kind(
+    cur_frame: u64,
+    last_frame: u64,
+    gpu_owned: bool,
+    busy: bool,
+    fence_pending: bool,
+    newer_used: bool,
+    owner_gone: bool,
+) -> u32 {
+    texlimit::dead_kind(
+        cur_frame,
+        last_frame,
+        gpu_owned,
+        busy,
+        fence_pending,
+        newer_used,
+        owner_gone,
+    )
+}
+
+/// A GPU write in `frame` into `*last` / `*run` (`texlimit::gpu_wrote`); nothing on a null pointer.
+///
+/// # Safety
+/// `last` and `run` are null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_tl_gpu_wrote(last: *mut u64, run: *mut u32, frame: u64) {
+    // SAFETY: the caller passes null or valid pointers.
+    if let (Some(l), Some(r)) = (unsafe { last.as_mut() }, unsafe { run.as_mut() }) {
+        texlimit::gpu_wrote(l, r, frame);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_tl_gpu_allow(
+    shrink: bool,
+    guard: bool,
+    last_frame: u64,
+    wr_last: u64,
+    wr_run: u32,
+) -> bool {
+    texlimit::gpu_allow(shrink, guard, last_frame, wr_last, wr_run)
+}
+
+/// Eviction order for `qsort`: < 0 when image a goes first (`texlimit::order`).
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_tl_order(gpu_a: bool, last_a: u64, gpu_b: bool, last_b: u64) -> i32 {
+    texlimit::order(gpu_a, last_a, gpu_b, last_b) as i32
+}
+
+/// `/proc/pressure/memory`'s avg10 for `key` (`texlimit::psi_field`), -1 when not known or on a
+/// null pointer or text that is not UTF-8.
+///
+/// # Safety
+/// `text` and `key` are null or NUL-terminated strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_tl_psi_field(text: *const c_char, key: *const c_char) -> f64 {
+    if text.is_null() || key.is_null() {
+        return -1.0;
+    }
+    // SAFETY: the caller passes NUL-terminated strings.
+    let (t, k) = unsafe {
+        (
+            core::ffi::CStr::from_ptr(text),
+            core::ffi::CStr::from_ptr(key),
+        )
+    };
+    match (t.to_str(), k.to_str()) {
+        (Ok(t), Ok(k)) if !k.is_empty() => texlimit::psi_field(t, k),
+        _ => -1.0,
+    }
 }
 
 // ---------- image and view lifetime ----------
@@ -370,64 +529,6 @@ pub extern "C" fn pn_mem_sh_release(image: u64, recorded: u64, c_fence: u64) {
 #[unsafe(no_mangle)]
 pub extern "C" fn pn_mem_sh_destroyed(image: u64, done: u64) {
     shadow((), |s| s.destroyed(image, done))
-}
-
-/// The cache's texture limit `c_limit` for these inputs (compared with `texlimit::limit`).
-///
-/// # Safety
-/// `input` and `cfg` are null or valid pointers (null: nothing compared).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pn_mem_sh_limit(
-    input: *const PnTexLimitIn,
-    cfg: *const PnTexLimitCfg,
-    pressed: bool,
-    c_limit: u64,
-) {
-    // SAFETY: the caller passes null or valid pointers.
-    let (Some(i), Some(c)) = (unsafe { input.as_ref() }, unsafe { cfg.as_ref() }) else {
-        return;
-    };
-    shadow((), |s| s.limit(i, c, pressed, c_limit))
-}
-
-/// The candidates the cache's prune took, `c_order[..nc]` (indices into `cands[..n]`, in its
-/// order), compared with `texlimit::evict_order`.
-///
-/// # Safety
-/// `cands` holds `n` candidates and `c_order` `nc` indices (either may be null with its count 0);
-/// `cfg` is null (nothing compared) or valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pn_mem_sh_order(
-    cands: *const PnEvictCand,
-    n: usize,
-    cur_frame: u64,
-    done_fence: u64,
-    cfg: *const PnTexLimitCfg,
-    pinned: bool,
-    c_order: *const u32,
-    nc: usize,
-) {
-    // SAFETY: the caller passes null or a valid pointer.
-    let Some(c) = (unsafe { cfg.as_ref() }) else {
-        return;
-    };
-    if (n > 0 && cands.is_null()) || (nc > 0 && c_order.is_null()) {
-        return;
-    }
-    // SAFETY: counts checked against null above; the caller guarantees the lengths.
-    let cands = if n == 0 {
-        &[][..]
-    } else {
-        unsafe { core::slice::from_raw_parts(cands, n) }
-    };
-    let order = if nc == 0 {
-        &[][..]
-    } else {
-        unsafe { core::slice::from_raw_parts(c_order, nc) }
-    };
-    shadow((), |s| {
-        s.order(cands, cur_frame, done_fence, c, pinned, order)
-    })
 }
 
 /// The counts into `*out` (when not null); returns the number of differences.

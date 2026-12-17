@@ -552,7 +552,7 @@ pub struct PnLiveControls {
     pub watchdog_s_bits: AtomicU32,
     /// `DM_VK_RG_SHADOW`: plan each submission's passes in the render graph next to the replay and count where the two end passes differently (default `false`).
     pub rg_shadow: AtomicBool,
-    /// `DM_VK_MEM_SHADOW`: the texture cache tells `crates/rt-memory` about its views and images and its limit and eviction choices, and counts where the two differ (default `false`).
+    /// `DM_VK_MEM_SHADOW`: the texture cache tells `crates/rt-memory` about its views and images, which follows their lifetime and counts where it differs (default `false`).
     pub mem_shadow: AtomicBool,
 }
 

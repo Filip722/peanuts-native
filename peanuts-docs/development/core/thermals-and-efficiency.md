@@ -11,7 +11,7 @@ Native ARM64 execution gives Peanuts Native a structural power advantage over JI
     +--> Tile-GPU Locality: VkChunkBaseline600 (600 draws/chunk) + VkUbwcEnabled
     |      Preserves Adreno GMEM / UBWC & Mali AFBC / TE, cuts LPDDR5 traffic
     |
-    +--> Pool & Cache Hygiene: NvnDropPoolFtOnFinalize + VkImgDead + vka_texlimit.h
+    +--> Pool & Cache Hygiene: NvnDropPoolFtOnFinalize + VkImgDead + rt-memory texlimit.rs
     |      Drops stale g_ft & dead GPU targets, guards 8-frame ws_bytes
     |
     +--> Power-Aware Pacing: HostPowerAwareSpinFutex (25 us wfe -> FUTEX_WAIT)
@@ -41,7 +41,7 @@ Forensic comparison between `v0.1.5-1` and `upstream/dev` isolated **ten ranked 
 |---:|---|---|---|
 | 1 | KGSL clock-floor beat (`PN_GPU_FLOOR_BEAT=1`, `abe679e33`, `v0.1.8-1`, `v0.1.10-1`) | `peanuts_gpufloor.c`, `vka_dev.c` | Submits `CP_NOP` every `<= 8 ms` on `KGSL_CONTEXT_PWR_CONSTRAINT`, pinning Adreno 740 to `680 MHz` max OPP (+10 to 15 C alone) |
 | 2 | 4x RenderPass & submit splitting (`DM_VK_CHUNK=150`, `CHUNK_PASS=150`, `213133f68`, `0e3f5d8f6`) | `vka_exec.c` (`vka_rp_sub_begin`) | Splits passes every 150 draws instead of 600 with `LOAD_OP_LOAD`: 4x GMEM->DDR flushes and 4x floor beats |
-| 3 | Unbounded `gpu_owned` images + `DM_VK_IMG_FAMILY=1` + gated `DM_VK_IMG_DEAD` (`v0.2.0-1`) | `vka_tex.c`, `vka_imgfam.h`, `vka_texlimit.h` | Disables Adreno UBWC (`VK_IMAGE_COMPRESSION_DISABLED_EXT`), while `IMG_DEAD=0` on `baseline < 2` games causes multi-GB growth |
+| 3 | Unbounded `gpu_owned` images + `DM_VK_IMG_FAMILY=1` + gated `DM_VK_IMG_DEAD` (`v0.2.0-1`) | `vka_tex.c`, `vka_imgfam.h`, `rt-memory texlimit.rs` | Disables Adreno UBWC (`VK_IMAGE_COMPRESSION_DISABLED_EXT`), while `IMG_DEAD=0` on `baseline < 2` games causes multi-GB growth |
 | 4 | Wide SSBO dirty storms (`DM_VK_SB_UNBOUNDED=1` x `DM_VK_SB_GW=1`, `f0d8f7fc0`, `4aef5ae19`) | `vka_draw.c`, `vka_tex.c` | Marks placed-pool tails GPU-written on writable SSBO binds, triggering per-frame texture re-upload storms |
 | 5 | `DM_VK_TEX_FOLLOW=1` + missing `g_ft` cleanup (`513d1579f`, `e9988bbb7`) | `hle_nvn.c` (`nvnMemoryPoolFinalize`) | Leaks `g_ft` entries across pool finalizes, slowing `nvnMemoryPoolFlushMappedRange` linear scans |
 | 6 | Thor bottom-screen `StatsView` ON by default (`f58d64f1a`, `v0.1.8-1`) | `StatsView.java`, `Overlay.java`, `SocTemp.java` | Draws 30 FPS scrolling graph + 250 ms UI ticks + 1 to 2 s sysfs reads whenever `gpuBusy < 85%` |
@@ -86,7 +86,7 @@ Two memory-lifecycle leaks triggered `kswapd` / `lmkd` thrashing and severe fram
 - **Leaked `g_ft` entries in `hle_nvn.c`**: `DM_VK_TEX_FOLLOW=1` records texture-follow metadata in `g_ft`. `nvnMemoryPoolFinalize` cleaned up `fl_drop`, `nvn_dirty_remove_range`, `mtl_pool_del`, and `mtl_alias_drop_pool`, but omitted `g_ft`, leaving stale entries that slowed every `nvnMemoryPoolFlushMappedRange` linear scan and inflated memory overhead.
 - **Unreclaimed `gpu_owned` images and anonymous pools**: `gpu_owned` images are excluded from normal cache eviction unless PSI memory-pressure shrinking activates, while `DM_VK_IMG_DEAD` remained `0` for every `baseline < 2` title (including *Luigi's Mansion 3* and *Super Mario Odyssey*). Combined with `DM_MEM_FILEBACK_RAM_GB=9` disabling file-backed shader pools on >= 9 GiB phones and `g_hole` retention of unmapped segments until pool finalize in `vka_mem.c`, RSS grew continuously (e.g., 4.7 to 9.8 GB on *Luigi's Mansion 3*) until `lmkd` pressure and eviction sweeps stalled GPU/CPU pipelines and collapsed frame rates to 15 FPS.
 
-Epoch Gates `NvnDropPoolFtOnFinalize`, `VkImgDead`, `VkImgGpuOnce`, and `VkTexLingerFresh`, paired with `vka_texlimit.h` working-set protection and `ShadowBufferPool`, eliminate unbounded pool/image accumulation.
+Epoch Gates `NvnDropPoolFtOnFinalize`, `VkImgDead`, `VkImgGpuOnce`, and `VkTexLingerFresh`, paired with `rt-memory texlimit.rs` working-set protection and `ShadowBufferPool`, eliminate unbounded pool/image accumulation.
 
 #### `ShadowBufferPool` write-protect pacing and `lslab` bounds
 
@@ -208,44 +208,44 @@ Escalation is immediate whenever a 5-second sample crosses into a higher severit
 
 `vka_fg_frame()` polls `vka_hal_live_lsfg_flow_pct()` and `vka_hal_live_lsfg_paused()`, pausing frame synthesis cleanly while preserving the swapchain and `lslab` pool so generation resumes without stutter once temperatures or available RAM recover.
 
-## Adaptive-HAL image cache RAM ceilings (`vka_texlimit.h` / `vka_tex.c`)
+## Adaptive-HAL image cache RAM ceilings (`rt-memory texlimit.rs` / `vka_tex.c`)
 
-`vka_tex.c` pairs Linux Pressure Stall Information (`/proc/pressure/memory` `some avg10`) with Adaptive-HAL device-tier ceilings (`vka_hal_tex_cache_cap_bytes` -> `pn_hal_tex_cache_cap_mb`) inside `engine/gfx/vk_android/vka_texlimit.h`:
+`vka_tex.c` pairs Linux Pressure Stall Information (`/proc/pressure/memory` `some avg10`) with Adaptive-HAL device-tier ceilings (`vka_hal_tex_cache_cap_bytes` -> `pn_hal_tex_cache_cap_mb`) inside `crates/rt-memory/src/texlimit.rs`:
 
 | `PnDeviceTier` | Normal cache cap (`hal_cap_bytes`) | Pressure cap (`pressed` or `MemAvailable` clamp) | Protected floor & working set |
 |---|---|---|---|
-| `LowMem` | `512 MiB` | `512 MiB` (`< 1024 MiB` or `pressed`) | `max(ws_bytes, VKTL_FLOOR)` (`512 MiB`) |
-| `MidRange` | `768 MiB` (or `tex_cache_budget_mb` if higher) | `512 MiB` (`< 1024 MiB` or `pressed`, `512..640 MiB` budget band) | `max(ws_bytes, VKTL_FLOOR)` (`512 MiB`) |
-| `HighEnd` | Uncapped (`0`, governed by `MemAvailable` + heap budget) | `1024 MiB` (`< 1536 MiB` or `pressed`, or `tex_cache_budget_mb` if higher) | `max(ws_bytes, VKTL_FLOOR)` (`512 MiB`) |
+| `LowMem` | `512 MiB` | `512 MiB` (`< 1024 MiB` or `pressed`) | `max(ws_bytes, texlimit::FLOOR)` (`512 MiB`) |
+| `MidRange` | `768 MiB` (or `tex_cache_budget_mb` if higher) | `512 MiB` (`< 1024 MiB` or `pressed`, `512..640 MiB` budget band) | `max(ws_bytes, texlimit::FLOOR)` (`512 MiB`) |
+| `HighEnd` | Uncapped (`0`, governed by `MemAvailable` + heap budget) | `1024 MiB` (`< 1536 MiB` or `pressed`, or `tex_cache_budget_mb` if higher) | `max(ws_bytes, texlimit::FLOOR)` (`512 MiB`) |
 
-Key eviction invariants enforced in `vka_texlimit.h`:
+Key eviction invariants enforced in `rt-memory texlimit.rs`:
 
 ```text
-  vktl_reserve(mem_total, cfg, pressed):
+  texlimit::reserve(mem_total, cfg, pressed):
     small = max(mem_total / 32, 512 MiB)
     if cfg.psi && pressed && mem_total <= 12 GiB: max(mem_total / 8, small)
     else if !cfg.psi && mem_total <= 12 GiB: mem_total / 8
     else: small
 
-  vktl_limit(in, cfg, pressed):
+  texlimit::limit(in, cfg, pressed):
     lim = min(img_bytes + max(mem_avail - reserve, 0),
               heap_budget ? (heap_budget - heap_budget/16 - other) : heap_size/2)
     lim = max(lim, 512 MiB)
     if psi >= 25.0% && pressed: lim = max(min(lim, img_bytes - (img_bytes - ws_bytes)/8), 512 MiB)
     if hal_cap_bytes > 0:       lim = min(lim, max(hal_cap_bytes, ws_bytes, 512 MiB))
 
-  vktl_target(lim, ws_bytes, cfg, pressed):
+  texlimit::target(lim, ws_bytes, cfg, pressed):
     t = (cfg.psi == 1 && pressed) ? lim : (lim - lim / 16)
     return max(t, ws_bytes)
 ```
 
-- **8-frame working-set protection (`VKTL_WS_FRAMES = 8`)**: `vktl_keep_ws()` marks every image touched within the last 8 frames as `ws_bytes`. Both `hal_cap_bytes` and `vktl_pressure_limit()` clamp above `vktl_keep_bytes(ws_bytes) = max(ws_bytes, VKTL_FLOOR)` (`512 MiB`), `vktl_skip_ws()` skips working-set images during pruning, `vktl_guard_ws()` prevents whole-image eviction drops below the protected floor, and `VKTL_KEEP_FRAMES = 2` keeps active frames resident.
-- **PSI hysteresis (`vktl_psi_update`)**: enters pressure at `VKTL_PSI_HOLD = 10.0%` (`some avg10`), exits only below `VKTL_PSI_EASE = 3.0%` once `MemAvailable >= reserve + 256 MiB`, and above `VKTL_PSI_SHRINK = 25.0%` reclaims `1 / VKTL_PSI_STEP` (`1/8`) of `(img_bytes - ws_bytes)` per update (`vktl_target()` drops the 1/16 prune margin while pressed to stop thrash).
-- **Single-bake vs redrawn GPU-target distinction (`VKTL_GPU_FRAMES = 120`)**: `vktl_gpu_wrote()` and `vktl_gpu_redrawn()` require at least `VKTL_REDRAW_RUN = 3` writes spaced at most `VKTL_REDRAW_FRAMES = 4` frames apart before `vktl_gpu_allow()` (`VkImgGpuOnce`) permits pressure eviction after 120 unused frames, protecting once-baked terrain/lookup textures while `vktl_dead_kind()` reclaims orphaned (`1`) or storage-superseded (`2`) targets (`VkImgDead`).
-- **Time-budgeted deterministic eviction order (`vktl_order`, `vktl_budget_spent`)**: `vktl_evictable()` excludes held, video-playing, and fence-pending images; `vktl_order()` evicts CPU-reuploadable images (`gpu_owned == 0`) strictly before GPU-only images in LRU order; `vktl_budget_spent()` honors `DM_VK_PRUNE_MS` by checking elapsed time every 8 evictions so frame-time spikes stay bounded.
-- **PSI text parsing safety (`vktl_psi_field`)**: parses `/proc/pressure/memory` (`some avg10=` and `full avg10=`) directly without `stdio`, rejecting partial key prefixes, missing numbers, or out-of-range values outside `[0.0, 100.0]` (`-1` holds the prior hysteresis state).
+- **8-frame working-set protection (`texlimit::WS_FRAMES = 8`)**: `texlimit::keep_ws()` marks every image touched within the last 8 frames as `ws_bytes`. Both `hal_cap_bytes` and `texlimit::pressure_limit()` clamp above `texlimit::keep_bytes(ws_bytes) = max(ws_bytes, texlimit::FLOOR)` (`512 MiB`), `texlimit::skip_ws()` skips working-set images during pruning, `texlimit::guard_ws()` prevents whole-image eviction drops below the protected floor, and `texlimit::KEEP_FRAMES = 2` keeps active frames resident.
+- **PSI hysteresis (`texlimit::psi_update`)**: enters pressure at `texlimit::PSI_HOLD = 10.0%` (`some avg10`), exits only below `texlimit::PSI_EASE = 3.0%` once `MemAvailable >= reserve + 256 MiB`, and above `texlimit::PSI_SHRINK = 25.0%` reclaims `1 / texlimit::PSI_STEP` (`1/8`) of `(img_bytes - ws_bytes)` per update (`texlimit::target()` drops the 1/16 prune margin while pressed to stop thrash).
+- **Single-bake vs redrawn GPU-target distinction (`texlimit::GPU_FRAMES = 120`)**: `texlimit::gpu_wrote()` and `texlimit::gpu_redrawn()` require at least `texlimit::REDRAW_RUN = 3` writes spaced at most `texlimit::REDRAW_FRAMES = 4` frames apart before `texlimit::gpu_allow()` (`VkImgGpuOnce`) permits pressure eviction after 120 unused frames, protecting once-baked terrain/lookup textures while `texlimit::dead_kind()` reclaims orphaned (`1`) or storage-superseded (`2`) targets (`VkImgDead`).
+- **Time-budgeted deterministic eviction order (`texlimit::order`, `texlimit::budget_spent`)**: `texlimit::evictable()` excludes held, video-playing, and fence-pending images; `texlimit::order()` evicts CPU-reuploadable images (`gpu_owned == 0`) strictly before GPU-only images in LRU order; `texlimit::budget_spent()` honors `DM_VK_PRUNE_MS` by checking elapsed time every 8 evictions so frame-time spikes stay bounded.
+- **PSI text parsing safety (`texlimit::psi_field`)**: parses `/proc/pressure/memory` (`some avg10=` and `full avg10=`) directly without `stdio`, rejecting partial key prefixes, missing numbers, or out-of-range values outside `[0.0, 100.0]` (`-1` holds the prior hysteresis state).
 
-### Device tier & `vktl_limit` decision flow
+### Device tier & `texlimit::limit` decision flow
 
 ```text
   vka_tex.c : vka_tex_prune_locked()
@@ -254,10 +254,10 @@ Key eviction invariants enforced in `vka_texlimit.h`:
        |
        +-- else:
              1. read /proc/meminfo + /proc/pressure/memory + VK_EXT_memory_budget
-             2. pressed = vktl_psi_update(psi_some10, hold=10%, ease=3%, reserve+256MiB)
+             2. pressed = texlimit::psi_update(psi_some10, hold=10%, ease=3%, reserve+256MiB)
              3. hal_cap_bytes = vka_hal_tex_cache_cap_bytes(mem_avail, pressed)
-             4. lim = vktl_limit(&in, &cfg, pressed)  // clamped >= max(ws_bytes, 512MiB)
-             5. if total_bytes > lim: prune in vktl_order() down to vktl_target()
+             4. lim = texlimit::limit(&in, &cfg, pressed)  // clamped >= max(ws_bytes, 512MiB)
+             5. if total_bytes > lim: prune in texlimit::order() down to texlimit::target()
 ```
 
 ## Measured verification baselines and regression gates
@@ -273,7 +273,7 @@ Key eviction invariants enforced in `vka_texlimit.h`:
 | Samsung Exynos 2400 (Xclipse 940) | `vka_dev.c` / `XclipseRadv` capability alignment | Per-format `BC1`..`BC3` probing (`bcn_mask=0x07`) under SPAL; skips blocking 2 s host-event timeline probe on Mesa RADV | 2026-12-14 (`b1a76da6d0a9`) |
 | Poco F6 / Retroid Pocket G2 (Adreno 735) | Field logs (*Tears of the Kingdom* 0.1.11 / *Batman: Arkham City*) | KGSL floor pinned at `100%` in 597/641 windows (93% of frames, 40 to 45 C vs 37 C) on Poco F6; steady 60 FPS *Batman: Arkham City* runs on Retroid Pocket G2 | Community field baselines |
 
-Live gameplay runs on real ARM Mali (`MaliStock`, `MaliPanVk`), PowerVR (`GenericFallback`), and Samsung Xclipse devices should exhibit similar reductions in RSS drift, write-protect CPU stalls, and sustained SoC power via `ShadowBufferPool`, Adaptive-HAL `vka_texlimit.h` ceilings, and 5-second LSFG flow stepping, pending community `peanuts-conformance/2` and gameplay thermal logs.
+Live gameplay runs on real ARM Mali (`MaliStock`, `MaliPanVk`), PowerVR (`GenericFallback`), and Samsung Xclipse devices should exhibit similar reductions in RSS drift, write-protect CPU stalls, and sustained SoC power via `ShadowBufferPool`, Adaptive-HAL `rt-memory texlimit.rs` ceilings, and 5-second LSFG flow stepping, pending community `peanuts-conformance/2` and gameplay thermal logs.
 
 ### Canary regression gate thresholds and ABBA methodology
 

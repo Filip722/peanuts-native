@@ -1,6 +1,5 @@
-// The texture cache's limit and eviction policy, with the cases of
-// engine/host/tests/t_android_texlimit.c (the C rules in vka_texlimit.h): the same inputs give the
-// same answers, the simulated scenes keep their working set, and v0.3.1's limit (limit_031) stays
+// The texture cache's limit and eviction policy, with the cases of the C test the rules had while
+// they were vka_texlimit.h (t_android_texlimit.c): the same inputs give the same answers, the simulated scenes keep their working set, and v0.3.1's limit (limit_031) stays
 // re-derived so "the fix changes the churn" remains an assertion.
 
 use rt_memory::texlimit::*;
@@ -480,7 +479,7 @@ fn evict_order_filters_and_sorts_like_the_prune_loop() {
     assert_eq!(out, vec![6, 4, 0, 1, 8]);
 }
 
-// ---------- the scene simulation (t_android_texlimit.c sim_run) ----------
+// ---------- the scene simulation (the former C test's sim_run) ----------
 
 #[derive(Clone, Copy, Default)]
 struct Img {

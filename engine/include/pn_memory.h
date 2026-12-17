@@ -9,15 +9,21 @@
 
 #define PN_MEM_ABI_VERSION 1
 
+#define PN_MEM_MIB 1048576
 
+#define PN_MEM_TL_KEEP_FRAMES 2
 
+#define PN_MEM_TL_WS_FRAMES 8
 
+#define PN_MEM_TL_GPU_FRAMES 120
 
+#define PN_MEM_TL_FLOOR 536870912
 
+#define PN_MEM_TL_PSI_HOLD 10.0
 
+#define PN_MEM_TL_PSI_EASE 3.0
 
-
-
+#define PN_MEM_TL_PSI_SHRINK 25.0
 
 #define MIB (1 << 20)
 
@@ -189,8 +195,8 @@ typedef struct PnMemProbe {
 } PnMemProbe;
 
 /**
- * The counts so far. `stale_uses`, `retire_short`, `destroy_early`, `limit_diffs` and
- * `order_diffs` are differences; the rest say how much the shadow saw.
+ * The counts so far. `stale_uses`, `retire_short` and `destroy_early` are differences; the rest
+ * say how much the shadow saw.
  */
 typedef struct PnMemShadowStats {
     uint64_t views;
@@ -205,10 +211,6 @@ typedef struct PnMemShadowStats {
     uint64_t retire_short;
     uint64_t destroys;
     uint64_t destroy_early;
-    uint64_t limit_checks;
-    uint64_t limit_diffs;
-    uint64_t order_checks;
-    uint64_t order_diffs;
 } PnMemShadowStats;
 
 #ifdef __cplusplus
@@ -248,7 +250,7 @@ uint64_t pn_mem_tl_target(uint64_t limit,
 
 /**
  * One step of the pressure hysteresis on `*pressed` (`texlimit::psi_update`); returns the new
- * state. `pressed` is a C `bool` (not the `int` of `vktl_psi`). A null pointer leaves it and
+ * state. `pressed` is a C `bool`. A null pointer leaves it and
  * answers `false`.
  *
  * # Safety
@@ -277,6 +279,88 @@ size_t pn_mem_tl_evict_order(const struct PnEvictCand *cands,
                              bool pinned,
                              uint32_t *out,
                              size_t out_cap);
+
+/**
+ * `texlimit::reserve`; a null `cfg` takes the defaults.
+ *
+ * # Safety
+ * `cfg` is null or valid.
+ */
+uint64_t pn_mem_tl_reserve(uint64_t mem_total, const struct PnTexLimitCfg *cfg, bool pressed);
+
+/**
+ * `texlimit::skip_ws`; `false` on a null `cfg`.
+ *
+ * # Safety
+ * `cfg` is null or valid.
+ */
+bool pn_mem_tl_skip_ws(const struct PnTexLimitCfg *cfg,
+                       bool pinned,
+                       uint64_t cur_frame,
+                       uint64_t last_frame);
+
+/**
+ * `texlimit::guard_ws`; `true` (keep the image) on a null `cfg`.
+ *
+ * # Safety
+ * `cfg` is null or valid.
+ */
+bool pn_mem_tl_guard_ws(const struct PnTexLimitCfg *cfg,
+                        bool pinned,
+                        uint64_t total_bytes,
+                        uint64_t evict_bytes,
+                        uint64_t ws_bytes);
+
+bool pn_mem_tl_prune_due(uint64_t total, uint64_t limit, uint64_t target, bool more);
+
+bool pn_mem_tl_budget_spent(uint64_t budget_ns, uint32_t k, uint64_t spent_ns);
+
+bool pn_mem_tl_evictable(uint64_t cur_frame,
+                         uint64_t last_frame,
+                         bool holds,
+                         bool gpu_owned,
+                         bool video_playing,
+                         bool fence_pending,
+                         bool allow_gpu);
+
+/**
+ * 0 live, 1 orphaned, 2 superseded (`texlimit::dead_kind`).
+ */
+uint32_t pn_mem_tl_dead_kind(uint64_t cur_frame,
+                             uint64_t last_frame,
+                             bool gpu_owned,
+                             bool busy,
+                             bool fence_pending,
+                             bool newer_used,
+                             bool owner_gone);
+
+/**
+ * A GPU write in `frame` into `*last` / `*run` (`texlimit::gpu_wrote`); nothing on a null pointer.
+ *
+ * # Safety
+ * `last` and `run` are null or valid.
+ */
+void pn_mem_tl_gpu_wrote(uint64_t *last, uint32_t *run, uint64_t frame);
+
+bool pn_mem_tl_gpu_allow(bool shrink,
+                         bool guard,
+                         uint64_t last_frame,
+                         uint64_t wr_last,
+                         uint32_t wr_run);
+
+/**
+ * Eviction order for `qsort`: < 0 when image a goes first (`texlimit::order`).
+ */
+int32_t pn_mem_tl_order(bool gpu_a, uint64_t last_a, bool gpu_b, uint64_t last_b);
+
+/**
+ * `/proc/pressure/memory`'s avg10 for `key` (`texlimit::psi_field`), -1 when not known or on a
+ * null pointer or text that is not UTF-8.
+ *
+ * # Safety
+ * `text` and `key` are null or NUL-terminated strings.
+ */
+double pn_mem_tl_psi_field(const char *text, const char *key);
 
 struct PnLifetimes *pn_mem_lt_new(void);
 
@@ -390,34 +474,6 @@ void pn_mem_sh_release(uint64_t image, uint64_t recorded, uint64_t c_fence);
 void pn_mem_sh_destroyed(uint64_t image, uint64_t done);
 
 /**
- * The cache's texture limit `c_limit` for these inputs (compared with `texlimit::limit`).
- *
- * # Safety
- * `input` and `cfg` are null or valid pointers (null: nothing compared).
- */
-void pn_mem_sh_limit(const struct PnTexLimitIn *input,
-                     const struct PnTexLimitCfg *cfg,
-                     bool pressed,
-                     uint64_t c_limit);
-
-/**
- * The candidates the cache's prune took, `c_order[..nc]` (indices into `cands[..n]`, in its
- * order), compared with `texlimit::evict_order`.
- *
- * # Safety
- * `cands` holds `n` candidates and `c_order` `nc` indices (either may be null with its count 0);
- * `cfg` is null (nothing compared) or valid.
- */
-void pn_mem_sh_order(const struct PnEvictCand *cands,
-                     size_t n,
-                     uint64_t cur_frame,
-                     uint64_t done_fence,
-                     const struct PnTexLimitCfg *cfg,
-                     bool pinned,
-                     const uint32_t *c_order,
-                     size_t nc);
-
-/**
  * The counts into `*out` (when not null); returns the number of differences.
  *
  * # Safety
@@ -458,7 +514,7 @@ void pn_mem_sh_reset(void);
 #endif  /* PN_MEMORY_H */
 
 /* The texture cache's shadow calls (DM_VK_MEM_SHADOW): PN_MEM_SH_IF(on, statements...) runs them when on is
- * true, and is nothing in a build without librt_memory.a (PN_HAS_RT_MEMORY unset), so nothing is linked. */
+ * true, and is nothing in a build without librt_memory.a (PN_HAS_RT_MEMORY unset). */
 #if defined(PN_HAS_RT_MEMORY) && PN_HAS_RT_MEMORY
 #define PN_MEM_SH_IF(on, ...) do { if (on) { __VA_ARGS__; } } while (0)
 #else

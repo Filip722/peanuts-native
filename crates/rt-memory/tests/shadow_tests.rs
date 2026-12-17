@@ -1,8 +1,7 @@
 // The texture cache's shadow: the events of a well-behaved cache count no difference, and each
-// kind of lifetime or eviction mistake is counted where it happens.
+// kind of lifetime mistake is counted where it happens.
 
 use rt_memory::shadow::MemShadow;
-use rt_memory::texlimit::{self, PnEvictCand, PnTexLimitCfg, PnTexLimitIn};
 use rt_memory::*;
 
 const IMG_A: u64 = 0x1000;
@@ -109,51 +108,6 @@ fn unknown_images_and_views_are_not_differences() {
 }
 
 #[test]
-fn eviction_limit_and_order_are_compared() {
-    let mut s = MemShadow::new();
-    let c = PnTexLimitCfg::default();
-    let i = PnTexLimitIn {
-        mem_total: 8 << 30,
-        mem_avail: 2 << 30,
-        img_bytes: 1 << 30,
-        ..Default::default()
-    };
-    let lim = texlimit::limit(&i, &c, false);
-    s.limit(&i, &c, false, lim);
-    s.limit(&i, &c, false, lim + 1);
-    assert_eq!((s.stats.limit_checks, s.stats.limit_diffs), (2, 1));
-
-    let cands: Vec<PnEvictCand> = [(10, false), (95, false), (1, false), (3, false)]
-        .iter()
-        .map(|&(last_frame, gpu_owned)| PnEvictCand {
-            last_frame,
-            bytes: 1,
-            gpu_owned,
-            ..Default::default()
-        })
-        .collect();
-    s.order(&cands, 100, 0, &c, false, &[2, 3, 0]);
-    assert_eq!(s.stats.order_diffs, 0);
-    s.order(&cands, 100, 0, &c, false, &[3, 2, 0]);
-    s.order(&cands, 100, 0, &c, false, &[2, 3]);
-    s.order(&cands, 100, 0, &c, false, &[2, 3, 1]);
-    assert_eq!(
-        s.stats.order_diffs, 3,
-        "wrong order, a missing and a wrong candidate"
-    );
-    // two candidates with the same keys may come in either order (the cache's qsort is unstable)
-    let tie: Vec<PnEvictCand> = (0..2)
-        .map(|_| PnEvictCand {
-            last_frame: 4,
-            bytes: 1,
-            ..Default::default()
-        })
-        .collect();
-    s.order(&tie, 100, 0, &c, false, &[1, 0]);
-    assert_eq!(s.stats.order_diffs, 3);
-}
-
-#[test]
 fn the_process_shadow_through_the_abi() {
     pn_mem_sh_reset();
     pn_mem_sh_view(VIEW_1, IMG_A);
@@ -175,17 +129,6 @@ fn the_process_shadow_through_the_abi() {
         "cut to the buffer: {text}"
     );
     unsafe {
-        pn_mem_sh_limit(core::ptr::null(), core::ptr::null(), false, 0);
-        pn_mem_sh_order(
-            core::ptr::null(),
-            4,
-            0,
-            0,
-            core::ptr::null(),
-            false,
-            core::ptr::null(),
-            0,
-        );
         assert_eq!(pn_mem_sh_line(core::ptr::null_mut(), 0), 1);
         assert_eq!(pn_mem_sh_stats(core::ptr::null_mut()), 1);
     }

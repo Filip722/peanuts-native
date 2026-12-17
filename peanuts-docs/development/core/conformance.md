@@ -327,7 +327,7 @@ The Standalone Conformance Suite connects directly into Peanuts Native's multi-t
 
 - **`.github/workflows/conformance-apk.yml`**: Builds `dev.peanuts.android.conformance` (`peanuts-native-conformance.apk`) on every qualifying push/PR, runs `scripts/check-apk-holes.py` and `aapt2` manifest checks, and publishes downloadable CI artifacts.
 - **`.github/workflows/release-preview.yml`**: Generates tagged Conformance preview APKs alongside verified `SHA256SUMS.txt` bundles.
-- **`.github/workflows/rust-core.yml`**: Guards the underlying Rust crates (`cargo test --locked`, `cargo clippy -D warnings`) and host C unit tests (`t_android_texlimit.c`), while runtime GPU PRs attach `peanuts-conformance/2` JSON reports from both Standard Mode and Simulated Mali Mode alongside Tier-4 real-game smoke telemetry (`device_smoke.py`).
+- **`.github/workflows/rust-core.yml`**: Guards the underlying Rust crates (`cargo test --locked`, `cargo clippy -D warnings`), while runtime GPU PRs attach `peanuts-conformance/2` JSON reports from both Standard Mode and Simulated Mali Mode alongside Tier-4 real-game smoke telemetry (`device_smoke.py`).
 
 See [TESTING.md](../android/TESTING.md), [gpu-hal.md](gpu-hal.md), [frame-generation.md](frame-generation.md), and [README.md](README.md) for broader CI gates and architecture guardrails.
 

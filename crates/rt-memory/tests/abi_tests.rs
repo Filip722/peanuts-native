@@ -254,3 +254,69 @@ fn checked_in_header_matches_cbindgen() {
         "pn_memory.h is stale: regenerate it with cbindgen from crates/rt-memory"
     );
 }
+
+#[test]
+fn the_rules_one_by_one_through_the_abi() {
+    use rt_memory::texlimit;
+    let c = PnTexLimitCfg::default();
+    unsafe {
+        assert_eq!(
+            pn_mem_tl_reserve(11 << 30, &c, true),
+            texlimit::reserve(11 << 30, &c, true)
+        );
+        assert_eq!(
+            pn_mem_tl_reserve(11 << 30, core::ptr::null(), false),
+            texlimit::reserve(11 << 30, &c, false)
+        );
+        assert!(
+            pn_mem_tl_skip_ws(&c, false, 100, 95)
+                && !pn_mem_tl_skip_ws(core::ptr::null(), false, 100, 95)
+        );
+        assert!(
+            pn_mem_tl_guard_ws(&c, false, 600 << 20, 128 << 20, 0)
+                && pn_mem_tl_guard_ws(core::ptr::null(), false, 0, 0, 0)
+        );
+        let (mut wl, mut run) = (0u64, 0u32);
+        pn_mem_tl_gpu_wrote(&mut wl, &mut run, 10);
+        pn_mem_tl_gpu_wrote(core::ptr::null_mut(), &mut run, 11);
+        assert_eq!((wl, run), (10, 1));
+        let text = c"some avg10=2.50 avg60=1.00\n";
+        assert!((pn_mem_tl_psi_field(text.as_ptr(), c"some avg10=".as_ptr()) - 2.5).abs() < 1e-9);
+        assert_eq!(pn_mem_tl_psi_field(core::ptr::null(), c"x".as_ptr()), -1.0);
+        assert_eq!(
+            pn_mem_tl_psi_field(text.as_ptr(), c"".as_ptr()),
+            -1.0,
+            "an empty key is not looked for"
+        );
+    }
+    assert!(pn_mem_tl_prune_due(2, 1, 0, false) && pn_mem_tl_budget_spent(5, 8, 5));
+    assert!(pn_mem_tl_evictable(
+        100, 98, false, false, false, false, false
+    ));
+    assert_eq!(
+        pn_mem_tl_dead_kind(1000, 1, true, false, false, true, false),
+        2
+    );
+    assert!(pn_mem_tl_gpu_allow(true, false, 300, 10, 1));
+    assert!(pn_mem_tl_order(false, 90, true, 10) < 0 && pn_mem_tl_order(true, 1, true, 1) == 0);
+    assert_eq!(
+        (
+            PN_MEM_MIB,
+            PN_MEM_TL_KEEP_FRAMES,
+            PN_MEM_TL_WS_FRAMES,
+            PN_MEM_TL_GPU_FRAMES,
+            PN_MEM_TL_FLOOR
+        ),
+        (
+            texlimit::MIB,
+            texlimit::KEEP_FRAMES,
+            texlimit::WS_FRAMES,
+            texlimit::GPU_FRAMES,
+            texlimit::FLOOR
+        )
+    );
+    assert_eq!(
+        (PN_MEM_TL_PSI_HOLD, PN_MEM_TL_PSI_EASE, PN_MEM_TL_PSI_SHRINK),
+        (texlimit::PSI_HOLD, texlimit::PSI_EASE, texlimit::PSI_SHRINK)
+    );
+}

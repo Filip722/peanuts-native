@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 davdxpx
-//! The texture cache's size and eviction policy: the rules of `engine/gfx/vk_android/vka_texlimit.h`
-//! (used by `vka_tex.c vka_tex_prune_locked`), one function for each, with the same answers.
+//! The texture cache's size and eviction policy, the rules `vka_tex.c` (`img_limit_update`,
+//! `vka_tex_prune_locked`, `img_dead_sweep_locked`) calls through `pn_mem_tl_*`. They were the C
+//! header `vka_texlimit.h` until it was replaced by this port with the same answers.
 //!
 //! The limit is the most image memory the device can hold without pushing the game or the system
 //! out of RAM: the images' own bytes plus what the process could still allocate (the smaller of
@@ -246,7 +247,8 @@ pub fn budget_spent(budget_ns: u64, k: u32, spent_ns: u64) -> bool {
     budget_ns != 0 && k != 0 && k & 7 == 0 && spent_ns >= budget_ns
 }
 
-/// Whether an image may be evicted now (see `vka_texlimit.h vktl_evictable`).
+/// Whether an image may be evicted now: not held, not a playing video's, its last submission done,
+/// unused for `KEEP_FRAMES`; a GPU-written one only with `allow_gpu` and after `GPU_FRAMES`.
 pub fn evictable(
     cur_frame: u64,
     last_frame: u64,

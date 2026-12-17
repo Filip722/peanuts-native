@@ -1837,7 +1837,7 @@ typedef struct PnLiveControls {
      */
     PN_ATOMIC(bool) rg_shadow;
     /**
-     * `DM_VK_MEM_SHADOW`: the texture cache tells `crates/rt-memory` about its views and images and its limit and eviction choices, and counts where the two differ (default `false`).
+     * `DM_VK_MEM_SHADOW`: the texture cache tells `crates/rt-memory` about its views and images, which follows their lifetime and counts where it differs (default `false`).
      */
     PN_ATOMIC(bool) mem_shadow;
 } PnLiveControls;
