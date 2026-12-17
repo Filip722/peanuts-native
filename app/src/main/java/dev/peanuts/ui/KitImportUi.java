@@ -316,7 +316,7 @@ public final class KitImportUi {
                             Upstream.reloadProfiles();
                             String kitControls;
                             try {
-                                kitControls = dev.peanuts.app.TouchPage.keepKitControls(app, destDir, probe.titleId);   // its ux/controls.pnc, this game only
+                                kitControls = dev.peanuts.app.TouchPage.keepKitControls(app, destDir, probe.titleId, probe.name);   // its ux/*.pnc: layouts the game's page offers
                             } catch (Throwable t) {   // never in the way of the install's end
                                 android.util.Log.w("peanuts", "pnk " + probe.titleId + ": controller layout failed: " + t);
                                 kitControls = null;

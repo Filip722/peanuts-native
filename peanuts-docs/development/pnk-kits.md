@@ -62,6 +62,10 @@ Rare `[[raw_cut]]` entries must be a multiple of 4 bytes, match `expect` length,
 
 `compat.toml` (`format = "pnk-compat/1"`) stores overall grade (`perfect` to `broken`), confidence (`device-verified`, `community-tested`, `experimental`), feature readiness (`native_screen_fill`, `fps_60`, `audio`, `saves`, `dual_screen_companion`, `online_local`), `[[known_issues]]`, and structured `[[device_reports]]` telemetry (`fps_avg`, `fps_p1`, `temp_c_avg`, `temp_c_peak`, `power_w_avg`, `cpu_frame_ms`, `gpu_frame_ms`, `ram_peak_mb`, `ram_drift_mb_per_min`, `render_passes_avg`).
 
+## Controller layouts (`ux/*.pnc`)
+
+A kit can bring on-screen controller layouts for its game: each `ux/*.pnc` file (a version 2 `.pnc`, as the app exports it) is read at install, by file name. From each file only the game's part is taken (`Pnc.forGame`): the game's own layout and its other named layouts, or the file's layout for all games when it has none for the game. They are kept as the game's kit layouts (`KitLayouts`, pref `kit_layouts@<title ID>`), apart from the player's own (`layout@<title ID>`), and the game's page lets the player switch between Standard, their own and each kit layout (`layout_choice@<title ID>`). A name used twice gets a number. A player without a layout of their own for the game starts on the kit's first layout. The game's settings and the skin they name are kept as before, never over the player's (`Pnc.kitEdits`). Converted formats (RetroArch, ARMSX2) are not taken from a kit.
+
 ## 3-tier trust model and Android `dev.peanuts.build.PnkNative` boundary
 
 `kit.sig` carries Ed25519 signatures over `SHA-256(kit.toml)`. Verification supports both direct keys and a two-level root-to-delegated PKI, assigning one of three tiers governing what capabilities run automatically vs. require user notice or explicit opt-in:

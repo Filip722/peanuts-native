@@ -28,6 +28,7 @@ import dev.peanuts.touch.Colors;
 import dev.peanuts.touch.ControllerSettings;
 import dev.peanuts.touch.ControlsDoc;
 import dev.peanuts.touch.GameLayouts;
+import dev.peanuts.touch.KitLayouts;
 import dev.peanuts.touch.Pnc;
 import dev.peanuts.touch.SkinZip;
 import dev.peanuts.ui.Icons;
@@ -591,28 +592,65 @@ public final class TouchPage extends Activity {
     private static final long KIT_MAX = 16L << 20;
 
     /**
-     * A build kit's ux/controls.pnc, kept for its game only (Pnc.forGame); what the player has for that game stays (Pnc.kitEdits). Off the main thread.
-     * Returns what happened, for the log and the kit's note: null when the kit has no controller layout.
+     * A build kit's controller layouts (every ux/*.pnc, by file name), kept for its game only (Pnc.forGame) as the game's kit layouts (KitLayouts), which the
+     * game's page lets the player switch to; they replace the kit's layouts before and never the player's own. The skins and settings the files have for the
+     * game are kept as before, never over the player's (Pnc.kitEdits). kitName: for "from the … kit". Off the main thread. Returns what happened, for the
+     * log and the kit's note: null when the kit has no controller layout.
      */
-    public static String keepKitControls(android.content.Context c, File kitDir, String titleId) {
-        File f = new File(kitDir, "ux/controls.pnc");
-        if (!f.isFile()) return null;
+    public static String keepKitControls(android.content.Context c, File kitDir, String titleId, String kitName) {
         String id = titleId == null ? "" : titleId.toUpperCase(java.util.Locale.ROOT);
         if (GameLayouts.key(id) == null) return "its controller layout names no game";
-        try {
-            if (f.length() > KIT_MAX) throw new IllegalArgumentException("its controller file is larger than " + (KIT_MAX >> 20) + " MB");
-            List<Pnc.Input> in = new ArrayList<>();
-            in.add(new Pnc.Input(f.getName(), java.nio.file.Files.readAllBytes(f.toPath())));
-            Pnc.Bundle read = Pnc.read(in, "", 0f, 0f);
-            if (read.screensOnly) return "its controller file is a converted layout, not a Peanuts .pnc; it is not used";
-            Pnc.Bundle g = Pnc.forGame(read, id);
-            if (g.games.isEmpty() && g.presets.isEmpty() && g.gameSettings.isEmpty()) return "its controller file has nothing for this game";
-            String why = keep(c, g, null, id);   // no layout for all games in it: all is not read
-            if (why != null) return "its controller layout was not kept: " + why;
-            return g.left.isEmpty() ? "controller layout for this game kept" : "controller layout for this game kept; left as they are: " + String.join(", ", g.left);
-        } catch (IOException | RuntimeException e) {   // an untrusted file: whatever it does, the install goes on
-            android.util.Log.w("nxnative", "on-screen controls: kit layout not read: " + e);
-            return "its controller layout could not be read: " + (e.getMessage() != null ? e.getMessage() : String.valueOf(e));
+        File[] files = new File(kitDir, "ux").listFiles((d, n) -> n.toLowerCase(java.util.Locale.ROOT).endsWith(".pnc"));
+        if (files == null || files.length == 0) { dropKitControls(c, id); return null; }   // an update without them: the kit's layouts before go
+        java.util.Arrays.sort(files);
+        List<String> notes = new ArrayList<>();
+        List<Pnc.Bundle> games = new ArrayList<>();
+        for (File f : files) {
+            try {   // an untrusted file: whatever it does, the other files and the install go on
+                if (f.length() > KIT_MAX) throw new IllegalArgumentException("larger than " + (KIT_MAX >> 20) + " MB");
+                List<Pnc.Input> in = new ArrayList<>();
+                in.add(new Pnc.Input(f.getName(), java.nio.file.Files.readAllBytes(f.toPath())));
+                Pnc.Bundle read = Pnc.read(in, "", 0f, 0f);
+                if (read.screensOnly) { notes.add(f.getName() + " is a converted layout, not a Peanuts .pnc"); continue; }
+                games.add(Pnc.forGame(read, id));
+            } catch (IOException | RuntimeException e) {
+                android.util.Log.w("nxnative", "on-screen controls: kit layout " + f.getName() + " not read: " + e);
+                notes.add(f.getName() + " could not be read (" + (e.getMessage() != null ? e.getMessage() : String.valueOf(e)) + ")");
+            }
+        }
+        List<ControlsDoc> layouts = KitLayouts.collect(games, id);   // taken out of the bundles: what stays is their settings and skins
+        Pnc.Bundle rest = new Pnc.Bundle();
+        for (Pnc.Bundle g : games) {
+            for (Map.Entry<String, Map<String, Object>> s : g.gameSettings.entrySet())
+                for (Map.Entry<String, Object> x : s.getValue().entrySet()) rest.gameSettings.computeIfAbsent(s.getKey(), k -> new java.util.TreeMap<>()).putIfAbsent(x.getKey(), x.getValue());   // the first file's wins
+            for (Map.Entry<String, Map<String, byte[]>> k : g.skins.entrySet()) rest.skins.putIfAbsent(k.getKey(), k.getValue());
+            rest.left.addAll(g.left);
+        }
+        if (!rest.gameSettings.isEmpty() || !rest.skins.isEmpty()) {
+            String why = keep(c, rest, null, id);   // no layout for all games in it: all is not read
+            if (why != null) notes.add("its controller settings were not kept: " + why);
+        }
+        synchronized (Skins.class) {   // as keep: one writer of the controller prefs at a time
+            SharedPreferences p = Prefs.open(c, "touch_controls");
+            SharedPreferences.Editor e = p.edit();
+            for (Map.Entry<String, Object> x : KitLayouts.install(p.getAll(), id, kitName, layouts).entrySet())
+                if (x.getValue() == null) e.remove(x.getKey()); else e.putString(x.getKey(), (String) x.getValue());
+            e.commit();
+        }
+        String done = layouts.isEmpty() ? "no controller layout for this game" : layouts.size() == 1 ? "1 controller layout for this game" : layouts.size() + " controller layouts for this game";
+        if (!rest.left.isEmpty()) notes.add("left as they are: " + String.join(", ", rest.left));
+        return notes.isEmpty() ? done : done + "; " + String.join("; ", notes);
+    }
+
+    /** A build kit removed (PnkStore.remove): its layouts go, and a game that drew one draws its own layout, else the layout for all games */
+    public static void dropKitControls(android.content.Context c, String titleId) {
+        String id = titleId == null ? "" : titleId.toUpperCase(java.util.Locale.ROOT);
+        if (KitLayouts.key(id) == null) return;
+        synchronized (Skins.class) {
+            SharedPreferences p = Prefs.open(c, "touch_controls");
+            SharedPreferences.Editor e = p.edit();
+            for (String k : KitLayouts.remove(p.getAll(), id).keySet()) e.remove(k);
+            e.commit();
         }
     }
 
