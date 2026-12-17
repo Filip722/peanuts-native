@@ -22,6 +22,7 @@ name = "android-pack-jni"
 version = "0.3.0-alpha.1"
 dependencies = [
  "archives",
+ "base64",
  "ed25519-dalek",
  "hex",
  "jni",

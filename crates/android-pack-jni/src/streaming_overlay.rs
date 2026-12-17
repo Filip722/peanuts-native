@@ -13,7 +13,7 @@ use std::path::Path;
 use archives::nup::{NupNode, NupPackage, NupPackageKind, NupReader, NUP_MAGIC, NUP_NONE};
 use archives::pfs0::{Pfs0Reader, PFS0_MAGIC};
 use archives::romfs::RomFsReader;
-use pnk_format::{TrustPolicy, MAX_ARCHIVE_BYTES, MAX_PATH_BYTES};
+use pnk_format::{MAX_ARCHIVE_BYTES, MAX_PATH_BYTES};
 use serde::{Deserialize, Serialize};
 
 /// Default per-entry size ceiling for planned overlay targets (64 MiB).
@@ -184,7 +184,7 @@ fn load_pnk_overlay_entries(pnk_path: &Path) -> Result<(Option<u64>, Vec<Candida
     }
     let bytes = fs::read(pnk_path)
         .map_err(|e| format!("read .pnk {}: {e}", pnk_path.display()))?;
-    let kit = pnk::load(&bytes, &TrustPolicy::default())
+    let kit = pnk::load(&bytes, &crate::trust::policy_for_kit_bytes(&bytes))
         .map_err(|e| format!("load .pnk {}: [{}] {}", pnk_path.display(), e.code, e.message))?;
     let window = crate::app_baseline_window();
     if kit.manifest.abi.engine_baseline < window.floor

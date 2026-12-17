@@ -18,10 +18,12 @@
 //! - `nativeInspectContainer`
 //! - `nativeVerifyAndFilterFeed`
 //! - `nativePlanStreamingOverlay`
+//! - `nativeSetTrust`
 
 pub mod feed;
 pub mod nsp_direct;
 pub mod streaming_overlay;
+pub mod trust;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::{self, File};
@@ -39,8 +41,8 @@ use archives::uepak::{parse_pak_footer, ShaderCodeArchiveV2Reader, UePakReader};
 use archives::unityfs::{is_serialized_head, UnityFsReader, UNITYFS_MAGIC};
 use archives::yaz0::{Yaz0Reader, YAZ0_MAGIC};
 use archives::ArchiveError;
-use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jstring, JNI_TRUE};
+use jni::objects::{JByteArray, JClass, JString};
+use jni::sys::{jboolean, jlong, jstring, JNI_TRUE};
 use jni::JNIEnv;
 use pnk::ops::{
     compile_profile_file as pnk_compile_profile_file, diff_kit_impact_files as pnk_diff_kit_impact_files, error_json,
@@ -1711,7 +1713,7 @@ pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeProbeKit(
     let panic_env = unsafe { env.unsafe_clone() };
     run_json_op(panic_env, || {
         let path = jstring_to_rust(&mut env, &pnk_path)?;
-        probe_kit_file(Path::new(&path), &TrustPolicy::default())
+        trust::probe_kit_file_trusted(Path::new(&path))
     })
 }
 
@@ -1730,7 +1732,7 @@ pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeInstallKit(
         install_kit_file(
             Path::new(&pnk),
             Path::new(&dest),
-            &TrustPolicy::default(),
+            &trust::policy_for_kit_file(Path::new(&pnk))?,
             allow_tier2 == JNI_TRUE,
         )
     })
@@ -1762,7 +1764,7 @@ pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeDiffKitImpact(
     run_json_op(panic_env, || {
         let pnk = jstring_to_rust(&mut env, &pnk_path)?;
         let cur = jstring_to_rust(&mut env, &current_pack_dir)?;
-        diff_kit_impact_files(Path::new(&pnk), Path::new(&cur), &TrustPolicy::default())
+        diff_kit_impact_files(Path::new(&pnk), Path::new(&cur), &trust::policy_for_kit_file(Path::new(&pnk))?)
     })
 }
 
@@ -2571,5 +2573,41 @@ pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativePlanStreamingOverl
         Ok(streaming_overlay::plan_streaming_overlay_json(
             &pnk, &input, &spec,
         ))
+    })
+}
+
+fn opt_byte_array(env: &mut JNIEnv, arr: &JByteArray) -> Result<Option<Vec<u8>>, PnkError> {
+    if arr.is_null() {
+        return Ok(None);
+    }
+    env.convert_byte_array(arr)
+        .map(Some)
+        .map_err(|e| PnkError::new("jni", format!("read byte[]: {e}")))
+}
+
+/// Loads the app's bundled `.pnk` trust files (`root_keys.toml`, optional `delegations.toml` / `revocations.toml`)
+/// for every later kit call in this process; see [`trust::set_trust`].
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeSetTrust(
+    mut env: JNIEnv,
+    _cls: JClass,
+    root_keys: JByteArray,
+    delegations: JByteArray,
+    revocations: JByteArray,
+    min_delegations_serial: jlong,
+    min_revocations_serial: jlong,
+) -> jstring {
+    let panic_env = unsafe { env.unsafe_clone() };
+    run_json_op(panic_env, || {
+        let root = opt_byte_array(&mut env, &root_keys)?;
+        let del = opt_byte_array(&mut env, &delegations)?;
+        let rev = opt_byte_array(&mut env, &revocations)?;
+        trust::set_trust(
+            root.as_deref(),
+            del.as_deref(),
+            rev.as_deref(),
+            min_delegations_serial.max(0) as u64,
+            min_revocations_serial.max(0) as u64,
+        )
     })
 }
