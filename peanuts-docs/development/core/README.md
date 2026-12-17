@@ -122,7 +122,8 @@ One topic per crate, and dependencies point one way (`scripts/check_crate_layers
 | Layer | Crates | May depend on |
 |---|---|---|
 | base | `rt-config` (switches), `rt-gpu-hal` (backend facts and defaults), `rt-ir` (the command format) | no workspace crate |
-| runtime | `rt-memory`, `rt-rendergraph`, `rt-scheduler`, `rt-framegen`, `rt-companion` | base crates only, never another runtime crate |
+| runtime | `rt-memory`, `rt-rendergraph`, `rt-scheduler`, `rt-pso`, `rt-texture`, `rt-framegen`, `rt-companion` | base crates only, never another runtime crate |
+| backend | `rt-vk-backend` (the Vulkan output), `rt-nvn` (the NVN front end) | base and runtime crates, never each other |
 | build | `archives`, `shader-split`, `spv-passes`, `rewriter`, `android-pack-jni`, `peanuts-pack`, `golden` | build crates and `rt-config` |
 | tool | `nvn-ir-gen`, `conformance` | base crates only |
 

@@ -4,7 +4,8 @@
 """The Rust workspace keeps one topic per crate and one direction of dependency (peanuts-docs/development/core/README.md, "Crate layers").
 
   base     rt-config (switches), rt-gpu-hal (backend facts and defaults), rt-ir (the command format): no crate of the workspace below them
-  runtime  rt-memory, rt-rendergraph, rt-scheduler, rt-framegen, rt-companion (and the parts to come): base only, never another runtime crate
+  runtime  rt-memory, rt-rendergraph, rt-scheduler, rt-pso, rt-texture, rt-framegen, rt-companion: base only, never another runtime crate
+  backend  rt-vk-backend, rt-nvn (the Vulkan output and the NVN front end, which put the runtime parts together): base and runtime
   build    the build engine (archives, shader-split, spv-passes, rewriter, android-pack-jni, peanuts-pack, golden): build crates and rt-config
   tool     generators and test runners (nvn-ir-gen, conformance): base only
 
@@ -23,7 +24,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LAYERS = {
     "rt-config": "base", "rt-gpu-hal": "base", "rt-ir": "base",
-    "rt-memory": "runtime", "rt-rendergraph": "runtime", "rt-scheduler": "runtime", "rt-framegen": "runtime", "rt-companion": "runtime",
+    "rt-memory": "runtime", "rt-rendergraph": "runtime", "rt-scheduler": "runtime", "rt-pso": "runtime", "rt-texture": "runtime",
+    "rt-framegen": "runtime", "rt-companion": "runtime",
+    "rt-vk-backend": "backend", "rt-nvn": "backend",
     "archives": "build", "shader-split": "build", "spv-passes": "build", "rewriter": "build", "android-pack-jni": "build",
     "peanuts-pack": "build", "golden": "build",
     "nvn-ir-gen": "tool", "conformance": "tool",
@@ -39,6 +42,8 @@ def allowed(layer: str, dep: str) -> bool:
         return False
     if layer in ("runtime", "tool"):
         return d == "base"
+    if layer == "backend":
+        return d in ("base", "runtime")
     if layer == "build":
         return d == "build" or dep == "rt-config"
     return False
@@ -101,7 +106,7 @@ def main() -> int:
         print("check_crate_layers: " + b, file=sys.stderr)
     if bad:
         return 1
-    print(f"check_crate_layers: ok ({len(LAYERS)} crates in their layers, {len(HEADER_GAPS)} header(s) without a parity test)")
+    print(f"check_crate_layers: ok ({sum(1 for c in (ROOT / 'crates').glob('*/Cargo.toml'))} crates in their layers, {len(HEADER_GAPS)} header(s) without a parity test)")
     return 0
 
 

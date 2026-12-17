@@ -79,6 +79,15 @@ class CheckCrateLayersTest(unittest.TestCase):
         self.assertEqual(ccl.path_deps({"target": {"cfg(unix)": {"dependencies": {"m": {"path": "../rt-memory"}}}}}, {}), {"rt-memory"})
         self.assertEqual(ccl.path_deps({"dev-dependencies": {"m": {"path": "../rt-memory"}}}, {}), set(), "tests may use any crate")
 
+    def test_backend_puts_the_runtime_parts_together(self) -> None:
+        self.crate("rt-gpu-hal")
+        self.crate("rt-memory")
+        self.crate("rt-pso", {"rt-gpu-hal": "rt-gpu-hal"})
+        self.crate("rt-vk-backend", {"rt-memory": "rt-memory", "rt-pso": "rt-pso", "rt-gpu-hal": "rt-gpu-hal"})
+        self.crate("rt-nvn", {"rt-vk-backend": "rt-vk-backend"})
+        with mock.patch.dict(ccl.HEADER_GAPS, {}, clear=True):
+            self.assertEqual(ccl.problems(self.tmp), ["crates/rt-nvn (backend) depends on rt-vk-backend (backend): against the crate layers"])
+
     def test_repository(self) -> None:
         self.assertEqual(ccl.problems(ROOT), [])
 
