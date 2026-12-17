@@ -21,8 +21,8 @@ use rt_ir::{
 };
 
 use crate::plan::{
-    AttId, ClearTarget, DiscardTarget, PlanOp, Rect, RtSet, SkeletonConfig, SkeletonPlan,
-    plan_skeleton,
+    AttId, COLORS_UNKNOWN, ClearTarget, DiscardTarget, PlanOp, Rect, RtSet, SkeletonConfig,
+    SkeletonPlan, plan_skeleton,
 };
 
 /// Stages a program has, by NVN stage bit (vertex 0, fragment 1, geometry 2, tess control 3,
@@ -443,6 +443,9 @@ fn lower_one(
                         }
                         PlanOp::Draw {
                             storage_writes: q.draw_writes(),
+                            // shortcut: written colour slots need the write mask (OP_BIND_STATE)
+                            // and the fragment outputs (program facts, task 1.6); until then all
+                            colors: COLORS_UNKNOWN,
                         }
                     }
                 }

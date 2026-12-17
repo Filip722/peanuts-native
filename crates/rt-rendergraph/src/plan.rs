@@ -12,9 +12,9 @@
 // and inline updates whose address cannot be resolved.
 
 use crate::abi::{
-    PN_RG_END_BARRIER, PN_RG_END_CLEAR, PN_RG_END_SPLIT_BETWEEN, PN_RG_END_SPLIT_IN_PASS,
-    PN_RG_END_SUBMISSION, PN_RG_END_TARGETS, PN_RG_END_TF, PN_RG_END_UB, PN_RG_END_WORK,
-    PnSubmitPolicy,
+    PN_RG_END_BARRIER, PN_RG_END_CLEAR, PN_RG_END_DUP_SLOT, PN_RG_END_SPLIT_BETWEEN,
+    PN_RG_END_SPLIT_IN_PASS, PN_RG_END_SUBMISSION, PN_RG_END_TARGETS, PN_RG_END_TF, PN_RG_END_UB,
+    PN_RG_END_WORK, PnSubmitPolicy,
 };
 
 /// Today's in-code default of `DM_VK_CHUNK` and `DM_VK_CHUNK_PASS`.
@@ -29,6 +29,10 @@ pub(crate) const UB_DEFER_MAX: u32 = 65536;
 pub(crate) const LOAD_SLOTS: usize = 10;
 pub(crate) const SLOT_DEPTH: usize = 8;
 pub(crate) const SLOT_STENCIL: usize = 9;
+/// `PlannedPass::slot_map`: the colour slot is not attached (rule C1).
+pub(crate) const SLOT_DETACHED: u8 = 0xff;
+/// `PlanOp::Draw::colors` when the written colour slots are not known: every slot.
+pub(crate) const COLORS_UNKNOWN: u8 = 0xff;
 
 /// One attachment as the resolver identifies it.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Default)]
@@ -126,8 +130,10 @@ pub enum PlanOp {
         layers: u32,
         masked: bool,
     },
-    /// A draw; `storage_writes`: its program writes memory through stores (resolver program facts).
-    Draw { storage_writes: bool },
+    /// A draw; `storage_writes`: its program writes memory through stores (resolver program facts);
+    /// `colors`: the colour slots it writes (write mask and fragment outputs), `COLORS_UNKNOWN`
+    /// when not known.
+    Draw { storage_writes: bool, colors: u8 },
     /// `OP_BARRIER`.
     Barrier,
     /// `OP_UPDATE_UB` with its byte count; deferred by the replay up to `UB_DEFER_MAX`.
@@ -186,6 +192,8 @@ pub enum EndCause {
     SplitInPass,
     /// The end of the submission.
     Submission,
+    /// Rule C1: another slot of a duplicate colour group is written.
+    DupSlot,
 }
 
 impl EndCause {
@@ -200,6 +208,7 @@ impl EndCause {
             EndCause::SplitBetween => PN_RG_END_SPLIT_BETWEEN,
             EndCause::SplitInPass => PN_RG_END_SPLIT_IN_PASS,
             EndCause::Submission => PN_RG_END_SUBMISSION,
+            EndCause::DupSlot => PN_RG_END_DUP_SLOT,
         }
     }
 }
@@ -215,6 +224,9 @@ pub struct PlannedPass {
     pub late_clears: u32,
     pub draws: u32,
     pub end: EndCause,
+    /// Colour slot i is attached as `slot_map[i]` (itself) or `SLOT_DETACHED` (rule C1: another
+    /// slot of its duplicate group is the one written).
+    pub slot_map: [u8; 8],
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -225,6 +237,9 @@ pub struct SkeletonPlan {
     /// Clears executed outside any pass, queued ones flushed included (a masked depth/stencil
     /// clear with both aspects counts as two: the stencil draw and the depth clear).
     pub clears_outside: u32,
+    /// Rule C1: writes through two slots of one duplicate group, per group and draw or clear (the
+    /// group then stays attached, as today).
+    pub dup_conflicts: u32,
 }
 
 /// Switches the skeleton depends on, with today's defaults.
@@ -242,6 +257,8 @@ pub struct SkeletonConfig {
     pub pass_clears: bool,
     /// Parts per submission (`NCHUNK`).
     pub max_parts: u32,
+    /// Rule C1: of colour slots naming the same subresource, only the written one stays attached.
+    pub dup_slots: bool,
 }
 
 impl Default for SkeletonConfig {
@@ -253,6 +270,7 @@ impl Default for SkeletonConfig {
             bar_keep: true,
             pass_clears: true,
             max_parts: 32,
+            dup_slots: false,
         }
     }
 }
@@ -294,6 +312,26 @@ struct Open {
     late_clears: u32,
     draws: u32,
     storage_writes: bool,
+    /// Rule C1: each colour slot's group (the lowest slot naming the same subresource) and the
+    /// slot of each group written so far.
+    group: [u8; 8],
+    written: [Option<u8>; 8],
+    /// A draw wrote two slots of the group: all of them stay attached, as today.
+    conflict: [bool; 8],
+}
+
+/// Colour slot i's duplicate group: the lowest attached slot whose attachment names the same
+/// subresource.
+/// shortcut: equal `AttId`s (serial and the whole view) stand for the same subresource, which
+/// catches a view bound twice (BotW) but not two views of one mip and layer that differ in format
+/// or layer range; needs the view's base mip and layer in `AttId`.
+fn dup_groups(rt: &RtSet) -> [u8; 8] {
+    let n = usize::from(rt.n_colors).min(8);
+    std::array::from_fn(|i| {
+        (0..i)
+            .find(|&j| i < n && rt.colors[i].is_some() && rt.colors[j] == rt.colors[i])
+            .unwrap_or(i) as u8
+    })
 }
 
 struct Planner<'t> {
@@ -335,6 +373,16 @@ fn effective(rt: &RtSet, t: ClearTarget) -> Option<ClearTarget> {
 impl Planner<'_> {
     fn end(&mut self, cause: EndCause) {
         if let Some(o) = self.open.take() {
+            let mut slot_map: [u8; 8] = std::array::from_fn(|i| i as u8);
+            if self.cfg.dup_slots {
+                for (i, s) in slot_map.iter_mut().enumerate() {
+                    let g = usize::from(o.group[i]);
+                    let members = o.group.iter().filter(|&&x| usize::from(x) == g).count();
+                    if members > 1 && !o.conflict[g] && o.written[g].unwrap_or(g as u8) != i as u8 {
+                        *s = SLOT_DETACHED;
+                    }
+                }
+            }
             let mut store = [Store::Store; LOAD_SLOTS];
             for (dst, &disc) in store.iter_mut().zip(o.discarded.iter()) {
                 if disc {
@@ -350,6 +398,7 @@ impl Planner<'_> {
                 late_clears: o.late_clears,
                 draws: o.draws,
                 end: cause,
+                slot_map,
             });
             self.last_pass_discardable = true;
         }
@@ -372,6 +421,7 @@ impl Planner<'_> {
         let mut load = [Load::Load; LOAD_SLOTS];
         let mut late = 0u32;
         let mut any_late = false;
+        let mut wrote = 0u8; // colour slots the clears in the pass write
         if self.queued_for == Some(targets) {
             for c in std::mem::take(&mut self.queued) {
                 let own = attachment(&targets, c.target);
@@ -380,6 +430,9 @@ impl Planner<'_> {
                     own.is_some_and(|a| a.width == targets.width && a.height == targets.height);
                 let whole = att && own_full && c.rect.is_exactly(targets.width, targets.height);
                 let inarea = att && c.rect.inside(targets.width, targets.height);
+                if let (true, ClearTarget::Color(i)) = (inarea, c.target) {
+                    wrote |= 1 << i;
+                }
                 if whole && !any_late {
                     match c.target {
                         ClearTarget::Color(i) => load[usize::from(i)] = Load::Clear,
@@ -411,7 +464,14 @@ impl Planner<'_> {
             late_clears: late,
             draws: 0,
             storage_writes: false,
+            group: dup_groups(&targets),
+            written: [None; 8],
+            conflict: [false; 8],
         });
+        if self.cfg.dup_slots {
+            // a clear folded into the begin, or done in the pass, writes its slot
+            self.dup_note(wrote, true);
+        }
         self.last_pass_discardable = false;
     }
 
@@ -426,7 +486,7 @@ impl Planner<'_> {
         (self.plan.splits.len() as u32) < self.cfg.max_parts
     }
 
-    fn draw(&mut self, op: u32, storage_writes: bool) {
+    fn draw(&mut self, op: u32, storage_writes: bool, colors: u8) {
         let targets = self.current;
         // chunk_check before the draw; `draws_in_part` counts earlier draws only.
         let open_same = self.open.as_ref().is_some_and(|o| o.targets == targets);
@@ -452,6 +512,13 @@ impl Planner<'_> {
             self.end(EndCause::Targets);
             self.begin(op, targets);
         }
+        if self.cfg.dup_slots {
+            if self.dup_slot_changes(colors) {
+                self.end(EndCause::DupSlot);
+                self.begin(op, targets);
+            }
+            self.dup_note(colors, false);
+        }
         if let Some(o) = self.open.as_mut() {
             o.draws += 1;
             o.storage_writes |= storage_writes;
@@ -459,6 +526,55 @@ impl Planner<'_> {
         }
         self.last_pass_discardable = false;
         self.draws_in_part = self.draws_in_part.saturating_add(1);
+    }
+
+    /// Rule C1: the duplicate groups (members as a slot mask, by group) of the open pass.
+    fn dup_members(o: &Open) -> [u8; 8] {
+        let mut m = [0u8; 8];
+        for (i, &g) in o.group.iter().enumerate() {
+            m[usize::from(g)] |= 1 << i;
+        }
+        m
+    }
+
+    /// Rule C1: whether writing `colors` changes the written slot of a duplicate group of the open
+    /// pass, which needs a new pass. Records nothing.
+    fn dup_slot_changes(&self, colors: u8) -> bool {
+        let Some(o) = self.open.as_ref() else {
+            return false;
+        };
+        Self::dup_members(o)
+            .iter()
+            .enumerate()
+            .any(|(g, &members)| {
+                let w = colors & members;
+                members.count_ones() > 1
+                    && w.count_ones() == 1
+                    && o.written[g].is_some_and(|s| s != w.trailing_zeros() as u8)
+            })
+    }
+
+    /// Rule C1: notes the slot each duplicate group is written through. Writing two slots of a
+    /// group, or (`changes_conflict`, for clears, which do not split) another slot than before,
+    /// keeps the whole group attached, as today, and is counted.
+    fn dup_note(&mut self, colors: u8, changes_conflict: bool) {
+        let Some(o) = self.open.as_mut() else {
+            return;
+        };
+        for (g, members) in Self::dup_members(o).into_iter().enumerate() {
+            let w = colors & members;
+            if members.count_ones() < 2 || w == 0 {
+                continue;
+            }
+            let slot = w.trailing_zeros() as u8;
+            let other = o.written[g].is_some_and(|s| s != slot);
+            if w.count_ones() > 1 || (other && changes_conflict) {
+                o.conflict[g] = true;
+                self.plan.dup_conflicts += 1;
+            } else if !other {
+                o.written[g] = Some(slot);
+            }
+        }
     }
 
     /// `clear_color` / `clear_ds`.
@@ -495,6 +611,9 @@ impl Planner<'_> {
                 if layers == o.targets.layers && rect.inside(o.targets.width, o.targets.height) {
                     o.late_clears += 1;
                     o.discarded = [false; LOAD_SLOTS]; // the clear's contents are stored
+                    if let (true, ClearTarget::Color(i)) = (self.cfg.dup_slots, target) {
+                        self.dup_note(1 << i, true);
+                    }
                 } else {
                     self.end(EndCause::Clear);
                     self.plan.clears_outside += 1;
@@ -543,7 +662,10 @@ impl Planner<'_> {
                 self.clear(target, rect, layers, masked);
                 self.last_pass_discardable = false;
             }
-            PlanOp::Draw { storage_writes } => self.draw(i, storage_writes),
+            PlanOp::Draw {
+                storage_writes,
+                colors,
+            } => self.draw(i, storage_writes, colors),
             PlanOp::Barrier => {
                 self.barrier();
                 self.last_pass_discardable = false;
@@ -690,6 +812,7 @@ mod tests {
 
     const DRAW: PlanOp = PlanOp::Draw {
         storage_writes: false,
+        colors: COLORS_UNKNOWN,
     };
 
     fn full() -> Rect {
@@ -837,6 +960,7 @@ mod tests {
         );
         let store = PlanOp::Draw {
             storage_writes: true,
+            colors: COLORS_UNKNOWN,
         };
         let p = plan(&[set(1), store, PlanOp::Barrier, DRAW], turnip());
         assert_eq!(p.passes.len(), 2);
@@ -1093,6 +1217,175 @@ mod tests {
             turnip(),
         );
         assert_eq!(p4.passes[0].store[0], Store::Store);
+    }
+
+    /// Slots 0 and 1 name the same image (a G-buffer bound twice), slot 2 another one.
+    fn dup_targets() -> Vec<RtSet> {
+        let mut r = rt(1);
+        r.n_colors = 3;
+        r.colors[1] = r.colors[0];
+        r.colors[2] = Some(att(2, W, H));
+        vec![r]
+    }
+
+    fn draw_to(colors: u8) -> PlanOp {
+        PlanOp::Draw {
+            storage_writes: false,
+            colors,
+        }
+    }
+
+    fn c1() -> SkeletonConfig {
+        SkeletonConfig {
+            dup_slots: true,
+            ..mali()
+        }
+    }
+
+    #[test]
+    fn c1_keeps_the_written_slot_of_a_duplicate_group() {
+        let t = dup_targets();
+        let p = plan_skeleton(&[set(0), draw_to(0b110), draw_to(0b100)], &t, None, c1());
+        assert_eq!(p.passes.len(), 1);
+        assert_eq!(p.passes[0].slot_map, [SLOT_DETACHED, 1, 2, 3, 4, 5, 6, 7]);
+        // nothing written in the group: its first slot stays
+        let p = plan_skeleton(&[set(0), draw_to(0b100)], &t, None, c1());
+        assert_eq!(p.passes[0].slot_map[..3], [0, SLOT_DETACHED, 2]);
+        // the rule off: every slot stays attached, as the replay does
+        let p = plan_skeleton(&[set(0), draw_to(0b10)], &t, None, mali());
+        assert_eq!(p.passes[0].slot_map[..3], [0, 1, 2]);
+    }
+
+    #[test]
+    fn c1_splits_when_the_written_slot_changes() {
+        let t = dup_targets();
+        let p = plan_skeleton(
+            &[set(0), draw_to(0b01), draw_to(0b01), draw_to(0b10)],
+            &t,
+            None,
+            c1(),
+        );
+        assert_eq!(p.passes.len(), 2);
+        assert_eq!(p.passes[0].end, EndCause::DupSlot);
+        assert_eq!(p.passes[0].end.code(), PN_RG_END_DUP_SLOT);
+        assert_eq!(p.passes[0].slot_map[..2], [0, SLOT_DETACHED]);
+        assert_eq!(p.passes[1].first_op, 3);
+        assert_eq!(p.passes[1].load[1], Load::Load);
+        assert_eq!(p.passes[1].slot_map[..2], [SLOT_DETACHED, 1]);
+        assert_eq!(
+            (p.passes[0].draws, p.passes[1].draws, p.dup_conflicts),
+            (2, 1, 0)
+        );
+        assert!(p.splits.is_empty());
+    }
+
+    #[test]
+    fn c1_counts_a_draw_writing_two_slots_of_a_group() {
+        let t = dup_targets();
+        let p = plan_skeleton(&[set(0), draw_to(0b01), DRAW], &t, None, c1());
+        assert_eq!((p.passes.len(), p.dup_conflicts), (1, 1));
+        assert_eq!(
+            p.passes[0].slot_map[..2],
+            [0, 1],
+            "both stay attached, as today"
+        );
+    }
+
+    #[test]
+    fn c1_records_a_splitting_draw_once_in_the_new_pass() {
+        // slots 0/1 one image, 2/3 another; the draw changes group 0 and writes both of group 2
+        let mut r = rt(1);
+        r.n_colors = 4;
+        r.colors[1] = r.colors[0];
+        r.colors[2] = Some(att(2, W, H));
+        r.colors[3] = r.colors[2];
+        let p = plan_skeleton(
+            &[set(0), draw_to(0b0001), draw_to(0b1110)],
+            &[r],
+            None,
+            c1(),
+        );
+        assert_eq!(p.passes.len(), 2);
+        assert_eq!(p.dup_conflicts, 1);
+        assert_eq!(
+            p.passes[0].slot_map[..4],
+            [0, SLOT_DETACHED, 2, SLOT_DETACHED]
+        );
+        assert_eq!(p.passes[1].slot_map[..4], [SLOT_DETACHED, 1, 2, 3]);
+        assert_eq!((p.passes[0].draws, p.passes[1].draws), (1, 1));
+        assert!(p.splits.is_empty());
+    }
+
+    #[test]
+    fn c1_counts_clears_as_writes() {
+        let t = dup_targets();
+        // cleared through slot 1 before the pass, then drawn through slot 0: the clear stays
+        // with slot 1 in its own pass
+        let p = plan_skeleton(
+            &[set(0), clear_color(1, full()), draw_to(0b01)],
+            &t,
+            None,
+            c1(),
+        );
+        assert_eq!(p.passes.len(), 2);
+        assert_eq!(p.passes[0].load[1], Load::Clear);
+        assert_eq!(p.passes[0].slot_map[..2], [SLOT_DETACHED, 1]);
+        assert_eq!(p.passes[1].slot_map[..2], [0, SLOT_DETACHED]);
+        assert_eq!(p.dup_conflicts, 0);
+        // a late clear through the other slot after a draw keeps both attached
+        let p = plan_skeleton(
+            &[set(0), draw_to(0b01), clear_color(1, full()), draw_to(0b01)],
+            &t,
+            None,
+            c1(),
+        );
+        assert_eq!(p.passes.len(), 1);
+        assert_eq!(p.passes[0].slot_map[..2], [0, 1]);
+        assert_eq!(p.dup_conflicts, 1);
+        // a late clear through the written slot keeps it the one attached
+        let p = plan_skeleton(
+            &[set(0), draw_to(0b10), clear_color(1, full()), draw_to(0b10)],
+            &t,
+            None,
+            c1(),
+        );
+        assert_eq!(p.passes[0].late_clears, 1);
+        assert_eq!(p.passes[0].slot_map[..2], [SLOT_DETACHED, 1]);
+    }
+
+    #[test]
+    fn c1_counts_a_partial_clear_at_the_pass_start() {
+        let t = dup_targets();
+        let half = Rect {
+            x: 0,
+            y: 0,
+            w: W / 2,
+            h: H,
+        };
+        let p = plan_skeleton(
+            &[set(0), clear_color(1, half), draw_to(0b01)],
+            &t,
+            None,
+            c1(),
+        );
+        assert_eq!(
+            p.passes.len(),
+            2,
+            "the late clear stays with slot 1 in its own pass"
+        );
+        assert_eq!(p.passes[0].late_clears, 1);
+        assert_eq!(p.passes[0].slot_map[..2], [SLOT_DETACHED, 1]);
+        assert_eq!(p.passes[1].slot_map[..2], [0, SLOT_DETACHED]);
+        assert_eq!(p.dup_conflicts, 0);
+    }
+
+    #[test]
+    fn c1_ignores_slots_past_the_colour_count() {
+        let mut t = dup_targets();
+        t[0].n_colors = 1;
+        let p = plan_skeleton(&[set(0), DRAW], &t, None, c1());
+        assert_eq!(p.passes[0].slot_map[..2], [0, 1]);
+        assert_eq!(p.dup_conflicts, 0);
     }
 
     #[test]

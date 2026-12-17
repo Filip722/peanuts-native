@@ -85,6 +85,11 @@
 #define PN_RG_END_SUBMISSION 8
 
 /**
+ * Rule C1: the written slot of a duplicate colour group changed inside the pass.
+ */
+#define PN_RG_END_DUP_SLOT 9
+
+/**
  * Decided per draw from state the op stream does not show.
  */
 #define PN_RG_END_BAR_HAZARD 16

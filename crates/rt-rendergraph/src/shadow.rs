@@ -306,6 +306,8 @@ impl From<&PnRgShadowSwitches> for SkeletonConfig {
             bar_keep: s.bar_keep,
             pass_clears: s.pass_clears,
             max_parts: s.max_parts,
+            // the replay keeps every slot attached; C1 is for a plan the replay applies
+            dup_slots: false,
         }
     }
 }
@@ -710,6 +712,7 @@ fn cause_name(i: usize) -> &'static str {
         6 => "split_between",
         7 => "split_in_pass",
         8 => "submission",
+        9 => "dup_slot",
         16 => "bar_hazard",
         17 => "ub_hazard",
         18 => "depth",
