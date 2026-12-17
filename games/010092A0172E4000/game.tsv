@@ -1,0 +1,67 @@
+# It Takes Two (Hazelight / Electronic Arts), Unreal Engine 4 with Nintendo's NVN RHI, Switch 1.0.2 (v131072).
+# Converted from GJR787878/nx2android-it-takes-two: nxnative/dm/games/010092A0172E4000/{game.tsv,android.tsv}.
+# PROVISIONAL: no Peanuts device run yet. The tables a finished profile carries (shader_files.tsv,
+# pso_pairs.tsv, a smoke route) and the frame-time measurements behind fps_target are not here.
+
+# ---- Identity ----
+title_id	010092A0172E4000
+program_id	010092A0172E4000
+
+# ---- App ----
+# A label only: Peanuts reads the real app name from the base NSP's control data.
+name	It Takes Two
+
+# ---- Versions ----
+# The only version brought up. Build IDs computed from the dump by the nx2android port.
+build	v131072	1.0.2	main=c4067e8cb3258656d8e9b448ee31aa38	subsdk0=d0f13015e5badf2243d60a2bc9b978dd	sdk=3644a6760469451cabc99f00c540acc2
+package	v131072
+shader_versions	v131072
+
+# ---- Files ----
+# main, subsdk0 (NintendoSDK movie library), sdk, in Horizon's load order.
+modules	main subsdk0 sdk
+# The single 10 GB Unreal pak; every other RomFS path may differ between dumps.
+romfs_marker	Nuts/Content/Paks/Nuts-Switch.pak
+zip_store	.pak
+
+# ---- Graphics ----
+# The Switch build is capped at 30 (t.MaxFPS 30, rhi.SyncInterval 2, the interval 2 it asks for). The host writes t.MaxFPS and rhi.SyncInterval 1 into its console
+# variables (hle_fpslock.c), so the game asks for present interval 1 itself; Unreal steps the game by the time that really passed, so a higher cap only presents more
+# often. The rewriter found both by name in this build (ue_cvar.py on main: t.MaxFPS at 0xacf9120, rhi.SyncInterval at 0xab9ecd8).
+fps_target	60
+# Display pacing with the limiter: the frame limit list (60 default) up to 120, as SpongeBob SquarePants: Titans of the Tide and OCTOPATH TRAVELER 0 do. Rates above 60
+# are shown only on a display that has them; the game's timing is not changed by them, it is not a frame step. Measured on the phone: at the 120 cap the frame time
+# p50 was 8.33-8.40 ms (120 fps) in the steady stretches, GPU p50 5.1-6.3 ms, and the run averaged 87.7 fps over 816 s (the dips are shader learning and thermal).
+present_interval	display
+fps_limit	60
+fps_modes	20,30,40,45,60,90,120
+fps_limit_max	120
+# The selected frame limit written into Unreal's t.MaxFPS (FPS_F32 at the value the console variable's +0x10 points to, the game thread's copy then the render
+# thread's, as SpongeBob SquarePants' reviewed row does): the host's own Unreal rows take 15 to 60 only, so 90 and 120 need this row. t.MaxFPS at 0xacf9120 in this
+# build's main (ue_cvar.py); the value pointer sits at 0xacf9120 + 0x10, so the row's path dereferences that slot, then its own offset 0. Written on the phone: the
+# launcher logged DM_FPSLOCKER with this row, the window went to 120 fps, and the frame time p50 fell from 16.6 ms at the 60 cap to 8.33 ms.
+fpslocker	c4067e8cb3258656d8e9b448ee31aa38	target_f32	0xacf9130/0x0	2	0
+
+# ---- Memory ----
+# The package's main.npdm declares type 3 (39-bit) address space (+0xc = 0x37, bits 1-3 = 3) and
+# 80 MB of system resource (+0x14 = 0x5000000, below). The profile leaves the optional address_space
+# row unset: with mem_reserve and mem_alias below, guest_layout gives the same sizes with or without
+# it.
+mem_reserve	0x1030000000
+mem_alias	0x1008000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+sys_resource	0x5000000
+# mem_used stays at its 64 MB default. If nnMain returns at once, raise it to the real size of the
+# three modules (the Hyrule Warriors: Age of Calamity case in games/README.md).
+
+# ---- Compatibility ----
+# Checked with the newest default gates (epoch 3): the run behind this profile played 816 s at the
+# 120 cap with no default it disagrees with (the note's Status and Tested on).
+baseline	3
+
+# ---- Shader split ----
+# The engine's global shader cache and the game's material shaders, the latter inline in the cooked
+# packages of Nuts-Switch.pak (the nx2android port reads them with porter/ue_inline.py).
+shader_groups	GlobalShaderCache=global #Engine/=engine #Nuts/=game
+shader_note	It Takes Two shaders

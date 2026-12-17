@@ -1,0 +1,9 @@
+# Android: a fresh save, no input, from the library through the boot into the main menu. Reach from the logged run on the OPPO OPD2409
+# (Turnip Gen8 V39-patched, 2026-12-16, 120 cap): the run's pace lines put frame 3,000 at 40.2 s at 120 fps, so 3,000 by 120 s leaves room for a
+# phone at the 30 fps the Switch build runs at. The presses into the game were not recorded with DM_KEYS, so the route checks the boot and
+# the presentation, not the menus.
+android_save	new
+android_secs	150
+android_reach	3000@120
+android_window	60	30
+android_shots	50,110
