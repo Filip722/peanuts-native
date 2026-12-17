@@ -196,7 +196,7 @@
     "engine/gfx/vk_android/vka_sampfilter.h": 20,
     "engine/gfx/vk_android/vka_selftest.c": 250,
     "engine/gfx/vk_android/vka_selftest_spv.h": 444,
-    "engine/gfx/vk_android/vka_shader.c": 1436,
+    "engine/gfx/vk_android/vka_shader.c": 1431,
     "engine/gfx/vk_android/vka_shadow.c": 923,
     "engine/gfx/vk_android/vka_shlib.c": 172,
     "engine/gfx/vk_android/vka_shlib.h": 41,

@@ -702,6 +702,9 @@ pub struct PnShaderConfig {
     /// `DM_VK_SPV_RT`: the replay's SPIR-V rewrites (`crates/rt-pso`): `0` = C (default), `1` = C, with the Rust
     /// twin made too and compared (shadow), `2` = Rust.
     pub spv_rt: i32,
+    /// `DM_VK_POOL_RELAY`: on a device without vertex-pipeline stores, a vertex module's texture pool reads are passed
+    /// to the pixel stage, which reports them (`crates/rt-pso` relay): `0` = off (default), `1` = on.
+    pub pool_relay: i32,
 }
 
 impl Default for PnShaderConfig {
@@ -726,6 +729,7 @@ impl Default for PnShaderConfig {
             fout_comps: true,
             gs_claim: true,
             spv_rt: 0,
+            pool_relay: 0,
         }
     }
 }

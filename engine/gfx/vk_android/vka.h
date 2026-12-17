@@ -674,8 +674,8 @@ VkShaderModule vka_shader_module(vka_shader *s, int variant);
 int vka_shader_has_dual(vka_shader *s);
 vka_shader *vka_shader_remap(vka_shader *s, uint64_t map);   // a pixel shader with its inputs moved / made constant for another mesh module (vka_spv_input_remap), NULL = refused
 void vka_shader_pfb_hook(void);               // vka_dev.c, once the device's functions are loaded: modules made from then on report their pool reads (vka_tex_pfb_flags)
+void vka_shader_relay_init(void);             // vka_dev.c: the texture pool reads decided (vka_tex_pfb_flags), then the vertex stage pool read relay set up (crates/rt-pso)
 void vka_shader_addr64_hook(int has_int64);    // PEANUTS: vka_dev.c, before vka_shader_pfb_hook: modules with address-only 64-bit integers made without them (DM_VK_I64_ADDR_LOWER)
-VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func);   // a pixel module given early tests, or its twin without them for a pipeline that needs late ones
 uint32_t vka_shader_sg_pin(int stage);              // DMSH_VK_STAGE_*: the subgroup size its subgroup shaders' pipelines require (vka_shader.c sg_plan), 0 = none
 VkShaderModule vka_shader_cs_module(vka_shader *s);  // a compute shader's module: its DMSH_VK_MOD_SHUFFLE_LDS one where the device takes it (vka_shader.c shuffle_plan) and the shader does not run as one-invocation subgroups, else the base
 VkShaderModule vka_shader_spec_module(vka_shader *s, int gl);   // a task / mesh module with its specialization constants folded (GL depth = gl), VK_NULL_HANDLE = not needed

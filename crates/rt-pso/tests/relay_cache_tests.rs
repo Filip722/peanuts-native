@@ -1,0 +1,624 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 davdxpx
+// The twin table and the relay cache: the twin rule, the words kept and their limits, and the relay modules a
+// pipeline's vertex and pixel pair gets, made once through the callback, reused, refused once and destroyed with
+// their modules. The cache is process-wide, so the tests run one at a time and use handles of their own.
+
+use std::ffi::{CString, c_char};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
+
+use rt_pso::{
+    PN_PSO_PFB_EARLY, PnPsoModuleInfo, PnPsoStageInfo, PoolFbArgs, pn_pso_relay_forget,
+    pn_pso_relay_init, pn_pso_relay_line, pn_pso_relay_note, pn_pso_stages_pick, pn_pso_twin_add,
+    pn_pso_twin_pick, pn_pso_twin_take, relay_kept, relay_pixel, relay_plan, relay_vertex,
+};
+
+const REFUSAL: &str = "a vertex-pipeline stage on a device without vertexPipelineStoresAndAtomics";
+
+static LOCK: Mutex<()> = Mutex::new(());
+static MADE: Mutex<Vec<(u64, Vec<u32>)>> = Mutex::new(Vec::new());
+static DROPPED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+static MAKE_CALLS: AtomicU64 = AtomicU64::new(0);
+static NEXT: AtomicU64 = AtomicU64::new(0x7000_0000);
+static FAIL_MAKE: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "C" fn make(w: *const u32, nw: usize, out: *mut u64) -> i32 {
+    MAKE_CALLS.fetch_add(1, Ordering::SeqCst);
+    if FAIL_MAKE.load(Ordering::SeqCst) {
+        return -3;
+    }
+    let h = NEXT.fetch_add(1, Ordering::SeqCst);
+    // SAFETY: the cache passes `nw` readable words and a writable u64.
+    let words = unsafe { std::slice::from_raw_parts(w, nw) }.to_vec();
+    MADE.lock().unwrap().push((h, words));
+    // SAFETY: as above.
+    unsafe { *out = h };
+    0
+}
+
+unsafe extern "C" fn drop_module(m: u64) {
+    DROPPED.lock().unwrap().push(m);
+}
+
+/// One test at a time, relay on with the stub callbacks, the records empty.
+fn setup() -> MutexGuard<'static, ()> {
+    let g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    pn_pso_relay_init(1, PN_PSO_PFB_EARLY, 64, 64, Some(make), Some(drop_module));
+    MADE.lock().unwrap().clear();
+    DROPPED.lock().unwrap().clear();
+    MAKE_CALLS.store(0, Ordering::SeqCst);
+    FAIL_MAKE.store(false, Ordering::SeqCst);
+    g
+}
+
+/// The create hook's call: module `m` made from `w`, the pool feedback's refusal `err`.
+fn note(m: u64, w: &[u32], err: Option<&str>) {
+    let ci = PnPsoModuleInfo {
+        s_type: 16,
+        p_next: std::ptr::null(),
+        flags: 0,
+        code_size: w.len() * 4,
+        p_code: w.as_ptr(),
+    };
+    let e = err.map(|s| CString::new(s).unwrap());
+    let ep = e.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
+    // SAFETY: all live for the call.
+    assert_eq!(
+        unsafe {
+            pn_pso_relay_note(
+                0,
+                std::ptr::from_ref(&ci).cast(),
+                std::ptr::from_ref(&m).cast(),
+                ep,
+            )
+        },
+        0
+    );
+}
+
+fn stage(stage: u32, module: u64) -> PnPsoStageInfo {
+    PnPsoStageInfo {
+        s_type: 18,
+        p_next: std::ptr::null(),
+        flags: 0,
+        stage,
+        module,
+        p_name: c"main".as_ptr(),
+        p_spec: std::ptr::null(),
+    }
+}
+
+fn pick(st: &mut [PnPsoStageInfo], a2c: i32, alpha_func: i32) -> i32 {
+    // SAFETY: `st` is live and writable.
+    unsafe { pn_pso_stages_pick(st.as_mut_ptr(), st.len() as u32, a2c, alpha_func) }
+}
+
+fn line() -> String {
+    let mut b = [0 as c_char; 512];
+    // SAFETY: 512 writable bytes.
+    let n = unsafe { pn_pso_relay_line(b.as_mut_ptr(), b.len()) };
+    String::from_utf8(b[..n].iter().map(|&c| c as u8).collect()).unwrap()
+}
+
+fn refused() -> u64 {
+    let l = line();
+    let i = l.find(" refused").unwrap();
+    l[..i].rsplit(' ').next().unwrap().parse().unwrap()
+}
+
+fn pfb(flags: u32) -> PoolFbArgs {
+    PoolFbArgs {
+        set: 1,
+        tex_binding: 0,
+        fb_set: 2,
+        fb_binding: 0,
+        flags,
+        alpha_spec: 1,
+    }
+}
+
+fn reads() -> Vec<u32> {
+    vertex(0x10300, 0, false, &[&[0]])
+}
+
+fn count_op(w: &[u32], op: u32) -> usize {
+    let (mut i, mut n) = (5, 0);
+    while i < w.len() {
+        n += usize::from(w[i] & 0xffff == op);
+        i += (w[i] >> 16) as usize;
+    }
+    n
+}
+
+#[test]
+fn twins_follow_the_c_rule() {
+    let _g = setup();
+    pn_pso_twin_add(0x1_0001, 0x1_0101, 1);
+    pn_pso_twin_add(0x1_0002, 0x1_0102, 2);
+    pn_pso_twin_add(0, 0x1_0103, 1);
+    pn_pso_twin_add(0x1_0004, 0, 1);
+    // alpha to coverage takes the twin of either kind
+    assert_eq!(pn_pso_twin_pick(0x1_0001, 1, 0), 0x1_0101);
+    assert_eq!(pn_pso_twin_pick(0x1_0002, 1, 0), 0x1_0102);
+    // the alpha test: kind 2 takes the twin, kind 1 stays early
+    assert_eq!(pn_pso_twin_pick(0x1_0002, 0, 6), 0x1_0102);
+    assert_eq!(pn_pso_twin_pick(0x1_0001, 0, 6), 0x1_0001);
+    assert_eq!(pn_pso_twin_pick(0x1_0002, 0, 0), 0x1_0002);
+    // a late module, a module without a twin, null
+    assert_eq!(pn_pso_twin_pick(0x1_0101, 1, 1), 0x1_0101);
+    assert_eq!(pn_pso_twin_pick(0x1_0004, 1, 1), 0x1_0004);
+    assert_eq!(pn_pso_twin_pick(0, 1, 1), 0);
+    // destroy: the twin once, then none
+    assert_eq!(pn_pso_twin_take(0x1_0001), 0x1_0101);
+    assert_eq!(pn_pso_twin_take(0x1_0001), 0);
+    assert_eq!(pn_pso_twin_pick(0x1_0001, 1, 0), 0x1_0001);
+    assert_eq!(pn_pso_twin_take(0x1_0002), 0x1_0102);
+    assert_eq!(pn_pso_twin_take(0), 0);
+}
+
+#[test]
+fn note_keeps_refused_vertex_and_pixel_modules() {
+    let _g = setup();
+    let v = reads();
+    note(0x2_0001, &v, Some(REFUSAL));
+    note(0x2_0002, &SPV_PFB_FRAG, Some(""));
+    note(0x2_0003, &SPV_PFB_FRAG, None);
+    note(0x2_0004, &v, None); // a vertex module that took the code
+    note(0x2_0005, &v, Some("not SPIR-V"));
+    note(0x2_0006, &SPV_PFB_FRAG, Some(REFUSAL)); // the text, but a pixel module
+    assert_eq!(relay_kept(0x2_0001), Some(true));
+    assert_eq!(relay_kept(0x2_0002), Some(false));
+    assert_eq!(relay_kept(0x2_0003), Some(false));
+    assert_eq!(relay_kept(0x2_0004), None);
+    assert_eq!(relay_kept(0x2_0005), None);
+    assert_eq!(relay_kept(0x2_0006), Some(false));
+    // a failed create, a null module, a null info: passed through, nothing kept
+    let ci = PnPsoModuleInfo {
+        s_type: 16,
+        p_next: std::ptr::null(),
+        flags: 0,
+        code_size: SPV_PFB_FRAG.len() * 4,
+        p_code: SPV_PFB_FRAG.as_ptr(),
+    };
+    let (m, zero) = (0x2_0007u64, 0u64);
+    // SAFETY: all live for the calls.
+    unsafe {
+        assert_eq!(
+            pn_pso_relay_note(
+                -3,
+                std::ptr::from_ref(&ci).cast(),
+                std::ptr::from_ref(&m).cast(),
+                std::ptr::null()
+            ),
+            -3
+        );
+        assert_eq!(
+            pn_pso_relay_note(
+                0,
+                std::ptr::from_ref(&ci).cast(),
+                std::ptr::from_ref(&zero).cast(),
+                std::ptr::null()
+            ),
+            0
+        );
+        assert_eq!(
+            pn_pso_relay_note(
+                0,
+                std::ptr::null(),
+                std::ptr::from_ref(&m).cast(),
+                std::ptr::null()
+            ),
+            0
+        );
+        assert_eq!(
+            pn_pso_relay_note(
+                0,
+                std::ptr::from_ref(&ci).cast(),
+                std::ptr::null(),
+                std::ptr::null()
+            ),
+            0
+        );
+    }
+    assert_eq!(relay_kept(0x2_0007), None);
+    // relay off: nothing kept
+    pn_pso_relay_init(0, PN_PSO_PFB_EARLY, 64, 64, Some(make), Some(drop_module));
+    note(0x2_0008, &SPV_PFB_FRAG, None);
+    assert_eq!(relay_kept(0x2_0008), None);
+    pn_pso_relay_init(1, PN_PSO_PFB_EARLY, 64, 64, Some(make), None); // no drop callback: off
+    note(0x2_0008, &SPV_PFB_FRAG, None);
+    assert_eq!(relay_kept(0x2_0008), None);
+    pn_pso_relay_init(1, PN_PSO_PFB_EARLY, 64, 64, Some(make), Some(drop_module));
+    for m in 0x2_0001..=0x2_0008 {
+        pn_pso_relay_forget(m);
+        assert_eq!(relay_kept(m), None);
+    }
+    assert!(line().contains("vertex modules kept"));
+}
+
+#[test]
+fn kept_words_are_bounded_oldest_pixel_first() {
+    let _g = setup();
+    // entries: a vertex module first, then 4096 pixel modules; the oldest pixel module goes
+    note(0x3_0000, &reads(), Some(REFUSAL));
+    for m in 0x3_0001..=0x3_1000u64 {
+        note(m, &SPV_PFB_FRAG, None);
+    }
+    assert_eq!(relay_kept(0x3_0000), Some(true));
+    assert_eq!(relay_kept(0x3_0001), None);
+    assert_eq!(relay_kept(0x3_0002), Some(false));
+    assert_eq!(relay_kept(0x3_1000), Some(false));
+    assert!(line().contains("dropped over the limit"));
+    for m in 0x3_0000..=0x3_1000u64 {
+        pn_pso_relay_forget(m);
+    }
+    // size: four modules of 16 MiB fit, a fifth drops the oldest pixel one; one over 64 MiB is not kept
+    let quarter = (16 << 20) / 4;
+    let pad = |mut w: Vec<u32>, n: usize| {
+        w.resize(n, 1 << 16); // OpNop
+        w
+    };
+    let big_v = pad(reads(), quarter);
+    let big_p = pad(SPV_PFB_FRAG.to_vec(), quarter);
+    note(0x3_2000, &big_v, Some(REFUSAL));
+    note(0x3_2001, &big_p, None);
+    note(0x3_2002, &big_p, None);
+    note(0x3_2003, &big_p, None);
+    assert!((0x3_2000..=0x3_2003).all(|m| relay_kept(m).is_some()));
+    note(0x3_2004, &big_p, None);
+    assert_eq!(relay_kept(0x3_2001), None);
+    assert_eq!(relay_kept(0x3_2000), Some(true));
+    assert!((0x3_2002..=0x3_2004).all(|m| relay_kept(m) == Some(false)));
+    drop(big_v);
+    let huge = pad(big_p, 4 * quarter + 1);
+    note(0x3_2005, &huge, None);
+    assert_eq!(relay_kept(0x3_2005), None);
+    assert!((0x3_2002..=0x3_2004).all(|m| relay_kept(m) == Some(false)));
+    for m in 0x3_2000..=0x3_2005u64 {
+        pn_pso_relay_forget(m);
+    }
+}
+
+#[test]
+fn a_pair_gets_its_relay_once_and_loses_it_with_its_modules() {
+    let _g = setup();
+    let v = reads();
+    let (vs, fs) = (0x4_0001, 0x4_0002);
+    note(vs, &v, Some(REFUSAL));
+    note(fs, &SPV_PFB_FRAG, Some(""));
+    let mut st = [stage(1, vs), stage(0x10, fs)];
+    assert_eq!(pick(&mut st, 0, 0), 1);
+    let made = MADE.lock().unwrap().clone();
+    assert_eq!(made.len(), 2);
+    let plan = relay_plan(&v, &SPV_PFB_FRAG, 1, 0, 16).unwrap();
+    assert_eq!(made[0].1, relay_vertex(&v, 1, 0, &plan).unwrap());
+    let px = relay_pixel(&SPV_PFB_FRAG, &pfb(PN_PSO_PFB_EARLY), &plan).unwrap();
+    assert_eq!(px.early, 1);
+    assert_eq!(made[1].1, px.words);
+    assert_eq!((st[0].module, st[1].module), (made[0].0, made[1].0));
+    // reused: kind 1 with the alpha test on stays on the same pair
+    let mut st2 = [stage(0x10, fs), stage(1, vs)];
+    assert_eq!(pick(&mut st2, 0, 6), 1);
+    assert_eq!((st2[1].module, st2[0].module), (made[0].0, made[1].0));
+    assert_eq!(MAKE_CALLS.load(Ordering::SeqCst), 2);
+    assert!(line().contains("pipelines relayed"));
+    // the vertex module destroyed: both relay modules with it, its words forgotten
+    pn_pso_relay_forget(vs);
+    assert_eq!(*DROPPED.lock().unwrap(), vec![made[0].0, made[1].0]);
+    pn_pso_relay_forget(fs);
+    assert_eq!(DROPPED.lock().unwrap().len(), 2);
+    let mut st3 = [stage(1, vs), stage(0x10, fs)];
+    assert_eq!(pick(&mut st3, 0, 0), 0);
+    assert_eq!((st3[0].module, st3[1].module), (vs, fs));
+}
+
+#[test]
+fn the_late_twin_gets_a_relay_without_early_tests() {
+    let _g = setup();
+    let v = reads();
+    let (vs, fs, late) = (0x5_0001, 0x5_0002, 0x5_0102);
+    note(vs, &v, Some(REFUSAL));
+    note(fs, &SPV_PFB_FRAG, None);
+    pn_pso_twin_add(fs, late, 1);
+    // no kept vertex words: the twin pick alone
+    let mut st = [stage(1, 0x5_0009), stage(0x10, fs)];
+    assert_eq!(pick(&mut st, 1, 0), 0);
+    assert_eq!((st[0].module, st[1].module), (0x5_0009, late));
+    // alpha to coverage: the twin was picked, the relay is made from the early module's words without the mode
+    let mut st = [stage(1, vs), stage(0x10, fs)];
+    assert_eq!(pick(&mut st, 1, 0), 1);
+    let plan = relay_plan(&v, &SPV_PFB_FRAG, 1, 0, 16).unwrap();
+    let px = relay_pixel(&SPV_PFB_FRAG, &pfb(0), &plan).unwrap();
+    assert_eq!(MADE.lock().unwrap()[1].1, px.words);
+    assert_eq!(count_op(&px.words, 16), count_op(&SPV_PFB_FRAG, 16));
+    // the early pipeline gets a pair of its own, with the mode
+    let mut st = [stage(1, vs), stage(0x10, fs)];
+    assert_eq!(pick(&mut st, 0, 0), 1);
+    let made = MADE.lock().unwrap().clone();
+    assert_eq!(made.len(), 4);
+    assert_eq!(count_op(&made[3].1, 16), count_op(&SPV_PFB_FRAG, 16) + 1);
+    // the pixel module destroyed: all four
+    assert_eq!(pn_pso_twin_take(fs), late);
+    pn_pso_relay_forget(fs);
+    let mut d = DROPPED.lock().unwrap().clone();
+    d.sort();
+    assert_eq!(d, made.iter().map(|m| m.0).collect::<Vec<_>>());
+    pn_pso_relay_forget(vs);
+}
+
+#[test]
+fn other_pipelines_and_bad_arguments_get_no_relay() {
+    let _g = setup();
+    let v = reads();
+    let (vs, fs) = (0x6_0001, 0x6_0002);
+    note(vs, &v, Some(REFUSAL));
+    note(fs, &SPV_PFB_FRAG, None);
+    // a geometry stage, a tessellation pair, no pixel stage, two vertex stages
+    for mut st in [
+        vec![stage(1, vs), stage(8, 0x6_0003), stage(0x10, fs)],
+        vec![
+            stage(1, vs),
+            stage(2, 0x6_0004),
+            stage(4, 0x6_0005),
+            stage(0x10, fs),
+        ],
+        vec![stage(1, vs)],
+        vec![stage(1, vs), stage(1, vs), stage(0x10, fs)],
+    ] {
+        assert_eq!(pick(&mut st, 0, 0), 0);
+    }
+    // the pixel module kept, the vertex one not; the pixel words where vertex words are wanted
+    assert_eq!(pick(&mut [stage(1, 0x6_0009), stage(0x10, fs)], 0, 0), 0);
+    assert_eq!(pick(&mut [stage(1, fs), stage(0x10, fs)], 0, 0), 0);
+    assert_eq!(MAKE_CALLS.load(Ordering::SeqCst), 0);
+    // relay off: no relay, the twin still picked
+    pn_pso_relay_init(0, PN_PSO_PFB_EARLY, 64, 64, Some(make), Some(drop_module));
+    pn_pso_twin_add(fs, 0x6_0102, 1);
+    let mut st = [stage(1, vs), stage(0x10, fs)];
+    assert_eq!(pick(&mut st, 1, 0), 0);
+    assert_eq!(st[1].module, 0x6_0102);
+    assert_eq!(pn_pso_twin_take(fs), 0x6_0102);
+    pn_pso_relay_init(1, PN_PSO_PFB_EARLY, 64, 64, Some(make), Some(drop_module));
+    // SAFETY: null is refused before any access.
+    assert_eq!(
+        unsafe { pn_pso_stages_pick(std::ptr::null_mut(), 2, 0, 0) },
+        -1
+    );
+    assert_eq!(pick(&mut [], 0, 0), 0);
+    // the line cut to fit, NUL-terminated
+    let mut b = [1 as c_char; 6];
+    // SAFETY: 6 writable bytes; null with no room.
+    unsafe {
+        assert_eq!(pn_pso_relay_line(b.as_mut_ptr(), 6), 5);
+        assert_eq!(pn_pso_relay_line(std::ptr::null_mut(), 6), 0);
+    }
+    assert_eq!(b[5], 0);
+    pn_pso_relay_forget(vs);
+    pn_pso_relay_forget(fs);
+}
+
+#[test]
+fn a_refused_pair_is_remembered_and_counted_once() {
+    let _g = setup();
+    // a vertex module without a pool read: no plan
+    let (vs, fs) = (0x7_0001, 0x7_0002);
+    note(vs, &vertex(0x10300, 0, false, &[&[]]), Some(REFUSAL));
+    note(fs, &SPV_PFB_FRAG, None);
+    let before = refused();
+    assert_eq!(pick(&mut [stage(1, vs), stage(0x10, fs)], 0, 0), 0);
+    assert_eq!(pick(&mut [stage(1, vs), stage(0x10, fs)], 0, 0), 0);
+    assert_eq!(refused(), before + 1);
+    assert_eq!(MAKE_CALLS.load(Ordering::SeqCst), 0);
+    // a module the callback does not make: tried once
+    let vs2 = 0x7_0003;
+    note(vs2, &reads(), Some(REFUSAL));
+    FAIL_MAKE.store(true, Ordering::SeqCst);
+    let mut st = [stage(1, vs2), stage(0x10, fs)];
+    assert_eq!(pick(&mut st, 0, 0), 0);
+    assert_eq!((st[0].module, st[1].module), (vs2, fs));
+    assert_eq!(pick(&mut st, 0, 0), 0);
+    assert_eq!(MAKE_CALLS.load(Ordering::SeqCst), 1);
+    assert_eq!(refused(), before + 2);
+    assert!(line().contains("(first reason: "));
+    // forgotten with the module: tried again once it is made anew
+    pn_pso_relay_forget(vs2);
+    FAIL_MAKE.store(false, Ordering::SeqCst);
+    note(vs2, &reads(), Some(REFUSAL));
+    assert_eq!(pick(&mut st, 0, 0), 1);
+    pn_pso_relay_forget(vs2);
+    assert_eq!(DROPPED.lock().unwrap().len(), 2);
+    pn_pso_relay_forget(vs);
+    pn_pso_relay_forget(fs);
+}
+
+// The builders of pool_relay_tests.rs.
+
+fn ins(op: u32, a: &[u32]) -> Vec<u32> {
+    let mut v = vec![((a.len() as u32 + 1) << 16) | op];
+    v.extend_from_slice(a);
+    v
+}
+
+/// A module of execution model `model` (SPIR-V `ver`) that reads the pool (%10, set 1 binding 0) at index constants:
+/// `blocks` lists, per block, the constants read (k is %30+k of value k+7). `signed`: the index type is a signed int
+/// and the module has no u32, no uvec4 and no Output u32 pointer; otherwise it has all three (%5, %25, %26) and a u32
+/// constant 2 (%15). Outputs: vec4 %14 at Location 0, vec4[2] %18 at Location 1, a BuiltIn Block %21.
+fn vertex(ver: u32, model: u32, signed: bool, blocks: &[&[u32]]) -> Vec<u32> {
+    let mut w = vec![0x0723_0203, ver, 0, 0, 0];
+    w.extend(ins(17, &[1]));
+    w.extend(ins(14, &[0, 1]));
+    w.extend(ins(15, &[model, 4, 0x6e69_616d, 0, 14, 18, 21]));
+    w.extend(ins(71, &[10, 34, 1]));
+    w.extend(ins(71, &[10, 33, 0]));
+    w.extend(ins(71, &[14, 30, 0]));
+    w.extend(ins(71, &[18, 30, 1]));
+    w.extend(ins(71, &[19, 2]));
+    w.extend(ins(72, &[19, 0, 11, 0]));
+    w.extend(ins(19, &[2]));
+    w.extend(ins(33, &[3, 2]));
+    w.extend(ins(21, &[5, 32, signed as u32]));
+    w.extend(ins(22, &[6, 32]));
+    w.extend(ins(25, &[7, 6, 1, 0, 0, 0, 1, 0]));
+    w.extend(ins(29, &[8, 7]));
+    w.extend(ins(32, &[9, 0, 8]));
+    w.extend(ins(32, &[11, 0, 7]));
+    w.extend(ins(23, &[12, 6, 4]));
+    w.extend(ins(32, &[13, 3, 12]));
+    w.extend(ins(43, &[5, 15, 2]));
+    w.extend(ins(28, &[16, 12, 15]));
+    w.extend(ins(32, &[17, 3, 16]));
+    w.extend(ins(30, &[19, 12]));
+    w.extend(ins(32, &[20, 3, 19]));
+    w.extend(ins(32, &[22, 7, 12]));
+    if !signed {
+        w.extend(ins(23, &[25, 5, 4]));
+        w.extend(ins(32, &[26, 3, 5]));
+    }
+    for k in 0..20 {
+        w.extend(ins(43, &[5, 30 + k, k + 7]));
+    }
+    w.extend(ins(59, &[9, 10, 0]));
+    w.extend(ins(59, &[13, 14, 3]));
+    w.extend(ins(59, &[17, 18, 3]));
+    w.extend(ins(59, &[20, 21, 3]));
+    w.extend(ins(54, &[2, 4, 0, 3]));
+    let mut r = 100;
+    for (b, ks) in blocks.iter().enumerate() {
+        let b = b as u32;
+        w.extend(ins(248, &[23 + b]));
+        if b == 0 {
+            w.extend(ins(59, &[22, 50, 7]));
+        }
+        for &k in ks.iter() {
+            w.extend(ins(65, &[11, r, 10, 30 + k]));
+            w.extend(ins(61, &[7, r + 1, r]));
+            r += 2;
+        }
+        if (b as usize) + 1 < blocks.len() {
+            w.extend(ins(249, &[24 + b]));
+        } else {
+            w.extend(ins(253, &[]));
+        }
+    }
+    w.extend(ins(56, &[]));
+    w[3] = r;
+    w
+}
+
+// SPV_PFB_FRAG of pool_fb_tests.rs (engine/host/tests/t_android_spvpatch.c, glslangValidator -V --target-env
+// vulkan1.1): a pixel shader that reads the pool three times at an index from a storage buffer, its input `idx` a flat
+// uint at Location 0.
+const SPV_PFB_FRAG: [u32; 650] = [
+    0x07230203, 0x00010300, 0x0008000b, 0x0000006b, 0x00000000, 0x00020011, 0x00000001, 0x00020011,
+    0x000014b5, 0x00020011, 0x000014bb, 0x0008000a, 0x5f565053, 0x5f545845, 0x63736564, 0x74706972,
+    0x695f726f, 0x7865646e, 0x00676e69, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e,
+    0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0007000f, 0x00000004, 0x00000004, 0x6e69616d,
+    0x00000000, 0x00000010, 0x0000005e, 0x00030010, 0x00000004, 0x00000007, 0x00030003, 0x00000002,
+    0x000001c2, 0x00080004, 0x455f4c47, 0x6e5f5458, 0x6e756e6f, 0x726f6669, 0x75715f6d, 0x66696c61,
+    0x00726569, 0x00040005, 0x00000004, 0x6e69616d, 0x00000000, 0x00030005, 0x00000008, 0x00006468,
+    0x00030005, 0x0000000a, 0x00000052, 0x00040006, 0x0000000a, 0x00000000, 0x00000068, 0x00030005,
+    0x0000000c, 0x00636572, 0x00030005, 0x00000010, 0x00786469, 0x00030005, 0x00000016, 0x00000074,
+    0x00030005, 0x0000001e, 0x00000061, 0x00040005, 0x00000023, 0x6c6f6f70, 0x00000000, 0x00040005,
+    0x0000002d, 0x706d6173, 0x00000000, 0x00030005, 0x00000044, 0x00000069, 0x00030005, 0x0000005e,
+    0x00000063, 0x00040047, 0x00000009, 0x00000006, 0x00000004, 0x00030047, 0x0000000a, 0x00000002,
+    0x00040048, 0x0000000a, 0x00000000, 0x00000018, 0x00050048, 0x0000000a, 0x00000000, 0x00000023,
+    0x00000000, 0x00030047, 0x0000000c, 0x00000018, 0x00040047, 0x0000000c, 0x00000021, 0x00000000,
+    0x00040047, 0x0000000c, 0x00000022, 0x00000000, 0x00030047, 0x00000010, 0x0000000e, 0x00040047,
+    0x00000010, 0x0000001e, 0x00000000, 0x00040047, 0x00000023, 0x00000021, 0x00000000, 0x00040047,
+    0x00000023, 0x00000022, 0x00000001, 0x00030047, 0x00000025, 0x000014b4, 0x00030047, 0x00000027,
+    0x000014b4, 0x00030047, 0x00000028, 0x000014b4, 0x00040047, 0x0000002d, 0x00000021, 0x00000001,
+    0x00040047, 0x0000002d, 0x00000022, 0x00000001, 0x00030047, 0x00000038, 0x000014b4, 0x00030047,
+    0x00000039, 0x000014b4, 0x00030047, 0x0000003a, 0x000014b4, 0x00030047, 0x00000052, 0x000014b4,
+    0x00030047, 0x00000053, 0x000014b4, 0x00030047, 0x00000054, 0x000014b4, 0x00040047, 0x0000005e,
+    0x0000001e, 0x00000000, 0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00040015,
+    0x00000006, 0x00000020, 0x00000000, 0x00040020, 0x00000007, 0x00000007, 0x00000006, 0x0003001d,
+    0x00000009, 0x00000006, 0x0003001e, 0x0000000a, 0x00000009, 0x00040020, 0x0000000b, 0x0000000c,
+    0x0000000a, 0x0004003b, 0x0000000b, 0x0000000c, 0x0000000c, 0x00040015, 0x0000000d, 0x00000020,
+    0x00000001, 0x0004002b, 0x0000000d, 0x0000000e, 0x00000000, 0x00040020, 0x0000000f, 0x00000001,
+    0x00000006, 0x0004003b, 0x0000000f, 0x00000010, 0x00000001, 0x00040020, 0x00000012, 0x0000000c,
+    0x00000006, 0x00040020, 0x00000015, 0x00000007, 0x0000000d, 0x0004002b, 0x00000006, 0x00000018,
+    0x000fffff, 0x00030016, 0x0000001b, 0x00000020, 0x00040017, 0x0000001c, 0x0000001b, 0x00000004,
+    0x00040020, 0x0000001d, 0x00000007, 0x0000001c, 0x00090019, 0x0000001f, 0x0000001b, 0x00000001,
+    0x00000000, 0x00000000, 0x00000000, 0x00000001, 0x00000000, 0x0004002b, 0x00000006, 0x00000020,
+    0x00100000, 0x0004001c, 0x00000021, 0x0000001f, 0x00000020, 0x00040020, 0x00000022, 0x00000000,
+    0x00000021, 0x0004003b, 0x00000022, 0x00000023, 0x00000000, 0x00040020, 0x00000026, 0x00000000,
+    0x0000001f, 0x0002001a, 0x00000029, 0x0004002b, 0x00000006, 0x0000002a, 0x00001000, 0x0004001c,
+    0x0000002b, 0x00000029, 0x0000002a, 0x00040020, 0x0000002c, 0x00000000, 0x0000002b, 0x0004003b,
+    0x0000002c, 0x0000002d, 0x00000000, 0x00040020, 0x0000002e, 0x00000000, 0x00000029, 0x0003001b,
+    0x00000031, 0x0000001f, 0x00040017, 0x00000033, 0x0000001b, 0x00000002, 0x0004002b, 0x0000001b,
+    0x00000034, 0x3f000000, 0x0005002c, 0x00000033, 0x00000035, 0x00000034, 0x00000034, 0x0004002b,
+    0x0000000d, 0x0000003b, 0x00000001, 0x0004002b, 0x0000001b, 0x0000003f, 0x3e800000, 0x0005002c,
+    0x00000033, 0x00000040, 0x0000003f, 0x0000003f, 0x00020014, 0x0000004d, 0x00040020, 0x0000005d,
+    0x00000003, 0x0000001c, 0x0004003b, 0x0000005d, 0x0000005e, 0x00000003, 0x0004002b, 0x00000006,
+    0x00000060, 0x00000003, 0x0004002b, 0x0000001b, 0x00000068, 0x40000000, 0x00050036, 0x00000002,
+    0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x0004003b, 0x00000007, 0x00000008,
+    0x00000007, 0x0004003b, 0x00000015, 0x00000016, 0x00000007, 0x0004003b, 0x0000001d, 0x0000001e,
+    0x00000007, 0x0004003b, 0x00000015, 0x00000044, 0x00000007, 0x0004003b, 0x0000001d, 0x00000062,
+    0x00000007, 0x0004003d, 0x00000006, 0x00000011, 0x00000010, 0x00060041, 0x00000012, 0x00000013,
+    0x0000000c, 0x0000000e, 0x00000011, 0x0004003d, 0x00000006, 0x00000014, 0x00000013, 0x0003003e,
+    0x00000008, 0x00000014, 0x0004003d, 0x00000006, 0x00000017, 0x00000008, 0x000500c7, 0x00000006,
+    0x00000019, 0x00000017, 0x00000018, 0x0004007c, 0x0000000d, 0x0000001a, 0x00000019, 0x0003003e,
+    0x00000016, 0x0000001a, 0x0004003d, 0x0000000d, 0x00000024, 0x00000016, 0x00040053, 0x0000000d,
+    0x00000025, 0x00000024, 0x00050041, 0x00000026, 0x00000027, 0x00000023, 0x00000025, 0x0004003d,
+    0x0000001f, 0x00000028, 0x00000027, 0x00050041, 0x0000002e, 0x0000002f, 0x0000002d, 0x0000000e,
+    0x0004003d, 0x00000029, 0x00000030, 0x0000002f, 0x00050056, 0x00000031, 0x00000032, 0x00000028,
+    0x00000030, 0x00050057, 0x0000001c, 0x00000036, 0x00000032, 0x00000035, 0x0003003e, 0x0000001e,
+    0x00000036, 0x0004003d, 0x0000000d, 0x00000037, 0x00000016, 0x00040053, 0x0000000d, 0x00000038,
+    0x00000037, 0x00050041, 0x00000026, 0x00000039, 0x00000023, 0x00000038, 0x0004003d, 0x0000001f,
+    0x0000003a, 0x00000039, 0x00050041, 0x0000002e, 0x0000003c, 0x0000002d, 0x0000003b, 0x0004003d,
+    0x00000029, 0x0000003d, 0x0000003c, 0x00050056, 0x00000031, 0x0000003e, 0x0000003a, 0x0000003d,
+    0x00050057, 0x0000001c, 0x00000041, 0x0000003e, 0x00000040, 0x0004003d, 0x0000001c, 0x00000042,
+    0x0000001e, 0x00050081, 0x0000001c, 0x00000043, 0x00000042, 0x00000041, 0x0003003e, 0x0000001e,
+    0x00000043, 0x0003003e, 0x00000044, 0x0000000e, 0x000200f9, 0x00000045, 0x000200f8, 0x00000045,
+    0x000400f6, 0x00000047, 0x00000048, 0x00000000, 0x000200f9, 0x00000049, 0x000200f8, 0x00000049,
+    0x0004003d, 0x0000000d, 0x0000004a, 0x00000044, 0x0004003d, 0x00000006, 0x0000004b, 0x00000010,
+    0x0004007c, 0x0000000d, 0x0000004c, 0x0000004b, 0x000500b1, 0x0000004d, 0x0000004e, 0x0000004a,
+    0x0000004c, 0x000400fa, 0x0000004e, 0x00000046, 0x00000047, 0x000200f8, 0x00000046, 0x0004003d,
+    0x0000000d, 0x0000004f, 0x00000016, 0x0004003d, 0x0000000d, 0x00000050, 0x00000044, 0x00050080,
+    0x0000000d, 0x00000051, 0x0000004f, 0x00000050, 0x00040053, 0x0000000d, 0x00000052, 0x00000051,
+    0x00050041, 0x00000026, 0x00000053, 0x00000023, 0x00000052, 0x0004003d, 0x0000001f, 0x00000054,
+    0x00000053, 0x00050041, 0x0000002e, 0x00000055, 0x0000002d, 0x0000000e, 0x0004003d, 0x00000029,
+    0x00000056, 0x00000055, 0x00050056, 0x00000031, 0x00000057, 0x00000054, 0x00000056, 0x00050057,
+    0x0000001c, 0x00000058, 0x00000057, 0x00000035, 0x0004003d, 0x0000001c, 0x00000059, 0x0000001e,
+    0x00050081, 0x0000001c, 0x0000005a, 0x00000059, 0x00000058, 0x0003003e, 0x0000001e, 0x0000005a,
+    0x000200f9, 0x00000048, 0x000200f8, 0x00000048, 0x0004003d, 0x0000000d, 0x0000005b, 0x00000044,
+    0x00050080, 0x0000000d, 0x0000005c, 0x0000005b, 0x0000003b, 0x0003003e, 0x00000044, 0x0000005c,
+    0x000200f9, 0x00000045, 0x000200f8, 0x00000047, 0x0004003d, 0x00000006, 0x0000005f, 0x00000010,
+    0x000500ac, 0x0000004d, 0x00000061, 0x0000005f, 0x00000060, 0x000300f7, 0x00000064, 0x00000000,
+    0x000400fa, 0x00000061, 0x00000063, 0x00000066, 0x000200f8, 0x00000063, 0x0004003d, 0x0000001c,
+    0x00000065, 0x0000001e, 0x0003003e, 0x00000062, 0x00000065, 0x000200f9, 0x00000064, 0x000200f8,
+    0x00000066, 0x0004003d, 0x0000001c, 0x00000067, 0x0000001e, 0x0005008e, 0x0000001c, 0x00000069,
+    0x00000067, 0x00000068, 0x0003003e, 0x00000062, 0x00000069, 0x000200f9, 0x00000064, 0x000200f8,
+    0x00000064, 0x0004003d, 0x0000001c, 0x0000006a, 0x00000062, 0x0003003e, 0x0000005e, 0x0000006a,
+    0x000100fd, 0x00010038,
+];
+
+#[test]
+fn the_relay_stays_off_where_vertex_stages_report_themselves() {
+    let _g = setup();
+    let refusal = REFUSAL;
+    // a device with vertex-pipeline stores: the pool feedback runs in the vertex stage itself
+    pn_pso_relay_init(
+        1,
+        PN_PSO_PFB_EARLY | rt_pso::PN_PSO_PFB_VTX_STORES,
+        64,
+        64,
+        Some(make),
+        Some(drop_module),
+    );
+    note(0x9_0001, &reads(), Some(refusal));
+    assert_eq!(relay_kept(0x9_0001), None);
+    // the pool feedback off, or the switch off: nothing either
+    pn_pso_relay_init(1, 0, 64, 64, Some(make), Some(drop_module));
+    note(0x9_0002, &reads(), Some(refusal));
+    assert_eq!(relay_kept(0x9_0002), None);
+    pn_pso_relay_init(0, PN_PSO_PFB_EARLY, 64, 64, Some(make), Some(drop_module));
+    note(0x9_0003, &reads(), Some(refusal));
+    assert_eq!(relay_kept(0x9_0003), None);
+    // on: kept
+    pn_pso_relay_init(1, PN_PSO_PFB_EARLY, 64, 64, Some(make), Some(drop_module));
+    note(0x9_0004, &reads(), Some(refusal));
+    assert_eq!(relay_kept(0x9_0004), Some(true));
+    pn_pso_relay_forget(0x9_0004); // (the tests share the cache)
+}

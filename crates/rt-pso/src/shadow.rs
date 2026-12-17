@@ -591,6 +591,8 @@ pub unsafe extern "C" fn pn_pso_shadow_line(out: *mut c_char, n: usize) -> usize
             .collect();
         s.push_str(&format!(" [{}]", by.join(", ")));
     }
+    // the vertex stage pool read relay's counts ride on the same line (crate::relay_cache)
+    s.push_str(&crate::relay_cache::relay_summary());
     let rust = USED_RUST.load(Ordering::Relaxed);
     if rust > 0 {
         s.push_str(&format!(

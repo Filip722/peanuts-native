@@ -1,0 +1,580 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 davdxpx
+//! The shader modules the replay's texture-pool feedback makes per pipeline, kept here for the C hook over
+//! vkCreateShaderModule (`csm_pfb`, `engine/gfx/vk_android/vka_shader.c`) and the pipeline build (`vka_pso.c`).
+//!
+//! - Twins: a pixel module given EarlyFragmentTests has a late twin without them; pipelines whose tests must stay late
+//!   (alpha to coverage, or the alpha test on when the twin's kind is 2) take the twin ([`pn_pso_twin_add`],
+//!   [`pn_pso_twin_pick`], [`pn_pso_twin_take`]).
+//! - Relay: on a device without vertexPipelineStoresAndAtomics a vertex module that reads the texture pool cannot
+//!   report its reads. Its words and those of the pixel modules are kept as they came in ([`pn_pso_relay_note`]);
+//!   at pipeline build a vertex and pixel pair gets two relay modules ([`crate::relay_vertex`],
+//!   [`crate::relay_pixel`]) that pass the IDs through flat outputs and inputs, made once per pair through the
+//!   caller's callback and reused ([`pn_pso_stages_pick`]); they are destroyed with either module
+//!   ([`pn_pso_relay_forget`]).
+//!
+//! All state is behind one lock; the rewrites and the callbacks run outside it.
+
+use core::ffi::{CStr, c_char, c_void};
+use std::collections::HashMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+
+use crate::{PN_PSO_PFB_EARLY, PoolFbArgs, relay_pixel, relay_plan, relay_vertex};
+
+/// Descriptor set and binding of the texture pool (`DMSH_VK_SET_POOL`, `DMSH_VK_POOL_TEX_BINDING`,
+/// `engine/gfx/nvn/dmsh_abi_vk.h`).
+const POOL_SET: u32 = 1;
+const POOL_TEX_BINDING: u32 = 0;
+/// Descriptor set and binding of the feedback bitmap (`VKA_POOL_FB_SET`, `VKA_POOL_FB_BINDING`, `vka.h`).
+const POOL_FB_SET: u32 = 2;
+const POOL_FB_BINDING: u32 = 0;
+/// SpecId of the alpha test's function (`DMSH_VK_SPEC_ALPHA_FUNC`).
+const SPEC_ALPHA_FUNC: u32 = 1;
+
+const STAGE_VERTEX: u32 = 0x1;
+const STAGE_FRAGMENT: u32 = 0x10;
+/// Tessellation control and evaluation, geometry, task and mesh: a pipeline with one of them gets no relay.
+const STAGES_NO_RELAY: u32 = 0x2 | 0x4 | 0x8 | 0x40 | 0x80;
+
+const MODEL_VERTEX: u32 = 0;
+const MODEL_FRAGMENT: u32 = 4;
+const OP_ENTRY_POINT: u32 = 15;
+const OP_FUNCTION: u32 = 54;
+
+/// The start of [`crate::pool_fb`]'s refusal of a vertex module on a device without vertex stores.
+const VERTEX_REFUSAL: &[u8] =
+    b"a vertex-pipeline stage on a device without vertexPipelineStoresAndAtomics";
+
+// shortcut: the kept words are bounded by entry count and size, the oldest pixel entries dropped first (then the
+// oldest vertex ones); a pipeline whose words were dropped gets no relay. Raise the limits (or keep words on disk)
+// when the summary line counts drops in a real game.
+const KEEP_MAX_ENTRIES: usize = 4096;
+const KEEP_MAX_WORDS: usize = (64 << 20) / 4;
+
+/// `VkPipelineShaderStageCreateInfo` as the replay fills it (64-bit layout, 48 bytes).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PnPsoStageInfo {
+    pub s_type: u32,
+    pub p_next: *const c_void,
+    pub flags: u32,
+    /// One `VkShaderStageFlagBits`.
+    pub stage: u32,
+    /// The `VkShaderModule`.
+    pub module: u64,
+    pub p_name: *const c_char,
+    pub p_spec: *const c_void,
+}
+
+/// `VkShaderModuleCreateInfo` (64-bit layout, 40 bytes).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct PnPsoModuleInfo {
+    pub s_type: u32,
+    pub p_next: *const c_void,
+    pub flags: u32,
+    /// Bytes of SPIR-V.
+    pub code_size: usize,
+    pub p_code: *const u32,
+}
+
+#[cfg(target_pointer_width = "64")]
+const _: () = {
+    assert!(core::mem::size_of::<PnPsoStageInfo>() == 48);
+    assert!(core::mem::offset_of!(PnPsoStageInfo, module) == 24);
+    assert!(core::mem::size_of::<PnPsoModuleInfo>() == 40);
+    assert!(core::mem::offset_of!(PnPsoModuleInfo, p_code) == 32);
+};
+
+/// Makes a shader module of `nw` words into `*out`; 0 when made (the replay's vkCreateShaderModule below its hooks).
+pub type PnPsoMakeModuleFn =
+    Option<unsafe extern "C" fn(w: *const u32, nw: usize, out: *mut u64) -> i32>;
+/// Destroys a module made by [`PnPsoMakeModuleFn`].
+pub type PnPsoDropModuleFn = Option<unsafe extern "C" fn(m: u64)>;
+
+struct Kept {
+    words: Arc<[u32]>,
+    vertex: bool,
+    seq: u64,
+}
+
+#[derive(Clone, Copy)]
+enum Relay {
+    /// The two modules and the pixel module's EarlyFragmentTests kind (0, 1 or 2, as [`crate::PoolFbOut::early`]).
+    Made {
+        vs: u64,
+        fs: u64,
+        early: i32,
+    },
+    Refused,
+}
+
+/// (vertex module, early pixel module, tests late).
+type RelayKey = (u64, u64, bool);
+
+#[derive(Default)]
+struct State {
+    /// early -> (late, kind)
+    twins: HashMap<u64, (u64, i32)>,
+    /// late -> early
+    early_of: HashMap<u64, u64>,
+    on: bool,
+    pfb_flags: u32,
+    max_locations: u32,
+    make: PnPsoMakeModuleFn,
+    drop: PnPsoDropModuleFn,
+    kept: HashMap<u64, Kept>,
+    kept_words: usize,
+    seq: u64,
+    kept_vertex: u64,
+    kept_pixel: u64,
+    dropped: u64,
+    relays: HashMap<RelayKey, Relay>,
+    relayed: u64,
+    refused: u64,
+    first_reason: String,
+}
+
+static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
+
+/// The state; a panic under the lock leaves it as it was written so far, which every reader takes as it is.
+fn state() -> MutexGuard<'static, State> {
+    STATE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl State {
+    fn twin_pick(&self, m: u64, a2c: i32, alpha_func: i32) -> u64 {
+        match self.twins.get(&m) {
+            Some(&(late, kind)) if a2c != 0 || (kind == 2 && alpha_func != 0) => late,
+            _ => m,
+        }
+    }
+
+    fn keep(&mut self, m: u64, words: Arc<[u32]>, vertex: bool) {
+        if let Some(old) = self.kept.remove(&m) {
+            self.kept_words -= old.words.len();
+        }
+        self.seq += 1;
+        self.kept_words += words.len();
+        let seq = self.seq;
+        self.kept.insert(m, Kept { words, vertex, seq });
+        if vertex {
+            self.kept_vertex += 1;
+        } else {
+            self.kept_pixel += 1;
+        }
+        while self.kept.len() > KEEP_MAX_ENTRIES || self.kept_words > KEEP_MAX_WORDS {
+            let oldest = |pixel_only: bool| {
+                self.kept
+                    .iter()
+                    .filter(|(_, e)| !(pixel_only && e.vertex))
+                    .min_by_key(|(_, e)| e.seq)
+                    .map(|(&k, _)| k)
+            };
+            let Some(k) = oldest(true).or_else(|| oldest(false)) else {
+                break;
+            };
+            if let Some(e) = self.kept.remove(&k) {
+                self.kept_words -= e.words.len();
+                self.dropped += 1;
+            }
+        }
+    }
+}
+
+/// Whether the module has an entry point of execution model `model`.
+fn has_model(w: &[u32], model: u32) -> bool {
+    let mut i = 5;
+    while i < w.len() {
+        let (op, l) = (w[i] & 0xffff, (w[i] >> 16) as usize);
+        if l == 0 || l > w.len() - i || op == OP_FUNCTION {
+            return false;
+        }
+        if op == OP_ENTRY_POINT && l >= 2 && w[i + 1] == model {
+            return true;
+        }
+        i += l;
+    }
+    false
+}
+
+/// Whether the words of module `m` are kept, and as a vertex module (`Some(true)`) or a pixel module.
+pub fn relay_kept(m: u64) -> Option<bool> {
+    state().kept.get(&m).map(|k| k.vertex)
+}
+
+fn make_module(
+    make: unsafe extern "C" fn(*const u32, usize, *mut u64) -> i32,
+    w: &[u32],
+) -> Result<u64, String> {
+    let mut out = 0u64;
+    // SAFETY: `w` is live for the call and `out` a writable u64, as the callback's contract.
+    let r = unsafe { make(w.as_ptr(), w.len(), &mut out) };
+    if r != 0 || out == 0 {
+        return Err(format!("a relay module was not made ({r})"));
+    }
+    Ok(out)
+}
+
+/// The relay modules for `key`: from the cache, else made now (outside the lock) and cached; None when relay is
+/// off, the words are not kept, or the pair is refused (remembered, counted once).
+fn relay_for(key: RelayKey) -> Option<(u64, u64, i32)> {
+    let (vw, fw, flags, max_locations, make, drop) = {
+        let s = state();
+        match s.relays.get(&key) {
+            Some(&Relay::Made { vs, fs, early }) => return Some((vs, fs, early)),
+            Some(Relay::Refused) => return None,
+            None => {}
+        }
+        let (true, Some(make), Some(drop)) = (s.on, s.make, s.drop) else {
+            return None;
+        };
+        let v = s.kept.get(&key.0).filter(|k| k.vertex)?;
+        let f = s.kept.get(&key.1).filter(|k| !k.vertex)?;
+        let flags = if key.2 {
+            s.pfb_flags & !PN_PSO_PFB_EARLY
+        } else {
+            s.pfb_flags
+        };
+        (
+            v.words.clone(),
+            f.words.clone(),
+            flags,
+            s.max_locations,
+            make,
+            drop,
+        )
+    };
+    let built = (|| {
+        let plan = relay_plan(&vw, &fw, POOL_SET, POOL_TEX_BINDING, max_locations)
+            .ok_or("no plan (no pool read in the vertex module, or no free Location)")?;
+        let v = relay_vertex(&vw, POOL_SET, POOL_TEX_BINDING, &plan)?;
+        let a = PoolFbArgs {
+            set: POOL_SET,
+            tex_binding: POOL_TEX_BINDING,
+            fb_set: POOL_FB_SET,
+            fb_binding: POOL_FB_BINDING,
+            flags,
+            alpha_spec: SPEC_ALPHA_FUNC,
+        };
+        let p = relay_pixel(&fw, &a, &plan)?;
+        let vm = make_module(make, &v)?;
+        match make_module(make, &p.words) {
+            Ok(fm) => Ok((vm, fm, p.early)),
+            Err(e) => {
+                // SAFETY: `vm` was made by `make` and is used nowhere.
+                unsafe { drop(vm) };
+                Err(e)
+            }
+        }
+    })();
+    let mut s = state();
+    match (built, s.relays.get(&key).copied()) {
+        (Ok((vm, fm, _)), Some(Relay::Made { vs, fs, early })) => {
+            // another thread made the pair meanwhile: its modules stand
+            core::mem::drop(s);
+            // SAFETY: made by `make` above and used nowhere.
+            unsafe {
+                drop(vm);
+                drop(fm);
+            }
+            Some((vs, fs, early))
+        }
+        (Ok((vs, fs, early)), _)
+            if !s.kept.contains_key(&key.0) || !s.kept.contains_key(&key.1) =>
+        {
+            // one of the two modules was destroyed while its relay was being made: nothing would forget the pair
+            core::mem::drop(s);
+            // SAFETY: made by `make` above and used nowhere.
+            unsafe {
+                drop(vs);
+                drop(fs);
+            }
+            let _ = early;
+            None
+        }
+        (Ok((vs, fs, early)), _) => {
+            s.relays.insert(key, Relay::Made { vs, fs, early });
+            Some((vs, fs, early))
+        }
+        (Err(_), Some(Relay::Made { vs, fs, early })) => Some((vs, fs, early)),
+        (Err(_), Some(Relay::Refused)) => None,
+        (Err(why), None) => {
+            s.relays.insert(key, Relay::Refused);
+            s.refused += 1;
+            if s.first_reason.is_empty() {
+                s.first_reason = why;
+            }
+            None
+        }
+    }
+}
+
+fn stages_pick(st: &mut [PnPsoStageInfo], a2c: i32, alpha_func: i32) -> i32 {
+    let (vs, fs, late) = {
+        let s = state();
+        for x in st.iter_mut().filter(|x| x.stage == STAGE_FRAGMENT) {
+            x.module = s.twin_pick(x.module, a2c, alpha_func);
+        }
+        let count = |bit: u32| st.iter().filter(|x| x.stage == bit).count();
+        if !s.on
+            || count(STAGE_VERTEX) != 1
+            || count(STAGE_FRAGMENT) != 1
+            || st.iter().any(|x| x.stage & STAGES_NO_RELAY != 0)
+        {
+            return 0;
+        }
+        let vs = st
+            .iter()
+            .find(|x| x.stage == STAGE_VERTEX)
+            .map_or(0, |x| x.module);
+        let picked = st
+            .iter()
+            .find(|x| x.stage == STAGE_FRAGMENT)
+            .map_or(0, |x| x.module);
+        match s.early_of.get(&picked) {
+            Some(&early) => (vs, early, true),
+            None => (vs, picked, a2c != 0),
+        }
+    };
+    if vs == 0 || fs == 0 {
+        return 0;
+    }
+    // A pixel module without a twin (no pool read of its own) may get the mode from the relay: the twin rule again
+    let mut got = relay_for((vs, fs, late));
+    if !late && alpha_func != 0 && matches!(got, Some((_, _, 2))) {
+        got = relay_for((vs, fs, true));
+    }
+    let Some((vm, fm, _)) = got else { return 0 };
+    for x in st.iter_mut() {
+        if x.stage == STAGE_VERTEX {
+            x.module = vm;
+        } else if x.stage == STAGE_FRAGMENT {
+            x.module = fm;
+        }
+    }
+    state().relayed += 1;
+    1
+}
+
+/// C ABI: pixel module `early` has the twin `late` without EarlyFragmentTests; `kind` as [`crate::PoolFbOut::early`]
+/// (1 right for every pipeline without alpha to coverage, 2 only with the alpha test off too). Null handles are
+/// ignored; a second twin for the same module replaces the first.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_pso_twin_add(early: u64, late: u64, kind: i32) {
+    if early == 0 || late == 0 {
+        return;
+    }
+    let _ = catch_unwind(|| {
+        let mut s = state();
+        if let Some((old, _)) = s.twins.insert(early, (late, kind)) {
+            s.early_of.remove(&old);
+        }
+        s.early_of.insert(late, early);
+    });
+}
+
+/// C ABI: the module a pipeline takes for pixel module `m`: its late twin when it has one and the pipeline has alpha
+/// to coverage (`a2c`), or the alpha test on (`alpha_func`) and the twin's kind is 2; else `m`.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_pso_twin_pick(m: u64, a2c: i32, alpha_func: i32) -> u64 {
+    if m == 0 {
+        return 0;
+    }
+    catch_unwind(|| state().twin_pick(m, a2c, alpha_func)).unwrap_or(m)
+}
+
+/// C ABI: module `m` is being destroyed: its late twin (0 when none), forgotten here, for the caller to destroy.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_pso_twin_take(m: u64) -> u64 {
+    if m == 0 {
+        return 0;
+    }
+    catch_unwind(|| {
+        let mut s = state();
+        let (late, _) = s.twins.remove(&m)?;
+        s.early_of.remove(&late);
+        Some(late)
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(0)
+}
+
+/// C ABI, once when the hook is installed: relay `on` (else nothing is kept and no relay is made; twins work either
+/// way), the pool feedback flags ([`crate::PN_PSO_PFB_EARLY`]) the relay pixel modules are made with, the Locations
+/// the vertex outputs and pixel inputs allow, and the callbacks that make and destroy modules. Relay stays off
+/// without both callbacks.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_pso_relay_init(
+    relay: i32,
+    pfb_flags: u32,
+    max_vertex_out_components: u32,
+    max_fragment_in_components: u32,
+    make: PnPsoMakeModuleFn,
+    drop: PnPsoDropModuleFn,
+) {
+    let _ = catch_unwind(|| {
+        let mut s = state();
+        // on only with DM_VK_POOL_RELAY, the pool feedback on, and a device whose vertex stages cannot report themselves
+        s.on = relay != 0
+            && pfb_flags != 0
+            && pfb_flags & crate::PN_PSO_PFB_VTX_STORES == 0
+            && make.is_some()
+            && drop.is_some();
+        s.pfb_flags = pfb_flags;
+        s.max_locations = max_vertex_out_components.min(max_fragment_in_components) / 4;
+        s.make = make;
+        s.drop = drop;
+    });
+}
+
+/// C ABI around the driver's vkCreateShaderModule: returns its result `r` unchanged and, with relay on, `r` 0 and
+/// module `*m` made, keeps the words of `ci` for a relay: as a vertex module when `err` (the pool feedback's refusal,
+/// NUL-terminated, may be null or empty) says it is a vertex-pipeline stage on a device without vertex stores and
+/// the module has a Vertex entry point, as a pixel module when it has a Fragment entry point (`ci` holds the words as
+/// they came in, before the pool feedback rewrite). Other modules are not kept.
+///
+/// # Safety
+/// `ci` must be null or point to a readable `PnPsoModuleInfo` (a `VkShaderModuleCreateInfo`) whose `p_code` is null or points to `code_size`
+/// readable bytes, `m` be null or point to a readable u64, and `err` be null or a NUL-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_pso_relay_note(
+    r: i32,
+    ci: *const c_void,
+    m: *const c_void,
+    err: *const c_char,
+) -> i32 {
+    if r != 0 || ci.is_null() || m.is_null() {
+        return r;
+    }
+    // SAFETY: non-null and readable per contract (a VkShaderModuleCreateInfo and a VkShaderModule).
+    let (ci, m) = unsafe { (*ci.cast::<PnPsoModuleInfo>(), *m.cast::<u64>()) };
+    if m == 0 || ci.p_code.is_null() || ci.code_size < 20 {
+        return r;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if !state().on {
+            return;
+        }
+        // SAFETY: non-null with `code_size` readable bytes per contract.
+        let w = unsafe { core::slice::from_raw_parts(ci.p_code, ci.code_size / 4) };
+        let refused_vertex = !err.is_null()
+            // SAFETY: non-null and NUL-terminated per contract.
+            && unsafe { CStr::from_ptr(err) }.to_bytes().starts_with(VERTEX_REFUSAL);
+        let vertex = refused_vertex && has_model(w, MODEL_VERTEX);
+        if (vertex || has_model(w, MODEL_FRAGMENT)) && w.len() <= KEEP_MAX_WORDS {
+            let words: Arc<[u32]> = Arc::from(w); // copied outside the lock
+            state().keep(m, words, vertex);
+        }
+    }));
+    r
+}
+
+/// C ABI at pipeline build, over its `n` stages: the pixel stage takes [`pn_pso_twin_pick`]'s module; then a pipeline
+/// of exactly a vertex and a pixel stage (no tessellation, geometry, task or mesh) whose vertex words and pixel words
+/// (of the early module, when the twin was picked) are kept gets the relay modules in both stages, made on its first
+/// pipeline and reused (keyed by the vertex module, the early pixel module and whether its tests stay late). Returns
+/// 1 when a relay was applied, 0 when not (relay off, words not kept, or the pair refused: no plan, a rewrite
+/// refused or a module not made; remembered and counted once), -1 on a null `st` or a panic.
+///
+/// # Safety
+/// `st` must be null or point to `n` writable `PnPsoStageInfo`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_pso_stages_pick(
+    st: *mut PnPsoStageInfo,
+    n: u32,
+    a2c: i32,
+    alpha_func: i32,
+) -> i32 {
+    if st.is_null() {
+        return -1;
+    }
+    // SAFETY: non-null with `n` writable stages per contract.
+    let st = unsafe { core::slice::from_raw_parts_mut(st, n as usize) };
+    catch_unwind(AssertUnwindSafe(|| stages_pick(st, a2c, alpha_func))).unwrap_or(-1)
+}
+
+/// C ABI: module `m` is being destroyed: its kept words are forgotten and every relay module made from it is
+/// destroyed through the callback given to [`pn_pso_relay_init`].
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_pso_relay_forget(m: u64) {
+    if m == 0 {
+        return;
+    }
+    let _ = catch_unwind(|| {
+        let (gone, drop) = {
+            let mut s = state();
+            if let Some(k) = s.kept.remove(&m) {
+                s.kept_words -= k.words.len();
+            }
+            let keys: Vec<RelayKey> = s
+                .relays
+                .keys()
+                .filter(|k| k.0 == m || k.1 == m)
+                .copied()
+                .collect();
+            let mut gone = Vec::new();
+            for k in keys {
+                if let Some(Relay::Made { vs, fs, .. }) = s.relays.remove(&k) {
+                    gone.extend([vs, fs]);
+                }
+            }
+            (gone, s.drop)
+        };
+        if let Some(drop) = drop {
+            for h in gone {
+                // SAFETY: made by the init's `make`, now in no cache entry.
+                unsafe { drop(h) };
+            }
+        }
+    });
+}
+
+/// The relay's counts as text (empty when nothing was kept).
+fn summary_text() -> String {
+    let s = state();
+    if s.kept_vertex + s.kept_pixel == 0 {
+        return String::new();
+    }
+    let mut l = format!(
+        "texture pool relay: {} pipelines relayed ({} vertex modules kept, {} pixel modules kept",
+        s.relayed, s.kept_vertex, s.kept_pixel
+    );
+    if s.dropped > 0 {
+        l.push_str(&format!(", {} dropped over the limit", s.dropped));
+    }
+    l.push_str(&format!("), {} refused", s.refused));
+    if !s.first_reason.is_empty() {
+        l.push_str(&format!(" (first reason: {})", s.first_reason));
+    }
+    l
+}
+
+/// The relay's counts for the replay's pipeline summary line (pn_pso_shadow_line): "; texture pool relay: ...",
+/// or nothing when nothing was kept.
+pub(crate) fn relay_summary() -> String {
+    let t = catch_unwind(summary_text).unwrap_or_default();
+    if t.is_empty() { t } else { format!("; {t}") }
+}
+
+/// C ABI: the relay's counts as one line for the log into `out` (`n` bytes, NUL-terminated, cut to fit); empty when
+/// nothing was kept. Returns the length written.
+///
+/// # Safety
+/// `out` must be null or point to `n` writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_pso_relay_line(out: *mut c_char, n: usize) -> usize {
+    if out.is_null() || n == 0 {
+        return 0;
+    }
+    let line = catch_unwind(summary_text).unwrap_or_default();
+    let k = line.len().min(n - 1);
+    // SAFETY: `out` has room for `n` > `k` bytes.
+    unsafe {
+        core::ptr::copy_nonoverlapping(line.as_ptr(), out.cast::<u8>(), k);
+        *out.add(k) = 0;
+    }
+    k
+}

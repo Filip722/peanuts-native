@@ -271,8 +271,6 @@ int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out) {
 // coverage, or the alpha test on when its discard is the module's only one (vka_shader_pfb_pick, vka_pso.c). A module the rewrite refuses is used as it is: its pool
 // reads report nothing (counted, logged)
 static PFN_vkCreateShaderModule g_csm_next; static PFN_vkDestroyShaderModule g_dsm_next;
-typedef struct { VkShaderModule early, late; int kind; } pfb_twin;
-static pfb_twin *g_tw; static size_t g_ntw, g_twcap; static pthread_mutex_t g_twmu = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic uint64_t g_pfb_mods, g_pfb_sites, g_pfb_early, g_pfb_blind;
 static VkResult VKAPI_CALL csm_pfb(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
     unsigned fl = vka_tex_pfb_flags();
@@ -281,10 +279,10 @@ static VkResult VKAPI_CALL csm_pfb(VkDevice d, const VkShaderModuleCreateInfo *c
     uint32_t *o = pn_pso_sh_pfb(vka_spv_pool_fb, SHADER_CFG_GET(spv_rt, 0), ci->pCode, ci->codeSize / 4, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, VKA_POOL_FB_SET, VKA_POOL_FB_BINDING, fl, DMSH_VK_SPEC_ALPHA_FUNC, &on, &sites, &kind, err, sizeof err);
     if (!o) {
         if (err[0]) { uint64_t n = atomic_fetch_add(&g_pfb_blind, 1); if (n < 8) VRED("texture pool reads: a module's pool reads report nothing (%s): a texture it alone reads through the pool is not made", err); }
-        return g_csm_next(d, ci, a, m);
+        return pn_pso_relay_note(g_csm_next(d, ci, a, m), ci, m, err);
     }
     VkShaderModuleCreateInfo c2 = *ci; c2.codeSize = on * 4; c2.pCode = o;
-    VkResult r = g_csm_next(d, &c2, a, m);
+    VkResult r = pn_pso_relay_note(g_csm_next(d, &c2, a, m), ci, m, err);
     free(o);
     if (r) return r;
     uint64_t nm = atomic_fetch_add(&g_pfb_mods, 1) + 1; atomic_fetch_add(&g_pfb_sites, (uint64_t)sites);
@@ -294,16 +292,13 @@ static VkResult VKAPI_CALL csm_pfb(VkDevice d, const VkShaderModuleCreateInfo *c
                                                             DMSH_VK_SPEC_ALPHA_FUNC, &ln, &ls, &lk, err, sizeof err);
         VkShaderModule lm = VK_NULL_HANDLE;
         if (l) { c2.codeSize = ln * 4; c2.pCode = l; if (g_csm_next(d, &c2, a, &lm)) lm = VK_NULL_HANDLE; free(l); }
-        pthread_mutex_lock(&g_twmu);
-        if (lm && g_ntw == g_twcap) { size_t nc = g_twcap ? 2 * g_twcap : 256; pfb_twin *n = realloc(g_tw, nc * sizeof *n); if (n) { g_tw = n; g_twcap = nc; } }
-        if (lm && g_ntw < g_twcap) { g_tw[g_ntw++] = (pfb_twin){*m, lm, kind}; lm = VK_NULL_HANDLE; }
-        pthread_mutex_unlock(&g_twmu);
-        if (lm || !l) {   // no twin: the module without the mode serves every pipeline (late tests: correct, slower)
-            if (lm) g_dsm_next(d, lm, a);
+        if (lm) pn_pso_twin_add((uint64_t)*m, (uint64_t)lm, kind);
+        if (!l) {   // no twin: the module without the mode serves every pipeline (late tests: correct, slower)
+            pn_pso_relay_forget((uint64_t)*m);
             g_dsm_next(d, *m, a); *m = VK_NULL_HANDLE;
             uint32_t *w2 = pn_pso_sh_pfb(vka_spv_pool_fb, SHADER_CFG_GET(spv_rt, 0), ci->pCode, ci->codeSize / 4, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, VKA_POOL_FB_SET, VKA_POOL_FB_BINDING, fl & ~(unsigned)VKA_PFB_EARLY, DMSH_VK_SPEC_ALPHA_FUNC, &ln, &ls, &lk, err, sizeof err);
-            if (!w2) return g_csm_next(d, ci, a, m);
-            c2.codeSize = ln * 4; c2.pCode = w2; r = g_csm_next(d, &c2, a, m); free(w2);
+            if (!w2) return pn_pso_relay_note(g_csm_next(d, ci, a, m), ci, m, "");
+            c2.codeSize = ln * 4; c2.pCode = w2; r = pn_pso_relay_note(g_csm_next(d, &c2, a, m), ci, m, ""); free(w2);
         }
     }
     if (nm == 1 || !(nm & (nm - 1)))
@@ -312,17 +307,25 @@ static VkResult VKAPI_CALL csm_pfb(VkDevice d, const VkShaderModuleCreateInfo *c
     return r;
 }
 static void VKAPI_CALL dsm_pfb(VkDevice d, VkShaderModule m, const VkAllocationCallbacks *a) {
-    VkShaderModule late = VK_NULL_HANDLE;
-    if (m) { pthread_mutex_lock(&g_twmu);
-             for (size_t i = 0; i < g_ntw; i++) if (g_tw[i].early == m) { late = g_tw[i].late; g_tw[i] = g_tw[--g_ntw]; break; }
-             pthread_mutex_unlock(&g_twmu); }
+    VkShaderModule late = (VkShaderModule)pn_pso_twin_take((uint64_t)m);
+    pn_pso_relay_forget((uint64_t)m);
     if (late) g_dsm_next(d, late, a);
     g_dsm_next(d, m, a);
+}
+static int32_t relay_make(const uint32_t *w, size_t nw, uint64_t *m) {
+    VkShaderModuleCreateInfo c = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = nw * 4, .pCode = w};
+    return g_csm_next(V.dev, &c, NULL, (VkShaderModule *)m);
+}
+static void relay_drop(uint64_t m) {
+    g_dsm_next(V.dev, (VkShaderModule)m, NULL);
 }
 void vka_shader_pfb_hook(void) {
     if (!vk.vkCreateShaderModule || vk.vkCreateShaderModule == csm_pfb || !vk.vkDestroyShaderModule) return;
     g_csm_next = vk.vkCreateShaderModule; vk.vkCreateShaderModule = csm_pfb;
     g_dsm_next = vk.vkDestroyShaderModule; vk.vkDestroyShaderModule = dsm_pfb;
+}
+void vka_shader_relay_init(void) {
+    pn_pso_relay_init(SHADER_CFG_GET(pool_relay, 0), vka_tex_pfb_flags(), V.props.limits.maxVertexOutputComponents, V.props.limits.maxFragmentInputComponents, relay_make, relay_drop);
 }
 // PEANUTS begin: modules whose 64-bit integers only carry buffer addresses made without them on a device without shaderInt64 (vka_spvpatch.c vka_spv_lower_addr64;
 // peanuts-docs/reference/shaders.md "Shaders with 64-bit integers on a driver without shaderInt64"). Under the pool-reads hook, so it sees the module that hook
@@ -354,14 +357,6 @@ void vka_shader_addr64_hook(int has_int64) {
     g_addr64_chain = vk.vkCreateShaderModule; vk.vkCreateShaderModule = csm_addr64;
 }
 // PEANUTS end
-VkShaderModule vka_shader_pfb_pick(VkShaderModule m, int a2c, int alpha_func) {
-    if (!m) return m;
-    VkShaderModule r = m;
-    pthread_mutex_lock(&g_twmu);
-    for (size_t i = 0; i < g_ntw; i++) if (g_tw[i].early == m) { if (a2c || (g_tw[i].kind == 2 && alpha_func)) r = g_tw[i].late; break; }
-    pthread_mutex_unlock(&g_twmu);
-    return r;
-}
 
 // ---------- Shaders by key ----------
 typedef struct { uint64_t key; vka_shader *sh; const vka_shlib *lib; } shent;

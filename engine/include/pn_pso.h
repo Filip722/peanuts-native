@@ -51,6 +51,35 @@ typedef struct PnPsoFsFacts {
     uint8_t unbounded_reads;
 } PnPsoFsFacts;
 
+/**
+ * Makes a shader module of `nw` words into `*out`; 0 when made (the replay's vkCreateShaderModule below its hooks).
+ */
+typedef int32_t (*PnPsoMakeModuleFn)(const uint32_t *w, size_t nw, uint64_t *out);
+
+/**
+ * Destroys a module made by [`PnPsoMakeModuleFn`].
+ */
+typedef void (*PnPsoDropModuleFn)(uint64_t m);
+
+/**
+ * `VkPipelineShaderStageCreateInfo` as the replay fills it (64-bit layout, 48 bytes).
+ */
+typedef struct PnPsoStageInfo {
+    uint32_t s_type;
+    const void *p_next;
+    uint32_t flags;
+    /**
+     * One `VkShaderStageFlagBits`.
+     */
+    uint32_t stage;
+    /**
+     * The `VkShaderModule`.
+     */
+    uint64_t module;
+    const char *p_name;
+    const void *p_spec;
+} PnPsoStageInfo;
+
 typedef uint32_t *(*PnPsoSpecFreezeFn)(const uint32_t*, size_t, uint32_t, uint32_t, size_t*);
 
 typedef uint32_t *(*PnPsoDualSrcFn)(const uint32_t*, size_t, size_t*, char*, size_t);
@@ -258,6 +287,89 @@ int32_t pn_pso_precise_depth(const uint32_t *w,
                              uint32_t *out,
                              size_t out_cap,
                              size_t *out_nw);
+
+/**
+ * C ABI: pixel module `early` has the twin `late` without EarlyFragmentTests; `kind` as [`crate::PoolFbOut::early`]
+ * (1 right for every pipeline without alpha to coverage, 2 only with the alpha test off too). Null handles are
+ * ignored; a second twin for the same module replaces the first.
+ */
+void pn_pso_twin_add(uint64_t early,
+                     uint64_t late,
+                     int32_t kind);
+
+/**
+ * C ABI: the module a pipeline takes for pixel module `m`: its late twin when it has one and the pipeline has alpha
+ * to coverage (`a2c`), or the alpha test on (`alpha_func`) and the twin's kind is 2; else `m`.
+ */
+uint64_t pn_pso_twin_pick(uint64_t m,
+                          int32_t a2c,
+                          int32_t alpha_func);
+
+/**
+ * C ABI: module `m` is being destroyed: its late twin (0 when none), forgotten here, for the caller to destroy.
+ */
+uint64_t pn_pso_twin_take(uint64_t m);
+
+/**
+ * C ABI, once when the hook is installed: relay `on` (else nothing is kept and no relay is made; twins work either
+ * way), the pool feedback flags ([`crate::PN_PSO_PFB_EARLY`]) the relay pixel modules are made with, the Locations
+ * the vertex outputs and pixel inputs allow, and the callbacks that make and destroy modules. Relay stays off
+ * without both callbacks.
+ */
+void pn_pso_relay_init(int32_t relay,
+                       uint32_t pfb_flags,
+                       uint32_t max_vertex_out_components,
+                       uint32_t max_fragment_in_components,
+                       PnPsoMakeModuleFn make,
+                       PnPsoDropModuleFn drop);
+
+/**
+ * C ABI around the driver's vkCreateShaderModule: returns its result `r` unchanged and, with relay on, `r` 0 and
+ * module `*m` made, keeps the words of `ci` for a relay: as a vertex module when `err` (the pool feedback's refusal,
+ * NUL-terminated, may be null or empty) says it is a vertex-pipeline stage on a device without vertex stores and
+ * the module has a Vertex entry point, as a pixel module when it has a Fragment entry point (`ci` holds the words as
+ * they came in, before the pool feedback rewrite). Other modules are not kept.
+ *
+ * # Safety
+ * `ci` must be null or point to a readable `PnPsoModuleInfo` (a `VkShaderModuleCreateInfo`) whose `p_code` is null or points to `code_size`
+ * readable bytes, `m` be null or point to a readable u64, and `err` be null or a NUL-terminated string.
+ */
+int32_t pn_pso_relay_note(int32_t r,
+                          const void *ci,
+                          const void *m,
+                          const char *err);
+
+/**
+ * C ABI at pipeline build, over its `n` stages: the pixel stage takes [`pn_pso_twin_pick`]'s module; then a pipeline
+ * of exactly a vertex and a pixel stage (no tessellation, geometry, task or mesh) whose vertex words and pixel words
+ * (of the early module, when the twin was picked) are kept gets the relay modules in both stages, made on its first
+ * pipeline and reused (keyed by the vertex module, the early pixel module and whether its tests stay late). Returns
+ * 1 when a relay was applied, 0 when not (relay off, words not kept, or the pair refused: no plan, a rewrite
+ * refused or a module not made; remembered and counted once), -1 on a null `st` or a panic.
+ *
+ * # Safety
+ * `st` must be null or point to `n` writable `PnPsoStageInfo`.
+ */
+int32_t pn_pso_stages_pick(struct PnPsoStageInfo *st,
+                           uint32_t n,
+                           int32_t a2c,
+                           int32_t alpha_func);
+
+/**
+ * C ABI: module `m` is being destroyed: its kept words are forgotten and every relay module made from it is
+ * destroyed through the callback given to [`pn_pso_relay_init`].
+ */
+void pn_pso_relay_forget(uint64_t m);
+
+/**
+ * C ABI: the relay's counts as one line for the log into `out` (`n` bytes, NUL-terminated, cut to fit); empty when
+ * nothing was kept. Returns the length written.
+ *
+ * # Safety
+ * `out` must be null or point to `n` writable bytes.
+ */
+size_t pn_pso_relay_line(char *out,
+                         size_t n);
 
 /**
  * `vka_spv_spec_freeze` (`c`) in `mode` 0, 1 or 2.

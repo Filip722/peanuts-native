@@ -986,6 +986,11 @@ impl PnEngineConfig {
         {
             self.shader.spv_rt = i.clamp(0, 2);
         }
+        if let Some(v) = get_nonempty("DM_VK_POOL_RELAY")
+            && let Some(i) = parse_c_i32(&v)
+        {
+            self.shader.pool_relay = i.clamp(0, 1);
+        }
         if let Some(v) = get_nonempty("DM_VK_GS_FILL")
             && let Some(i) = parse_c_i32(&v)
         {
