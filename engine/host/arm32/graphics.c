@@ -2599,6 +2599,7 @@ static int texture_call(A32Bindings *b, unsigned id, void *fn, uint32_t *r, A32W
             (!tok || ((b->cascaded_tex || b->finalized_tex) && tok <= b->obj_serial)))
             return 1;
     }
+    if (!r[0] && id == SLOT_nvnTextureGetFlags) return 1;   // cleared texture slot: no flags
     if (!t) return -1;
     NVNtexture *tex = &t->native;
     switch (id) {
@@ -2771,10 +2772,12 @@ static int register_texture(A32Bindings *b, unsigned id, void *fn, uint32_t *r) 
     if (!d || d->sampler || r[1] >= d->count) return -1;
     A32Texture *t = find_texture(b, r[2], NULL);
     const NVNtextureView *v = r[3] ? object(b, r[3], sizeof(view_t), 4, 0) : NULL;
-    if (!t || (r[3] && !v)) return -1;
+    // A null texture clears the descriptor. A nonzero address must still resolve.
+    if ((r[2] && !t) || (r[3] && !v)) return -1;
+    const NVNtexture *texture = t ? &t->native : NULL;
     if (id == SLOT_nvnTexturePoolRegisterImage)
-        ((NVNT_nvnTexturePoolRegisterImage)fn)(&d->native.texture, (int)r[1], &t->native, v);
-    else ((NVNT_nvnTexturePoolRegisterTexture)fn)(&d->native.texture, (int)r[1], &t->native, v);
+        ((NVNT_nvnTexturePoolRegisterImage)fn)(&d->native.texture, (int)r[1], texture, v);
+    else ((NVNT_nvnTexturePoolRegisterTexture)fn)(&d->native.texture, (int)r[1], texture, v);
     if (b->registration_logs++ < 4) fprintf(stderr, "[a32] %s slot %u\n", names[id], r[1]);
     return 1;
 }
