@@ -23,6 +23,7 @@ use crate::abi::{
 pub(crate) const DEFAULT_CHUNK_DRAWS: u32 = 150;
 /// The replay's queue of clears waiting for a pass (`NPC`).
 pub(crate) const PENDING_CLEAR_CAP: usize = 16;
+const _: () = assert!(PENDING_CLEAR_CAP <= 16); // `PlannedPass::clear_fold` has a bit per queued clear
 /// Targets of at least this many pixels are never split inside a pass.
 pub(crate) const NO_INPASS_SPLIT_PIXELS: u64 = 16 << 20;
 /// `vka_rp_ub_defer` refuses larger inline updates; the replay then ends the pass.
@@ -371,6 +372,11 @@ pub struct PlannedPass {
     /// depth/stencil tests when the pass has a depth or stencil attachment, from every graphics
     /// stage's shader writes when a draw of it stored; to every later command.
     pub end_barrier: EndBarrier,
+    /// The clears queued for the pass when it begins (the replay's `PC`, in order) and those
+    /// folded into its load ops (bit k: queued clear k). The others run late in the pass when
+    /// inside its area, else outside before it.
+    pub clears_queued: u8,
+    pub clear_fold: u16,
 }
 
 /// The sources of a pass's end barrier beyond colour output.
@@ -500,6 +506,8 @@ struct Open {
     conflict: [bool; 8],
     /// Rule L6 candidates of the pass (set at its first draw).
     overwrite: u8,
+    clears_queued: u8,
+    clear_fold: u16,
     /// Inline updates deferred in the pass that stay deferred, and those hoisted; `full`: too many
     /// to follow (no prediction, no hoisting).
     kept: Ranges,
@@ -596,6 +604,8 @@ impl Planner<'_> {
                     depth: o.targets.depth.is_some(),
                     shader_writes: o.storage_writes,
                 },
+                clears_queued: o.clears_queued,
+                clear_fold: o.clear_fold,
             });
             self.last_pass_discardable = true;
         }
@@ -619,9 +629,12 @@ impl Planner<'_> {
         let mut late = 0u32;
         let mut late_slots = 0u16; // load slots a late clear has touched
         let mut wrote = 0u8; // colour slots the clears in the pass write
+        let mut fold = 0u16;
+        let mut n_queued = 0u8;
         let l2 = self.cfg.absorb_clears;
         if self.queued_for == Some(targets) {
             let queued = std::mem::take(&mut self.queued);
+            n_queued = queued.len() as u8;
             // the load slots each clear writes; a colour slot takes its duplicates along (C1)
             let groups = dup_groups(&targets);
             let slots_of = |t: ClearTarget| -> u16 {
@@ -673,6 +686,7 @@ impl Planner<'_> {
                     wrote |= 1 << i;
                 }
                 if whole && !held {
+                    fold |= 1 << k;
                     match c.target {
                         ClearTarget::Color(i) => load[usize::from(i)] = Load::Clear,
                         ClearTarget::DepthStencil { depth, stencil } => {
@@ -707,6 +721,8 @@ impl Planner<'_> {
             written: [None; 8],
             conflict: [false; 8],
             overwrite: 0,
+            clears_queued: n_queued,
+            clear_fold: fold,
             kept: Ranges::default(),
             hoisted: Ranges::default(),
             read: Ranges::default(),
@@ -1841,11 +1857,13 @@ mod tests {
             (p.passes[0].load[0], p.passes[0].late_clears),
             (Load::Load, 1)
         );
+        assert_eq!((p.passes[0].clears_queued, p.passes[0].clear_fold), (1, 0));
         let p = plan(&ops, l2());
         assert_eq!(
             (p.passes[0].load[0], p.passes[0].late_clears),
             (Load::Clear, 0)
         );
+        assert_eq!((p.passes[0].clears_queued, p.passes[0].clear_fold), (1, 1));
     }
 
     #[test]
@@ -1871,6 +1889,11 @@ mod tests {
         let p = plan(&ops, l2());
         assert_eq!(p.passes[0].load[SLOT_DEPTH], Load::Clear);
         assert_eq!(p.passes[0].load[SLOT_STENCIL], Load::Clear);
+        // the replay is told which queued clear folds: the second of two
+        assert_eq!(
+            (p.passes[0].clears_queued, p.passes[0].clear_fold),
+            (2, 0b10)
+        );
         assert_eq!(
             (p.passes[0].load[0], p.passes[0].late_clears),
             (Load::Load, 1)

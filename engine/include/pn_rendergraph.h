@@ -9,7 +9,7 @@
 
 #define PN_RG_ABI_MAJOR 1
 
-#define PN_RG_ABI_MINOR 2
+#define PN_RG_ABI_MINOR 3
 
 /**
  * Rule bits for `PnRgConfig::rule_mask`. Only L1 and L2 have planner code (`pn_rg_plan_*`, ABI
@@ -498,6 +498,12 @@ typedef struct PnRgPlanPass {
     uint32_t end_cause;
     uint8_t load[PN_RG_LOAD_SLOTS];
     uint8_t store[PN_RG_LOAD_SLOTS];
+    /**
+     * ABI 1.3: the queued clears folded into the load ops (bit k: the k-th clear queued for the
+     * pass, in order), 0 without rule L2; and how many were queued when the pass began.
+     */
+    uint16_t clear_fold;
+    uint8_t clears_queued;
 } PnRgPlanPass;
 
 /**
@@ -506,7 +512,7 @@ typedef struct PnRgPlanPass {
 typedef struct PnRgAttachment {
     uint64_t serial;
     /**
-     * Hash of what the replay compares for a view (format, levels, layers, and which were set).
+     * Not read: the render graph takes the view from the record itself (`view_identity`).
      */
     uint64_t view;
     /**
@@ -811,6 +817,20 @@ int32_t pn_rg_plan_pass_info(struct PnRenderGraph *rg,
                              uint64_t sub,
                              uint32_t pass_idx,
                              struct PnRgPlanPass *out);
+
+/**
+ * ABI 1.3: as `pn_rg_plan_pass_info` for the planned pass of `sub` that begins at record
+ * `op_seq` (the record a pass begin happens at, counted as `pn_rg_shadow_end` counts). Returns
+ * -1 when the plan has no pass beginning there (the replay's passes went another way, or no
+ * certain plan): the replay then decides itself.
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null; `out` null or writable.
+ */
+int32_t pn_rg_plan_pass_at(struct PnRenderGraph *rg,
+                           uint64_t sub,
+                           uint32_t op_seq,
+                           struct PnRgPlanPass *out);
 
 /**
  * Returns `true` if the plan for `sub` schedules a command buffer part split before `op_seq`.

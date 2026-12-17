@@ -11,11 +11,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::ThreadId;
 
 use crate::graph::{HazardTracker, PnRgBarrier, PnRgRangeUse, PnRgResKey, PnRgStats, PnRgWatch};
-use crate::plan::{Load, Store};
+use crate::plan::{Load, PlannedPass, Store};
 use crate::vk_bits::*;
 
 pub const PN_RG_ABI_MAJOR: u32 = 1;
-pub const PN_RG_ABI_MINOR: u32 = 2;
+pub const PN_RG_ABI_MINOR: u32 = 3;
 
 /// Rule bits for `PnRgConfig::rule_mask`. Only L1 and L2 have planner code (`pn_rg_plan_*`, ABI
 /// 1.2); with any other bit, and with no bit set, every load and store stays conservative.
@@ -191,6 +191,10 @@ pub struct PnRgPlanPass {
     pub end_cause: u32,
     pub load: [u8; PN_RG_LOAD_SLOTS],
     pub store: [u8; PN_RG_LOAD_SLOTS],
+    /// ABI 1.3: the queued clears folded into the load ops (bit k: the k-th clear queued for the
+    /// pass, in order), 0 without rule L2; and how many were queued when the pass began.
+    pub clear_fold: u16,
+    pub clears_queued: u8,
 }
 
 /// The answer for a pass begin.
@@ -320,6 +324,10 @@ impl Inner {
     /// The backend's split policy, as the replay's side filled it from the HAL.
     pub(crate) fn policy(&self) -> PnSubmitPolicy {
         self.config.policy
+    }
+    /// The rules the replay applies (`PN_RG_RULE_*`).
+    pub(crate) fn rules(&self) -> u32 {
+        self.config.rule_mask
     }
 }
 
@@ -862,6 +870,56 @@ pub unsafe extern "C" fn pn_rg_plan_pass_count(rg: *mut PnRenderGraph, sub: u64)
         .unwrap_or(0)
 }
 
+/// A planned pass with its rule-gated load and store ops and clear folds.
+fn plan_pass(rule_mask: u32, pass: &PlannedPass) -> PnRgPlanPass {
+    let mut load = [PN_RG_LOAD_LOAD; PN_RG_LOAD_SLOTS];
+    let mut store = [PN_RG_STORE_STORE; PN_RG_LOAD_SLOTS];
+    let l2 = rule_mask & PN_RG_RULE_L2_CLEAR != 0;
+    if l2 {
+        for (dst, &src) in load.iter_mut().zip(pass.load.iter()) {
+            if src == Load::Clear {
+                *dst = PN_RG_LOAD_CLEAR;
+            }
+        }
+    }
+    if (rule_mask & PN_RG_RULE_L1_DISCARD) != 0 {
+        for (dst, &src) in store.iter_mut().zip(pass.store.iter()) {
+            if src == Store::DontCare {
+                *dst = PN_RG_STORE_DONT_CARE;
+            }
+        }
+    }
+    PnRgPlanPass {
+        first_op: pass.first_op,
+        last_op: pass.last_op,
+        draws: pass.draws,
+        late_clears: pass.late_clears,
+        end_cause: pass.end.code(),
+        load,
+        store,
+        clear_fold: if l2 { pass.clear_fold } else { 0 },
+        clears_queued: pass.clears_queued,
+    }
+}
+
+/// Writes `info` to `out` as the caller's header lays it out: a caller built with ABI 1.2 has
+/// no room for the 1.3 fields.
+///
+/// # Safety
+/// `out` non-null, aligned and writable for the caller's `PnRgPlanPass`.
+unsafe fn write_plan_pass(out: *mut PnRgPlanPass, info: &PnRgPlanPass, abi_version: u32) {
+    if abi_version & 0xffff >= 3 {
+        // SAFETY: as this function's contract.
+        unsafe { *out = *info };
+    } else {
+        let n = std::mem::offset_of!(PnRgPlanPass, clear_fold);
+        // SAFETY: a 1.2 caller's struct is the first `n` bytes of this one.
+        unsafe {
+            std::ptr::copy_nonoverlapping((info as *const PnRgPlanPass).cast::<u8>(), out.cast(), n)
+        };
+    }
+}
+
 /// Writes rule-gated info for planned pass `pass_idx` of `sub` into `out`.
 /// Returns 0 on success, or -1 on bad arguments or missing plan/pass.
 ///
@@ -889,34 +947,55 @@ pub unsafe extern "C" fn pn_rg_plan_pass_info(
             else {
                 return -1;
             };
-            let mut load = [PN_RG_LOAD_LOAD; PN_RG_LOAD_SLOTS];
-            let mut store = [PN_RG_STORE_STORE; PN_RG_LOAD_SLOTS];
-            if (g.config.rule_mask & PN_RG_RULE_L2_CLEAR) != 0 {
-                for (dst, &src) in load.iter_mut().zip(pass.load.iter()) {
-                    if src == Load::Clear {
-                        *dst = PN_RG_LOAD_CLEAR;
-                    }
-                }
-            }
-            if (g.config.rule_mask & PN_RG_RULE_L1_DISCARD) != 0 {
-                for (dst, &src) in store.iter_mut().zip(pass.store.iter()) {
-                    if src == Store::DontCare {
-                        *dst = PN_RG_STORE_DONT_CARE;
-                    }
-                }
-            }
-            let info = PnRgPlanPass {
-                first_op: pass.first_op,
-                last_op: pass.last_op,
-                draws: pass.draws,
-                late_clears: pass.late_clears,
-                end_cause: pass.end.code(),
-                load,
-                store,
-            };
             // SAFETY: `out` checked non-null and aligned.
-            unsafe { *out = info };
+            unsafe {
+                write_plan_pass(
+                    out,
+                    &plan_pass(g.config.rule_mask, pass),
+                    g.config.abi_version,
+                )
+            };
             0
+        })
+        .unwrap_or(-1)
+}
+
+/// ABI 1.3: as `pn_rg_plan_pass_info` for the planned pass of `sub` that begins at record
+/// `op_seq` (the record a pass begin happens at, counted as `pn_rg_shadow_end` counts). Returns
+/// -1 when the plan has no pass beginning there (the replay's passes went another way, or no
+/// certain plan): the replay then decides itself.
+///
+/// # Safety
+/// `rg` from `pn_rg_create` or null; `out` null or writable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_plan_pass_at(
+    rg: *mut PnRenderGraph,
+    sub: u64,
+    op_seq: u32,
+    out: *mut PnRgPlanPass,
+) -> i32 {
+    if out.is_null() || !out.is_aligned() {
+        return -1;
+    }
+    let Some(inner) = (unsafe { rg.as_ref() }).and_then(|h| unsafe { h.enter() }) else {
+        return -1;
+    };
+    inner
+        .guarded(|g| {
+            let found = g.shadow.plan_of(sub).and_then(|p| {
+                let i = p.passes.partition_point(|x| x.first_op < op_seq);
+                p.passes.get(i).filter(|x| x.first_op == op_seq)
+            });
+            let info = found.map(|pass| plan_pass(g.config.rule_mask, pass));
+            g.shadow.note_plan_ask(info.is_some());
+            match info {
+                Some(info) => {
+                    // SAFETY: `out` checked non-null and aligned.
+                    unsafe { write_plan_pass(out, &info, g.config.abi_version) };
+                    0
+                }
+                None => -1,
+            }
         })
         .unwrap_or(-1)
 }
@@ -1638,6 +1717,10 @@ mod tests {
         assert_eq!(unsafe { pn_rg_pass_begin(rg0, &d0, &mut b0) }, 0);
         assert_eq!(b0.load[0], PN_RG_LOAD_LOAD);
         assert_eq!(b0.store[0], PN_RG_STORE_STORE);
+        // without L2 nothing folds, though the plan saw the clear queued
+        let mut i0 = PnRgPlanPass::default();
+        assert_eq!(unsafe { pn_rg_plan_pass_info(rg0, 42, 0, &mut i0) }, 0);
+        assert_eq!((i0.clear_fold, i0.clears_queued), (0, 1));
         unsafe { pn_rg_plan_leave(rg0) };
         unsafe { pn_rg_shadow_done(rg0, 42) };
         unsafe { pn_rg_destroy(rg0) };
@@ -1663,9 +1746,50 @@ mod tests {
         assert_eq!(info.load[0], PN_RG_LOAD_CLEAR);
         assert_eq!(info.store[0], PN_RG_STORE_DONT_CARE);
         assert!(!unsafe { pn_rg_plan_is_split(rg1, 42, 0) });
-        assert_eq!(size_of::<PnRgPlanPass>(), 40);
+        // the queued clear folds into the load op; asked by the record the pass begins at
+        assert_eq!((info.clear_fold, info.clears_queued), (1, 1));
+        let mut at = PnRgPlanPass::default();
+        assert_eq!(
+            unsafe { pn_rg_plan_pass_at(rg1, 42, info.first_op, &mut at) },
+            0
+        );
+        assert_eq!(at, info);
+        assert_eq!(
+            unsafe { pn_rg_plan_pass_at(rg1, 42, info.first_op + 1, &mut at) },
+            -1
+        );
+        assert_eq!(
+            unsafe { pn_rg_plan_pass_at(rg1, 43, info.first_op, &mut at) },
+            -1
+        );
+        assert_eq!(
+            unsafe { pn_rg_plan_pass_at(rg1, 42, info.first_op, std::ptr::null_mut()) },
+            -1
+        );
+        assert_eq!(size_of::<PnRgPlanPass>(), 44);
         unsafe { pn_rg_plan_leave(rg1) };
         unsafe { pn_rg_shadow_done(rg1, 42) };
         unsafe { pn_rg_destroy(rg1) };
+
+        // 3. A caller built with ABI 1.2 gets its 40 bytes, nothing past them.
+        let c12_old = PnRgConfig {
+            abi_version: (PN_RG_ABI_MAJOR << 16) | 2,
+            ..c12
+        };
+        let rg2 = unsafe { pn_rg_create(&c12_old) };
+        assert_eq!(
+            unsafe { pn_rg_shadow_submit(rg2, 1, 42, handles.as_ptr(), 1, &h, &sw) },
+            0
+        );
+        let mut old = PnRgPlanPass {
+            clear_fold: 0xbeef,
+            clears_queued: 0x77,
+            ..Default::default()
+        };
+        assert_eq!(unsafe { pn_rg_plan_pass_info(rg2, 42, 0, &mut old) }, 0);
+        assert_eq!((old.draws, old.load[0]), (1, PN_RG_LOAD_CLEAR));
+        assert_eq!((old.clear_fold, old.clears_queued), (0xbeef, 0x77));
+        unsafe { pn_rg_shadow_done(rg2, 42) };
+        unsafe { pn_rg_destroy(rg2) };
     }
 }

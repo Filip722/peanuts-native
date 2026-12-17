@@ -22,7 +22,7 @@ use rt_ir::{PSetRt, Segments, SubmissionView};
 
 use crate::abi::{
     PN_RG_END_CAUSE_MASK, PN_RG_END_SUBMISSION, PN_RG_FB_BAR_DEPTH, PN_RG_FB_BAR_SHADER,
-    PnRenderGraph,
+    PN_RG_RULE_L2_CLEAR, PnRenderGraph,
 };
 use crate::lower::{
     Bindings, COND_GPU, Facts, Lowered, MdiGpu, ProgramFacts, QueueState, UNCERTAIN_DROPPED,
@@ -47,7 +47,7 @@ pub(crate) const MAX_OPEN: usize = 64;
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct PnRgAttachment {
     pub serial: u64,
-    /// Hash of what the replay compares for a view (format, levels, layers, and which were set).
+    /// Not read: the render graph takes the view from the record itself (`view_identity`).
     pub view: u64,
     /// Extent at the view's level, layers of the view, colour format channels (bit 0 red .. 3 alpha).
     pub width: u32,
@@ -217,6 +217,8 @@ pub(crate) struct ShadowState {
     /// Submissions whose switches split as the HAL's policy does, and those that do not.
     policy: [u64; 2],
     updates: UpdateStats,
+    /// Pass begins the replay asked the plan about (`pn_rg_plan_pass_at`): found, not found.
+    plan_asks: [u64; 2],
 }
 
 /// Inline updates of compared submissions (task 1.8, not part of the C ABI).
@@ -252,6 +254,7 @@ pub(crate) struct Snapshot {
     pub(crate) barriers: EndBarrierStats,
     pub(crate) policy: [u64; 2],
     pub(crate) updates: UpdateStats,
+    pub(crate) plan_asks: [u64; 2],
 }
 
 fn att(a: &PnRgAttachment) -> Option<AttId> {
@@ -314,7 +317,16 @@ impl Facts for HookFacts<'_> {
         let mut out = PnRgTargets::default();
         // SAFETY: the hook contract: `out` is a valid PnRgTargets, the payload a p_set_rt copy.
         unsafe { (self.0.targets)(self.0.ctx, (rt as *const PSetRt).cast(), &mut out) };
-        RtSet::from(&out)
+        let mut set = RtSet::from(&out);
+        for (i, a) in set.colors.iter_mut().enumerate() {
+            if let Some(a) = a {
+                a.view = view_identity(rt.color[i], rt.has_cview[i] != 0, &rt.cview[i]);
+            }
+        }
+        if let Some(a) = set.depth.as_mut() {
+            a.view = view_identity(rt.depth, rt.has_dview != 0, &rt.dview);
+        }
+        set
     }
 
     fn bind(&mut self, prog: u64, stages: u32) -> (u32, Option<ProgramFacts>) {
@@ -329,6 +341,31 @@ impl Facts for HookFacts<'_> {
         });
         (mask, facts)
     }
+}
+
+/// What the replay compares of a target (vka_draw.c `rt_same`, `view_same`): the texture object,
+/// whether a view is set, and the view fields its flags name. `view` is the record's `view_t`
+/// (nvn_obj.h) as 8 halfwords: flags in the low byte of 0 (bit 0 levels, 1 layers, 2 format, as
+/// AArch64 lays out bit-fields), base level and level count in 1, format in 2, first layer and
+/// layer count in 3 and 4.
+fn view_identity(tex: u64, has_view: bool, view: &[u16; 8]) -> u64 {
+    let flags = view[0] & 7;
+    let pick = |bit: u16, v: u64| if flags & bit != 0 { v } else { 0 };
+    let fields = if has_view {
+        [
+            tex,
+            1,
+            u64::from(flags),
+            pick(1, u64::from(view[1])),
+            pick(2, u64::from(view[3]) | u64::from(view[4]) << 16),
+            pick(4, u64::from(view[2])),
+        ]
+    } else {
+        [tex, 0, 0, 0, 0, 0]
+    };
+    fields.iter().fold(1469598103934665603u64, |x, &f| {
+        (x ^ f).wrapping_mul(1099511628211)
+    })
 }
 
 struct HookSegments<'h>(&'h Hooks);
@@ -618,6 +655,10 @@ impl ShadowState {
         self.queues.remove(&queue);
     }
 
+    pub(crate) fn note_plan_ask(&mut self, found: bool) {
+        self.plan_asks[usize::from(!found)] += 1;
+    }
+
     pub(crate) fn snapshot(&self) -> Snapshot {
         Snapshot {
             stats: self.stats,
@@ -625,6 +666,7 @@ impl ShadowState {
             barriers: self.barriers,
             policy: self.policy,
             updates: self.updates,
+            plan_asks: self.plan_asks,
         }
     }
 
@@ -694,7 +736,9 @@ pub unsafe extern "C" fn pn_rg_shadow_submit(
     let r = inner.guarded(|g| {
         g.shadow.start(sub);
         match parsed {
-            Some((Some(hooks), cfg, mdi, handles)) => {
+            Some((Some(hooks), mut cfg, mdi, handles)) => {
+                // rule L2 changes only where queued clears go, never where passes end
+                cfg.absorb_clears = g.rules() & PN_RG_RULE_L2_CLEAR != 0;
                 // would the HAL's split policy split as the replay's switches do?
                 let pol = SkeletonConfig::for_policy(&g.policy());
                 let same = (pol.chunk_draws, pol.chunk_pass_draws, pol.max_parts)
@@ -909,6 +953,7 @@ unsafe fn shadow_summary(rg: *mut PnRenderGraph, buf: *mut std::ffi::c_char, len
         barriers,
         policy,
         updates,
+        plan_asks,
     } = unsafe { snapshot(rg) };
     let m: u64 = s.matched.iter().sum();
     let w: u64 = s.wrong_cause.iter().sum();
@@ -973,6 +1018,15 @@ unsafe fn shadow_summary(rg: *mut PnRenderGraph, buf: *mut std::ffi::c_char, len
         );
     }
     append_cause_list(&mut text, "same-target next pass", &updates.same_targets);
+    if plan_asks != [0, 0] {
+        use std::fmt::Write;
+        let _ = write!(
+            text,
+            "; pass begins asked of the plan {}, planned there {}",
+            plan_asks[0] + plan_asks[1],
+            plan_asks[0]
+        );
+    }
     if updates.tiled_cache != 0 {
         use std::fmt::Write;
         let _ = write!(text, "; tiled cache ops {}", updates.tiled_cache);
@@ -1383,6 +1437,35 @@ mod tests {
         assert_eq!(s.wrong_cause.iter().sum::<u64>(), 0);
         assert_eq!(s.extra.iter().sum::<u64>(), 0);
         unsafe { pn_rg_destroy(rg) };
+    }
+
+    #[test]
+    fn a_view_is_told_by_the_fields_its_flags_name() {
+        let mut v = [0u16; 8];
+        v[1] = 2 | 3 << 8; // base level 2, 3 levels
+        v[2] = 0x55; // format
+        let none = view_identity(0x10, false, &v);
+        // flags off: the fields do not count, but a set view differs from none
+        assert_eq!(
+            view_identity(0x10, true, &v),
+            view_identity(0x10, true, &[0; 8])
+        );
+        assert_ne!(view_identity(0x10, true, &v), none);
+        v[0] = 1; // levels set
+        let levels = view_identity(0x10, true, &v);
+        v[1] = 1 | 3 << 8;
+        assert_ne!(view_identity(0x10, true, &v), levels);
+        v[0] = 1 | 4; // and the format
+        let fmt = view_identity(0x10, true, &v);
+        v[2] = 0x56;
+        assert_ne!(view_identity(0x10, true, &v), fmt);
+        // another texture
+        assert_ne!(view_identity(0x20, false, &v), none);
+        // the target and swizzle bits are not compared
+        v[0] |= 0x8 | 0x7700;
+        v[5] = 0x1234;
+        v[2] = 0x55;
+        assert_eq!(view_identity(0x10, true, &v), fmt);
     }
 
     #[test]

@@ -1848,6 +1848,10 @@ typedef struct PnLiveControls {
      * `DM_VK_DEPTH_OFF_OP`: the depth compare op a draw with depth testing off gets: `-1` the default (`ALWAYS`), `0` the game's own op (as before 0.1.5), `1` `ALWAYS`.
      */
     PN_ATOMIC(int32_t) depth_off_op;
+    /**
+     * `DM_VK_RG_RULES`: the render graph's rules the replay applies (`PN_RG_RULE_*` bits of `pn_rendergraph.h`; today only L2, queued clears folded into the load op, has an apply side): `-1` = the GPU profile's default (none yet), `0` = none.
+     */
+    PN_ATOMIC(int32_t) rg_rules;
 } PnLiveControls;
 
 /**
