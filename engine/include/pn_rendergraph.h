@@ -30,6 +30,12 @@
 #define PN_RG_RULE_C1_DUP_SLOTS (1 << 6)
 
 /**
+ * The pass end's barrier also orders the inline update copy that follows it, which then needs
+ * no barrier of its own before it (`pn_rg_end_barrier`).
+ */
+#define PN_RG_RULE_B1_UB_BARRIER (1 << 7)
+
+/**
  * Flags for `PnRgConfig::flags`.
  */
 #define PN_RG_FLAG_POISON (1 << 0)
@@ -845,6 +851,17 @@ int32_t pn_rg_plan_pass_info(struct PnRenderGraph *rg,
                              uint64_t sub,
                              uint32_t pass_idx,
                              struct PnRgPlanPass *out);
+
+/**
+ * ABI 1.3: the barrier at a pass's end (the replay's `rp_end`), from the colour output always,
+ * the depth/stencil tests when the pass has a depth or stencil attachment, and every graphics
+ * stage's shader writes when a draw of it stored, to every later command. `copy_next`: the
+ * inline updates deferred in the pass are copied right after it (`ub_flush`); with rule B1 in
+ * `rules` (`DM_VK_RG_RULES`, -1 the profile's rules: none) the barrier then waits for every
+ * stage and orders every access, which is what the copy's own barrier before it would add, so
+ * the replay records one barrier instead of two. The source stage `ALL_COMMANDS` says so.
+ */
+struct PnRgBarrier pn_rg_end_barrier(bool depth, bool shader_writes, bool copy_next, int32_t rules);
 
 /**
  * ABI 1.3, rule L2 applied: of the `n` clears queued for the pass beginning at record `op_seq`

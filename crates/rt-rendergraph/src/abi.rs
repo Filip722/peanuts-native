@@ -27,6 +27,9 @@ pub const PN_RG_RULE_L4_TRANSIENT: u32 = 1 << 3;
 pub const PN_RG_RULE_L5_IMAGE_ONLY: u32 = 1 << 4;
 pub const PN_RG_RULE_L6_OVERWRITE: u32 = 1 << 5;
 pub const PN_RG_RULE_C1_DUP_SLOTS: u32 = 1 << 6;
+/// The pass end's barrier also orders the inline update copy that follows it, which then needs
+/// no barrier of its own before it (`pn_rg_end_barrier`).
+pub const PN_RG_RULE_B1_UB_BARRIER: u32 = 1 << 7;
 
 /// Flags for `PnRgConfig::flags`.
 pub const PN_RG_FLAG_POISON: u32 = 1 << 0;
@@ -959,6 +962,43 @@ pub unsafe extern "C" fn pn_rg_plan_pass_info(
             0
         })
         .unwrap_or(-1)
+}
+
+/// ABI 1.3: the barrier at a pass's end (the replay's `rp_end`), from the colour output always,
+/// the depth/stencil tests when the pass has a depth or stencil attachment, and every graphics
+/// stage's shader writes when a draw of it stored, to every later command. `copy_next`: the
+/// inline updates deferred in the pass are copied right after it (`ub_flush`); with rule B1 in
+/// `rules` (`DM_VK_RG_RULES`, -1 the profile's rules: none) the barrier then waits for every
+/// stage and orders every access, which is what the copy's own barrier before it would add, so
+/// the replay records one barrier instead of two. The source stage `ALL_COMMANDS` says so.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_rg_end_barrier(
+    depth: bool,
+    shader_writes: bool,
+    copy_next: bool,
+    rules: i32,
+) -> PnRgBarrier {
+    let mut src = PN_RG_STAGE_COLOR_ATT_OUTPUT;
+    let mut acc = PN_RG_ACC_COLOR_WRITE;
+    if depth {
+        src |= PN_RG_STAGE_EARLY_FRAG_TESTS | PN_RG_STAGE_LATE_FRAG_TESTS;
+        acc |= PN_RG_ACC_DS_WRITE;
+    }
+    if shader_writes {
+        src |= PN_RG_STAGE_ALL_GRAPHICS;
+        acc |= PN_RG_ACC_SHADER_WRITE;
+    }
+    if copy_next && rules > 0 && rules as u32 & PN_RG_RULE_B1_UB_BARRIER != 0 {
+        src = PN_RG_STAGE_ALL_COMMANDS;
+        acc |= PN_RG_ACC_MEM_READ | PN_RG_ACC_MEM_WRITE;
+    }
+    PnRgBarrier {
+        src_stage: src,
+        src_access: acc,
+        dst_stage: PN_RG_STAGE_ALL_COMMANDS,
+        dst_access: PN_RG_ACC_MEM_READ | PN_RG_ACC_MEM_WRITE,
+        emit: true,
+    }
 }
 
 /// A clear queued for a pass begin (`pn_rg_plan_fold`): the image it writes (the replay's
@@ -2001,5 +2041,50 @@ mod tests {
                 comps.as_ptr(),
             )
         };
+    }
+
+    #[test]
+    fn the_pass_end_barrier_takes_the_copy_after_it_only_with_rule_b1() {
+        let all_rw = PN_RG_ACC_MEM_READ | PN_RG_ACC_MEM_WRITE;
+        let b = pn_rg_end_barrier(false, false, false, -1);
+        assert_eq!(
+            (b.src_stage, b.src_access, b.dst_stage, b.dst_access, b.emit),
+            (
+                PN_RG_STAGE_COLOR_ATT_OUTPUT,
+                PN_RG_ACC_COLOR_WRITE,
+                PN_RG_STAGE_ALL_COMMANDS,
+                all_rw,
+                true
+            )
+        );
+        // the depth/stencil tests when attached, every graphics stage when a draw stored
+        let b = pn_rg_end_barrier(true, true, false, 0);
+        assert_eq!(
+            b.src_stage,
+            PN_RG_STAGE_COLOR_ATT_OUTPUT
+                | PN_RG_STAGE_EARLY_FRAG_TESTS
+                | PN_RG_STAGE_LATE_FRAG_TESTS
+                | PN_RG_STAGE_ALL_GRAPHICS
+        );
+        assert_eq!(
+            b.src_access,
+            PN_RG_ACC_COLOR_WRITE | PN_RG_ACC_DS_WRITE | PN_RG_ACC_SHADER_WRITE
+        );
+        // a copy next: only with B1 does the barrier take it on
+        for rules in [-1, 0, PN_RG_RULE_L2_CLEAR as i32] {
+            assert_eq!(
+                pn_rg_end_barrier(true, false, true, rules).src_stage & PN_RG_STAGE_ALL_COMMANDS,
+                0
+            );
+        }
+        let b = pn_rg_end_barrier(true, false, true, PN_RG_RULE_B1_UB_BARRIER as i32);
+        assert_eq!(b.src_stage, PN_RG_STAGE_ALL_COMMANDS);
+        assert_eq!(
+            b.src_access,
+            PN_RG_ACC_COLOR_WRITE | PN_RG_ACC_DS_WRITE | all_rw
+        );
+        // B1 alone, no copy next: unchanged
+        let b = pn_rg_end_barrier(false, false, false, PN_RG_RULE_B1_UB_BARRIER as i32);
+        assert_eq!(b.src_stage, PN_RG_STAGE_COLOR_ATT_OUTPUT);
     }
 }
