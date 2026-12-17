@@ -221,6 +221,8 @@ def build_device_cli(
             "rt-framegen",
             "-p",
             "rt-companion",
+            "-p",
+            "rt-rendergraph",
             "--locked",
         ],
         log_path,
@@ -236,6 +238,7 @@ def build_device_cli(
         "rt_gpu_hal": release / "librt_gpu_hal.a",
         "rt_framegen": release / "librt_framegen.a",
         "rt_companion": release / "librt_companion.a",
+        "rt_rendergraph": release / "librt_rendergraph.a",
     }
     missing = [name for name, path in libs.items() if not path.is_file()]
     if missing:
@@ -262,6 +265,7 @@ def build_device_cli(
         f"-DPN_RT_GPU_HAL_LIB={libs['rt_gpu_hal'].as_posix()}",
         f"-DPN_RT_FRAMEGEN_LIB={libs['rt_framegen'].as_posix()}",
         f"-DPN_RT_COMPANION_LIB={libs['rt_companion'].as_posix()}",
+        f"-DPN_RT_RENDERGRAPH_LIB={libs['rt_rendergraph'].as_posix()}",
         f"-DTESTLAB_INJECT={inject}",
     ]
     _write_log(log_path, "\n=== cmake configure ===\n")
