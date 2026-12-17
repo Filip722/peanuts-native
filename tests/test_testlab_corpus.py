@@ -128,6 +128,28 @@ class Judge(unittest.TestCase):
         r = corpus.parse_replay(OUT_WARM1 + OUT_WARM1.replace("7.25", "8.25"), "a", "new")
         self.assertEqual((r.gpu_ms, r.gpu_spread_pct), (7.75, 12.9))
 
+    def test_the_gate_compares_old_and_new_digests(self):   # render-graph spec 03: the new path draws each frame as the old one did
+        A, B = "a" * 64, "b" * 64
+        def out(d, shadow=""):
+            return (f"replay 1: digest {d} == live {A} (1920x1080 VkFormat 37)\nreplay 2: digest {d} == live {A} (1920x1080 VkFormat 37)\n"
+                    f"best of the warm replays: submits CPU 0.10 ms, GPU 20.00 ms, wall 30.00 ms\n{shadow}exit=0\n")
+        old = corpus.parse_replay(out(A), "f", "old")
+        same = corpus.parse_replay(out(A, "[dm] [vk] render graph comparison: 1 submissions (0 uncertain, 0 failed), pass ends matched 3, wrong_cause 0\n"), "f", "new")
+        old1 = corpus.parse_replay(out(A).replace("exit=0", "exit=1"), "f", "old")   # both differ from the live frame (exit 1), but not alike
+        other = corpus.parse_replay(out(B).replace("exit=0", "exit=1"), "f", "new")
+        self.assertEqual((old.digests, same.shadow[:13]), ([A], "1 submissions"))
+        rows, bad = corpus.judge([old, same], "old", 100.0)
+        self.assertEqual((rows[0]["verdict"], bad), ("PASS", 0))
+        rows, bad = corpus.judge([old1, other], "old", 100.0)
+        self.assertEqual((rows[0]["verdict"], bad), ("FAIL", 1))
+        self.assertIn("digest bbbbbbbbbbbb differs", rows[0]["why"])
+        new_ok = corpus.parse_replay(out(B), "f", "new")   # within --max-pixels of the live frame (exit 0) but not the old path's frame: fails too
+        self.assertEqual(corpus.judge([old, new_ok], "old", 100.0)[0][0]["verdict"], "FAIL")
+        two = corpus.parse_replay(out(A).replace("replay 2: digest " + A, "replay 2: digest " + B), "f", "old")   # an unstable baseline: no digest gate
+        rows = corpus.judge([two, new_ok], "old", 100.0)[0]
+        self.assertEqual(rows[0]["verdict"], "PASS"); self.assertIn("digest gate skipped", rows[0]["why"])
+        self.assertIn("| f | new | 1 submissions", corpus.markdown([old, same], corpus.judge([old, same], "old", 100.0)[0]))
+
     def test_poison_must_differ(self):
         res = [corpus.parse_replay(OUT_MATCH, "a", "old"), corpus.parse_replay(OUT_MATCH, "a", "poison"),
                corpus.parse_replay(OUT_MATCH, "b", "old"), corpus.parse_replay(OUT_DIFF, "b", "poison")]

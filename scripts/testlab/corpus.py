@@ -15,8 +15,10 @@ Paths and values in --variant cannot hold commas. The device's work folder (/dat
 
 Per frame and variant the run records nxreplay's exit (0 equal to the live frame, 1 differs, 2 cannot replay), the largest
 pixel difference, and the median over the fresh processes of each process's best warm GPU and CPU time, with their spread
-((max - min) / median). The judgement fails a variant on a frame when it exits worse than the baseline (1 differs, 2 cannot replay) or differs in more
-pixels, fails the run when the baseline cannot replay a frame, and flags a GPU spread above --max-spread percent.
+((max - min) / median). The judgement fails a variant on a frame when it exits worse than the baseline (1 differs, 2 cannot replay), draws
+another frame than the baseline (its digest differs from the baseline's single digest: the gate, old path against new path) or differs in more
+pixels, fails the run when the baseline cannot replay a frame, and flags a GPU spread above --max-spread percent. A variant run with the pass
+planner's shadow (DM_VK_RG_SHADOW=1) reports nxreplay's last "render graph comparison" line per frame, in a table of its own (not gated).
 """
 
 from __future__ import annotations
@@ -73,6 +75,8 @@ class Result:
     gpu_spread_pct: float | None = None
     cpu_ms: float | None = None
     note: str = ""
+    digests: list[str] = field(default_factory=list)   # the frame's digests over all its replays, each once (the gate compares old against new)
+    shadow: str = ""   # the last "render graph comparison:" line of the replay (DM_VK_RG_SHADOW), the pass planner's shadow against the replay
 
 
 def read_corpus(path: Path) -> list[Frame]:
@@ -119,6 +123,8 @@ _BEST = re.compile(r"best of the warm replays: submits CPU ([\d.]+) ms, GPU (-?[
 _PIX = re.compile(r"replay \d+: (\d+) pixels differ")
 _EXIT = re.compile(r"^exit=(\d+)\s*$", re.M)
 _MATCH = re.compile(r"(\d+) of (\d+) fresh replays match the live frame")
+_DIGEST = re.compile(r"replay \d+: digest ([0-9a-f]{64}) (?:==|!=) live")
+_SHADOW = re.compile(r"render graph comparison: (.*)")
 _ONE = re.compile(r"replay \d+: submits CPU ([\d.]+) ms \(recording[^)]*\), GPU (-?[\d.]+) ms")
 
 
@@ -142,6 +148,9 @@ def parse_replay(text: str, frame: str, variant: str) -> Result:
         res.gpu_spread_pct = None if sp is None else round(sp, 2)
     if cpu:
         res.cpu_ms = round(statistics.median(cpu), 3)
+    res.digests = sorted(set(_DIGEST.findall(text)))
+    sh = _SHADOW.findall(text)
+    res.shadow = sh[-1].strip() if sh else ""
     px = [int(p) for p in _PIX.findall(text)]
     res.max_pixels = max(px) if px else (0 if res.exit == 0 else None)
     mm = _MATCH.search(text)
@@ -164,7 +173,8 @@ def parse_replay(text: str, frame: str, variant: str) -> Result:
 
 
 def judge(results: list[Result], baseline: str, max_spread: float, expect_fail: tuple[str, ...] = ()) -> tuple[list[dict], int]:
-    """One row per frame and variant other than the baseline; exit 1 when any fails.
+    """One row per frame and variant other than the baseline; exit 1 when any fails. A variant fails on a frame when it exits worse than the
+    baseline, or draws another frame (its digests are not the baseline's one digest: old path against new path), or differs in more pixels.
     A baseline that cannot replay a frame (exit 2) fails the run too: then nothing was compared. A variant in expect_fail (a poison
     build) must differ where the baseline matches; matching there means the corpus cannot see what that variant breaks."""
     by = {(r.frame, r.variant): r for r in results}
@@ -195,12 +205,18 @@ def judge(results: list[Result], baseline: str, max_spread: float, expect_fail: 
         elif r.exit > b.exit:
             verdict = "FAIL"
             why.append(f"exit {r.exit}, {baseline} exit {b.exit}" + (f" ({r.note})" if r.note else ""))
+        elif r.digests and len(b.digests) == 1 and set(r.digests) != set(b.digests):
+            verdict = "FAIL"   # the gate: the new path draws the frame as the old one did (render-graph spec 03), whatever either does against the live frame
+            other = next(d for d in r.digests if d != b.digests[0])
+            why.append(f"digest {other[:12]} differs from {baseline}'s {b.digests[0][:12]}" + (f" ({len(r.digests)} digests over its replays)" if len(r.digests) > 1 else ""))
         elif r.exit != 0 and r.max_pixels is not None and b.max_pixels is not None and r.max_pixels > b.max_pixels:
             verdict = "FAIL"
             why.append(f"{r.max_pixels} pixels differ, {baseline} {b.max_pixels}")
         elif r.exit != 0:
             verdict = "SAME"
             why.append(f"exit {r.exit} as {baseline}")
+        if len(b.digests if b else []) > 1 and r.variant not in expect_fail:
+            why.append(f"digest gate skipped: {baseline} draws {len(b.digests)} different frames over its replays")
         if r.gpu_spread_pct is not None and r.gpu_spread_pct > max_spread:
             why.append(f"GPU spread {r.gpu_spread_pct:.1f} % > {max_spread:g} %")
             if verdict == "PASS":
@@ -223,6 +239,9 @@ def markdown(results: list[Result], rows: list[dict]) -> str:
         cpu = "-" if r.cpu_ms is None else f"{r.cpu_ms:.2f}"
         verdict = "baseline" if v is None else v["verdict"] + (f": {v['why']}" if v["why"] else "")
         out.append(f"| {r.frame} | {r.variant} | {r.exit} | {r.matched}/{r.processes} | {'-' if r.max_pixels is None else r.max_pixels} | {gpu} | {cpu} | {verdict} |")
+    shadow = [r for r in results if r.shadow]
+    if shadow:   # the pass planner's shadow (DM_VK_RG_SHADOW) against what the replay did, per frame and variant: reported, not gated
+        out += ["", "| Frame | Variant | Render graph comparison |", "|---|---|---|"] + [f"| {r.frame} | {r.variant} | {r.shadow.replace('|', '/')} |" for r in shadow]
     return "\n".join(out) + "\n"
 
 
