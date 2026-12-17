@@ -26,6 +26,23 @@ Without `-PnxVersionCode`, `app/build.gradle` computes it from `-PnxVersion`: `X
 0.2.0 is 200000). It rises with every release and hotfix, and Android and the updater (`ApkCheck`) refuse a lower one. `Y` up to 99, `Z` up to 999 and `W`
 up to 99 fit; another version stops the build unless `-PnxVersionCode` is given. A build without a version (`0.1-bringup`) keeps version code 1.
 
+## Core test releases
+
+The test releases of the new runtime (`davdxpx/peanuts-native`, before it goes upstream) are tagged `core-0.1.<n>`. Release `n` is version
+`0.3.0.<n>-core.1.<n>` with version code `300000 + n`: the code `app/build.gradle` computes for `0.3.0.<n>`, so it rises with every core release and installs
+over the one before. Releases up to `core-0.1.5` were built as `0.3.0-core.1.<n>` with the version code typed by hand (`core-0.1.5`: 300005);
+`core-0.1.6` is the first with the version in this form.
+
+`scripts/check_core_release.py` refuses a tag, version or version code that does not follow it, a tag that exists, and a release that is not above the
+newest `core-0.1.<m>` tag. `release-preview.yml` runs it against the remote's tags before it builds anything. Before a release built on a PC:
+
+```sh
+python3 scripts/check_core_release.py --tag core-0.1.6 --version 0.3.0.6-core.1.6 --version-code 300006 --remote origin
+cd app && ./gradlew --no-daemon apk -PnxApp=peanuts -PnxVersion=0.3.0.6-core.1.6 -PnxVersionCode=300006
+```
+
+A test build that is not a release carries `-dev` after the version (`0.3.0.5-core.1.5-dev`); the check is for releases only.
+
 ## Branches
 
 - Every fix lands on `dev` first.
