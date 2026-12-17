@@ -413,6 +413,14 @@ static void ub_flush(void) {
     if (last_n) vka_rw_point(g_cb, 'u', 0, last_n, last_d);
 }
 void vka_ub_flush(void) { if (!R.on && UB.q.n) { vka_disp_settle(g_cb); ub_flush(); } }   // PEANUTS: flush outside-pass deferred UBs
+// Before GPU work outside a pass (vka_exec.c): rule B2 keeps the deferred updates for a draw, which tests ub_hazard itself, unless mesh shaders or their
+// compute path run (their look-ahead reads memory before the draw's own test)
+void vka_ub_flush_before(uint32_t op, const void *a) {
+    int draw = op == OP_DRAW_IDX || (op == OP_DRAW && ((const p_draw *)a)->prim != NVN_PRIM_MESH);
+    if (draw && !V.mesh && !V.memu && pn_rg_rule_on(DRAW_LIVE_I32(rg_rules, -1), PN_RG_RULE_B2_UB_KEEP))
+        return;
+    vka_ub_flush();
+}
 static void inst_close(void);
 int vka_rp_ub_defer(uint64_t dst, uint64_t n, const void *data) {
     if (!g_cb || !n || n > 65536 || !DRAW_LIVE_BOOL(ub_defer, 1)) return 0;   // PEANUTS: also allow outside a pass
@@ -669,7 +677,10 @@ void vka_rp_end_stats(char *b, size_t n, uint64_t *ends) {
     *ends = sum;
 }
 _Static_assert(PN_RG_STAGE_COMPUTE_SHADER == VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT && PN_RG_STAGE_ALL_COMMANDS == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT && PN_RG_ACC_SHADER_WRITE == VK_ACCESS_SHADER_WRITE_BIT && PN_RG_ACC_MEM_READ == VK_ACCESS_MEMORY_READ_BIT && PN_RG_ACC_MEM_WRITE == VK_ACCESS_MEMORY_WRITE_BIT, "the render graph's barrier bits are Vulkan's (rp_end, vka_gbar.c)");
+static int g_ub_draw_end;   // B2: the pass end at hand is a draw's own (rp_begin: other targets, area or colour stores), which leaves deferred updates deferred
 static void rp_end(void) {
+    int draw_end = g_ub_draw_end;
+    g_ub_draw_end = 0;
     vka_rcg_close();   // PEANUTS: DM_VK_RC_GPU: a conditional rendering begun in the pass ends in it, before the pending clears (which no render condition covers)
     if (PC.n) pc_flush();
     if (!R.on) return;
@@ -679,7 +690,8 @@ static void rp_end(void) {
     if (R.classic) vk.vkCmdEndRenderPass(g_cb); else vk.vkCmdEndRendering(g_cb);
     // PEANUTS: the pass end's barrier, scoped to what wrote in the pass (crates/rt-rendergraph pn_rg_end_barrier). With DM_VK_RG_RULES B1 and inline updates
     // to copy next, it waits for every stage: nothing before it is left unordered, and ub_flush records no barrier before the copy
-    int ub_bar = UB.q.n && pn_rg_ubtrk_reset_skips(&g_ub_trk, vka_bar_scoped(), (const PnRgUbEntry *)UB.q.e, (uint32_t)UB.q.n, UB.q.lo, UB.q.hi);   // ub_flush's barrier, which this one can take
+    int ub_keep = draw_end && pn_rg_rule_on(DRAW_LIVE_I32(rg_rules, -1), PN_RG_RULE_B2_UB_KEEP);   // B2: past a draw's pass end the deferred updates stay, nothing is copied here
+    int ub_bar = UB.q.n && !ub_keep && pn_rg_ubtrk_reset_skips(&g_ub_trk, vka_bar_scoped(), (const PnRgUbEntry *)UB.q.e, (uint32_t)UB.q.n, UB.q.lo, UB.q.hi);   // ub_flush's barrier, which this one can take
     PnRgBarrier eb = pn_rg_end_barrier(R.df || R.sf, R.swrite, ub_bar, DRAW_LIVE_I32(rg_rules, -1));
     vka_barrier_stages(g_cb, eb.src_stage, eb.src_access, eb.dst_stage, eb.dst_access);
     if (eb.src_stage == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT) ub_trk_reset_local();
@@ -693,7 +705,8 @@ static void rp_end(void) {
     }
     // PEANUTS end
     if (g_cb) {
-        ub_flush();          // inline uniform updates deferred during the pass: copied into placed guest RAM
+        if (!ub_keep)
+            ub_flush();          // inline uniform updates deferred during the pass: copied into placed guest RAM
         vka_tf_flush(g_cb);  // PEANUTS: what the pass's draws captured by transform feedback: copied into the game's buffers (vka_tf.c)
     }
     R.on = 0; R.dloop = 0; vka_tex_feedback(NULL, NULL, 0);   // PEANUTS: R.dloop
@@ -957,6 +970,7 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
             rmask = draw_rast_colors(sh, d);
             if (rp_keeps_color_store(rmask, rw_img ? draw_img_alias_colors(sh, d, R.catt, (int)R.ncolor) : 0)) return 1;
         }
+        g_ub_draw_end = 1;
         vka_rp_end_why(!same_targets ? PN_RG_END_TARGETS : !fits ? PN_RG_END_AREA : PN_RG_END_COLOR_STORE);
         if (!g_cb) return 0;
     }   // PEANUTS(upstream-candidate): different targets or image-only store-op boundary ends the pass at its draw
@@ -3736,7 +3750,13 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     int same_targets = R.on && rt_same(rt, has_rt, &R.rt, R.has_rt);
     if (same_targets && R.bar_pending && bar_hazard(sh, d)) { g_bar_late++; vka_rp_end_why(PN_RG_END_BAR_HAZARD); same_targets = 0; if (!g_cb) { g_skipped++; return; } }   // the game barrier taken inside the pass is needed here: the pass ends (its full barrier) first
     ubs_tick();   // PEANUTS: DM_VK_UB_STATS
-    if (same_targets && UB.q.n && ub_hazard(d, sh, mesh, dw, di, mdi_n, mdi_st)) { vka_rp_end_why(PN_RG_END_UB_HAZARD); same_targets = 0; if (!g_cb) { g_skipped++; return; } }   // PEANUTS: bounded draw ranges
+    int ub_keep = UB.q.n && pn_rg_rule_on(DRAW_LIVE_I32(rg_rules, -1), PN_RG_RULE_B2_UB_KEEP);   // B2: updates deferred past a pass end meet a draw of another pass too
+    if ((same_targets || ub_keep) && UB.q.n && ub_hazard(d, sh, mesh, dw, di, mdi_n, mdi_st)) {   // PEANUTS: bounded draw ranges
+        if (R.on) vka_rp_end_why(same_targets ? PN_RG_END_UB_HAZARD : PN_RG_END_TARGETS);
+        same_targets = 0;
+        if (!g_cb) { g_skipped++; return; }
+        vka_ub_flush();   // (B2: rp_end left them deferred)
+    }
     uint64_t depth_checked_pass = UINT64_MAX;
     if (same_targets && (R.df || R.sf)) {
         int ds = 0;

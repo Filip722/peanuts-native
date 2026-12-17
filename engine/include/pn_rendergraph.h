@@ -36,6 +36,15 @@
 #define PN_RG_RULE_B1_UB_BARRIER (1 << 7)
 
 /**
+ * Inline updates deferred in a pass stay deferred past a pass end a draw causes (other targets,
+ * render area or colour stores). They are copied at any other pass end, before other GPU work
+ * outside a pass, before any draw while mesh shaders run (their look-ahead reads memory), before
+ * a draw whose vertex, index, indirect or storage ranges or raw global memory read them, and at
+ * a part's or the submission's end (`pn_rg_rule_on`).
+ */
+#define PN_RG_RULE_B2_UB_KEEP (1 << 8)
+
+/**
  * Flags for `PnRgConfig::flags`.
  */
 #define PN_RG_FLAG_POISON (1 << 0)
@@ -954,6 +963,12 @@ int32_t pn_rg_plan_pass_info(struct PnRenderGraph *rg,
                              uint64_t sub,
                              uint32_t pass_idx,
                              struct PnRgPlanPass *out);
+
+/**
+ * ABI 1.3: whether `DM_VK_RG_RULES` (`rules`; -1 the GPU profile's rules: none yet, 0 none)
+ * applies rule `bit`.
+ */
+bool pn_rg_rule_on(int32_t rules, uint32_t bit);
 
 /**
  * ABI 1.3: the barrier at a pass's end (the replay's `rp_end`), from the colour output always,

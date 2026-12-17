@@ -30,6 +30,12 @@ pub const PN_RG_RULE_C1_DUP_SLOTS: u32 = 1 << 6;
 /// The pass end's barrier also orders the inline update copy that follows it, which then needs
 /// no barrier of its own before it (`pn_rg_end_barrier`).
 pub const PN_RG_RULE_B1_UB_BARRIER: u32 = 1 << 7;
+/// Inline updates deferred in a pass stay deferred past a pass end a draw causes (other targets,
+/// render area or colour stores). They are copied at any other pass end, before other GPU work
+/// outside a pass, before any draw while mesh shaders run (their look-ahead reads memory), before
+/// a draw whose vertex, index, indirect or storage ranges or raw global memory read them, and at
+/// a part's or the submission's end (`pn_rg_rule_on`).
+pub const PN_RG_RULE_B2_UB_KEEP: u32 = 1 << 8;
 
 /// Flags for `PnRgConfig::flags`.
 pub const PN_RG_FLAG_POISON: u32 = 1 << 0;
@@ -964,6 +970,13 @@ pub unsafe extern "C" fn pn_rg_plan_pass_info(
         .unwrap_or(-1)
 }
 
+/// ABI 1.3: whether `DM_VK_RG_RULES` (`rules`; -1 the GPU profile's rules: none yet, 0 none)
+/// applies rule `bit`.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_rg_rule_on(rules: i32, bit: u32) -> bool {
+    rules > 0 && rules as u32 & bit != 0
+}
+
 /// ABI 1.3: the barrier at a pass's end (the replay's `rp_end`), from the colour output always,
 /// the depth/stencil tests when the pass has a depth or stencil attachment, and every graphics
 /// stage's shader writes when a draw of it stored, to every later command. `copy_next`: the
@@ -988,7 +1001,7 @@ pub extern "C" fn pn_rg_end_barrier(
         src |= PN_RG_STAGE_ALL_GRAPHICS;
         acc |= PN_RG_ACC_SHADER_WRITE;
     }
-    if copy_next && rules > 0 && rules as u32 & PN_RG_RULE_B1_UB_BARRIER != 0 {
+    if copy_next && pn_rg_rule_on(rules, PN_RG_RULE_B1_UB_BARRIER) {
         src = PN_RG_STAGE_ALL_COMMANDS;
         acc |= PN_RG_ACC_MEM_READ | PN_RG_ACC_MEM_WRITE;
     }
@@ -2041,6 +2054,17 @@ mod tests {
                 comps.as_ptr(),
             )
         };
+    }
+
+    #[test]
+    fn rules_apply_only_when_set() {
+        assert!(!pn_rg_rule_on(-1, PN_RG_RULE_B2_UB_KEEP));
+        assert!(!pn_rg_rule_on(0, PN_RG_RULE_B2_UB_KEEP));
+        assert!(!pn_rg_rule_on(
+            PN_RG_RULE_B1_UB_BARRIER as i32,
+            PN_RG_RULE_B2_UB_KEEP
+        ));
+        assert!(pn_rg_rule_on(0x180, PN_RG_RULE_B2_UB_KEEP));
     }
 
     #[test]

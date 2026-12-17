@@ -1849,7 +1849,7 @@ typedef struct PnLiveControls {
      */
     PN_ATOMIC(int32_t) depth_off_op;
     /**
-     * `DM_VK_RG_RULES`: the render graph's rules the replay applies (`PN_RG_RULE_*` bits of `pn_rendergraph.h`; applied today: L2, queued clears folded into the load op, and B1, the inline update copy's barrier taken by the pass end's): `-1` = the GPU profile's default (none yet), `0` = none.
+     * `DM_VK_RG_RULES`: the render graph's rules the replay applies (`PN_RG_RULE_*` bits of `pn_rendergraph.h`; applied today: L2, queued clears folded into the load op, B1, the inline update copy's barrier taken by the pass end's, and B2, inline updates deferred past a pass end a draw causes): `-1` = the GPU profile's default (none yet), `0` = none.
      */
     PN_ATOMIC(int32_t) rg_rules;
     /**
