@@ -448,7 +448,6 @@ static int capture(ar_t *a, const uint8_t *cl, size_t len, int16_t *dst) {   // 
     const int a32 = dm_guest_ptr4; const size_t hdr = list_hdr();
     uint32_t ncmd = *(const uint32_t *)(cl + 4), samples = *(const uint32_t *)(cl + (a32 ? 0x10 : 0x14)), rate = *(const uint32_t *)(cl + (a32 ? 0x14 : 0x18));
     const int32_t *mix = a32 ? (const int32_t *)(uintptr_t)*(const uint32_t *)(cl + 8) : *(const int32_t *const *)(cl + 8); const uint8_t *cend = cl + len;
-    if (a32) g_sink_id = 0x10;
     static int logged, hist_logged, layout_done;
     if (!layout_done && ncmd) {   // the header layout, from the first list that walks in exactly one (SDK 21's first lists have 4 commands or fewer, which the old layout would report as malformed)
         // A list generated before the game's first update need not walk in any layout: Mario Kart 8 Deluxe's (SDK 4.4.0) first list, made by the render thread before the first
@@ -458,6 +457,7 @@ static int capture(ar_t *a, const uint8_t *cl, size_t len, int16_t *dst) {   // 
         g_hdr21 = 1; w21 = cmd_walks(cl, ncmd, cend); g_hdr21 = 0;
         if (w16 + w6 + w21 == 1) {
             layout_done = 1;
+            if (a32) g_sink_id = 0x10;
             if (w6) { g_hdr6 = 1; g_sink_id = 0x10; LOG("audren: command headers in the SDK 6 layout (+4 size, +6 command ID, +0x10 enabled), DeviceSink is ID 0x10"); }
             if (w21) { g_hdr21 = 1; LOG("audren: command headers in the SDK 21 layout (no magic: +0 enabled, +1 command ID, +2 size), DeviceSink 0x140 bytes"); }
         } else {
@@ -478,8 +478,13 @@ static int capture(ar_t *a, const uint8_t *cl, size_t len, int16_t *dst) {   // 
         int hist[64] = {0}, cand = -1, ncand = 0, cand4 = -1, ncand4 = 0, sink_sz = 0x148 + sink_body(); const uint8_t *q = cl + hdr; char line[512] = {0}; size_t o = 0;
         for (uint32_t i = 0; i < ncmd; i++) {
             int sz = cmd_size(q); hist[cmd_id(q) & 63]++;
+            // SDK 4 on AArch32 uses byte indices at +0x120 (New Super Mario Bros. U Deluxe).
+            if (a32 && g_hdr6 && sz == 0x128 && cmd_id(q) == 0xf && *(const uint32_t *)(q + 0x11c) - 1 < 6) {
+                g_sink4 = 1; g_sink_id = cmd_id(q);
+                LOG("audren: 32-bit SDK 4 DeviceSink (ID %#x, byte indices)", g_sink_id);
+            }
             if (sz == sink_sz && *(const uint32_t *)(q + 0x130 + sink_body()) - 1 < 6) { cand = cmd_id(q); ncand++; }
-            if (g_hdr6 && (sz == 0x130 || sz == 0x138) && *(const uint32_t *)(q + 0x120) - 1 < 6) { cand4 = cmd_id(q); ncand4++; g_sink5 = sz == 0x138; }
+            if (!a32 && g_hdr6 && (sz == 0x130 || sz == 0x138) && *(const uint32_t *)(q + 0x120) - 1 < 6) { cand4 = cmd_id(q); ncand4++; g_sink5 = sz == 0x138; }
             q += sz;
         }
         for (int k = 0; k < 64; k++) if (hist[k]) {
@@ -498,9 +503,10 @@ static int capture(ar_t *a, const uint8_t *cl, size_t len, int16_t *dst) {   // 
     for (uint32_t i = 0; i < ncmd; i++) {
         int size = cmd_size(c);
         if (cmd_id(c) == g_sink_id && cmd_on(c)) {
+            if (a32 && size != (g_sink4 ? 0x128 : 0x130)) return 0;
             const uint8_t *b = c + sink_body();
             uint32_t nin = *(const uint32_t *)(b + (a32 ? 0x11c : g_sink4 ? 0x120 : 0x130)); int16_t in[6];
-            for (uint32_t j = 0; j < 6; j++) in[j] = g_sink4 && !g_sink5 ? ((const int8_t *)(b + 0x124))[j] : ((const int16_t *)(b + (a32 ? 0x120 : g_sink4 ? 0x124 : 0x134)))[j];
+            for (uint32_t j = 0; j < 6; j++) in[j] = g_sink4 && !g_sink5 ? ((const int8_t *)(b + (a32 ? 0x120 : 0x124)))[j] : ((const int16_t *)(b + (a32 ? 0x120 : g_sink4 ? 0x124 : 0x134)))[j];
             const int32_t *up = a32 ? (const int32_t *)(uintptr_t)*(const uint32_t *)(b + 0x118) : *(const int32_t *const *)(b + (g_sink4 ? 0x118 : 0x128));
             if (!a->sink_logged++) LOG("audren: DeviceSink inputs %u (%d %d …) rate %u samples per frame %u mix buffer %p upsample buffer %p%s", nin, nin ? in[0] : -1, nin > 1 ? in[1] : -1, rate, samples, (void *)mix, (void *)up,
                                rate == 32000 ? " (32 kHz: resampled to 48 kHz on the host)" : "");   // PEANUTS: logged once per renderer (a->sink_logged)
