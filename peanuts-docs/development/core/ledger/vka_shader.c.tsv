@@ -43,20 +43,23 @@ line	ref	note	disposition	proof	phase	function
 1084	PEANUTS	PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)	open			vka_shader_img_module
 1087	PEANUTS	PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)	open			vka_shader_img_module
 1147	PEANUTS	PEANUTS begin: resolution scale (DM_RES_SCALE, vka_tex.c vka_resscale.inc): what a shader made while it is on does with the translator's scale code: rs_fetch (it reads render_scale[1 + i]: vka_draw.c rs_fetch_fix brings its 2D textures to one scale), and the counts of the `res scale:` statistics line. A shader that fetches or sizes an image by pixel through no helper at all (texture arrays, pool reads, other shapes) reads a scaled image at the wrong texels: the first 16 are named	open			rs_scan
-1165	PEANUTS	PEANUTS: the shaders that declare an image's format (vka_shader_make's log at 1, 2, 4, 8, ...; ctl stats: vka_shader_imgdecl_count)	open			
-1166	PEANUTS	PEANUTS: the exact total, for the ctl stats line (vka_ctl.c)	open			
-1179	PEANUTS	PEANUTS: its arrays over tables of handles as their samplers (tabpool, above)	open			vka_shader_make
-1180	PEANUTS	PEANUTS: compute UBO_PTR NOSLOT storage image arrays -> scalar IMG_UBO	open			vka_shader_make
-1185	#164	PEANUTS (PR #164)	open			vka_shader_make
-1186	PEANUTS	PEANUTS: DM_RES_SCALE: its use of the translator's scale code (above)	open			vka_shader_make
-1187	PEANUTS	PEANUTS: the formats its shader images declare (vka_imgdecl.h), when it has any. Not on Qualcomm's driver (512.676, Adreno 740): an R32_UINT / R32G32_UINT view puts that format in the image's format list, the driver then makes the image without UBWC, and Kirby Star Allies' G-buffer, drawn uncompressed, came out in five vertical strips (DM_VK_UBWC=0 gives the same strips with no such view); the declared format's views stay off there (peanuts-docs/reference/rendering.md) A compute shader's formats are read there too: img_retype (vka_draw.c) tells a raw access from a formatted one by them (vka_imgdecl.h vkid_float_rule)	open			vka_shader_make
-1197	PEANUTS	PEANUTS: which games it changes: the count at 1, 2, 4, 8, ...	open			vka_shader_make
-1231	PEANUTS	PEANUTS: or a mod's library (lib_find)	open			vka_shader_by_key
-1232	PEANUTS	PEANUTS: L	open			vka_shader_by_key
-1234	PEANUTS	PEANUTS: the keys of the library's entries of one stage (DMSH_VK_STAGE_*), at most max of them in out, in key order: how many the library has (more than max: only max written), -1 = no library. For the compute warm-up (vka_pso.c cw_main)	open			vka_shader_lib_stage_keys
-1242	PEANUTS	PEANUTS: lib_find	open			
-1321	PEANUTS	PEANUTS begin: the program's shader parts are made in the background from now (vka_pso.c pf_main), not at its first draw. On the game's thread only the stage keys are copied (made at nvnProgramSetShaders, prog_key); the shaders are resolved on the prefetch thread (vka_shaders_by_keys)	open			mtl_prog_prefetch
-1338	PEANUTS	PEANUTS: or a mod's library	open			vka_shaders_by_keys
-1342	PEANUTS	PEANUTS: L	open			vka_shaders_by_keys
-1374	PEANUTS	PEANUTS: or a mod's library (lib_find)	open			vka_prog_shaders
-1402	PEANUTS	PEANUTS: L	open			vka_prog_shaders
+1164	PEANUTS	PEANUTS end PEANUTS begin: a geometry module that declares MultiViewport (the packer adds it for a ViewportIndex output, vk_android_spv.py geometry_viewport_cap) needs the device's multiViewport feature, which vka_dev.c enables only where the device has it (Mali's stock driver does not): there the shader is refused like any other it cannot run	open			gs_multi_vp
+1174	PEANUTS	PEANUTS: the shaders that declare an image's format (vka_shader_make's log at 1, 2, 4, 8, ...; ctl stats: vka_shader_imgdecl_count)	open			
+1175	PEANUTS	PEANUTS: the exact total, for the ctl stats line (vka_ctl.c)	open			
+1188	PEANUTS	PEANUTS: its arrays over tables of handles as their samplers (tabpool, above)	open			vka_shader_make
+1189	PEANUTS	PEANUTS: compute UBO_PTR NOSLOT storage image arrays -> scalar IMG_UBO	open			vka_shader_make
+1192	PEANUTS	PEANUTS (gs_multi_vp)	open			vka_shader_make
+1195	#164	PEANUTS (PR #164)	open			vka_shader_make
+1196	PEANUTS	PEANUTS: DM_RES_SCALE: its use of the translator's scale code (above)	open			vka_shader_make
+1197	PEANUTS	PEANUTS: the formats its shader images declare (vka_imgdecl.h), when it has any. Not on Qualcomm's driver (512.676, Adreno 740): an R32_UINT / R32G32_UINT view puts that format in the image's format list, the driver then makes the image without UBWC, and Kirby Star Allies' G-buffer, drawn uncompressed, came out in five vertical strips (DM_VK_UBWC=0 gives the same strips with no such view); the declared format's views stay off there (peanuts-docs/reference/rendering.md) A compute shader's formats are read there too: img_retype (vka_draw.c) tells a raw access from a formatted one by them (vka_imgdecl.h vkid_float_rule)	open			vka_shader_make
+1207	PEANUTS	PEANUTS: which games it changes: the count at 1, 2, 4, 8, ...	open			vka_shader_make
+1241	PEANUTS	PEANUTS: or a mod's library (lib_find)	open			vka_shader_by_key
+1242	PEANUTS	PEANUTS: L	open			vka_shader_by_key
+1244	PEANUTS	PEANUTS: the keys of the library's entries of one stage (DMSH_VK_STAGE_*), at most max of them in out, in key order: how many the library has (more than max: only max written), -1 = no library. For the compute warm-up (vka_pso.c cw_main)	open			vka_shader_lib_stage_keys
+1252	PEANUTS	PEANUTS: lib_find	open			
+1331	PEANUTS	PEANUTS begin: the program's shader parts are made in the background from now (vka_pso.c pf_main), not at its first draw. On the game's thread only the stage keys are copied (made at nvnProgramSetShaders, prog_key); the shaders are resolved on the prefetch thread (vka_shaders_by_keys)	open			mtl_prog_prefetch
+1348	PEANUTS	PEANUTS: or a mod's library	open			vka_shaders_by_keys
+1352	PEANUTS	PEANUTS: L	open			vka_shaders_by_keys
+1363	PEANUTS	PEANUTS begin: a program's shaders only when they were resolved before, loading, making and logging nothing (the render graph's comparison reads a submission's programs before the replay draws them). Takes g_mu alone, holds it only for the copy and calls nothing that locks or logs while holding it. 0: not resolved yet (memory that holds no program is never)	open			vka_prog_shaders_peek
+1393	PEANUTS	PEANUTS: or a mod's library (lib_find)	open			vka_prog_shaders
+1421	PEANUTS	PEANUTS: L	open			vka_prog_shaders

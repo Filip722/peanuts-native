@@ -1,0 +1,2 @@
+line	ref	note	disposition	proof	phase	function
+35	driver	DM_VK_AHB_ALIAS: the memory from an AHardwareBuffer (a BLOB GPU data buffer) imported as the buffer's memory, for a driver that cannot export its own memory as an fd (Mali's system driver: placed maps missing, OPAQUE_FD export refused). The buffer's dmabuf is the fd: the host maps it once here (mapped) and at the guest range (place, join_alias), as for the exported alias. Needs VK_ANDROID_external_memory_android_hardware_buffer and VK_EXT_queue_family_foreign enabled (vka_dev.c)	open			vka_ahb_fd
