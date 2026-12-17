@@ -173,7 +173,7 @@ impl ShaderCollector {
             }
             // Prefer non-DLC copy over `/aoc/` copy (`split_tables` in `shader_split.py`); among main's own copies the last one names
             // the shader (`last_entries`: main's results are a dict of the last copy of each key).
-            let main_own = |s: &str| s == "main" || s.starts_with("main#");   // main's image itself, not main/<other ExeFS file>
+            let main_own = |s: &str| s == "main" || s.starts_with("main#") || s.starts_with("main@");   // main's image itself, not main/<other ExeFS file>
             if (old.source.starts_with("/aoc/") && !item.source.starts_with("/aoc/"))
                 || (main_own(&old.source) && main_own(&item.source))
             {

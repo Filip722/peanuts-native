@@ -388,8 +388,8 @@ class _Raw(io.RawIOBase):
         data = pread(self.fd, max(0, self.length - self.pos), self.start + self.pos) if self.pos < self.length else b''
         self.pos += len(data); return data
     def close(self):
-        if not self.closed:
-            if self.regions is not None: self.regions.pop(self.fd, None)
+        if not self.closed and hasattr(self, 'fd'):   # an interrupt (a thermal pause) can arrive inside __init__, before the fields are set: the finalizer still closes
+            if getattr(self, 'regions', None) is not None: self.regions.pop(self.fd, None)
             os.close(self.fd)
         super().close()
 

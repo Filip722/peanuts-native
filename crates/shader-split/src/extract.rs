@@ -35,6 +35,97 @@ use crate::types::{
     GRSC_MAGIC, SPIRV_MAGIC,
 };
 
+/// Game Freak's GFPAK archive magic (`gfpak_members` in `shader_split.py`).
+pub const GFPAK_MAGIC: [u8; 8] = *b"GFLXPACK";
+/// The text a YEBIS effect file starts with (`TFXO` in `shader_split.py`).
+const TFXO_HEAD: &[u8] = b".tfxo file\0";
+
+/// Game Freak's GFPAK archive (Pokémon: Let's Go, Sword and Shield; `gfpak_members` in `shader_split.py`): `GFLXPACK`, u32 version
+/// 0x1000, u32 0, u32 file count, u32 folder count, u64 offset of the file table; 0x18 bytes per file {u16 level, u16 compression, u32
+/// length, u32 stored length, u32 0, u64 data offset}, compression 0 stored, 1 zlib, 2 LZ4 (one block), 3 Oodle Kraken (not decoded here:
+/// the split falls back to the CPython one, which has the game's decoder). Each entry is scanned as a blob of its own, `<label>#<index>`.
+pub fn scan_gfpak(d: &[u8], label: &str, out: &mut ShaderCollector, max_blob_bytes: usize) -> Result<(), SplitError> {
+    if d.get(8..12) != Some(&[0, 0x10, 0, 0][..]) {
+        return Err(bad(label, format!("GFPAK version {}, not 0x1000", hex::encode(d.get(8..12).unwrap_or(&[])))));
+    }
+    let n = u32_le(d, 0x10).ok_or_else(|| bad(label, "GFPAK header cut short"))? as usize;
+    let files = u64_le(d, 0x18).ok_or_else(|| bad(label, "GFPAK header cut short"))? as usize;
+    for i in 0..n {
+        let e = files
+            .checked_add(0x18 * i)
+            .filter(|e| e.checked_add(0x18).is_some_and(|end| end <= d.len()))
+            .ok_or_else(|| bad(label, format!("GFPAK file table entry {i} is outside the file")))?;
+        let ct = u16::from_le_bytes([d[e + 2], d[e + 3]]);
+        let (usz, csz) = (u32_le(d, e + 4).unwrap_or(0) as usize, u32_le(d, e + 8).unwrap_or(0) as usize);
+        let off = u64_le(d, e + 0x10).unwrap_or(u64::MAX) as usize;
+        let raw = d.get(off.min(d.len())..off.saturating_add(csz).min(d.len())).unwrap_or(&[]);   // a slice past the end is short, as in Python
+        let data = match ct {
+            0 => raw.to_vec(),
+            1 => decompress_to_vec_zlib_with_limit(raw, max_blob_bytes).map_err(|e| bad(format!("{label}#{i}"), format!("zlib: {e:?}")))?,
+            2 => decompress_lz4_block(raw, usz, max_blob_bytes).map_err(|e| bad(format!("{label}#{i}"), format!("LZ4: {e}")))?,
+            _ => return Err(bad(label, format!("entry {i} has compression {ct}, which this reader does not decode"))),
+        };
+        if data.len() != usz {
+            return Err(bad(format!("{label}#{i}"), format!("{:#x} bytes, the entry says {usz:#x}", data.len())));
+        }
+        scan_blob_with_limit(&data, &format!("{label}#{i}"), out, max_blob_bytes)?;
+    }
+    Ok(())
+}
+
+/// Whether the zlib stream at the start of `d` inflates to `want` first (`tfxo_streams`: `decompressobj().decompress(d[:4096], len(TFXO))`)
+fn zlib_starts_with(d: &[u8], want: &[u8]) -> bool {
+    use miniz_oxide::inflate::core::{decompress, inflate_flags, DecompressorOxide};
+    let mut r = DecompressorOxide::new();
+    let mut buf = [0u8; 32];   // the header's bytes are all it needs: a full buffer is HasMoreOutput, not an error
+    let flags = inflate_flags::TINFL_FLAG_PARSE_ZLIB_HEADER
+        | inflate_flags::TINFL_FLAG_HAS_MORE_INPUT
+        | inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
+    let (status, _, n) = decompress(&mut r, &d[..d.len().min(4096)], &mut buf, 0, flags);
+    (status as i32) >= 0 && n >= want.len() && &buf[..want.len()] == want
+}
+
+/// YEBIS effect files linked into a module as zlib streams (Pokémon: Let's Go, Sword; `tfxo_streams` in `shader_split.py`): a stream
+/// whose first bytes inflate to the `.tfxo file` header is inflated and its shaders taken (`tfxo_shaders`): each a control section (its
+/// own length at +0x20, 0x760 to 0x880) directly followed by its code area, named `<label>@<stream offset>#TFXO@<control offset>`.
+pub fn scan_tfxo_streams(d: &[u8], label: &str, out: &mut ShaderCollector, max_blob_bytes: usize) -> Result<(), SplitError> {
+    for i in 0..d.len().saturating_sub(1) {
+        if d[i] != 0x78 || !matches!(d[i + 1], 0x01 | 0x5e | 0x9c | 0xda) || !zlib_starts_with(&d[i..], TFXO_HEAD) {
+            continue;
+        }
+        let x = decompress_to_vec_zlib_with_limit(&d[i..], max_blob_bytes).map_err(|e| bad(format!("{label}@{i:#x}"), format!("zlib: {e:?}")))?;
+        let lab = format!("{label}@{i:#x}");
+        let mut a = 0usize;
+        while let Some(p) = x[a..].windows(4).position(|w| w == CTL_MAGIC) {
+            let at = a + p;
+            a = at + 4;   // re.finditer: the next match starts after this one
+            if at + 0x24 > x.len() {
+                continue;
+            }
+            let n = u32_le(&x, at + 0x20).unwrap_or(0) as usize;
+            if !(0x760..=0x880).contains(&n) {
+                continue;
+            }
+            let ctl = x.get(at..at + n).ok_or_else(|| bad(&lab, format!("the control section at {at:#x} is cut short")))?;
+            let ncode = u32_le(ctl, 0x704).unwrap_or(0) as usize;
+            let code = &x[(at + n).min(x.len())..(at + n).saturating_add(ncode).min(x.len())];
+            let st = if code.starts_with(&CS_MAGIC) {
+                Some(ShaderStage::Cs)
+            } else if code.starts_with(&GFX_MAGIC) {
+                sph_stage(code)
+            } else {
+                None
+            };
+            let st = st.ok_or_else(|| bad(&lab, format!("the control section at {at:#x} is not followed by a code area")))?;
+            if let Some(why) = check_shader(st, ctl, code) {
+                return Err(bad(&lab, format!("shader at {at:#x}: {why}")));
+            }
+            out.push(ExtractedShader { source: format!("{lab}#TFXO@{at:#x}"), stage: st, ctl: ctl.to_vec(), code: code.to_vec() })?;
+        }
+    }
+    Ok(())
+}
+
 /// Maximum recursion depth for nested archives (`NEST` in `shader_split.py`).
 pub const NEST_DEPTH_LIMIT: usize = 16;
 
@@ -1806,7 +1897,14 @@ pub fn scan_reader<R: Read + Seek>(
         // Decompress NSO0 within `max_blob_bytes` and drop the raw NSO buffer before scanning.
         let image = decompress_nso_image(&buf, max_blob_bytes)?;
         drop(buf);
-        return scan_blob_with_limit(&image, label, out, max_blob_bytes);
+        scan_blob_with_limit(&image, label, out, max_blob_bytes)?;
+        if label == "main" {
+            scan_tfxo_streams(&image, label, out, max_blob_bytes)?;   // after main's own records, as split_once reads main
+        }
+        return Ok(());
+    }
+    if buf.starts_with(&GFPAK_MAGIC) {
+        return scan_gfpak(&buf, label, out, max_blob_bytes);
     }
     if head_len >= 16 && head[0..4] == YAZ0_MAGIC {
         // Decompress Yaz0 within `max_blob_bytes` and drop the compressed buffer before scanning.
