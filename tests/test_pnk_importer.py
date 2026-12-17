@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -543,7 +544,7 @@ public final class PnkImporterJvmTest {
         File profDirA = new File(kdA, "profile");
         Files.createDirectories(profDirA.toPath());
         File profFileA = new File(profDirA, "profile.bin");
-        Files.write(profFileA.toPath(), new byte[] {'P', 'N', 'R', 'P', 1, 0, 0, 0});
+        Files.write(profFileA.toPath(), new byte[] {'R', 'P', 'N', 'P', 1, 0, 0, 0});
 
         PnkImporter.ProbeResult probeA = new PnkImporter.ProbeResult(
                 "peanuts/" + idA, idA, "Alpha\tGame\r\nTest", "1.2.0", null,
@@ -566,7 +567,7 @@ public final class PnkImporterJvmTest {
         File kdB = PnkStore.kitDir(pnkRoot, idB);
         Files.createDirectories(kdB.toPath());
         File profFileB = new File(kdB, "profile.bin");
-        Files.write(profFileB.toPath(), new byte[] {'P', 'N', 'R', 'P', 1, 0, 0, 0});
+        Files.write(profFileB.toPath(), new byte[] {'R', 'P', 'N', 'P', 1, 0, 0, 0});
         PnkImporter.ProbeResult probeB = new PnkImporter.ProbeResult(
                 "peanuts/" + idB, idB, "Beta Game", "0.9.0", null,
                 Collections.emptyList(), "GPL-3.0-only", 4, Collections.emptyList(),
@@ -643,9 +644,12 @@ public final class PnkImporterJvmTest {
 
         // 12. Byte/ZIP sniffing: PnkStore.isRawProfileMagic & PnkStore.isPnkArchive.
         File rawMagicFile = workDir.resolve("mystery_raw").toFile();
-        Files.write(rawMagicFile.toPath(), new byte[] {'P', 'N', 'R', 'P', 1, 0, 0, 0});
-        check(PnkStore.isRawProfileMagic(rawMagicFile), "isRawProfileMagic detects PNRP");
-        check(!PnkStore.isPnkArchive(rawMagicFile), "PNRP is not a .pnk archive");
+        Files.write(rawMagicFile.toPath(), new byte[] {'R', 'P', 'N', 'P', 1, 0, 0, 0});
+        check(PnkStore.isRawProfileMagic(rawMagicFile), "isRawProfileMagic detects the host's profile.bin");
+        File kitProfile = workDir.resolve("kit_profile").toFile();
+        Files.write(kitProfile.toPath(), new byte[] {'P', 'N', 'K', 'P', 'R', 'O', 'F', 1, 0, 0});
+        check(PnkStore.isRawProfileMagic(kitProfile), "isRawProfileMagic detects a kit's compiled profile.bin");
+        check(!PnkStore.isPnkArchive(rawMagicFile), "a profile.bin is not a .pnk archive");
 
         File pnkZipFile = workDir.resolve("mystery_pnk").toFile();
         try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(pnkZipFile.toPath()))) {
@@ -653,7 +657,7 @@ public final class PnkImporterJvmTest {
             zos.write("schema_version = 1\n".getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();
         }
-        check(!PnkStore.isRawProfileMagic(pnkZipFile), ".pnk is not PNRP");
+        check(!PnkStore.isRawProfileMagic(pnkZipFile), "a .pnk is not a profile.bin");
         check(PnkStore.isPnkArchive(pnkZipFile), "isPnkArchive detects ZIP with kit.toml");
 
         File plainZipFile = workDir.resolve("legacy_kit.bin").toFile();
@@ -673,13 +677,14 @@ public final class PnkImporterJvmTest {
         Files.createDirectories(tablesDirC.toPath());
         Files.createDirectories(seedsDirC.toPath());
         Files.writeString(new File(profDirC, "game.tsv").toPath(),
-                "title_id\t0x" + idA + "\nname\tAlpha Game\nstatus\tplayable\n"
+                "title_id\t0x" + idA + "\nprogram_id\t0x" + idA + "\nname\tAlpha Game\nstatus\tplayable\n"
+                + "romfs_marker\tData/alpha.bin\nmem_reserve\t0x100000000\nmem_alias\t0x10000000\n"
                 + "build\t0\t1.0.0\tmain=1111222233334444\n"
                 + "build\tv458752\t-\tmain=aaaabbbbccccdddd\n",
                 StandardCharsets.UTF_8);
         Files.writeString(new File(tablesDirC, "shader_map.tsv").toPath(), "s0\n", StandardCharsets.UTF_8);
         Files.write(new File(seedsDirC, "vk_prewarm.bin").toPath(), new byte[] {9, 8, 7});
-        Files.write(new File(profDirC, "profile.bin").toPath(), new byte[] {'P', 'N', 'R', 'P', 1});
+        Files.write(new File(profDirC, "profile.bin").toPath(), new byte[] {'R', 'P', 'N', 'P', 1});
         PnkStore.recordInstall(pnkRoot, probeA, instA);
 
         String buildsCol = PnkStore.buildsColumnOf(kdC);
@@ -746,7 +751,37 @@ public final class PnkImporterJvmTest {
 """
 
 
+def assert_host_profile(test, g, dump=("main", "rtld", "sdk", "subsdk0")):
+    """g's profile.bin as the pack step writes it (gen_runtime_profile.py profile-modules) passes the checks the host's profile_rt_load makes first:
+    its size, DM_PROFILE_MAGIC and the schema. A kit's own compiled profile.bin (pnk-profile's PNKPROF) would fail the magic. dump: the modules the
+    dump has, which pack_android.py's dump_modules takes of the profile's list"""
+    sys.path.insert(0, str(ROOT / "games"))
+    sys.path.insert(0, str(ROOT / "engine/peanuts/profile"))
+    import gen_runtime_profile as gen
+    b = gen.build_profile_bytes(g, modules_override=[m for m in g.words("modules") if m in dump])
+    test.assertEqual(len(b), gen.layout_size())
+    test.assertEqual(struct.unpack_from("<II", b, 0), (0x504E5052, gen.schema_version()))   # DM_PROFILE_MAGIC (profile_rt.h), DM_PROFILE_SCHEMA_VERSION
+    test.assertNotEqual(b[:4], b"PNKP")
+
+
 class PnkImporterTests(unittest.TestCase):
+    def test_a_kit_game_tsv_makes_the_hosts_profile(self):
+        """A .pnk kit's game plays with the host's own profile.bin: the pack step writes it from the game.tsv the kit placed (--own-profile), never the kit's"""
+        sys.path.insert(0, str(ROOT / "games"))
+        import game as game_mod
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td) / "0100BBBB00002000"
+            d.mkdir()
+            (d / "game.tsv").write_text("title_id\t0x0100BBBB00002000\nprogram_id\t0x0100BBBB00002000\nname\tBeta Game\nstatus\tbring-up\n"
+                                        "romfs_marker\tData/x.bin\nmem_reserve\t0x100000000\nmem_alias\t0x10000000\nmodules\tmain rtld sdk\n", encoding="utf-8")
+            assert_host_profile(self, game_mod.Game(d))
+        pack = (ROOT / "scripts/pack_android.py").read_text(encoding="utf-8")
+        self.assertIn("own_profile = a.own_profile or ", pack)
+        service = (ROOT / "app/src/ondevice/java/dev/peanuts/app/PackService.java").read_text(encoding="utf-8")
+        self.assertRegex(service, r'PnkStore\.installedMeta\(this, j\.titleId\(\)\) != null\) \{\s*argv = java\.util\.Arrays\.copyOf\(argv, argv\.length \+ 1\);\s*argv\[argv\.length - 1\] = "--own-profile";')
+        self.assertNotIn("PnkStore.profileBinOf", (ROOT / "app/src/main/java/dev/peanuts/build/GenericProfile.java").read_text(encoding="utf-8"),
+                         "the kit's compiled profile.bin never goes to the host, whose profile_rt_load refuses its magic")
+
     def test_capability_sheet_uses_sheet_and_ui_rules(self):
         src = PNK_SHEET_JAVA.read_text(encoding="utf-8")
         self.assertIn("new Sheet(", src)
@@ -848,6 +883,8 @@ class PnkImporterTests(unittest.TestCase):
             self.assertEqual(ga.title_id, 0x0100AAAA00001000)
             self.assertIn("main", ga.words("modules"))
             self.assertEqual(ga.builds()["0"]["display"], "1.0.0")
+            # the pack step's --own-profile (scripts/pack_android.py) makes the host's profile.bin from this placed game.tsv
+            assert_host_profile(self, ga)
             gb = game_mod.Game(pack_games / "0100BBBB00002000")
             self.assertEqual(gb.title_id, 0x0100BBBB00002000)
             self.assertIn("main", gb.words("modules"))

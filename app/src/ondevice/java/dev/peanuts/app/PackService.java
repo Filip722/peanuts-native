@@ -1308,6 +1308,12 @@ public final class PackService extends Service {
                 // Luminescent Platinum for Pokemon Brilliant Diamond (subsdk1, rewritten and in the pack) was never loaded. --keep-code rewrites nothing
                 argv = PackJobPlanner.buildPackArgv(dump.getPath(), v, pack.getPath(), j.shaderCache().getPath(), BuildConfig.VERSION_NAME, j.program(), j.modArgs());
                 // PEANUTS end
+                // An installed .pnk kit's game plays with a profile.bin made from the game.tsv the kit placed (PnkStore.placeForPack), beside the pack, where
+                // GenericProfile reads it first: the host's own format, which the kit's compiled profile.bin is not; an APK without the game has no asset of it
+                if (dev.peanuts.build.PnkStore.installedMeta(this, j.titleId()) != null) {
+                    argv = java.util.Arrays.copyOf(argv, argv.length + 1);
+                    argv[argv.length - 1] = "--own-profile";
+                }
                 break;
             }
             default:

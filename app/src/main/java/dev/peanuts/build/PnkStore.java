@@ -319,21 +319,21 @@ public final class PnkStore {
         return !dir.exists();
     }
 
-    /** Returns `true` when `file` starts with the raw profile binary magic `PNRP`. */
+    /**
+     * Whether `file` is a compiled profile rather than a kit: the host's profile.bin (DM_PROFILE_MAGIC 0x504e5052 "PNPR", stored little-endian: "RPNP",
+     * engine/peanuts/profile/profile_rt.h) or a kit's compiled one (pnk-profile's "PNKPROF\x01"). Such a file is refused at import: only a .pnk is taken
+     */
     public static boolean isRawProfileMagic(File file) {
         if (file == null || !file.isFile() || file.length() < 4) return false;
-        byte[] head = new byte[4];
+        byte[] head = new byte[8];
+        int off = 0;
         try (InputStream in = new FileInputStream(file)) {
-            int off = 0;
-            while (off < 4) {
-                int r = in.read(head, off, 4 - off);
-                if (r < 0) return false;
-                off += r;
-            }
-            return head[0] == 'P' && head[1] == 'N' && head[2] == 'R' && head[3] == 'P';
+            for (int r; off < head.length && (r = in.read(head, off, head.length - off)) > 0; ) off += r;
         } catch (IOException | RuntimeException e) {
             return false;
         }
+        String s = new String(head, 0, off, StandardCharsets.ISO_8859_1);
+        return s.startsWith("RPNP") || s.equals("PNKPROF\u0001");
     }
 
     /**
