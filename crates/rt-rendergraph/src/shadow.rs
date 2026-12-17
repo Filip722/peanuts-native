@@ -19,7 +19,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use rt_ir::{PSetRt, Segments, SubmissionView};
 
 use crate::abi::{PN_RG_END_CAUSE_MASK, PN_RG_END_SUBMISSION, PnRenderGraph};
-use crate::lower::{Facts, ProgramFacts, QueueState, lower};
+use crate::lower::{Facts, ProgramFacts, QueueState, UNCERTAIN_DROPPED, UNCERTAIN_NAMES, lower};
 use crate::plan::{AttId, RtSet, SkeletonConfig, SkeletonPlan};
 
 /// Cause codes are below this (`PN_RG_END_*`); larger ones count as `other`.
@@ -168,7 +168,8 @@ impl Default for PnRgShadowStats {
 struct Pending {
     plan: SkeletonPlan,
     ops: u32,
-    uncertain: bool,
+    /// Why the comparison is uncertain (`UNCERTAIN_*` bits); 0 = compared.
+    uncertain: u32,
     observed: Vec<(u32, u32)>,
 }
 
@@ -190,6 +191,16 @@ pub(crate) struct ShadowState {
     /// Keys dropped by an overflow: their later ends and done are absorbed, not counted again.
     dropped_keys: std::collections::HashSet<u64>,
     stats: PnRgShadowStats,
+    /// Uncertain submissions by reason (index = `UNCERTAIN_*` bit); one may count under several.
+    uncertain_why: [u64; UNCERTAIN_NAMES.len()],
+}
+
+/// What any thread may read: the counters and, for the summary line only, the uncertain
+/// submissions by reason (not part of the C ABI).
+#[derive(Copy, Clone, Default)]
+pub(crate) struct Snapshot {
+    pub(crate) stats: PnRgShadowStats,
+    pub(crate) uncertain_why: [u64; UNCERTAIN_NAMES.len()],
 }
 
 fn att(a: &PnRgAttachment) -> Option<AttId> {
@@ -385,7 +396,7 @@ impl ShadowState {
                 let planned = Current::Planned(Pending {
                     plan: lowered.plan(cfg),
                     ops: u32::try_from(lowered.ops.len()).unwrap_or(u32::MAX),
-                    uncertain: lowered.uncertain > 0,
+                    uncertain: lowered.uncertain_why,
                     observed: Vec::with_capacity(64),
                 });
                 self.open.insert(sub, planned);
@@ -399,7 +410,7 @@ impl ShadowState {
             if p.observed.len() < MAX_OBSERVED {
                 p.observed.push((op_seq, bits));
             } else {
-                p.uncertain = true;
+                p.uncertain |= UNCERTAIN_DROPPED;
                 self.stats.dropped += 1;
             }
         }
@@ -412,8 +423,11 @@ impl ShadowState {
             Current::Failed => {}
             Current::Planned(p) => {
                 self.stats.submissions += 1;
-                if p.uncertain {
+                if p.uncertain != 0 {
                     self.stats.uncertain += 1;
+                    for (i, n) in self.uncertain_why.iter_mut().enumerate() {
+                        *n += u64::from(p.uncertain >> i & 1);
+                    }
                 } else {
                     compare(&p.plan, p.ops, &p.observed, &mut self.stats);
                 }
@@ -431,19 +445,22 @@ impl ShadowState {
         self.queues.remove(&queue);
     }
 
-    pub(crate) fn stats(&self) -> PnRgShadowStats {
-        self.stats
+    pub(crate) fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            stats: self.stats,
+            uncertain_why: self.uncertain_why,
+        }
     }
 
     pub(crate) fn plan_of(&self, sub: u64) -> Option<&SkeletonPlan> {
         match self.open.get(&sub) {
-            Some(Current::Planned(p)) if !p.uncertain => Some(&p.plan),
+            Some(Current::Planned(p)) if p.uncertain == 0 => Some(&p.plan),
             _ => None,
         }
     }
 }
 
-fn publish(h: &PnRenderGraph, s: PnRgShadowStats) {
+fn publish(h: &PnRenderGraph, s: Snapshot) {
     let mut g = h
         .shadow_snapshot
         .lock()
@@ -550,7 +567,7 @@ pub unsafe extern "C" fn pn_rg_shadow_done(rg: *mut PnRenderGraph, sub: u64) {
     if let Some(inner) = unsafe { h.enter() } {
         if let Some(s) = inner.guarded(|g| {
             g.shadow.done(sub);
-            g.shadow.stats()
+            g.shadow.snapshot()
         }) {
             publish(h, s);
         }
@@ -594,15 +611,22 @@ pub unsafe extern "C" fn pn_rg_shadow_stats(rg: *mut PnRenderGraph, out: *mut Pn
         return;
     }
     // SAFETY: the caller guarantees `rg` is live or null; only the mutex-guarded snapshot is read.
-    let s = match unsafe { rg.as_ref() } {
+    let s = unsafe { snapshot(rg) }.stats;
+    // SAFETY: checked non-null and aligned.
+    unsafe { *out = s };
+}
+
+/// # Safety
+/// `rg` from `pn_rg_create` or null.
+unsafe fn snapshot(rg: *mut PnRenderGraph) -> Snapshot {
+    // SAFETY: the caller guarantees `rg` is live or null; only the mutex-guarded snapshot is read.
+    match unsafe { rg.as_ref() } {
         Some(h) => *h
             .shadow_snapshot
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner),
-        None => PnRgShadowStats::default(),
-    };
-    // SAFETY: checked non-null and aligned.
-    unsafe { *out = s };
+        None => Snapshot::default(),
+    }
 }
 
 fn cause_name(i: usize) -> &'static str {
@@ -677,9 +701,11 @@ pub unsafe extern "C" fn pn_rg_shadow_summary(
 /// # Safety
 /// As `pn_rg_shadow_summary`, with `buf` non-null and `len > 0`.
 unsafe fn shadow_summary(rg: *mut PnRenderGraph, buf: *mut std::ffi::c_char, len: usize) -> usize {
-    let mut s = PnRgShadowStats::default();
-    // SAFETY: `s` is valid and aligned.
-    unsafe { pn_rg_shadow_stats(rg, &mut s) };
+    // SAFETY: as this function's contract.
+    let Snapshot {
+        stats: s,
+        uncertain_why,
+    } = unsafe { snapshot(rg) };
     let m: u64 = s.matched.iter().sum();
     let w: u64 = s.wrong_cause.iter().sum();
     let r: u64 = s.runtime.iter().sum();
@@ -701,6 +727,17 @@ unsafe fn shadow_summary(rg: *mut PnRenderGraph, buf: *mut std::ffi::c_char, len
         x,
         e
     );
+    if s.uncertain != 0 {
+        use std::fmt::Write;
+        text.push_str("; uncertain ");
+        let why = UNCERTAIN_NAMES
+            .iter()
+            .zip(uncertain_why)
+            .filter(|&(_, n)| n != 0);
+        for (i, (name, n)) in why.enumerate() {
+            let _ = write!(text, "{}{name}={n}", if i == 0 { "" } else { ", " });
+        }
+    }
     append_cause_list(&mut text, "matched", &s.matched);
     append_cause_list(&mut text, "wrong", &s.wrong_cause);
     append_cause_list(&mut text, "wrong_plan", &s.wrong_planned);
@@ -871,6 +908,15 @@ mod tests {
 
     fn done(rg: *mut PnRenderGraph) {
         done_as(rg, S1);
+    }
+
+    fn summary(rg: *mut PnRenderGraph) -> String {
+        let mut buf = [0 as std::ffi::c_char; 1024];
+        let n = unsafe { pn_rg_shadow_summary(rg, buf.as_mut_ptr(), buf.len()) };
+        assert!(n > 0 && n < buf.len());
+        unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) }
+            .to_string_lossy()
+            .into_owned()
     }
 
     fn stats(rg: *mut PnRenderGraph) -> PnRgShadowStats {
@@ -1074,6 +1120,8 @@ mod tests {
             (s.dropped, s.uncertain, s.runtime[PN_RG_END_DEPTH as usize]),
             (1, 1, 0)
         );
+        let t = summary(rg);
+        assert!(t.contains("; uncertain dropped=1"), "{t}");
         unsafe { pn_rg_destroy(rg) };
     }
 
@@ -1101,6 +1149,7 @@ mod tests {
             s.uncertain, 2,
             "the first submission after the reset, and queue 3's"
         );
+        assert!(summary(rg).contains("; uncertain stale=2"));
         unsafe { pn_rg_destroy(rg) };
     }
 

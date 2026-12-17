@@ -125,7 +125,21 @@ pub struct Lowered {
     /// Clears and draws under a render condition only memory decides: the comparison with the
     /// replay is uncertain for this submission when this is not 0.
     pub uncertain: u32,
+    /// Why it is uncertain: `UNCERTAIN_*` bits.
+    pub uncertain_why: u32,
 }
+
+/// The queue was stale (a malformed walk or a queue reset before this submission).
+pub(crate) const UNCERTAIN_STALE: u32 = 1 << 0;
+/// A clear or draw under a render condition only memory decides.
+pub(crate) const UNCERTAIN_RENDER_COND: u32 = 1 << 1;
+/// A draw with a program whose shaders the replay had not resolved (`ProgramFacts::known`).
+pub(crate) const UNCERTAIN_PROGRAM: u32 = 1 << 2;
+/// More pass ends than the comparison keeps (set by the shadow, not by lowering).
+pub(crate) const UNCERTAIN_DROPPED: u32 = 1 << 3;
+/// Names of the `UNCERTAIN_*` bits, in bit order.
+pub(crate) const UNCERTAIN_NAMES: [&str; 4] = ["stale", "render_cond", "program", "dropped"];
+const _: () = assert!(UNCERTAIN_DROPPED == 1 << (UNCERTAIN_NAMES.len() - 1)); // a new bit needs its name
 
 /// Why a submission could not be lowered.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,6 +150,11 @@ pub enum LowerError {
 }
 
 impl Lowered {
+    fn doubt(&mut self, why: u32) {
+        self.uncertain += 1;
+        self.uncertain_why |= why;
+    }
+
     fn intern(&mut self, rt: RtSet) -> u32 {
         let i = self
             .targets
@@ -288,7 +307,7 @@ fn lower_one(
         q.stale = false;
     }
     if q.stale {
-        out.uncertain += 1;
+        out.doubt(UNCERTAIN_STALE);
     }
     match r.op {
         OP_SET_RT => {
@@ -351,14 +370,14 @@ fn lower_one(
             RenderCond::Skip => PlanOp::State,
             cond => {
                 if cond == RenderCond::Unknown {
-                    out.uncertain += 1;
+                    out.doubt(UNCERTAIN_RENDER_COND);
                 }
                 match r.op {
                     OP_CLEAR_COLOR => clear_color(q, &r.read::<PClearColor>()),
                     OP_CLEAR_DS => clear_ds(q, &r.read::<PClearDs>()),
                     _ => {
                         if q.programs.iter().flatten().any(|p| !p.known) {
-                            out.uncertain += 1;
+                            out.doubt(UNCERTAIN_PROGRAM);
                         }
                         let vertex = q.programs[0];
                         if q.tf_active && vertex.is_some_and(|p| p.tf_capture) {
@@ -753,6 +772,7 @@ mod tests {
         assert!(q.stale);
         let l = lower_seg(&[draw(), set_rt(7, 0), draw()], &mut q).unwrap();
         assert_eq!(l.uncertain, 1, "uncertain until the next OP_SET_RT");
+        assert_eq!(l.uncertain_why, UNCERTAIN_STALE);
         assert!(!q.stale);
     }
 
@@ -761,6 +781,7 @@ mod tests {
         let mut q = QueueState::default();
         let l = lower_seg(&[set_rt(7, 0), bind(UNKNOWN_PROG, 0x1f), draw()], &mut q).unwrap();
         assert_eq!(l.uncertain, 1);
+        assert_eq!(l.uncertain_why, UNCERTAIN_PROGRAM);
         let mut q = QueueState::default();
         let l = lower_seg(&[set_rt(7, 0), bind(STORE_PROG, 0x1f), draw()], &mut q).unwrap();
         assert_eq!(l.uncertain, 0);
@@ -857,6 +878,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(l.uncertain, 2);
+        assert_eq!(l.uncertain_why, UNCERTAIN_RENDER_COND);
         assert_eq!(
             q.render_cond,
             RenderCond::Unknown,

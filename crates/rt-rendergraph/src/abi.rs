@@ -292,7 +292,7 @@ pub struct PnRenderGraph {
     inner: UnsafeCell<Inner>,
     /// The shadow comparison's counters as of the last finished submission, readable from any
     /// thread without touching the owner's state.
-    pub(crate) shadow_snapshot: std::sync::Mutex<crate::shadow::PnRgShadowStats>,
+    pub(crate) shadow_snapshot: std::sync::Mutex<crate::shadow::Snapshot>,
 }
 
 pub(crate) struct Inner {
@@ -314,7 +314,7 @@ impl PnRenderGraph {
         Self {
             owner: std::thread::current().id(),
             foreign_calls: AtomicU64::new(0),
-            shadow_snapshot: std::sync::Mutex::new(crate::shadow::PnRgShadowStats::default()),
+            shadow_snapshot: std::sync::Mutex::new(crate::shadow::Snapshot::default()),
             inner: UnsafeCell::new(Inner {
                 tracker: HazardTracker::new(),
                 config,
