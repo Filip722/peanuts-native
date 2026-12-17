@@ -1166,7 +1166,7 @@ static void rs_scan(vka_shader *s, const vka_shlib *L, const dmsh_vk_entry *e, c
 // multiViewport feature, which vka_dev.c enables only where the device has it (Mali's stock driver does not): there the shader is refused like any other it cannot run
 static int gs_multi_vp(const vka_shlib *L, const dmsh_vk_module *m) {
     size_t nb = 0; char err[96]; uint32_t *w = vka_shlib_spirv(L, m, &nb, err, sizeof err);
-    int r = w && vka_spv_has_cap(w, nb / 4, 57);   // 57: MultiViewport
+    int r = w && pn_pso_sh_has_cap(vka_spv_has_cap, w, nb / 4, 57, SHADER_CFG_GET(spv_rt, 0));   // 57: MultiViewport
     free(w);
     return r;
 }

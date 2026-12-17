@@ -58,6 +58,8 @@ typedef uint32_t *(*PnPsoVinRetypeFn)(const uint32_t*,
 
 typedef int (*PnPsoSubgroupRowsFn)(const uint32_t*, size_t);
 
+typedef int (*PnPsoHasCapFn)(const uint32_t*, size_t, uint32_t);
+
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
@@ -109,6 +111,14 @@ bool pn_pso_facts_get(uint64_t key,
 int32_t pn_pso_fout_comps(const uint32_t *w,
                           size_t nw,
                           uint8_t *comp);
+
+/**
+ * C ABI of [`has_cap`]: 1 or 0 (also for a null `w` or a panic).
+ *
+ * # Safety
+ * `w` must be null or point to `nw` readable words.
+ */
+int32_t pn_pso_has_cap(const uint32_t *w, size_t nw, uint32_t cap);
 
 /**
  * C ABI of [`precise_depth`]. Returns 1 with the rewritten module in `out` and its length in `*out_nw`; 0 when
@@ -196,6 +206,14 @@ uint32_t *pn_pso_sh_vin_retype(PnPsoVinRetypeFn c,
  * The arguments are those of `vka_spv_subgroup_rows`; `c` must be that function.
  */
 int pn_pso_sh_subgroup_rows(PnPsoSubgroupRowsFn c, const uint32_t *w, size_t nw, int mode);
+
+/**
+ * `vka_spv_has_cap` (`c`) in `mode` 0, 1 or 2.
+ *
+ * # Safety
+ * The arguments are those of `vka_spv_has_cap`; `c` must be that function.
+ */
+int pn_pso_sh_has_cap(PnPsoHasCapFn c, const uint32_t *w, size_t nw, uint32_t cap, int mode);
 
 /**
  * The shadow's counts as one line for the replay's pipeline summary, into `out` (`n` bytes, NUL-terminated, cut to

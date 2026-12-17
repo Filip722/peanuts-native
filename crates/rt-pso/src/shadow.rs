@@ -17,13 +17,14 @@ unsafe extern "C" {
     fn malloc(size: usize) -> *mut c_void;
 }
 
-const NAMES: [&str; 6] = [
+const NAMES: [&str; 7] = [
     "spec_freeze",
     "dual_src",
     "fout_comps",
     "precise_depth",
     "vin_retype",
     "subgroup_rows",
+    "has_cap",
 ];
 static COMPARED: [AtomicU64; NAMES.len()] = [const { AtomicU64::new(0) }; NAMES.len()];
 static DIFFER: [AtomicU64; NAMES.len()] = [const { AtomicU64::new(0) }; NAMES.len()];
@@ -134,6 +135,7 @@ pub type PnPsoDualSrcFn =
     unsafe extern "C" fn(*const u32, usize, *mut usize, *mut c_char, usize) -> *mut u32;
 pub type PnPsoFoutCompsFn = unsafe extern "C" fn(*const u32, usize, *mut u8) -> c_int;
 pub type PnPsoPreciseDepthFn = unsafe extern "C" fn(*const u32, usize, *mut usize) -> *mut u32;
+pub type PnPsoHasCapFn = unsafe extern "C" fn(*const u32, usize, u32) -> c_int;
 pub type PnPsoSubgroupRowsFn = unsafe extern "C" fn(*const u32, usize) -> c_int;
 pub type PnPsoVinRetypeFn =
     unsafe extern "C" fn(*const u32, usize, u32, u32, *mut usize, *mut c_char, usize) -> *mut u32;
@@ -374,6 +376,34 @@ pub unsafe extern "C" fn pn_pso_sh_subgroup_rows(
         let same = std::panic::catch_unwind(|| crate::subgroup_rows(module))
             .is_ok_and(|x| i32::from(x) == r);
         count(5, same);
+    }
+    r
+}
+
+/// `vka_spv_has_cap` (`c`) in `mode` 0, 1 or 2.
+///
+/// # Safety
+/// The arguments are those of `vka_spv_has_cap`; `c` must be that function.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_pso_sh_has_cap(
+    c: PnPsoHasCapFn,
+    w: *const u32,
+    nw: usize,
+    cap: u32,
+    mode: c_int,
+) -> c_int {
+    if mode == 2 {
+        // SAFETY: per contract.
+        return unsafe { crate::pn_pso_has_cap(w, nw, cap) };
+    }
+    // SAFETY: the C function with its own arguments.
+    let r = unsafe { c(w, nw, cap) };
+    if mode == 1 {
+        // SAFETY: per contract.
+        let module = unsafe { input(w, nw) };
+        let same = std::panic::catch_unwind(|| crate::has_cap(module, cap))
+            .is_ok_and(|x| i32::from(x) == r);
+        count(6, same);
     }
     r
 }
