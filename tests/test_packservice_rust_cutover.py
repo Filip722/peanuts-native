@@ -67,6 +67,9 @@ public final class RustPackCutoverJvmTest {
 
         // 1. Eligibility checks
         check(RustPackCutover.decideSplit(dirIn.toFile(), null, false).eligible, "dir should be eligible");
+        RustPackCutover.Decision directDec = RustPackCutover.decideSplit(dirIn.toFile(), "nspdirect", null, false);
+        check(directDec.eligible && "nspdirect".equals(directDec.mode), "a direct NSP folder should be eligible in mode nspdirect");
+        check(!RustPackCutover.decideSplit(nupFile.toFile(), "nspdirect", null, false).eligible, "nspdirect needs a folder");
         check(RustPackCutover.decideSplit(nupFile.toFile(), "nup:update/65536", null, false).eligible, ".nup should be eligible");
         check(RustPackCutover.decideSplit(romfsFile.toFile(), null, false).eligible, ".romfs should be eligible");
         check(RustPackCutover.decideSplit(pfsFile.toFile(), null, false).eligible, ".pfs0 should be eligible");

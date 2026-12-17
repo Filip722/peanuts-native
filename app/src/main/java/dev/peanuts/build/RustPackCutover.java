@@ -281,7 +281,7 @@ public final class RustPackCutover {
 
         String reqMode = explicitMode == null ? "" : explicitMode.trim();
         if (splitIn.isDirectory()) {
-            if (reqMode.isEmpty() || "auto".equals(reqMode) || "dir".equals(reqMode) || "directory".equals(reqMode)) {
+            if (reqMode.isEmpty() || "auto".equals(reqMode) || "dir".equals(reqMode) || "directory".equals(reqMode) || "nspdirect".equals(reqMode)) {
                 String mode = reqMode.isEmpty() ? "directory" : reqMode;
                 return Decision.allow(mode, tryAnyway ? "eligible directory split (tryAnyway)" : "eligible directory split");
             }
@@ -359,7 +359,7 @@ public final class RustPackCutover {
     }
 
     /**
-     * Attempts streaming shader split via {@link RustPackBridge#splitShaders(File, File, String)}.
+     * Attempts streaming shader split via {@link RustPackBridge#splitShaders(File, File, String, File)} with the profile's game.tsv.
      * Appends `[rust-pack] ...` diagnostic lines to {@code sink}. Never leaves partial or corrupt outputs
      * in {@code outDir} when falling back to CPython.
      */
@@ -391,7 +391,9 @@ public final class RustPackCutover {
 
         final RustPackBridge.SplitResult result;
         try {
-            result = bridge.splitShaders(input, outDir, decision.mode);
+            // the profile's game.tsv beside its shader_map.tsv: its shader groups, as shader_split.py groups the packages
+            File gameTsv = profileShaderMap == null ? null : new File(profileShaderMap.getParentFile(), "game.tsv");
+            result = bridge.splitShaders(input, outDir, decision.mode, gameTsv);
         } catch (RustPackBridge.PackBridgeException e) {
             cleanSplitOutputs(outDir);
             String msg = e.getMessage() == null ? e.code : e.getMessage();

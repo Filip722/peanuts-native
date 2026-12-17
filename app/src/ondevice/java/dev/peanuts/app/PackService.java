@@ -1510,7 +1510,9 @@ public final class PackService extends Service {
         File splitIn = null;
         String splitMode = "auto";
         if (dev.peanuts.build.NspDirect.isDirect(dump)) {
-            hasExtraAddons = !dev.peanuts.build.NspDirect.pythonAocPaths(dump).isEmpty();
+            // the Rust split reads the folder itself: the extracted ExeFS, the encrypted RomFS and its add-ons through libnximport (android-pack-jni nsp_direct.rs)
+            splitIn = dump;
+            splitMode = "nspdirect";
         } else if (Nup.isNup(dump)) {
             if (!Nup.companions(dump).isEmpty()) {
                 hasExtraAddons = true;

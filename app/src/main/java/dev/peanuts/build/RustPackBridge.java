@@ -24,6 +24,10 @@ public final class RustPackBridge {
     /** Transport interface over the Rust build-engine JNI contracts. */
     public interface Backend {
         String splitShaders(String inputPath, String outDir, String mode);
+        /** With the game profile's game.tsv (shader groups, note, key skip); a backend without it splits without the profile */
+        default String splitShaders(String inputPath, String outDir, String mode, String gameTsv) {
+            return splitShaders(inputPath, outDir, mode);
+        }
         String extractArchive(String archivePath, String outDir, String filter);
         String rewriteNso(String nsoPath, String outDir, String moduleName, String target);
         default String rewritePack(
@@ -41,6 +45,10 @@ public final class RustPackBridge {
     public static final Backend NATIVE_BACKEND = new Backend() {
         @Override public String splitShaders(String inputPath, String outDir, String mode) {
             return PnkNative.splitShaders(inputPath, outDir, mode);
+        }
+
+        @Override public String splitShaders(String inputPath, String outDir, String mode, String gameTsv) {
+            return PnkNative.splitShaders(inputPath, outDir, mode, gameTsv);
         }
 
         @Override public String extractArchive(String archivePath, String outDir, String filter) {
@@ -219,6 +227,14 @@ public final class RustPackBridge {
         Objects.requireNonNull(outDir, "outDir");
         String resolvedMode = mode == null ? "auto" : mode;
         return parseSplitJson(backend.splitShaders(inputPath, outDir, resolvedMode));
+    }
+
+    /** The split with the game profile's {@code game.tsv}, so its tables group and key the shaders as {@code shader_split.py} does for that game; null = none */
+    public SplitResult splitShaders(File inputPath, File outDir, String mode, File gameTsv) throws PackBridgeException {
+        Objects.requireNonNull(inputPath, "inputPath");
+        Objects.requireNonNull(outDir, "outDir");
+        if (gameTsv == null || !gameTsv.isFile()) return splitShaders(inputPath, outDir, mode);
+        return parseSplitJson(backend.splitShaders(inputPath.getPath(), outDir.getPath(), mode == null ? "auto" : mode, gameTsv.getPath()));
     }
 
     public ExtractResult extractArchive(File archivePath, File outDir, String filter) throws PackBridgeException {

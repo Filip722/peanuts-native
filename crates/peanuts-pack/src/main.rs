@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use pack_bridge::{
     app_baseline_window, extract_archive_to_dir, feed::verify_and_filter_feed, inspect_uepak_json,
     inspect_unityfs_json, pack_version, parse_spv_pass_spec, rewrite_nso_file_with_variant,
-    rewrite_pack_modules, split_shaders_to_dir, spv_passes_run,
+    rewrite_pack_modules, split_shaders_to_dir_with_profile, spv_passes_run,
     streaming_overlay::plan_streaming_overlay,
 };
 use pnk::ops::{
@@ -21,7 +21,7 @@ fn usage() -> &'static str {
     "peanuts-pack — Peanuts Native native build engine CLI
 
 Usage:
-  peanuts-pack split-shaders <input_path> <out_dir> [--mode <auto|dir|romfs|pfs0|nup|nso|uepak|ushaderbytecode|unityfs|file>] [--json]
+  peanuts-pack split-shaders <input_path> <out_dir> [--mode <auto|dir|romfs|pfs0|nup|nso|uepak|ushaderbytecode|unityfs|file|nspdirect>] [--profile <game.tsv>] [--json]
   peanuts-pack extract-archive <archive_path> <out_dir> [--filter <pattern>] [--json]
   peanuts-pack rewrite-nso <nso_path> <out_dir> [--module <name>] [--target <android|apple>] [--patches <tsv>]... [--match-rules <json>] [--game-tsv <game.tsv>] [--variant <name>] [--json]
   peanuts-pack rewrite-pack <dump_path> <out_pack_dir> <game_dir> [--sdk-patches <tsv>] [--modules <csv>] [--variant <name>] [--json]
@@ -83,6 +83,7 @@ fn wrap_ok(json: String) -> String {
 fn run_split_shaders(args: &[String]) -> Result<(String, String), PnkError> {
     let mut positionals: Vec<&str> = Vec::new();
     let mut mode: Option<&str> = None;
+    let mut profile: Option<&str> = None;
     let mut i = 0usize;
     while i < args.len() {
         if args[i] == "--mode" {
@@ -91,6 +92,12 @@ fn run_split_shaders(args: &[String]) -> Result<(String, String), PnkError> {
                 .get(i)
                 .ok_or_else(|| PnkError::new("usage", "--mode requires a value"))?;
             mode = Some(val.as_str());
+        } else if args[i] == "--profile" {
+            i += 1;
+            let val = args
+                .get(i)
+                .ok_or_else(|| PnkError::new("usage", "--profile requires a game.tsv"))?;
+            profile = Some(val.as_str());
         } else if args[i].starts_with("--") {
             return Err(PnkError::new("usage", format!("unknown option {}", args[i])));
         } else {
@@ -107,7 +114,7 @@ fn run_split_shaders(args: &[String]) -> Result<(String, String), PnkError> {
         (None, None) => "auto",
         (Some(_), Some(_)) => return Err(PnkError::new("usage", "mode passed twice")),
     };
-    let json = split_shaders_to_dir(Path::new(positionals[0]), Path::new(positionals[1]), mode_str)?;
+    let json = split_shaders_to_dir_with_profile(Path::new(positionals[0]), Path::new(positionals[1]), mode_str, profile.map(Path::new))?;
     let v: Value = serde_json::from_str(&json).map_err(|e| PnkError::new("json", e.to_string()))?;
     let human = format!(
         "split-shaders ok (mode={}, shaders={}, unique={}, map={}, elapsed={}ms)",

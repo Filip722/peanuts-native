@@ -1723,10 +1723,10 @@ fn read_prefix<R: Read>(
     Ok(got)
 }
 
-/// Scans a seekable stream (`File`, `RomFS` entry, `PFS0` entry, or `NUP` file node),
-/// streaming containers (`UnityFS`, UE `.pak`, `.ushaderbytecode` v2, `SARC`) before
-/// enforcing `max_blob_bytes` on monolithic files.
-fn scan_reader<R: Read + Seek>(
+/// Scans a seekable stream (`File`, `RomFS` entry, `PFS0` entry, `NUP` file node, or an entry another
+/// reader opens, such as a direct NSP's RomFS), streaming containers (`UnityFS`, UE `.pak`,
+/// `.ushaderbytecode` v2, `SARC`) before enforcing `max_blob_bytes` on monolithic files.
+pub fn scan_reader<R: Read + Seek>(
     mut reader: R,
     total_size: u64,
     rel: &str,
@@ -1818,7 +1818,8 @@ fn scan_reader<R: Read + Seek>(
     scan_blob_with_limit(&buf, label, out, max_blob_bytes)
 }
 
-fn scan_file_path_with_label(
+/// Scans a file on disk under `label` (the source the tables name, e.g. `main` for an ExeFS's main).
+pub fn scan_file_path_with_label(
     path: &Path,
     rel: &str,
     label: &str,

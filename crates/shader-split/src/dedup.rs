@@ -43,6 +43,42 @@ pub struct SplitConfig {
 }
 
 impl SplitConfig {
+    /// The split's settings from a game profile's `game.tsv`, read as `games/game.py` reads it (comment and blank lines skipped, the
+    /// first row of a key, its values stripped and joined by tabs) and as `shader_split.py` takes them: `shader_groups` (`pattern=group`
+    /// words, first match wins), `shader_note`, `shader_key_skip` (`<a>+<b>`, `0x` hex or decimal; `0+0` when absent).
+    pub fn from_game_tsv(text: &str) -> Result<SplitConfig, String> {
+        let mut first: BTreeMap<&str, String> = BTreeMap::new();
+        for line in text.lines() {
+            if line.trim().is_empty() || line.trim_start().starts_with('#') {
+                continue;
+            }
+            let mut cols = line.split('\t');
+            let key = cols.next().unwrap_or("").trim();
+            let value = cols.map(str::trim).collect::<Vec<_>>().join("\t");
+            first.entry(key).or_insert(value);
+        }
+        let groups = first
+            .get("shader_groups")
+            .map(|v| v.split_whitespace().filter_map(|w| w.split_once('=')).map(|(k, g)| (k.to_string(), g.to_string())).collect())
+            .unwrap_or_default();
+        let int = |s: &str| -> Result<usize, String> {
+            let s = s.trim();
+            let r = match s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+                Some(h) => usize::from_str_radix(h, 16),
+                None => s.parse::<usize>(),
+            };
+            r.map_err(|_| format!("shader_key_skip: {s:?} is not a number"))
+        };
+        let skip = first.get("shader_key_skip").map(String::as_str).unwrap_or("0+0");
+        let (a, b) = skip.split_once('+').ok_or_else(|| format!("shader_key_skip: {skip:?} is not <a>+<b>"))?;
+        Ok(SplitConfig {
+            note: first.get("shader_note").cloned().unwrap_or_default(),
+            groups,
+            key_skip: (int(a)?, int(b)?),
+            selected_keys: None,
+        })
+    }
+
     /// Resolves source group (`group()` in `shader_split.py`).
     pub fn group(&self, source_label: &str) -> String {
         if source_label.starts_with("main") {
@@ -135,8 +171,12 @@ impl ShaderCollector {
                     source_label: item.source,
                 });
             }
-            // Prefer non-DLC copy over `/aoc/` copy (`split_tables` in `shader_split.py`).
-            if old.source.starts_with("/aoc/") && !item.source.starts_with("/aoc/") {
+            // Prefer non-DLC copy over `/aoc/` copy (`split_tables` in `shader_split.py`); among main's own copies the last one names
+            // the shader (`last_entries`: main's results are a dict of the last copy of each key).
+            let main_own = |s: &str| s == "main" || s.starts_with("main#");   // main's image itself, not main/<other ExeFS file>
+            if (old.source.starts_with("/aoc/") && !item.source.starts_with("/aoc/"))
+                || (main_own(&old.source) && main_own(&item.source))
+            {
                 let kept = old.kept;
                 let entry = Self::make_entry(item, sig, kept);
                 self.uniq.insert(key.clone(), entry);

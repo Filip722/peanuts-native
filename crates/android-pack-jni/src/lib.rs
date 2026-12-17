@@ -20,6 +20,7 @@
 //! - `nativePlanStreamingOverlay`
 
 pub mod feed;
+pub mod nsp_direct;
 pub mod streaming_overlay;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -1104,13 +1105,44 @@ pub fn split_shaders_to_dir(
     out_dir: &Path,
     mode_str: &str,
 ) -> Result<String, PnkError> {
+    split_shaders_to_dir_with(input_path, out_dir, mode_str, SplitConfig::default())
+}
+
+/// As [`split_shaders_to_dir`], with the game profile's split settings (`shader_groups`, `shader_note`, `shader_key_skip` of its
+/// `game.tsv`), so the tables group and key the shaders as `shader_split.py` does for that game; `None` = no profile
+pub fn split_shaders_to_dir_with_profile(
+    input_path: &Path,
+    out_dir: &Path,
+    mode_str: &str,
+    game_tsv: Option<&Path>,
+) -> Result<String, PnkError> {
+    let config = match game_tsv {
+        Some(p) => {
+            let text = fs::read_to_string(p).map_err(|e| PnkError::new("io", format!("read profile {}: {e}", p.display())))?;
+            SplitConfig::from_game_tsv(&text).map_err(|e| PnkError::new("profile", format!("{}: {e}", p.display())))?
+        }
+        None => SplitConfig::default(),
+    };
+    split_shaders_to_dir_with(input_path, out_dir, mode_str, config)
+}
+
+fn split_shaders_to_dir_with(
+    input_path: &Path,
+    out_dir: &Path,
+    mode_str: &str,
+    config: SplitConfig,
+) -> Result<String, PnkError> {
     let t0 = Instant::now();
     let meta = fs::metadata(input_path)
         .map_err(|e| PnkError::new("io", format!("split_shaders ({}): {e}", input_path.display())))?;
-    let mut collector = ShaderCollector::new(SplitConfig::default());
+    let mut collector = ShaderCollector::new(config);
     let mode_trimmed = mode_str.trim();
 
-    let resolved_mode: String = if mode_trimmed.is_empty() || mode_trimmed == "auto" {
+    let resolved_mode: String = if mode_trimmed == "nspdirect" || ((mode_trimmed.is_empty() || mode_trimmed == "auto") && meta.is_dir() && nsp_direct::is_direct(input_path)) {
+        // a direct NSP/XCI dump folder (nsp-direct.tsv): the extracted ExeFS, the encrypted RomFS and add-ons through libnximport
+        nsp_direct::scan(input_path, &mut collector)?;
+        "nspdirect".to_string()
+    } else if mode_trimmed.is_empty() || mode_trimmed == "auto" {
         if meta.is_dir() {
             scan_directory(input_path, &mut collector, DEFAULT_MAX_BLOB_BYTES)
                 .map_err(|e| PnkError::new("split", e.to_string()))?;
@@ -1801,6 +1833,27 @@ pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeSplitShaders(
         let out = jstring_to_rust(&mut env, &out_dir)?;
         let mode = jstring_to_rust(&mut env, &mode_str)?;
         split_shaders_to_dir(Path::new(&input), Path::new(&out), &mode)
+    })
+}
+
+/// `nativeSplitShaders` with the game profile's `game.tsv` (its split settings); an empty path = no profile
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_peanuts_build_PnkNative_nativeSplitShadersProfile(
+    mut env: JNIEnv,
+    _cls: JClass,
+    input_path: JString,
+    out_dir: JString,
+    mode_str: JString,
+    game_tsv: JString,
+) -> jstring {
+    let panic_env = unsafe { env.unsafe_clone() };
+    run_json_op(panic_env, || {
+        let input = jstring_to_rust(&mut env, &input_path)?;
+        let out = jstring_to_rust(&mut env, &out_dir)?;
+        let mode = jstring_to_rust(&mut env, &mode_str)?;
+        let game = jstring_to_rust(&mut env, &game_tsv)?;
+        let game = game.trim();
+        split_shaders_to_dir_with_profile(Path::new(&input), Path::new(&out), &mode, (!game.is_empty()).then(|| Path::new(game)))
     })
 }
 

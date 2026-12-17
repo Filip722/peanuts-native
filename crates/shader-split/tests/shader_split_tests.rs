@@ -209,6 +209,36 @@ fn deduplication_conflict_aoc_replacement_and_selected_keys() {
 }
 
 #[test]
+fn main_keeps_its_last_copy_and_profile_groups() {
+    // main's copies of one shader: the last names it (shader_split.py last_entries); another ExeFS file's or a RomFS copy after main does not
+    let vs_code = build_nvn_gfx_code(ShaderStage::Vs, 0, &[0xBBBB]);
+    let vs_ctl = build_nvn_ctl(vs_code.len() as u32, None, 0, 2);
+    let key = skey(&vs_ctl, &vs_code, (0, 0));
+    let mut c = ShaderCollector::new(SplitConfig::default());
+    for src in ["main#BNSH@0x10#var2", "main#BNSH@0x10#var13", "main/subsdk0#BNSH@0x10#var0", "/Shader/a.bfsha"] {
+        c.push(shader_split::ExtractedShader { source: src.to_string(), stage: ShaderStage::Vs, ctl: vs_ctl.clone(), code: vs_code.clone() }).unwrap();
+    }
+    let out = c.finalize().unwrap();
+    assert_eq!(out.shaders[&key].source, "main#BNSH@0x10#var13");
+
+    // a profile's split settings, read as games/game.py and shader_split.py read them
+    let cfg = SplitConfig::from_game_tsv(
+        "# comment\nshader_note\tMy game shaders\nshader_groups\t/Course/=course  /Common/=common\tbad\nshader_groups\t/X/=x\nshader_key_skip\t0x770+0x78\n",
+    )
+    .unwrap();
+    assert_eq!(cfg.note, "My game shaders");
+    assert_eq!(cfg.groups, vec![("/Course/".to_string(), "course".to_string()), ("/Common/".to_string(), "common".to_string())], "first row only, words without '=' left out");
+    assert_eq!(cfg.key_skip, (0x770, 0x78));
+    assert_eq!(cfg.group("/Course/x.bfres"), "course");
+    assert_eq!(cfg.group("main#BNSH@0x1"), "main");
+    assert_eq!(cfg.group("/Other/y"), "other");
+    let none = SplitConfig::from_game_tsv("shader_note\tn\n").unwrap();
+    assert!(none.groups.is_empty());
+    assert_eq!(none.key_skip, (0, 0));
+    assert!(SplitConfig::from_game_tsv("shader_key_skip\t12\n").is_err());
+}
+
+#[test]
 fn streaming_romfs_pfs0_nup_and_bounded_memory_dedup() {
     // 250 duplicate shaders across RomFS files: total raw shader payload > 2 MB,
     // deduplicated immediately into 2 unique shaders in RAM.
