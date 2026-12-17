@@ -14,6 +14,8 @@ AYN Thor, Snapdragon 8 Gen 2, Android 13, Turnip 27.0.0-R2. Android Prepare tran
 
 With an empty pipeline cache and background pipelines on, the first canyon stayed nearly white behind the HUD. The log counted 8,252 draws skipped waiting for pipelines by frame 3,600. Turning background pipelines off restored the scene from the first run, at the cost of pauses during the first level load. The profile recommends this setting.
 
+On Thor with an empty cache, Turnip prepared all 517 pipeline keys from the camp resume run in 20.2 seconds and 1,335 shader programs in 25.1 seconds. The smoke route accounts for this startup work before the first frame and captures the canyon again at 169 seconds. The source profile does not include a binary seed.
+
 ## Frame rate
 
 The game uses two refresh intervals. The optional 60 fps target changes Unreal's rhi.SyncInterval from two to one on the game and render threads. Ten seconds of forward movement at 30 and 60 reached the same first marker. During the camp cutscene the 60 fps run sometimes fell below target. The smoke route assumes the default 30 fps.
@@ -22,8 +24,6 @@ The game uses two refresh intervals. The optional 60 fps target changes Unreal's
 
 - 1.0.3 (v196608), main `b0c003405821082c3e5629629a1ea756`. Unreal Engine 4, FMOD, Nintendo SDK 20.5.28, 64-bit NVN.
 
-## Open
+## Follow-up on Thor
 
-The 60 fps run ended about 28 minutes after gaining control. After the camp conversation and a swim as Zuma, the game stopped on land in the rendering thread (`RHIThread`, `main+0x13a08a4`, read from `0x9c`). The cause is open. A copy of the autosave loaded at camp and crossed the water at 30 and 60 fps. Keep 30 as the default.
-
-Grass looked black in the camp conversation and green in free play immediately afterwards. The system driver and later missions are unchecked.
+With 60 fps selected from launch, I resumed a copy of the camp autosave, swam as Zuma and returned to land twice without a crash. This was a short replay. In the camp area the game still ran below the optional 60 fps target. The system driver, the camp conversation on this build and later missions are unchecked.
