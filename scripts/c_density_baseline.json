@@ -61,22 +61,10 @@
    "why": "1 more statement(s) or condition(s) than the line it was (1 -> 2)"
   },
   {
-   "path": "engine/gfx/vk_android/vka_pso.c",
-   "code": "0c7b6ad989e255c9",
-   "commit": "9b7ff8ca74",
-   "why": "3 more statement(s) or condition(s) than the line it was (2 -> 5)"
-  },
-  {
    "path": "engine/gfx/vk_android/vka_tex.c",
    "code": "ca5a3bc4bc5f52a1",
    "commit": "ecd7ce2d1e",
    "why": "11 more statement(s) or condition(s) than the line it was (4 -> 15)"
-  },
-  {
-   "path": "engine/gfx/vk_android/vka_shader.c",
-   "code": "91dd4c556311ce63",
-   "commit": "0c03f64788",
-   "why": "2 more statement(s) or condition(s) than the line it was (2 -> 4)"
   },
   {
    "path": "engine/gfx/vk_android/vka_rg_facts.c",

@@ -3,7 +3,8 @@
 // The guard: a death inside a phase takes it one step down, clean runs take it back up, two deaths on a step keep it down.
 
 use rt_gpu_hal::guard::{
-    GuardState, PN_GUARD_CLEAN_TO_RISE, PN_GUARD_PREWARM as PW, file_name, prewarm_threads,
+    GuardState, PN_GUARD_CLEAN_TO_RISE, PN_GUARD_PREWARM as PW, file_name, prewarm_pick,
+    prewarm_threads,
 };
 
 fn died(s: &mut GuardState) -> String {
@@ -123,4 +124,18 @@ fn leave_without_enter_and_file_names() {
         file_name(0x5143, 0x43050a01, 1, Some("turnip/../26 x")),
         "adapt-5143-43050a01-00000001-turnip..26x.txt"
     );
+}
+
+#[test]
+fn the_player_s_prewarm_wins_and_is_capped() {
+    assert_eq!(prewarm_pick(-1, false, 0, 4), 4, "auto: the HAL's");
+    assert_eq!(prewarm_pick(-1, false, 1, 4), 1, "auto on the guard's step");
+    assert_eq!(prewarm_pick(-1, false, 0, 9), 4, "at most 4");
+    assert_eq!(
+        prewarm_pick(7, true, 2, 4),
+        4,
+        "set: capped, the step does not count"
+    );
+    assert_eq!(prewarm_pick(0, true, 0, 4), 0);
+    assert_eq!(prewarm_pick(-1, true, 0, 4), -1, "set to below 0: off");
 }

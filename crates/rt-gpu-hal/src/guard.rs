@@ -301,6 +301,21 @@ fn step_of(phase: usize) -> u8 {
         .unwrap_or(0)
 }
 
+/// The prewarm's thread count: `set` (`DM_VK_PREWARM`) when the player set it, at most 4 (below 0: off); else the HAL's
+/// `hal` on the guard's step.
+pub fn prewarm_pick(set: i32, explicit: bool, step: u8, hal: u32) -> i32 {
+    if set < 0 && !explicit {
+        return prewarm_threads(step, hal).min(4) as i32;
+    }
+    set.min(4)
+}
+
+/// C ABI of [`prewarm_pick`] with this start's step.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_guard_prewarm_pick(set: i32, explicit: bool, hal: u32) -> i32 {
+    prewarm_pick(set, explicit, step_of(PN_GUARD_PREWARM as usize), hal)
+}
+
 /// Prewarm threads for this start: `hal` when the guard is closed or on step 0.
 #[unsafe(no_mangle)]
 pub extern "C" fn pn_guard_prewarm_threads(hal: u32) -> u32 {

@@ -31,7 +31,7 @@ pub use defaults::{
 pub use budget::{pn_budget_hang, pn_budget_note, pn_budget_tiles};
 pub use prep_guard::{pn_prep_open, pn_prep_skip, pn_prep_slot};
 pub use guard::{
-    pn_guard_enter, pn_guard_hold, pn_guard_leave, pn_guard_line, pn_guard_open, pn_guard_prewarm_threads, PN_GUARD_PREWARM,
+    pn_guard_enter, pn_guard_hold, pn_guard_leave, pn_guard_line, pn_guard_open, pn_guard_prewarm_pick, pn_guard_prewarm_threads, PN_GUARD_PREWARM,
 };
 pub use hal::{
     backend_name_str, bcn_needs_fallback, bcn_nvn_bit, classify_backend, evaluate_hal,

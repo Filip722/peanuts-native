@@ -741,6 +741,11 @@ bool pn_guard_open(const char *temp,
                    bool on);
 
 /**
+ * C ABI of [`prewarm_pick`] with this start's step.
+ */
+int32_t pn_guard_prewarm_pick(int32_t set, bool explicit_, uint32_t hal);
+
+/**
  * Prewarm threads for this start: `hal` when the guard is closed or on step 0.
  */
 uint32_t pn_guard_prewarm_threads(uint32_t hal);

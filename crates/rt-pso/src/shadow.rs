@@ -230,6 +230,34 @@ pub unsafe extern "C" fn pn_pso_sh_dual_src(
     o
 }
 
+/// A pixel shader module's scans in one call: its output components into `fcomp` (when not null), as
+/// [`pn_pso_sh_fout_comps`] with `c` = `vka_spv_fout_comps` in `mode` 0, 1 or 2, and, when `note`, its facts for the
+/// pass planner under `key` ([`crate::pn_pso_facts_note`]). Returns what the output components call returns (0
+/// without `fcomp`).
+///
+/// # Safety
+/// As [`pn_pso_sh_fout_comps`]; `fcomp` may be null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_pso_sh_fs_scan(
+    c: PnPsoFoutCompsFn,
+    w: *const u32,
+    nw: usize,
+    fcomp: *mut u8,
+    key: u64,
+    note: bool,
+    mode: c_int,
+) -> c_int {
+    if note {
+        // SAFETY: per contract.
+        unsafe { crate::pn_pso_facts_note(key, w, nw) };
+    }
+    if fcomp.is_null() {
+        return 0;
+    }
+    // SAFETY: per contract.
+    unsafe { pn_pso_sh_fout_comps(c, w, nw, fcomp, mode) }
+}
+
 /// `vka_spv_fout_comps` (`c`) in `mode` 0, 1 or 2.
 ///
 /// # Safety

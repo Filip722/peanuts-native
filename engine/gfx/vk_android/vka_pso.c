@@ -80,8 +80,7 @@ static int pso_prewarm_threads(int *explicit_set) {
     int is_set = 0;
     int v = pso_prewarm_raw(&is_set);
     if (explicit_set) *explicit_set = is_set;
-    if (v < 0 && !is_set) return (int)pn_guard_prewarm_threads(vka_hal_defaults()->prewarm_threads);
-    return v;
+    return (int)pn_guard_prewarm_pick(v, is_set, vka_hal_defaults()->prewarm_threads);
 }
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -471,13 +470,15 @@ int64_t nxhost_prewarm_progress(void) {
 void vka_gpl_line(char *out, size_t n);
 void vka_pso_async_line(char *out, size_t n);
 void vka_pso_prefetch_line(char *out, size_t n);   // PEANUTS
+size_t pn_pso_shadow_line(char *out, size_t n);
 void mtl_pso_line(char *out, size_t n) {
     if (!n) return;
     int k = snprintf(out, n, "%llu graphics + %llu compute pipelines (%llu failed, %llu compute (program, layout) pairs not made for shared memory, %llu on the frame path), %llu set layouts, %.0f ms creating", (unsigned long long)g_ngfx, (unsigned long long)g_ncs,
                      (unsigned long long)g_nfail, (unsigned long long)g_ncs_over, (unsigned long long)g_frame_made, (unsigned long long)g_nlayouts, g_create_ms);
     if (V.gpl && k > 0 && (size_t)k + 3 < n) { memcpy(out + k, "; ", 3); vka_gpl_line(out + k + 2, n - (size_t)k - 2); }
     size_t o = strlen(out); char a[960]; vka_pso_async_line(a, sizeof a);   // PEANUTS: 960, was 200: the line was cut before the counts of the draws not skipped (vka_gfx_pipeline_now)
-    if (a[0] && o + 2 < n) snprintf(out + o, n - o, "; %s", a); o = strlen(out); { size_t pn_pso_shadow_line(char *, size_t); pn_pso_shadow_line(out + o, n - o); }
+    if (a[0] && o + 2 < n) snprintf(out + o, n - o, "; %s", a);
+    pn_pso_shadow_line(out + strlen(out), n - strlen(out));
     // PEANUTS: the prefetch and the frame path's links on a line of their own, when they changed (the line above is already cut by some callers)
     // PEANUTS: 1024, was 520: the misses by part and by list, the state fills (2026-12-06)
     { static char last[1024]; char b[1024]; vka_pso_prefetch_line(b, sizeof b); if (b[0] && strcmp(b, last)) { memcpy(last, b, sizeof last); VLOG("%s", b); } }
@@ -1727,7 +1728,6 @@ static void pw_start(int wait) {
     if (sw_only) nt = (int)pn_guard_prewarm_threads(2);   // PEANUTS: the pipelines the runs before used, only, on two threads (sw_order; pw_main stops them when memory is short)
     uint32_t max = PSO_CFG_GET(prewarm_max, 8192u);
     if (nt <= 0 || !g_pw_load_n || !max) { if (g_pw_load_n) VLOG("prewarm: off (%s): %u keys not made ahead", prewarm_set ? "DM_VK_PREWARM=0" : "the HAL's default (Qualcomm's driver before 512.800) or the guard (DM_VK_ADAPT); DM_VK_PREWARM=4 on", g_pw_load_n); return; }
-    if (nt > 4) nt = 4;
     g_pw_limit = max < g_pw_load_n ? max : g_pw_load_n;
     if (sw_on()) g_pw_limit = g_pw_load_n;   // PEANUTS: Smoother next start: every record ordered, the cap after sw_order (the runs before's records are never the ones it cuts)
     g_pw_offsets = malloc(g_pw_limit * sizeof *g_pw_offsets);

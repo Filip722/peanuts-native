@@ -164,6 +164,23 @@ uint32_t *pn_pso_sh_dual_src(PnPsoDualSrcFn c,
                              int mode);
 
 /**
+ * A pixel shader module's scans in one call: its output components into `fcomp` (when not null), as
+ * [`pn_pso_sh_fout_comps`] with `c` = `vka_spv_fout_comps` in `mode` 0, 1 or 2, and, when `note`, its facts for the
+ * pass planner under `key` ([`crate::pn_pso_facts_note`]). Returns what the output components call returns (0
+ * without `fcomp`).
+ *
+ * # Safety
+ * As [`pn_pso_sh_fout_comps`]; `fcomp` may be null.
+ */
+int pn_pso_sh_fs_scan(PnPsoFoutCompsFn c,
+                      const uint32_t *w,
+                      size_t nw,
+                      uint8_t *fcomp,
+                      uint64_t key,
+                      bool note,
+                      int mode);
+
+/**
  * `vka_spv_fout_comps` (`c`) in `mode` 0, 1 or 2.
  *
  * # Safety
