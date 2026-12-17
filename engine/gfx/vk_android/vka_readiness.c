@@ -171,10 +171,15 @@ static void probe_memory_impl(PFN_vkGetInstanceProcAddr gipa, VkInstance inst, V
     }
     uint32_t nq = 0;
     PFN_vkGetPhysicalDeviceQueueFamilyProperties qfp_fn = (PFN_vkGetPhysicalDeviceQueueFamilyProperties)gipa(inst, "vkGetPhysicalDeviceQueueFamilyProperties");
-    uint32_t qf = 0; const VkQueueFlags gc = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;   // the first graphics + compute family
+    uint32_t qf = PN_HAL_NO_QUEUE;   // the first graphics + compute family (rt-gpu-hal pn_hal_queue_family)
     if (qfp_fn) qfp_fn(pd, &nq, NULL);
     VkQueueFamilyProperties *qp = nq ? calloc(nq, sizeof *qp) : NULL;
-    if (qp) { qfp_fn(pd, &nq, qp); for (uint32_t i = 0; i < nq; i++) if ((qp[i].queueFlags & gc) == gc) { qf = i; break; } free(qp); }
+    if (qp) { qfp_fn(pd, &nq, qp); qf = pn_hal_queue_family(qp, nq); free(qp); }
+    if (qf == PN_HAL_NO_QUEUE) {
+        res->dev_err = 1;
+        snprintf(res->why_placed, sizeof res->why_placed, "no graphics and compute queue");
+        return;
+    }
     float prio = 1; VkDeviceQueueCreateInfo q = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = qf, .queueCount = 1, .pQueuePriorities = &prio};
     const char *exts[6]; uint32_t next = 0;   // PEANUTS: enable placed maps when advertised
     if (ahb_ext) { exts[next++] = VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME; exts[next++] = VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME; }   // as vka_dev.c for DM_VK_AHB_ALIAS
@@ -291,6 +296,7 @@ __attribute__((visibility("default"))) int nxhost_vk_readiness(char *buf, int n)
 #define I(f) PFN_##f f = (PFN_##f)gipa(inst, #f);
     I(vkDestroyInstance) I(vkEnumeratePhysicalDevices) I(vkGetPhysicalDeviceProperties) I(vkGetPhysicalDeviceProperties2) I(vkGetPhysicalDeviceFeatures2)
     I(vkGetPhysicalDeviceMemoryProperties) I(vkGetPhysicalDeviceQueueFamilyProperties) I(vkEnumerateDeviceExtensionProperties)
+    I(vkGetPhysicalDeviceFeatures)
     I(vkGetPhysicalDeviceImageFormatProperties) I(vkGetPhysicalDeviceSparseImageFormatProperties) I(vkGetPhysicalDeviceFormatProperties)
 #undef I
     uint32_t npd = 1; VkPhysicalDevice pd = VK_NULL_HANDLE;
@@ -303,14 +309,14 @@ __attribute__((visibility("default"))) int nxhost_vk_readiness(char *buf, int n)
     const int v12 = p.apiVersion >= VK_API_VERSION_1_2, v13 = p.apiVersion >= VK_API_VERSION_1_3;
 
     // Extensions
-    uint32_t nde = 0; vkEnumerateDeviceExtensionProperties(pd, NULL, &nde, NULL);
+    uint32_t nde = 0; VkResult ext_rc = vkEnumerateDeviceExtensionProperties(pd, NULL, &nde, NULL), ext_rf = VK_SUCCESS;
     VkExtensionProperties *de = nde ? calloc(nde, sizeof *de) : NULL;
     if (nde && !de) {
         put(&o, "error=oom\n");
         if (vkDestroyInstance) vkDestroyInstance(inst, NULL);
         return o.truncated ? -1 : 1;
     }
-    if (de && nde) vkEnumerateDeviceExtensionProperties(pd, NULL, &nde, de);
+    if (de && nde) ext_rf = vkEnumerateDeviceExtensionProperties(pd, NULL, &nde, de);
     int mesh = 0, placed = 0, map2_ext = 0, fd_ext = 0;
     int bda_ext = de ? has_dev_ext(de, nde, VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME) : 0;
     int ahb_ext = has_dev_ext(de, nde, VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME) && has_dev_ext(de, nde, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME);
@@ -323,7 +329,7 @@ __attribute__((visibility("default"))) int nxhost_vk_readiness(char *buf, int n)
             if (!strcmp(k_exts[k], VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME)) fd_ext = 1;
             break;
         }
-    put(&o, "ext.count=%u\n", nde);
+    put(&o, "ext.count=%u\next.complete=%d\n", nde, pn_hal_list_complete(ext_rc, ext_rf));
     free(de);
     // Placed maps the driver has but does not advertise count as present (the replay uses them the same way: vka_dev.c)
     int fd_alias = 0, placed_ok = placed_memory_probe(gipa, inst, pd, v12, bda_ext, map2_ext, fd_ext, ahb_ext, placed, &o, &fd_alias);   // PEANUTS: probe advertised drivers too
@@ -365,6 +371,7 @@ __attribute__((visibility("default"))) int nxhost_vk_readiness(char *buf, int n)
 #undef LINK
     f2.pNext = chain;
     if (vkGetPhysicalDeviceFeatures2) vkGetPhysicalDeviceFeatures2(pd, &f2);
+    else if (vkGetPhysicalDeviceFeatures) vkGetPhysicalDeviceFeatures(pd, &f2.features);
     const VkPhysicalDeviceFeatures *F = &f2.features;
 #define B(name, v) put(&o, "feature." name "=%d\n", (v) ? 1 : 0);
     B("geometryShader", F->geometryShader) B("tessellationShader", F->tessellationShader) B("textureCompressionBC", F->textureCompressionBC)
@@ -397,9 +404,7 @@ __attribute__((visibility("default"))) int nxhost_vk_readiness(char *buf, int n)
         return o.truncated ? -1 : 1;
     }
     if (qp && nq) vkGetPhysicalDeviceQueueFamilyProperties(pd, &nq, qp);
-    uint32_t qf = UINT32_MAX;
-    for (uint32_t i = 0; qp && i < nq && qf == UINT32_MAX; i++)
-        if ((qp[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) == (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) qf = i;
+    uint32_t qf = pn_hal_queue_family(qp, nq);
     int qsparse = qp && qf < nq && (qp[qf].queueFlags & VK_QUEUE_SPARSE_BINDING_BIT);
     put(&o, "queue.graphicsCompute=%d\nqueue.sparseBinding=%d\n", qf != UINT32_MAX, qsparse);
     free(qp);
@@ -574,24 +579,12 @@ __attribute__((visibility("default"))) int nxhost_vk_hal_probe(char *json_buf, i
         return o.truncated ? -1 : 1;
     }
     if (de && nde) vkEnumerateDeviceExtensionProperties(pd, NULL, &nde, de);
-    int mesh_ext = de ? has_dev_ext(de, nde, VK_EXT_MESH_SHADER_EXTENSION_NAME) : 0;
-    int placed_ext = de ? has_dev_ext(de, nde, VK_EXT_MAP_MEMORY_PLACED_EXTENSION_NAME) : 0;
-    int map2_ext = de ? has_dev_ext(de, nde, VK_KHR_MAP_MEMORY_2_EXTENSION_NAME) : 0;
-    int fd_ext = de ? has_dev_ext(de, nde, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME) : 0;
-    int bda_ext = de ? has_dev_ext(de, nde, VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME) : 0;
-    int drv_ext = de ? has_dev_ext(de, nde, VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME) : 0;
-    int vin_ext = de ? has_dev_ext(de, nde, VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME) : 0;
-    int rob_ext = de ? (has_dev_ext(de, nde, VK_KHR_ROBUSTNESS_2_EXTENSION_NAME) || has_dev_ext(de, nde, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME)) : 0;
-    int i8_ext = de ? (has_dev_ext(de, nde, VK_KHR_INDEX_TYPE_UINT8_EXTENSION_NAME) || has_dev_ext(de, nde, VK_EXT_INDEX_TYPE_UINT8_EXTENSION_NAME)) : 0;
-    int div_ext = de ? (has_dev_ext(de, nde, VK_KHR_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME) || has_dev_ext(de, nde, VK_EXT_VERTEX_ATTRIBUTE_DIVISOR_EXTENSION_NAME)) : 0;
-    int gpl_ext = de ? has_dev_ext(de, nde, VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME) : 0;
-    int push_ext = de ? has_dev_ext(de, nde, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME) : 0;
-    int sub_ctrl_ext = de ? has_dev_ext(de, nde, VK_EXT_SUBGROUP_SIZE_CONTROL_EXTENSION_NAME) : 0;
+    PnHalDevExts e = pn_hal_dev_exts(de, nde);   // the probe's extensions, a KHR name or its EXT predecessor counting as one
 
     // Memory strategy probe (placed map + exported fd alias), without calling vka_init()
     mem_probe_res mres;
-    probe_memory_impl(gipa, inst, pd, v12, bda_ext, map2_ext, fd_ext, 0, placed_ext, 1, &mres);
-    int placed_hidden = !placed_ext && mres.placed_ok;
+    probe_memory_impl(gipa, inst, pd, v12, e.bda, e.map2, e.fd, 0, e.placed, 1, &mres);
+    int placed_hidden = !e.placed && mres.placed_ok;
 
     // Driver, subgroup, and maintenance3 properties (works on Vulkan 1.1+ via SubgroupProperties + KHR_driver_properties)
     VkPhysicalDeviceDriverProperties pdr = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
@@ -603,13 +596,13 @@ __attribute__((visibility("default"))) int nxhost_vk_hal_probe(char *json_buf, i
     VkPhysicalDevicePushDescriptorPropertiesKHR ppd = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PUSH_DESCRIPTOR_PROPERTIES_KHR};
     void *pchain = NULL;
 #define PLINK(on, st) if (on) { (st).pNext = pchain; pchain = &(st); }
-    PLINK(v12 || drv_ext, pdr)
+    PLINK(v12 || e.drv, pdr)
     PLINK(v11, psub)
     PLINK(v11, pm3)
     PLINK(v13, p13)
-    PLINK(mesh_ext, pms)
-    PLINK(placed_ext, pmp)
-    PLINK(push_ext, ppd)
+    PLINK(e.mesh, pms)
+    PLINK(e.placed, pmp)
+    PLINK(e.push, ppd)
 #undef PLINK
     VkPhysicalDeviceProperties2 p2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = pchain};
     if (vkGetPhysicalDeviceProperties2 && pchain) vkGetPhysicalDeviceProperties2(pd, &p2);
@@ -627,8 +620,8 @@ __attribute__((visibility("default"))) int nxhost_vk_hal_probe(char *json_buf, i
     VkPhysicalDeviceVulkan11Features f11 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES};
     void *fchain = NULL;
 #define FLINK(on, st) if (on) { (st).pNext = fchain; fchain = &(st); }
-    FLINK(mesh_ext, fms) FLINK(placed_ext, fmp) FLINK(vin_ext, fvin) FLINK(rob_ext, frob)
-    FLINK(i8_ext, fi8) FLINK(div_ext, fdiv) FLINK(gpl_ext, fgpl)
+    FLINK(e.mesh, fms) FLINK(e.placed, fmp) FLINK(e.vin, fvin) FLINK(e.rob, frob)
+    FLINK(e.i8, fi8) FLINK(e.div, fdiv) FLINK(e.gpl, fgpl)
     FLINK(v13, f13) FLINK(v12, f12) FLINK(v12, f11)
 #undef FLINK
     VkPhysicalDeviceFeatures2 f2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = fchain};
@@ -646,9 +639,7 @@ __attribute__((visibility("default"))) int nxhost_vk_hal_probe(char *json_buf, i
         return o.truncated ? -1 : 1;
     }
     if (qp && nq) vkGetPhysicalDeviceQueueFamilyProperties(pd, &nq, qp);
-    uint32_t qf = UINT32_MAX;
-    for (uint32_t i = 0; qp && i < nq && qf == UINT32_MAX; i++)
-        if ((qp[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) == (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) qf = i;
+    uint32_t qf = pn_hal_queue_family(qp, nq);
     int qsparse = qp && qf < nq && (qp[qf].queueFlags & VK_QUEUE_SPARSE_BINDING_BIT);
     free(qp);
     const VkPhysicalDeviceSparseProperties *sp = &p.sparseProperties;
@@ -658,8 +649,8 @@ __attribute__((visibility("default"))) int nxhost_vk_hal_probe(char *json_buf, i
     uint64_t local_bytes = 0;
     for (uint32_t i = 0; i < mp.memoryHeapCount; i++) if (mp.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) local_bytes += mp.memoryHeaps[i].size;
 
-    const char *backend = hal_select_backend((v12 || drv_ext) ? (int)pdr.driverID : 0, p.vendorID, p.apiVersion);
-    const char *mem_strategy = vka_hal_mem_strategy_name_of((v12 || drv_ext) ? (int)pdr.driverID : 0, p.vendorID, p.apiVersion, mres.placed_ok, mres.fd_alias);
+    const char *backend = hal_select_backend((v12 || e.drv) ? (int)pdr.driverID : 0, p.vendorID, p.apiVersion);
+    const char *mem_strategy = vka_hal_mem_strategy_name_of((v12 || e.drv) ? (int)pdr.driverID : 0, p.vendorID, p.apiVersion, mres.placed_ok, mres.fd_alias);
     const char *tier = v13 ? "1.3+" : v11 ? "1.1/1.2" : "1.0";
     const char *custom_tag = vka_driver_tag();
 
@@ -671,13 +662,13 @@ __attribute__((visibility("default"))) int nxhost_vk_hal_probe(char *json_buf, i
     put(&o, "  \"gpu_name\": "); jput_esc(&o, p.deviceName); put(&o, ",\n");
     put(&o, "  \"vendor_id\": \"%#x\",\n", p.vendorID);
     put(&o, "  \"device_id\": \"%#x\",\n", p.deviceID);
-    put(&o, "  \"driver_id\": %d,\n", (v12 || drv_ext) ? (int)pdr.driverID : 0);
+    put(&o, "  \"driver_id\": %d,\n", (v12 || e.drv) ? (int)pdr.driverID : 0);
     put(&o, "  \"driver_version\": \"%#x\",\n", p.driverVersion);
-    put(&o, "  \"driver_name\": "); jput_esc(&o, (v12 || drv_ext) ? pdr.driverName : ""); put(&o, ",\n");
-    put(&o, "  \"driver_info\": "); jput_esc(&o, (v12 || drv_ext) ? pdr.driverInfo : ""); put(&o, ",\n");
+    put(&o, "  \"driver_name\": "); jput_esc(&o, (v12 || e.drv) ? pdr.driverName : ""); put(&o, ",\n");
+    put(&o, "  \"driver_info\": "); jput_esc(&o, (v12 || e.drv) ? pdr.driverInfo : ""); put(&o, ",\n");
     put(&o, "  \"conformance_version\": \"%u.%u.%u.%u\",\n",
-        (v12 || drv_ext) ? pdr.conformanceVersion.major : 0, (v12 || drv_ext) ? pdr.conformanceVersion.minor : 0,
-        (v12 || drv_ext) ? pdr.conformanceVersion.subminor : 0, (v12 || drv_ext) ? pdr.conformanceVersion.patch : 0);
+        (v12 || e.drv) ? pdr.conformanceVersion.major : 0, (v12 || e.drv) ? pdr.conformanceVersion.minor : 0,
+        (v12 || e.drv) ? pdr.conformanceVersion.subminor : 0, (v12 || e.drv) ? pdr.conformanceVersion.patch : 0);
     put(&o, "  \"custom_driver_tag\": ");
     if (custom_tag) jput_esc(&o, custom_tag); else put(&o, "null");
     put(&o, ",\n");
@@ -686,14 +677,14 @@ __attribute__((visibility("default"))) int nxhost_vk_hal_probe(char *json_buf, i
 
     // Memory probe and heaps/types
     put(&o, "  \"memory\": {\n");
-    put(&o, "    \"placed_advertised\": %s,\n", placed_ext ? "true" : "false");
+    put(&o, "    \"placed_advertised\": %s,\n", e.placed ? "true" : "false");
     put(&o, "    \"placed_usable\": %s,\n", mres.placed_ok ? "true" : "false");
     put(&o, "    \"placed_unadvertised\": %s,\n", placed_hidden ? "true" : "false");
     put(&o, "    \"placed_probe\": "); jput_esc(&o, mres.why_placed); put(&o, ",\n");
     put(&o, "    \"fd_alias_usable\": %s,\n", mres.fd_alias ? "true" : "false");
     put(&o, "    \"fd_alias_probe\": "); jput_esc(&o, mres.why_fd); put(&o, ",\n");
     put(&o, "    \"map2_available\": %s,\n", mres.map2_avail ? "true" : "false");
-    put(&o, "    \"min_placed_alignment\": %llu,\n", (unsigned long long)(placed_ext ? pmp.minPlacedMemoryMapAlignment : 0));
+    put(&o, "    \"min_placed_alignment\": %llu,\n", (unsigned long long)(e.placed ? pmp.minPlacedMemoryMapAlignment : 0));
     put(&o, "    \"device_local_mib\": %llu,\n", (unsigned long long)(local_bytes >> 20));
     put(&o, "    \"max_memory_allocation_count\": %u,\n", p.limits.maxMemoryAllocationCount);
     put(&o, "    \"max_memory_allocation_size\": %llu,\n", (unsigned long long)(v11 ? pm3.maxMemoryAllocationSize : 0));
@@ -747,7 +738,7 @@ __attribute__((visibility("default"))) int nxhost_vk_hal_probe(char *json_buf, i
     put(&o, "    \"supported_operations\": \"%#x\",\n", sg_ops);
     put(&o, "    \"quad_in_all_stages\": %s,\n", (v11 && psub.quadOperationsInAllStages) ? "true" : "false");
     put(&o, "    \"required_size_stages\": \"%#x\",\n", (v13 && f13.subgroupSizeControl) ? p13.requiredSubgroupSizeStages : 0);
-    put(&o, "    \"subgroup_size_control_ext\": %s,\n", sub_ctrl_ext ? "true" : "false");
+    put(&o, "    \"subgroup_size_control_ext\": %s,\n", e.sub_ctrl ? "true" : "false");
     put(&o, "    \"ops\": {\"basic\": %s, \"vote\": %s, \"arithmetic\": %s, \"ballot\": %s, \"shuffle\": %s, \"shuffle_relative\": %s, \"clustered\": %s, \"quad\": %s}\n",
         (sg_ops & VK_SUBGROUP_FEATURE_BASIC_BIT) ? "true" : "false",
         (sg_ops & VK_SUBGROUP_FEATURE_VOTE_BIT) ? "true" : "false",
@@ -777,7 +768,7 @@ __attribute__((visibility("default"))) int nxhost_vk_hal_probe(char *json_buf, i
     put(&o, "    \"maxPerStageDescriptorStorageImages\": %u,\n", L->maxPerStageDescriptorStorageImages);
     put(&o, "    \"maxBoundDescriptorSets\": %u,\n", L->maxBoundDescriptorSets);
     put(&o, "    \"maxPushConstantsSize\": %u,\n", L->maxPushConstantsSize);
-    put(&o, "    \"maxPushDescriptors\": %u,\n", push_ext ? ppd.maxPushDescriptors : 0);
+    put(&o, "    \"maxPushDescriptors\": %u,\n", e.push ? ppd.maxPushDescriptors : 0);
     put(&o, "    \"maxVertexInputBindings\": %u,\n", L->maxVertexInputBindings);
     put(&o, "    \"maxVertexInputAttributes\": %u,\n", L->maxVertexInputAttributes);
     put(&o, "    \"maxMemoryAllocationCount\": %u,\n", L->maxMemoryAllocationCount);
@@ -785,8 +776,8 @@ __attribute__((visibility("default"))) int nxhost_vk_hal_probe(char *json_buf, i
     put(&o, "    \"sparseAddressSpaceMiB\": %llu,\n", (unsigned long long)(L->sparseAddressSpaceSize >> 20));
     put(&o, "    \"timestampPeriod\": %.6f,\n", L->timestampPeriod);
     put(&o, "    \"timestampComputeAndGraphics\": %s,\n", L->timestampComputeAndGraphics ? "true" : "false");
-    put(&o, "    \"maxMeshSharedMemorySize\": %u,\n", mesh_ext ? pms.maxMeshSharedMemorySize : 0);
-    put(&o, "    \"maxTaskSharedMemorySize\": %u,\n", mesh_ext ? pms.maxTaskSharedMemorySize : 0);
+    put(&o, "    \"maxMeshSharedMemorySize\": %u,\n", e.mesh ? pms.maxMeshSharedMemorySize : 0);
+    put(&o, "    \"maxTaskSharedMemorySize\": %u,\n", e.mesh ? pms.maxTaskSharedMemorySize : 0);
     put(&o, "    \"queue_graphicsCompute\": %s,\n", qf != UINT32_MAX ? "true" : "false");
     put(&o, "    \"queue_sparseBinding\": %s,\n", qsparse ? "true" : "false");
     put(&o, "    \"sparse_standard2DBlockShape\": %s,\n", sp->residencyStandard2DBlockShape ? "true" : "false");
@@ -830,15 +821,15 @@ __attribute__((visibility("default"))) int nxhost_vk_hal_probe(char *json_buf, i
     JB("synchronization2", v13 && f13.synchronization2, 1);
     JB("subgroupSizeControl", v13 && f13.subgroupSizeControl, 1);
     JB("pipelineCreationCacheControl", v13 && f13.pipelineCreationCacheControl, 1);
-    JB("memoryMapPlaced", (placed_ext && fmp.memoryMapPlaced) || placed_hidden, 1);
-    JB("pushDescriptor", push_ext, 1);
-    JB("vertexInputDynamicState", vin_ext && fvin.vertexInputDynamicState, 1);
-    JB("nullDescriptor", rob_ext && frob.nullDescriptor, 1);
-    JB("indexTypeUint8", i8_ext && fi8.indexTypeUint8, 1);
-    JB("vertexAttributeInstanceRateDivisor", div_ext && fdiv.vertexAttributeInstanceRateDivisor, 1);
-    JB("graphicsPipelineLibrary", gpl_ext && fgpl.graphicsPipelineLibrary, 1);
-    JB("meshShader", mesh_ext && fms.meshShader, 1);
-    JB("taskShader", mesh_ext && fms.taskShader, 0);
+    JB("memoryMapPlaced", (e.placed && fmp.memoryMapPlaced) || placed_hidden, 1);
+    JB("pushDescriptor", e.push, 1);
+    JB("vertexInputDynamicState", e.vin && fvin.vertexInputDynamicState, 1);
+    JB("nullDescriptor", e.rob && frob.nullDescriptor, 1);
+    JB("indexTypeUint8", e.i8 && fi8.indexTypeUint8, 1);
+    JB("vertexAttributeInstanceRateDivisor", e.div && fdiv.vertexAttributeInstanceRateDivisor, 1);
+    JB("graphicsPipelineLibrary", e.gpl && fgpl.graphicsPipelineLibrary, 1);
+    JB("meshShader", e.mesh && fms.meshShader, 1);
+    JB("taskShader", e.mesh && fms.taskShader, 0);
 #undef JB
     put(&o, "  }\n");
     put(&o, "}\n");

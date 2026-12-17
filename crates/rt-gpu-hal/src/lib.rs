@@ -7,6 +7,7 @@ pub mod bcn;
 pub mod budget;
 pub mod clear_readback;
 pub mod defaults;
+pub mod device_facts;
 pub mod guard;
 pub mod hal;
 pub mod prep_guard;
@@ -30,6 +31,9 @@ pub use defaults::{
 };
 pub use budget::{pn_budget_hang, pn_budget_note, pn_budget_tiles};
 pub use prep_guard::{pn_prep_open, pn_prep_skip, pn_prep_slot};
+pub use device_facts::{
+    pn_hal_dev_exts, pn_hal_list_complete, pn_hal_queue_family, PnHalDevExts, PN_HAL_NO_QUEUE,
+};
 pub use guard::{
     pn_guard_enter, pn_guard_hold, pn_guard_leave, pn_guard_line, pn_guard_open, pn_guard_prewarm_pick, pn_guard_prewarm_threads, PN_GUARD_PREWARM,
 };

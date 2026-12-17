@@ -25,6 +25,11 @@
 #define PN_BACKEND_DEFAULTS_VERSION 3
 
 /**
+ * No queue family can run the replay.
+ */
+#define PN_HAL_NO_QUEUE UINT32_MAX
+
+/**
  * The startup pipeline prewarm (`vka_pso.c` `pw_start`).
  */
 #define PN_GUARD_PREWARM 0
@@ -526,6 +531,26 @@ typedef struct PnBackendDefaults {
     bool robust_buffer_access;
 } PnBackendDefaults;
 
+/**
+ * The device extensions the HAL probe looks at (1 = present; a KHR extension or its EXT predecessor counts as one).
+ */
+typedef struct PnHalDevExts {
+    int32_t mesh;
+    int32_t placed;
+    int32_t map2;
+    int32_t fd;
+    int32_t bda;
+    int32_t drv;
+    int32_t vin;
+    int32_t rob;
+    int32_t i8;
+    int32_t div;
+    int32_t gpl;
+    int32_t push;
+    int32_t sub_ctrl;
+    int32_t ahb;
+} PnHalDevExts;
+
 typedef struct PnLsfgDefaults {
     uint32_t recommended_flow_pct;
     uint32_t recommended_mult;
@@ -717,6 +742,30 @@ bool pn_hal_backend_defaults(const struct PnBackendDefaultsInput *input,
  * `driver_info` must be null or a valid NUL-terminated string for the duration of the call.
  */
 uint8_t pn_hal_driver_profile(int32_t driver_id, const char *driver_info);
+
+/**
+ * C ABI of [`queue_family`] over a `VkQueueFamilyProperties` array; [`PN_HAL_NO_QUEUE`] for none (also for null).
+ *
+ * # Safety
+ * `props` must be null or point to `n` readable `VkQueueFamilyProperties`.
+ */
+uint32_t pn_hal_queue_family(const void *props,
+                             uint32_t n);
+
+/**
+ * A list read with the two-call Vulkan idiom is whole only when both calls returned VK_SUCCESS (VK_INCOMPLETE: it
+ * grew between them, an error: nothing to trust).
+ */
+bool pn_hal_list_complete(int32_t count_result,
+                          int32_t fill_result);
+
+/**
+ * C ABI of [`dev_exts`] over a `VkExtensionProperties` array (all 0 for null).
+ *
+ * # Safety
+ * `props` must be null or point to `n` readable `VkExtensionProperties`.
+ */
+struct PnHalDevExts pn_hal_dev_exts(const void *props, uint32_t n);
 
 /**
  * The log line of this thread's last guard, budget or preparing-step call that returned true; valid until the

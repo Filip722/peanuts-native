@@ -10,6 +10,7 @@ style = "both"
 
 [export]
 include = [
+    "PN_HAL_NO_QUEUE",
     "PN_BCN_MASK_ALL",
     "PN_BCN_MASK_NONE",
     "PN_QUIRK_NONE",
