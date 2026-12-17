@@ -440,6 +440,25 @@ class Telemetry(unittest.TestCase):
         finally: ds.time.sleep = orig
         self.assertEqual(r['exit'], 'nostart'); self.assertFalse(r['error'].startswith('play refused'))
 
+    def test_play_past_the_driver_notice(self):   # a run with a DM_VK_DRIVER line asks Play to skip the driver notices, a run without one does not
+        asked = []
+
+        class Fake(ds.Device):
+            def __init__(self): super().__init__('x', 'pkg')
+            def ctl(self, cmd, wait=90, **args): asked.append(args); return {'ok': False, 'error': 'refused', 'message': 'no'}
+        ds.one_run(Fake(), '0100000000000001', ds.read_route(ROUTE), None, 0.0001)
+        ds.one_run(Fake(), '0100000000000001', ds.read_route(ROUTE), None, 0.0001, driver_notice=True)
+        self.assertEqual(asked, [{'title_id': '0100000000000001'}, {'title_id': '0100000000000001', 'driver_notice': 'accept'}])
+        src = Path(ds.__file__).read_text(encoding='utf-8')
+        self.assertEqual(src.count('driver_notice=picks_driver'), 2, 'both starts of a run (and its start after Prepare)')
+        msg = "Updating the game's shaders for this app version. Then the game starts."
+
+        class Later(ds.Device):
+            def __init__(self): super().__init__('x', 'pkg')
+            def ctl(self, cmd, wait=90, **args): return {'ok': False, 'error': 'refused', 'message': msg}
+        r = ds.one_run(Later(), '0100000000000001', ds.read_route(ROUTE), None, 0.0001, driver_notice=True)
+        self.assertIn('without DM_VK_DRIVER first', r['error'])
+
     def test_kept_on_disk(self):   # the backup a run takes is on disk as it is taken: a run stopped before its restore can be put back later
         import tempfile, types
         with tempfile.TemporaryDirectory() as d:

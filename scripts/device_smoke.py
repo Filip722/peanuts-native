@@ -672,9 +672,12 @@ def starts_later(r):   # Play answered that the app first updates the game's sha
     return 'Then the game starts' in (r.get('message') or '')
 
 
-def one_run(dev, gid, route, rd, keep_minutes):
+def one_run(dev, gid, route, rd, keep_minutes, driver_notice=False):
     run = {'exit': None, 'ticks': [], 'error': None}
-    r = dev.ctl('play', title_id=gid)
+    # a run that picks its driver (DM_VK_DRIVER, the system's one included) starts past the launcher's driver notices, this start only (CONTROL.md, play)
+    r = dev.ctl('play', title_id=gid, **({'driver_notice': 'accept'} if driver_notice else {}))
+    if driver_notice and starts_later(r):   # the later start is not Play's own: the launcher shows its driver notice then, and the game never starts
+        return dict(run, error='play refused: the shader update starts the game later, and that start shows the driver notice: run it once without DM_VK_DRIVER first')
     if not r.get('ok') and not starts_later(r):   # (a later start: waited for below, as any start; its log is the game's)
         if r.get('error') == 'not_started':
             for _ in range(10):
@@ -1348,6 +1351,7 @@ def run_game(dev, kept, gid, route, a, apks, out, rep):
         base_env = _parse_env_args(getattr(a, 'baseline_env', []))
         cand_env = _parse_env_args(getattr(a, 'candidate_env', []))
         extra_env = env_for(cand_env if side == 'candidate' else base_env, gid)
+        picks_driver = any(x.startswith('DM_VK_DRIVER=') for x in extra_env)
         if dev.nvn_tsv:   # the timing rows only (DM_NVN_TSV_CALLS=0: the call rows are about 2/3 of the file), from an empty file
             dev.sh(f'rm -f {dev.nvn_tsv}'); dev.app(f'rm -f {dev.nvn_tsv}'); extra_env = extra_env + [f'DM_NVN_TSV={dev.nvn_tsv}', 'DM_NVN_TSV_CALLS=0']
         copy, nfiles = put_save(dev, kept, gid, route, a.saves, extra_env=extra_env)
@@ -1355,7 +1359,7 @@ def run_game(dev, kept, gid, route, a, apks, out, rep):
         if a.run_fan_mode is not None:
             dev.put_setting('fan_mode', a.run_fan_mode)
             time.sleep(2)
-        try: r = one_run(dev, gid, route, rd, a.start_minutes)
+        try: r = one_run(dev, gid, route, rd, a.start_minutes, driver_notice=picks_driver)
         finally: after_run(dev)   # whatever the verdict, no game is left for the next run (or the next job) to be refused by
         if (r.get('error') or '').startswith('play refused') and 'repare' in r['error'] and prepared is None:   # Play asks for Prepare (the pack is another build's): once more after it
             try: prepared = prepare(dev, gid, a.prepare_minutes, a.min_free_gb, a.build_dir, fan_mode=a.prepare_fan_mode)
@@ -1365,7 +1369,7 @@ def run_game(dev, kept, gid, route, a, apks, out, rep):
             if a.run_fan_mode is not None:
                 dev.put_setting('fan_mode', a.run_fan_mode)
                 time.sleep(2)
-            try: r = one_run(dev, gid, route, rd, a.start_minutes)
+            try: r = one_run(dev, gid, route, rd, a.start_minutes, driver_notice=picks_driver)
             finally: after_run(dev)
         saved_list = dev.sh(f'cd {copy} && find . -type f 2>/dev/null') or dev.app(f'cd {copy} && find . -type f 2>/dev/null')
         for f in saved_list.splitlines():   # the save as the run left it, beside its log (a later route's save can start from it)
