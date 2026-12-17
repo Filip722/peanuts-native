@@ -100,6 +100,14 @@ class Parse(unittest.TestCase):
         z = corpus.parse_replay(OUT_MATCH.replace("GPU 20.00", "GPU 0.00").replace("GPU 20.40", "GPU 0.00").replace("GPU 20.20", "GPU 0.00"), "a", "new")
         self.assertIsNone(z.gpu_ms)
 
+    def test_median_preferred_over_best_when_present(self):
+        with_med = OUT_MATCH.replace(
+            "best of the warm replays: submits CPU 0.10 ms, GPU 20.00 ms, wall 30.00 ms",
+            "best of the warm replays: submits CPU 0.10 ms, GPU 10.00 ms, wall 30.00 ms\nmedian of the warm replays: submits CPU 0.15 ms, GPU 20.00 ms, wall 30.50 ms",
+        )
+        r = corpus.parse_replay(with_med, "a", "new")
+        self.assertEqual(r.gpu_ms, 20.0)
+
 
 class WarmMedian(unittest.TestCase):
     def test_median_of_the_warm_replays_not_the_best(self):

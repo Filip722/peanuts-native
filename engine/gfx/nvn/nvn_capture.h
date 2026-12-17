@@ -106,4 +106,5 @@ static inline void cap_buf_free(cap_buf *b) { free(b->p); b->p = NULL; b->n = b-
 
 // Host hooks (vka_capture.c): nvn_present.c calls them at each submit (under the submit lock, before the replay) and each present (before it is queued)
 void nvn_cap_submit(int n, const uint64_t *handles);
+void nvn_cap_submit_end(void);
 void nvn_cap_present(const tex_t *t, const int crop[4]);
