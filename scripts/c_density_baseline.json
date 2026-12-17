@@ -19,12 +19,6 @@
    "why": "grew from 110 to 191 characters of code"
   },
   {
-   "path": "engine/gfx/vk_android/vka_draw.c",
-   "code": "b11cba31576737dd",
-   "commit": "5057075ce3",
-   "why": "grew from 147 to 228 characters of code"
-  },
-  {
    "path": "engine/gfx/vk_android/vka_tex.c",
    "code": "fcea464dbe696d54",
    "commit": "9e72a57e85",
