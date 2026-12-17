@@ -259,6 +259,13 @@ pub struct SkeletonConfig {
     pub max_parts: u32,
     /// Rule C1: of colour slots naming the same subresource, only the written one stays attached.
     pub dup_slots: bool,
+    /// Rule L2: a queued clear that covers the render area (a clear scissored to exactly it
+    /// included) becomes the load op even when its attachment is larger than the pass, and a
+    /// partial clear before it holds back only the clears of its own slots and their duplicates.
+    /// A clear folds only when no later clear of its slots runs outside the pass or late: a folded
+    /// clear runs at the begin, after the clears that go outside the pass and before the late ones. (The replay folds only clears of
+    /// a pass-sized attachment, and none after a partial one.)
+    pub absorb_clears: bool,
 }
 
 impl Default for SkeletonConfig {
@@ -271,6 +278,7 @@ impl Default for SkeletonConfig {
             pass_clears: true,
             max_parts: 32,
             dup_slots: false,
+            absorb_clears: false,
         }
     }
 }
@@ -420,20 +428,62 @@ impl Planner<'_> {
     fn begin(&mut self, op: u32, targets: RtSet) {
         let mut load = [Load::Load; LOAD_SLOTS];
         let mut late = 0u32;
-        let mut any_late = false;
+        let mut late_slots = 0u16; // load slots a late clear has touched
         let mut wrote = 0u8; // colour slots the clears in the pass write
+        let l2 = self.cfg.absorb_clears;
         if self.queued_for == Some(targets) {
-            for c in std::mem::take(&mut self.queued) {
+            let queued = std::mem::take(&mut self.queued);
+            // the load slots each clear writes; a colour slot takes its duplicates along (C1)
+            let groups = dup_groups(&targets);
+            let slots_of = |t: ClearTarget| -> u16 {
+                match t {
+                    ClearTarget::Color(i) => (0..8)
+                        .filter(|&j| groups[j] == groups[usize::from(i)])
+                        .fold(0, |m, j| m | 1 << j),
+                    ClearTarget::DepthStencil { depth, stencil } => {
+                        u16::from(depth) << SLOT_DEPTH | u16::from(stencil) << SLOT_STENCIL
+                    }
+                }
+            };
+            // the slots the clears after each one write: with L2 only the last clear of its
+            // slots may fold, since a folded clear runs at the begin, after every clear that goes
+            // outside the pass and before every late one
+            let whole_of = |c: &Pending| {
                 let own = attachment(&targets, c.target);
-                let att = own.is_some() && c.layers == targets.layers;
                 let own_full =
                     own.is_some_and(|a| a.width == targets.width && a.height == targets.height);
-                let whole = att && own_full && c.rect.is_exactly(targets.width, targets.height);
+                own.is_some()
+                    && c.layers == targets.layers
+                    && (own_full || l2)
+                    && c.rect.is_exactly(targets.width, targets.height)
+            };
+            debug_assert!(queued.len() <= PENDING_CLEAR_CAP);
+            let mut after = [0u16; PENDING_CLEAR_CAP + 1];
+            for k in (1..queued.len().min(after.len())).rev() {
+                let s = slots_of(queued[k].target);
+                // a later whole clear of a slot bound once folds too and sets the value at the
+                // begin: it does not hold an earlier one back
+                let aliased =
+                    matches!(queued[k].target, ClearTarget::Color(_)) && s.count_ones() > 1;
+                let holds = !whole_of(&queued[k]) || aliased;
+                after[k - 1] = after[k] | if holds { s } else { 0 };
+            }
+            for (k, c) in queued.into_iter().enumerate() {
+                let own = attachment(&targets, c.target);
+                let att = own.is_some() && c.layers == targets.layers;
+                let whole = whole_of(&c);
                 let inarea = att && c.rect.inside(targets.width, targets.height);
+                let slots = slots_of(c.target);
+                // after a late clear the replay folds nothing more
+                let held = if l2 {
+                    (late_slots | after[k]) & slots != 0
+                } else {
+                    late_slots != 0
+                };
                 if let (true, ClearTarget::Color(i)) = (inarea, c.target) {
                     wrote |= 1 << i;
                 }
-                if whole && !any_late {
+                if whole && !held {
                     match c.target {
                         ClearTarget::Color(i) => load[usize::from(i)] = Load::Clear,
                         ClearTarget::DepthStencil { depth, stencil } => {
@@ -447,7 +497,7 @@ impl Planner<'_> {
                     }
                 } else if inarea {
                     late += 1;
-                    any_late = true;
+                    late_slots |= slots;
                 } else {
                     self.plan.clears_outside += 1;
                 }
@@ -1386,6 +1436,127 @@ mod tests {
         let p = plan_skeleton(&[set(0), DRAW], &t, None, c1());
         assert_eq!(p.passes[0].slot_map[..2], [0, 1]);
         assert_eq!(p.dup_conflicts, 0);
+    }
+
+    fn l2() -> SkeletonConfig {
+        SkeletonConfig {
+            absorb_clears: true,
+            ..mali()
+        }
+    }
+
+    /// The render area of target 10: its depth attachment is narrower than its colour one.
+    fn area10() -> Rect {
+        Rect {
+            x: 0,
+            y: 0,
+            w: 1024,
+            h: H,
+        }
+    }
+
+    #[test]
+    fn l2_folds_a_clear_of_the_render_area_on_a_larger_attachment() {
+        let ops = [set(10), clear_color(0, area10()), DRAW];
+        let p = plan(&ops, mali());
+        assert_eq!(
+            (p.passes[0].load[0], p.passes[0].late_clears),
+            (Load::Load, 1)
+        );
+        let p = plan(&ops, l2());
+        assert_eq!(
+            (p.passes[0].load[0], p.passes[0].late_clears),
+            (Load::Clear, 0)
+        );
+    }
+
+    #[test]
+    fn l2_keeps_the_order_per_slot_only() {
+        let half = Rect {
+            x: 0,
+            y: 0,
+            w: W / 2,
+            h: H,
+        };
+        // a partial colour clear, then a whole depth clear: the depth clear folds with L2
+        let ops = [
+            set(1),
+            clear_color(0, half),
+            clear_ds(true, true, full(), false),
+            DRAW,
+        ];
+        let p = plan(&ops, mali());
+        assert_eq!(
+            (p.passes[0].load[SLOT_DEPTH], p.passes[0].late_clears),
+            (Load::Load, 2)
+        );
+        let p = plan(&ops, l2());
+        assert_eq!(p.passes[0].load[SLOT_DEPTH], Load::Clear);
+        assert_eq!(p.passes[0].load[SLOT_STENCIL], Load::Clear);
+        assert_eq!(
+            (p.passes[0].load[0], p.passes[0].late_clears),
+            (Load::Load, 1)
+        );
+        // the same slot: the whole clear must come after the partial one, so it stays late
+        let ops = [set(1), clear_color(0, half), clear_color(0, full()), DRAW];
+        let p = plan(&ops, l2());
+        assert_eq!(
+            (p.passes[0].load[0], p.passes[0].late_clears),
+            (Load::Load, 2)
+        );
+        // a partial stencil clear holds the stencil only
+        let ops = [
+            set(1),
+            clear_ds(false, true, half, false),
+            clear_ds(true, false, full(), false),
+            DRAW,
+        ];
+        let p = plan(&ops, l2());
+        assert_eq!(p.passes[0].load[SLOT_DEPTH], Load::Clear);
+        assert_eq!(p.passes[0].load[SLOT_STENCIL], Load::Load);
+        assert_eq!(p.passes[0].late_clears, 1);
+    }
+
+    #[test]
+    fn l2_folds_two_whole_clears_of_one_slot_as_the_replay_does() {
+        let ops = [set(1), clear_color(0, full()), clear_color(0, full()), DRAW];
+        let p = plan(&ops, l2());
+        assert_eq!(
+            (p.passes[0].load[0], p.passes[0].late_clears),
+            (Load::Clear, 0)
+        );
+    }
+
+    #[test]
+    fn l2_folds_only_the_last_clear_of_a_slot() {
+        // a clear of the whole attachment after the render-area one goes outside the pass, which
+        // runs before the begin: folding the first would let it win
+        let ops = [
+            set(10),
+            clear_color(0, area10()),
+            clear_color(0, full()),
+            DRAW,
+        ];
+        let p = plan(&ops, l2());
+        assert_eq!(p.passes[0].load[0], Load::Load);
+        assert_eq!((p.passes[0].late_clears, p.clears_outside), (1, 1));
+        // a slot bound twice: a partial clear through one holds the whole one through the other
+        let mut t = dup_targets();
+        t[0].n_colors = 2;
+        let half = Rect {
+            x: 0,
+            y: 0,
+            w: W / 2,
+            h: H,
+        };
+        let p = plan_skeleton(
+            &[set(0), clear_color(0, half), clear_color(1, full()), DRAW],
+            &t,
+            None,
+            l2(),
+        );
+        assert_eq!(p.passes[0].load[1], Load::Load);
+        assert_eq!(p.passes[0].late_clears, 2);
     }
 
     #[test]
