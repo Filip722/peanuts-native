@@ -190,9 +190,29 @@ public final class DumpLayout {   // the library previews the same snapshot as P
         vers.sort((a, b) -> Long.compare(Long.parseLong(b.getName()), Long.parseLong(a.getName())));
         vers.add(new File(dump, "base"));
         vers.add(dump);
-        for (File v : vers)
-            for (File d : new File[] {new File(root(v), "control"), new File(v, "program/0/control"), new File(v, "control")})
-                if (new File(d, "control.nacp").isFile()) return d;
+        for (File v : vers) {
+            File nacp = controlForVersion(v);
+            if (nacp != null) return nacp.getParentFile();
+        }
+        return null;
+    }
+
+    // Filesystem queries use the selected application's control data.
+    static File controlNacp(File dump, long version) {
+        File base = new File(dump, "base");
+        File[] versions = version == 0 ? new File[] {base, dump} : new File[] {new File(dump, "updates/" + version), base, dump};
+        for (File v : versions) {
+            File control = controlForVersion(v);
+            if (control != null) return control;
+        }
+        return null;
+    }
+
+    private static File controlForVersion(File version) {
+        for (File dir : new File[] {root(version), new File(version, "program/0"), version}) {
+            File control = new File(dir, "control/control.nacp");
+            if (control.isFile()) return control;
+        }
         return null;
     }
 

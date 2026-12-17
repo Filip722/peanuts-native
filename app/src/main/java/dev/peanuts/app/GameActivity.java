@@ -653,6 +653,18 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         try { return Nup.isNup(g) ? Nup.peek(g).gameMeta().languages : Nacp.languages(DumpLayout.controlDir(g)); }
         catch (IOException | RuntimeException e) { return 0; }
     }
+    // .nup control metadata is read by the host. An extracted folder has a separate control file.
+    private void addControlNacp(List<String> env, File game, Pack pack) {
+        if (!game.isDirectory()) return;
+        try {
+            long version = Long.parseLong(pack.program == 0 ? pack.gameVersion(game) : pack.version);
+            File control = DumpLayout.controlNacp(game, version);
+            if (control != null) env.add("DM_CONTROL_NACP=" + control.getAbsolutePath());
+        } catch (NumberFormatException e) {
+            quietNotes.add("[nxlaunch] Control data unavailable: unknown build version");
+        }
+    }
+
     private int readinessEnv;   // the lines the readiness check ran with (readinessHold), for the log
 
     /** Where a user line with this key came from, for the [RED] line: the last of env.txt, the game's settings, env-<id>.txt that has it */
@@ -1087,6 +1099,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             String outdated = dev.peanuts.build.GenericProfile.outdated(this, id, packDir);
             if (outdated != null) throw new IOException(outdated);
             env.addAll(dev.peanuts.build.GenericProfile.envLines(this, id, packDir));   // packDir: a modded variant's own profile.bin (GenericProfile)   // -PnxGenericHost=true DM_PROFILE_PATH/DM_PROFILE_SEED; empty list otherwise
+            addControlNacp(env, game, pack);   // a filesystem query reads the running game's control data.
             if (Pack.guestVulkan(id)) {  // authorize guest Vulkan only for a verified build, not an env.txt override.
                 String why = Pack.libraryProblem(packDir, id);
                 if (why != null) throw new IOException(why);
@@ -1515,7 +1528,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     /** Environment keys only the launcher sets: a line of env.txt, env-<id>.txt or the game's own lines that names one is refused (DM_SAVE: see allowSave) */
-    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_GUEST_VULKAN", "HOME"));   // DM_GUEST_VULKAN is profile-selected.
+    static final java.util.Set<String> PROTECTED = new java.util.HashSet<>(java.util.Arrays.asList("DM_SAVE", "DM_ROMFS", "DM_TEMP", "DM_ROOT", "DM_AOC_DIR", "DM_GUEST_VULKAN", "DM_CONTROL_NACP", "HOME"));   // guest Vulkan and control data come from the selected build.
     private final List<String> refused = new ArrayList<>();
     private String testSave;   // DM_SAVE from env-<id>.txt in the test app: a test run's own save folder (a copied seed), never the user's
 

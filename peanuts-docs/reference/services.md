@@ -1465,3 +1465,10 @@ The collector also reads `.nrolz` containers, which Super Mario Sunshine 1.1.4 u
 - **Cause:** `hle_swkbd.c` only hooked the UTF-16 `InlineKeyboard` callbacks, set `released_due = 1` unconditionally in `UnsetUserWordInfo`, and always prompted on the first `Calc` tick after `Appear` (`pending = 1`).
 - **Fix:** `hle_swkbd.c` now hooks the UTF-8 `InlineKeyboard` callbacks (`ikb_str_arg_u8`, converting the entered text to UTF-8) and `SetUtf8Mode`, tracks `has_words` in `SetUserWordInfo` / `UnsetUserWordInfo` behind the opt-in `game.tsv` key `ikb_word_guard` (`off` by default) so `released_due` only fires when words were actually registered for games that enable it, and supports an optional per-game `game.tsv` key `ikb_appear_delay` (`0` default = `1` tick, range `0..120`, overridden by `DM_SWKBD_INLINE_DELAY`) for games that need extra `Calc` ticks between `Appear` and the host input box.
 - **Found on:** Monster Hunter Stories 2: Wings of Ruin (`0100E21011446000`, `1.5.2`, profile in #1429).
+
+### Cache storage limits for a folder dump
+
+- **Symptom:** A folder dump can report zero cache storage even when the selected game's control.nacp declares a quota and an index maximum.
+- **Cause:** The `.nup` metadata reader added in #2458 has no package record to read for an extracted folder.
+- **Fix:** On Android, pass the selected build's control.nacp path to the host, using the base file if the update has none. The host checks it only for non-`.nup` launches and keeps the zero-limits fallback when no usable metadata exists.
+- **Found on:** Minecraft Bedrock 1.26.62 uses these limits for its two cache stores. The folder case was reproduced with synthetic control data.
