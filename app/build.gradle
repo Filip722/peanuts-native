@@ -581,7 +581,7 @@ def nxRustAndroid = tasks.register('nxRustAndroid') {
     inputs.dir(new File(cratesDir, 'archives/src'))
     inputs.dir(new File(cratesDir, 'shader-split/src'))
     inputs.dir(new File(cratesDir, 'spv-passes/src'))
-    inputs.file(new File(cratesDir, 'spv-passes/Cargo.toml'))
+    inputs.files(new File(cratesDir, 'spv-passes/Cargo.toml'), new File(cratesDir, 'spv-passes/build.rs'))   // build.rs embeds the passes' source hash (RUST_SOURCE)
     inputs.dir(new File(cratesDir, 'rewriter/src'))
     inputs.dir(new File(cratesDir, 'rt-config/src'))
     inputs.dir(new File(cratesDir, 'rt-gpu-hal/src'))

@@ -81,15 +81,19 @@ either module (`finish_with(S, …)`, `spv_of`).
   inputs, and every shape on which the Python raises (a missing type, a short instruction, …: the Python then gives its own `reflection failed` message). `dual_source`
   and a `shuffle_lds` that applies run the Python on the fresh copy they get anyway (the library checks first whether `shuffle_lds` applies); so does
   `split_input_arrays` for a vertex shader with an Input array (the library counts them: `list_io_locations`). The build's summary
-  says how many shaders each made: `post-passes: native (libdmsh_spvn) N, redone in Python K; <step> n …; finish <s> of thread time`.
-- **Which library.** `DMSH_VK_SPVN`: unset, `libdmsh_spvn.so` on Android (the APK's `lib/`, built by `packer/android/build.sh <work dir> zbic`, as `libcra.so`;
-  `build.gradle` refuses a stage whose library was not built from the tree's `spvn.c`), elsewhere a library compiled from `spvn.c` with `cc` (or `CC`) into
+  says how many shaders each made: `post-passes: native (post-pass library) N, redone in Python K; <step> n …; finish <s> of thread time`.
+- **Which library.** `DMSH_VK_SPVN`: unset, on Android the Rust passes in the APK's `libpeanuts_pack.so`, else `libdmsh_spvn.so` (the APK's `lib/`, built by
+  `packer/android/build.sh <work dir> zbic`, as `libcra.so`; `build.gradle` refuses a stage whose library was not built from the tree's `spvn.c`); a phone's
+  `shaders.log` names the one that ran (`post-pass library: …`, and why the Rust one was not used when it was not). Elsewhere a library compiled from `spvn.c` with `cc` (or `CC`) into
   `~/.cache/dmsh_spvn/<SHA-256>/` (`DMSH_VK_SPVN_CACHE`) the first time; `0` = the Python passes; a path = that library. The library carries `spvn.c`'s SHA-256
   (`spvn_source`); one of other sources is not used. Without a library (no compiler) the Python runs, with the same output. `rust` = the same ABI from the
   Rust passes (`crates/spv-passes`): on Android the APK's `libpeanuts_pack.so`, elsewhere give the path of a build (`cargo build --release -p spv-passes`). The
   Rust library carries the SHA-256 of `crates/spv-passes/src` (`build.rs`), which `vk_android_spvn.py` holds as `RUST_SOURCE`, so a change of the Rust passes moves
   the tools digest. `packer/tests/test_vk_android_spvn_rust.py` compares the Rust and C libraries step by step (`DMSH_VK_SPVN_RUST`, or as a tool over `.spv` files
-  and `dmsh_vk.lib` libraries).
+  and `dmsh_vk.lib` libraries). Checked on: a full prepare of Super Mario Bros. Wonder on an Anbernic RG406V
+  (Mali-G57, 2026-12-16: 12,817 shaders, 13,669 modules) by a test build whose Rust passes 1-39 are today's; its `dmsh_vk.lib` (92,746,099 bytes) equals the
+  one a 0.2.1-dev build made on the same device (post-passes in C or Python, which give the same bytes) byte for byte, apart from the translator chain field
+  the APK stamps into the header. The game has no geometry shaders, so pass 40 did not run there.
 - **Checked against the C (2026-12-16, Linux PC):** the Rust passes give the C's result and bytes after every step on the `tests/fixtures/spvn` fixtures, 88
   SPIRV-Tools fuzzer modules and the 57,954 unique modules of three phone libraries (Super Mario Bros. Wonder 13,579, Tomodachi Life: Living the Dream and Super
   Mario Odyssey 44,375), run through the steps again; the same Fallbacks.
