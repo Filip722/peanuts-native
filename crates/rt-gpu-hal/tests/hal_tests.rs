@@ -223,6 +223,7 @@ fn hal_evaluate_quirks_and_lsfg_defaults_per_backend() {
         dirty_chunk: true,
         gw_rows: true,
         ahb_alias: true,
+        mem_lifetime: true,
     };
     assert!(unsafe { pn_hal_evaluate(&forced_in, &mut ffi_out) });
     assert!(!unsafe { pn_hal_evaluate(core::ptr::null(), &mut ffi_out) });
@@ -949,7 +950,7 @@ fn reserved_quirks_are_never_set() {
 }
 
 #[test]
-fn early_memory_switches_are_off_by_default_except_ahb_alias_on_mali_stock() {
+fn early_memory_switches_are_off_by_default_except_ahb_alias_and_mem_lifetime_on_mali_stock() {
     let drivers = [
         (VK_DRIVER_ID_MESA_TURNIP, VK_VENDOR_QUALCOMM, true),
         (VK_DRIVER_ID_QUALCOMM_PROPRIETARY, VK_VENDOR_QUALCOMM, false),
@@ -974,6 +975,12 @@ fn early_memory_switches_are_off_by_default_except_ahb_alias_on_mali_stock() {
             assert!(!p.gw_rows, "{:?} force_shadow={force_shadow}", p.backend);
             assert_eq!(
                 p.ahb_alias,
+                p.backend == PnGpuBackend::MaliStock,
+                "{:?} force_shadow={force_shadow}",
+                p.backend
+            );
+            assert_eq!(
+                p.mem_lifetime,
                 p.backend == PnGpuBackend::MaliStock,
                 "{:?} force_shadow={force_shadow}",
                 p.backend

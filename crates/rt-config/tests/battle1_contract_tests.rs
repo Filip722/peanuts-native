@@ -1441,7 +1441,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert!(!live.gar_memo.load(Ordering::Acquire));
     assert!(live.rg_shadow.load(Ordering::Acquire));
     assert!(live.mem_shadow.load(Ordering::Acquire));
-    assert!(live.mem_lifetime.load(Ordering::Acquire));
+    assert_eq!(live.mem_lifetime.load(Ordering::Acquire), 1);
     assert_eq!(live.readback_log.load(Ordering::Acquire), 1);
 
     // Unknown keys return false
@@ -1478,7 +1478,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert!(live.gar_memo.load(Ordering::Acquire));
     assert!(!live.rg_shadow.load(Ordering::Acquire));
     assert!(!live.mem_shadow.load(Ordering::Acquire));
-    assert!(!live.mem_lifetime.load(Ordering::Acquire));
+    assert_eq!(live.mem_lifetime.load(Ordering::Acquire), -1);
     assert_eq!(live.readback_log.load(Ordering::Acquire), 0);
 
     // Verify FFI live control helpers and generation increments

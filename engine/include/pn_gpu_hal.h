@@ -567,6 +567,14 @@ typedef struct PnHalProfile {
      * shadow copies), off elsewhere; `DM_VK_AHB_ALIAS` overrides it.
      */
     bool ahb_alias;
+    /**
+     * `crates/rt-memory`'s lifetime table decides with the texture cache: images retire no earlier
+     * than its fence, and a view of an image it released is not handed out (the class of a Mali
+     * driver crash in `vkUpdateDescriptorSets`). On for `MaliStock` (measured on the Mali-G57: no
+     * difference to the cache's own decisions over six runs, frame rate unchanged), off elsewhere;
+     * `DM_VK_MEM_LIFETIME` overrides it.
+     */
+    bool mem_lifetime;
 } PnHalProfile;
 
 #ifdef __cplusplus

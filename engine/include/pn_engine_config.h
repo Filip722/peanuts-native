@@ -1841,9 +1841,9 @@ typedef struct PnLiveControls {
      */
     PN_ATOMIC(bool) mem_shadow;
     /**
-     * `DM_VK_MEM_LIFETIME`: `crates/rt-memory`'s lifetime table decides with the texture cache: an image is destroyed no earlier than the table's retire fence, and a view of an image the table released is not handed out (default `false`).
+     * `DM_VK_MEM_LIFETIME`: `crates/rt-memory`'s lifetime table decides with the texture cache: an image is destroyed no earlier than the table's retire fence, and a view of an image the table released is not handed out: `-1` = HAL default (`mem_lifetime`), `0` = off, `1` = on.
      */
-    PN_ATOMIC(bool) mem_lifetime;
+    PN_ATOMIC(int32_t) mem_lifetime;
 } PnLiveControls;
 
 /**

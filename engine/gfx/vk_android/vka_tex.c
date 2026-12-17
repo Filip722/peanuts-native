@@ -176,7 +176,7 @@ static inline const char *tex_temp_dir_or(const char *fallback) { return fallbac
 #define TEX_DBG_ON(bit) (0)
 #define TEX_DBG_LIVE_BOOL(bit, field, def) (def)
 #endif
-#define MEM_SH(...) PN_MEM_SH_IF(TEX_LIVE_BOOL(mem_shadow, 0) || TEX_LIVE_BOOL(mem_lifetime, 0), __VA_ARGS__)   // DM_VK_MEM_SHADOW, or _LIFETIME (rt-memory decides with the cache): nothing without librt_memory.a
+#define MEM_SH(...) PN_MEM_SH_IF(TEX_LIVE_BOOL(mem_shadow, 0) || pn_mem_switch_on(TEX_LIVE_I32(mem_lifetime, -1), vka_hal_get()->mem_lifetime), __VA_ARGS__)   // DM_VK_MEM_SHADOW, or _LIFETIME (rt-memory decides with the cache): nothing without librt_memory.a
 static inline int tex_sparse_plain_all_on(void) {
     int32_t v = TEX_CFG_I32(tex.sparse_plain_all, -1);
     return v >= 0 ? (v != 0) : sparse_plain_all_default(DM_GAME_SPARSE_PLAIN_ALL);
@@ -413,7 +413,7 @@ static void unref_locked(vka_img *im) {
     if (im->linger) { for (int i = 0; i < g_nlinger; i++) if (g_linger[i] == im) { g_linger[i] = g_linger[--g_nlinger]; break; } im->linger = 0; }   // PEANUTS: (an evicted lingering image)
     map_del_im(im);
     relist_forget_locked(im);   // (its pending remakes: vka_relist.h)
-    uint64_t f = vto_retire_fence(im->last_fence, g_recorded_fence); MEM_SH(uint64_t rf = pn_mem_sh_release((uint64_t)(uintptr_t)im, g_recorded_fence, f); if (TEX_LIVE_BOOL(mem_lifetime, 0) && rf > f) f = rf);   // PEANUTS: cover recorded uses not represented by the image's last draw
+    uint64_t f = vto_retire_fence(im->last_fence, g_recorded_fence); MEM_SH(uint64_t rf = pn_mem_sh_release((uint64_t)(uintptr_t)im, g_recorded_fence, f); if (pn_mem_switch_on(TEX_LIVE_I32(mem_lifetime, -1), vka_hal_get()->mem_lifetime) && rf > f) f = rf);   // PEANUTS: cover recorded uses not represented by the image's last draw
     if (im->tf_in) { vka_gwr_drop(&g_tfgw, im); im->tf_in = 0; }   // (texture follow: no longer GPU content over its storage)
     if (im->par) {   // a level child: destroyed after its last use, then its reference on the parent let go (the parent's image outlives the child's views' use)
         vka_img *p = im->par;   // PEANUTS: image retirement covers the recording submission
@@ -2553,7 +2553,7 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
     int was = g_psi.pressed, pressed = env <= 0 ? pn_mem_tl_psi_update(&g_psi.pressed, &cfg, in.psi_some10, in.mem_total, in.mem_avail) : 0;
     if (env <= 0) in.hal_cap_bytes = vka_hal_tex_cache_cap_bytes(in.mem_avail, pressed);
     uint64_t lim = env > 0 ? (uint64_t)env << 20 : pn_mem_tl_limit(&in, &cfg, pressed), old = g_img_lim;
-    PN_MEM_SH_IF(1, if (pn_mem_sh_tick(TEX_LIVE_BOOL(mem_shadow, 0) || TEX_LIVE_BOOL(mem_lifetime, 0))) { char b[1024]; if (pn_mem_sh_line(b, sizeof b)) VRED("%s", b); else VLOG("%s", b); });   // (the shadow's counts every 30 updates, 1,800 frames, 450 under pressure; off: forgotten)
+    PN_MEM_SH_IF(1, if (pn_mem_sh_tick(TEX_LIVE_BOOL(mem_shadow, 0) || pn_mem_switch_on(TEX_LIVE_I32(mem_lifetime, -1), vka_hal_get()->mem_lifetime))) { char b[1024]; if (pn_mem_sh_line(b, sizeof b)) VRED("%s", b); else VLOG("%s", b); });   // (the shadow's counts every 30 updates, 1,800 frames, 450 under pressure; off: forgotten)
     // The state texlimit::pressure_limit gives RAM back in, and the one pn_mem_tl_evictable may take a GPU-written image in: the policy's own shrink mark; none with the pressure term off
     g_psi_shrink = env <= 0 && cfg.psi == 1 && pressed && in.psi_some10 >= cfg.shrink;
     atomic_store_explicit(&g_psi_pub, pressed, memory_order_relaxed);
@@ -4682,7 +4682,7 @@ void vka_tex_slot_counts(uint64_t *writes, uint64_t *changes) { pthread_mutex_lo
 // Slot id of binding b will hold v: 1 = write it (another view than it holds, or not known yet), 0 = it holds v already. why: 1 a binding, 2 a submission's start
 static int slot_put_locked(int b, int id, VkImageView v, uint64_t serial, int why) {
     if (b < 0 || b > 2 || id <= 0 || !v) return v != VK_NULL_HANDLE;
-    const void *old = NULL; MEM_SH(if (v != g_null_view && !pn_mem_sh_use((uint64_t)(uintptr_t)v, vka_fence_last()) && TEX_LIVE_BOOL(mem_lifetime, 0) && g_null_view) v = g_null_view);   // (a released image's view: the null view)
+    const void *old = NULL; MEM_SH(if (v != g_null_view && !pn_mem_sh_use((uint64_t)(uintptr_t)v, vka_fence_last()) && pn_mem_switch_on(TEX_LIVE_I32(mem_lifetime, -1), vka_hal_get()->mem_lifetime) && g_null_view) v = g_null_view);   // (a released image's view: the null view)
     if (!vkps_put(&g_sv[b], (uint32_t)id, (const void *)v, serial, &old)) return 0;
     if (old) vka_qtrace(QT_SLOT, (uint64_t)why, 0, (uint64_t)(uintptr_t)old, (uint32_t)b, (uint32_t)id, 0, 0, (const volatile void *)v);
     return 1;
@@ -4702,7 +4702,7 @@ static int dim_view_type(uint8_t dim) {
 static VkImageView id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage, vka_img **imo, VkFormat force, VkFormat *actual, vksm_stamp *stamp);   // PEANUTS
 VkImageView vka_tex_id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage, VkImageLayout *layout) {
     if (layout) *layout = VK_IMAGE_LAYOUT_GENERAL;
-    VkImageView v = id_view(id, cb, dim, storage, NULL, VK_FORMAT_UNDEFINED, NULL, NULL); MEM_SH(if (v && !pn_mem_sh_use((uint64_t)(uintptr_t)v, vka_fence_last()) && TEX_LIVE_BOOL(mem_lifetime, 0)) v = VK_NULL_HANDLE); return v;   // PEANUTS
+    VkImageView v = id_view(id, cb, dim, storage, NULL, VK_FORMAT_UNDEFINED, NULL, NULL); MEM_SH(if (v && !pn_mem_sh_use((uint64_t)(uintptr_t)v, vka_fence_last()) && pn_mem_switch_on(TEX_LIVE_I32(mem_lifetime, -1), vka_hal_get()->mem_lifetime)) v = VK_NULL_HANDLE); return v;   // PEANUTS
 }
 static int in_fb(const vka_img *im) { for (int i = 0; i < g_nfb; i++) if (g_fb_im[i] == im) return 1; return 0; }   // (a view of a pass's own target is cut to its other levels: view_of)
 // Texture ID id stands for an image the open pass draws into (any level): 1 = colour attachment, 2 = depth / stencil attachment, 0 = neither. A draw sampling it after a
@@ -4734,9 +4734,9 @@ int vka_tex_id_in_pass_rec(int id, uint8_t dim) {
 }
 // vka_tex_id_view for the recording thread (one thread at a time: the replay worker, or the submitting thread inline), with the memo; storage images take the full path
 VkImageView vka_tex_id_view_rec(int id, VkCommandBuffer cb, uint8_t dim, int storage, VkFormat *actual) {   // PEANUTS: these views are always in GENERAL
-    if (storage || id <= 0 || id >= (1 << 20) || !TEX_LIVE_BOOL(tex_memo, 1)) { VkImageView v0 = id_view(id, cb, dim, storage, NULL, VK_FORMAT_UNDEFINED, actual, NULL); MEM_SH(if (v0 && !pn_mem_sh_use((uint64_t)(uintptr_t)v0, vka_fence_last()) && TEX_LIVE_BOOL(mem_lifetime, 0)) v0 = VK_NULL_HANDLE); return v0; }   // PEANUTS(upstream-candidate)
+    if (storage || id <= 0 || id >= (1 << 20) || !TEX_LIVE_BOOL(tex_memo, 1)) { VkImageView v0 = id_view(id, cb, dim, storage, NULL, VK_FORMAT_UNDEFINED, actual, NULL); MEM_SH(if (v0 && !pn_mem_sh_use((uint64_t)(uintptr_t)v0, vka_fence_last()) && pn_mem_switch_on(TEX_LIVE_I32(mem_lifetime, -1), vka_hal_get()->mem_lifetime)) v0 = VK_NULL_HANDLE); return v0; }   // PEANUTS(upstream-candidate)
     vmemo *m = vm_slot(id, dim);
-    if (vm_hit(m, id, dim)) { MEM_SH(if (!pn_mem_sh_use((uint64_t)(uintptr_t)m->v, vka_fence_last()) && TEX_LIVE_BOOL(mem_lifetime, 0)) { m->id = 0; return vka_tex_id_view_rec(id, cb, dim, storage, actual); });   // (a view of a released image: looked up again)
+    if (vm_hit(m, id, dim)) { MEM_SH(if (!pn_mem_sh_use((uint64_t)(uintptr_t)m->v, vka_fence_last()) && pn_mem_switch_on(TEX_LIVE_I32(mem_lifetime, -1), vka_hal_get()->mem_lifetime)) { m->id = 0; return vka_tex_id_view_rec(id, cb, dim, storage, actual); });   // (a view of a released image: looked up again)
         if (m->im) { m->im->last_frame = vka_frame(); m->im->last_fence = vka_fence_last(); }
         if (actual) *actual = m->fmt;   // PEANUTS
         return m->v;
@@ -4746,7 +4746,7 @@ VkImageView vka_tex_id_view_rec(int id, VkCommandBuffer cb, uint8_t dim, int sto
     if (im) { im->last_frame = vka_frame(); im->last_fence = vka_fence_last(); }
     if (v && im && g_tver && !in_fb(im) && !relist_im_pending(im)) *m = (vmemo){id, dim, ver, gen, im, v, fmt, stamp};   // PEANUTS (not while its image waits to be remade: relist_im_pending)
     if (actual) *actual = fmt;   // PEANUTS
-    MEM_SH(if (v && !pn_mem_sh_use((uint64_t)(uintptr_t)v, im ? im->last_fence : vka_fence_last()) && TEX_LIVE_BOOL(mem_lifetime, 0)) { m->id = 0; v = VK_NULL_HANDLE; }); return v;
+    MEM_SH(if (v && !pn_mem_sh_use((uint64_t)(uintptr_t)v, im ? im->last_fence : vka_fence_last()) && pn_mem_switch_on(TEX_LIVE_I32(mem_lifetime, -1), vka_hal_get()->mem_lifetime)) { m->id = 0; v = VK_NULL_HANDLE; }); return v;
 }
 // PEANUTS(upstream-candidate): the same read through sampler ID sid (0: not known), whose pinned level a view of the open pass's own target follows (fb_view_levels).
 // Such a view is never memoized (above), so the memo needs no sampler
@@ -4914,11 +4914,11 @@ int vka_tex_id_class_rec(int id) {
 // view); the bindless table is not written. VK_NULL_HANDLE when the format is not of 4-byte texels or the view cannot be made
 VkImageView vka_tex_id_view_bits(int id, VkCommandBuffer cb, VkImageLayout *layout) {
     if (layout) *layout = VK_IMAGE_LAYOUT_GENERAL;
-    VkImageView v = id_view(id, cb, 1, 1, NULL, VK_FORMAT_R32_UINT, NULL, NULL); MEM_SH(if (v && !pn_mem_sh_use((uint64_t)(uintptr_t)v, vka_fence_last()) && TEX_LIVE_BOOL(mem_lifetime, 0)) v = VK_NULL_HANDLE); return v;   // (dim 1: 2D)   // PEANUTS
+    VkImageView v = id_view(id, cb, 1, 1, NULL, VK_FORMAT_R32_UINT, NULL, NULL); MEM_SH(if (v && !pn_mem_sh_use((uint64_t)(uintptr_t)v, vka_fence_last()) && pn_mem_switch_on(TEX_LIVE_I32(mem_lifetime, -1), vka_hal_get()->mem_lifetime)) v = VK_NULL_HANDLE); return v;   // (dim 1: 2D)   // PEANUTS
 }
 // PEANUTS: a shader image declared in format decl (vka_imgdecl.h), viewed in decl when it has the texel size of the format the texture is viewed in (the shader reads the
 // texel's bits as decl, as the console's raw loads do); unbound otherwise, as Vulkan leaves a view in another format undefined there
-VkImageView vka_tex_id_view_decl(int id, VkCommandBuffer cb, uint8_t dim, int storage, VkFormat decl, VkFormat *actual) { t_vl_run = 1; VkImageView v = id_view(id, cb, dim, storage, NULL, decl, actual, NULL); t_vl_run = 0; MEM_SH(if (v && !pn_mem_sh_use((uint64_t)(uintptr_t)v, vka_fence_last()) && TEX_LIVE_BOOL(mem_lifetime, 0)) v = VK_NULL_HANDLE); return v; }
+VkImageView vka_tex_id_view_decl(int id, VkCommandBuffer cb, uint8_t dim, int storage, VkFormat decl, VkFormat *actual) { t_vl_run = 1; VkImageView v = id_view(id, cb, dim, storage, NULL, decl, actual, NULL); t_vl_run = 0; MEM_SH(if (v && !pn_mem_sh_use((uint64_t)(uintptr_t)v, vka_fence_last()) && pn_mem_switch_on(TEX_LIVE_I32(mem_lifetime, -1), vka_hal_get()->mem_lifetime)) v = VK_NULL_HANDLE); return v; }
 VkImageView vka_tex_id_view_decl_remake(int id, VkCommandBuffer cb, uint8_t dim, int storage, VkFormat decl, VkFormat *actual) { t_decl_remake = 1; VkImageView v = vka_tex_id_view_decl(id, cb, dim, storage, decl, actual); t_decl_remake = 0; return v; }   // PEANUTS: make_images' remake for a declared format (vka_tex_id_decl_pending), outside the pass
 // PEANUTS begin: cross-format compute storage image alias copy
 // Resolves the view format override (class_twin) when a shader binding's numeric class differs from vf.
@@ -5413,7 +5413,7 @@ int vka_tex_img_samp_rec(int tid, int sid, VkCommandBuffer cb, uint8_t dim, uint
     uint32_t tver = use_memo ? atomic_load_explicit(&g_tver[tid], memory_order_acquire) : 0;
     uint32_t sver = (use_memo && sid) ? atomic_load_explicit(&g_sver[sid], memory_order_acquire) : 0;
     if (use_memo && m->tid == tid && m->sid == sid && m->dim == dim && m->tver == tver && m->sver == sver && m->gen == gen &&
-        vksm_stamp_valid(g_tmap_gen, m->stamp) && !in_fb(m->im)) { MEM_SH(if (!pn_mem_sh_use((uint64_t)(uintptr_t)m->v, fence) && TEX_LIVE_BOOL(mem_lifetime, 0)) { m->tid = 0; return 0; });   // PEANUTS(upstream-candidate)
+        vksm_stamp_valid(g_tmap_gen, m->stamp) && !in_fb(m->im)) { MEM_SH(if (!pn_mem_sh_use((uint64_t)(uintptr_t)m->v, fence) && pn_mem_switch_on(TEX_LIVE_I32(mem_lifetime, -1), vka_hal_get()->mem_lifetime)) { m->tid = 0; return 0; });   // PEANUTS(upstream-candidate)
         if (m->im->last_frame != frame) m->im->last_frame = frame;
         if (m->im->last_fence != fence) m->im->last_fence = fence;
         *out_v = m->v; *out_s = m->s;

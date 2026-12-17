@@ -6,6 +6,15 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
+/* The texture cache's calls into the lifetime table (DM_VK_MEM_SHADOW, DM_VK_MEM_LIFETIME): PN_MEM_SH_IF(on, statements...) runs them when on is
+ * true, and is nothing in a build without librt_memory.a (PN_HAS_RT_MEMORY unset). */
+#if defined(PN_HAS_RT_MEMORY) && PN_HAS_RT_MEMORY
+#define PN_MEM_SH_IF(on, ...) do { if (on) { __VA_ARGS__; } } while (0)
+#else
+#define PN_MEM_SH_IF(on, ...) do { } while (0)
+#endif
+/* DM_VK_MEM_LIFETIME's value: the live switch (-1, 0, 1) when set, else the GPU profile's default (mem_lifetime). */
+static inline __attribute__((unused)) bool pn_mem_switch_on(int32_t live, int hal_default) { return live >= 0 ? live != 0 : hal_default != 0; }
 
 #define PN_MEM_ABI_VERSION 1
 
@@ -525,11 +534,3 @@ void pn_mem_sh_reset(void);
 #endif  // __cplusplus
 
 #endif  /* PN_MEMORY_H */
-
-/* The texture cache's calls into the lifetime table (DM_VK_MEM_SHADOW, DM_VK_MEM_LIFETIME): PN_MEM_SH_IF(on, statements...) runs them when on is
- * true, and is nothing in a build without librt_memory.a (PN_HAS_RT_MEMORY unset). */
-#if defined(PN_HAS_RT_MEMORY) && PN_HAS_RT_MEMORY
-#define PN_MEM_SH_IF(on, ...) do { if (on) { __VA_ARGS__; } } while (0)
-#else
-#define PN_MEM_SH_IF(on, ...) do { } while (0)
-#endif

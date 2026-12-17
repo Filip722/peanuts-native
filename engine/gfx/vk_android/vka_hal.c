@@ -197,7 +197,7 @@ static void evaluate_and_store(const vka_hal_caps_in_t *caps, int force_shadow, 
         .shadow_cached = prof.shadow_cached ? 1 : 0,
         .dirty_chunk = prof.dirty_chunk ? 1 : 0,
         .gw_rows = prof.gw_rows ? 1 : 0,
-        .ahb_alias = prof.ahb_alias ? 1 : 0,
+        .ahb_alias = prof.ahb_alias ? 1 : 0, .mem_lifetime = prof.mem_lifetime ? 1 : 0,
     };
 
     atomic_store_explicit(&g_hal_backend, (int)g_hal_info.backend, memory_order_release);

@@ -209,6 +209,12 @@ pub struct PnHalProfile {
     /// for `MaliStock` (measured on the Mali-G57: conformance unchanged, replay CPU time halved, no
     /// shadow copies), off elsewhere; `DM_VK_AHB_ALIAS` overrides it.
     pub ahb_alias: bool,
+    /// `crates/rt-memory`'s lifetime table decides with the texture cache: images retire no earlier
+    /// than its fence, and a view of an image it released is not handed out (the class of a Mali
+    /// driver crash in `vkUpdateDescriptorSets`). On for `MaliStock` (measured on the Mali-G57: no
+    /// difference to the cache's own decisions over six runs, frame rate unchanged), off elsewhere;
+    /// `DM_VK_MEM_LIFETIME` overrides it.
+    pub mem_lifetime: bool,
 }
 
 pub fn classify_backend(driver_id: i32, vendor_id: u32, _api_version: u32) -> PnGpuBackend {
@@ -463,6 +469,7 @@ pub fn evaluate_hal(input: &PnHalProbeInput) -> PnHalProfile {
         dirty_chunk: false,
         gw_rows: false,
         ahb_alias: backend == PnGpuBackend::MaliStock,
+        mem_lifetime: backend == PnGpuBackend::MaliStock,
     }
 }
 

@@ -103,7 +103,7 @@ typedef struct {
     int shadow_cached;
     int dirty_chunk;
     int gw_rows;
-    int ahb_alias;
+    int ahb_alias, mem_lifetime;   // (mem_lifetime: DM_VK_MEM_LIFETIME's default, rt-memory's lifetime table deciding with the texture cache)
 } vka_hal_info_t;
 
 typedef struct {
