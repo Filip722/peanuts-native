@@ -204,7 +204,7 @@ String environment values live in `crates/rt-config/src/strings.rs` behind `PnCo
 |  |  |  |  | 47 | `ResScale` | `DM_RES_SCALE` | Startup |
 |  |  |  |  | 48 | `ResScalePot` | `DM_RES_SCALE_POT` | Startup |
 
-### Seven pre-init non-latching helpers
+### Eight pre-init non-latching helpers
 
 Because early Android surface creation (`nxhost_set_window`), `vka_hal_init`, `vka_framegen`, and `vka_perf` can query specific switches before `vka_rt_config_init()` runs, `crates/rt-config/src/parse.rs` exports **seven pre-init non-latching FFI helpers** that read `std::env::var` cleanly without latching global state:
 
@@ -215,6 +215,7 @@ Because early Android surface creation (`nxhost_set_window`), `vka_hal_init`, `v
 5. `pn_rt_config_hal_force_flags_env(&force_shadow, &force_bcn_fallback)` (`DM_VK_FORCE_SHADOW` / `DM_VK_FORCE_BCN_FALLBACK`, via `vka_rt_hal_force_flags`)
 6. `pn_rt_config_fd_alias_env()` (`DM_VK_FD_ALIAS`, via `vka_rt_fd_alias_enabled`)
 7. `pn_rt_config_thermal_cap_env()` (`DM_THERMAL_CAP`, via `vka_rt_thermal_cap`)
+8. `pn_rt_config_force_no_vstores_env()` (`DM_VK_FORCE_NO_VSTORES`, a test switch; `crates/rt-texture` `pn_tex_pool_fb_flags` reads it once, at device init, and keeps it)
 
 ## Lock-free `PnLiveControls` and UI synchronization
 

@@ -2897,6 +2897,13 @@ void pn_rt_config_hal_force_flags_env(bool *force_shadow,
 bool pn_rt_config_fd_alias_env(void);
 
 /**
+ * Reads `DM_VK_FORCE_NO_VSTORES` without latching global config (`crates/rt-texture` pool.rs): the
+ * texture pool reads take the device as one without `vertexPipelineStoresAndAtomics` (a test of
+ * such devices, default `false`).
+ */
+bool pn_rt_config_force_no_vstores_env(void);
+
+/**
  * Reads `DM_THERMAL_CAP` without latching global config (used by `vka_perf.c`).
  */
 bool pn_rt_config_thermal_cap_env(void);

@@ -1514,6 +1514,19 @@ pub extern "C" fn pn_rt_config_fd_alias_env() -> bool {
     catch_unwind(|| env_nonempty("DM_VK_FD_ALIAS").is_none_or(|s| s != "0")).unwrap_or(true)
 }
 
+/// Reads `DM_VK_FORCE_NO_VSTORES` without latching global config (`crates/rt-texture` pool.rs): the
+/// texture pool reads take the device as one without `vertexPipelineStoresAndAtomics` (a test of
+/// such devices, default `false`).
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_rt_config_force_no_vstores_env() -> bool {
+    catch_unwind(|| {
+        env_nonempty("DM_VK_FORCE_NO_VSTORES")
+            .and_then(|s| parse_c_bool(&s))
+            .unwrap_or(false)
+    })
+    .unwrap_or(false)
+}
+
 /// Reads `DM_THERMAL_CAP` without latching global config (used by `vka_perf.c`).
 #[unsafe(no_mangle)]
 pub extern "C" fn pn_rt_config_thermal_cap_env() -> bool {

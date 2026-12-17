@@ -4,6 +4,7 @@
 //!
 //! - [`format`]: the format plan, one per NVN format and device: the Vulkan format an image is
 //!   made in, the one it is viewed in, its block, and whether its blocks are decoded on the CPU.
+//! - [`pool`]: whether vertex-pipeline modules report the textures they read through the pool.
 //! - [`upload`]: the parallel texture upload's plan: whether the upload helper threads take a
 //!   texture, its pieces and the runs of block rows they deswizzle (and decode, for BCn).
 //! - [`ffi`]: the C ABI (`engine/include/pn_texture.h`), asked once per NVN format and once per
@@ -11,6 +12,7 @@
 
 pub mod ffi;
 pub mod format;
+pub mod pool;
 pub mod upload;
 
 pub use ffi::*;

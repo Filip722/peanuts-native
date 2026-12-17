@@ -24,7 +24,7 @@ pub use live::{
 pub use parse::{
     pn_engine_config_from_env, pn_rt_config_fd_alias_env, pn_rt_config_force_no_null_desc_env,
     pn_rt_config_hal_force_flags_env, pn_rt_config_lsfg_env, pn_rt_config_red_repeat_env,
-    pn_rt_config_selftest_frames_env, pn_rt_config_thermal_cap_env, PnConfigParseError,
+    pn_rt_config_selftest_frames_env, pn_rt_config_thermal_cap_env, pn_rt_config_force_no_vstores_env, PnConfigParseError,
 };
 pub use policy::{
     pn_engine_config_default, pn_engine_config_for_baseline, pn_engine_config_is_zero_idle_cost,

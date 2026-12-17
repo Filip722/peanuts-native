@@ -10,4 +10,5 @@ description = "Textures for the Vulkan replay: one format plan per NVN format (t
 crate-type = ["rlib"]
 
 [dependencies]
+rt-config = { path = "../rt-config" }
 rt-gpu-hal = { path = "../rt-gpu-hal" }

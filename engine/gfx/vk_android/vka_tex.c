@@ -4056,7 +4056,7 @@ static int pfb_avail(void) {
 }
 unsigned vka_tex_pfb_flags(void) {
     if (!pfb_avail()) return 0;
-    return (V.vstores ? VKA_PFB_VTX_STORES : 0u) | VKA_PFB_EARLY;
+    return pn_tex_pool_fb_flags(V.vstores, VKA_PFB_VTX_STORES, VKA_PFB_EARLY);   // (vertex-pipeline modules report only with vertexPipelineStoresAndAtomics; DM_VK_FORCE_NO_VSTORES: as without)
 }
 void vka_tex_pfb_draw(void) { if (atomic_load_explicit(&g_pfb, memory_order_relaxed) > 0) atomic_store_explicit(&g_pfb_any, 1, memory_order_relaxed); }
 void vka_tex_pfb_commit(VkCommandBuffer cb, uint64_t fence) {

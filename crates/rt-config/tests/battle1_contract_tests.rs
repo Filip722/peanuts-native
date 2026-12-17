@@ -31,7 +31,7 @@ use rt_config::{
     pn_rt_config_fd_alias_env, pn_rt_config_force_no_null_desc_env,
     pn_rt_config_hal_force_flags_env, pn_rt_config_live_str, pn_rt_config_lsfg_env,
     pn_rt_config_red_repeat_env, pn_rt_config_selftest_frames_env, pn_rt_config_set_live_str,
-    pn_rt_config_str, pn_rt_config_str_or, pn_rt_config_thermal_cap_env,
+    pn_rt_config_str, pn_rt_config_str_or, pn_rt_config_thermal_cap_env, pn_rt_config_force_no_vstores_env,
 };
 
 /// Guard for FFI tests that temporarily mutate process env or global string table.
@@ -1686,6 +1686,7 @@ fn pre_init_non_latching_env_helpers_work() {
         "DM_VK_FORCE_BCN_FALLBACK",
         "DM_VK_FD_ALIAS",
         "DM_THERMAL_CAP",
+        "DM_VK_FORCE_NO_VSTORES",
     ];
     let saved: Vec<(&str, Option<std::ffi::OsString>)> =
         keys.iter().map(|&k| (k, std::env::var_os(k))).collect();
@@ -1700,6 +1701,7 @@ fn pre_init_non_latching_env_helpers_work() {
     assert!(!pn_rt_config_force_no_null_desc_env());
     assert!(pn_rt_config_fd_alias_env());
     assert!(!pn_rt_config_thermal_cap_env());
+    assert!(!pn_rt_config_force_no_vstores_env());
 
     let (mut on, mut mult, mut target, mut flow) = (true, 99, 99, 99);
     unsafe { pn_rt_config_lsfg_env(&raw mut on, &raw mut mult, &raw mut target, &raw mut flow) };
@@ -1722,12 +1724,14 @@ fn pre_init_non_latching_env_helpers_work() {
         std::env::set_var("DM_VK_FORCE_BCN_FALLBACK", "true");
         std::env::set_var("DM_VK_FD_ALIAS", "0");
         std::env::set_var("DM_THERMAL_CAP", "1");
+        std::env::set_var("DM_VK_FORCE_NO_VSTORES", "1");
     }
 
     assert_eq!(pn_rt_config_red_repeat_env(), 4);
     assert!(pn_rt_config_force_no_null_desc_env());
     assert!(!pn_rt_config_fd_alias_env());
     assert!(pn_rt_config_thermal_cap_env());
+    assert!(pn_rt_config_force_no_vstores_env());
     unsafe { pn_rt_config_lsfg_env(&raw mut on, &raw mut mult, &raw mut target, &raw mut flow) };
     assert!(on);
     assert_eq!((mult, target, flow), (3, 120, 75));

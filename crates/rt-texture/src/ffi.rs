@@ -6,6 +6,7 @@ use core::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use crate::format::{self, PnFormatPlan};
+use crate::pool;
 use crate::upload::{self, PnUploadIn, PnUploadPart, PnUploadPiece, PnUploadPlan};
 
 /// A device's optimal-tiling `VkFormatFeatureFlags` for a VkFormat.
@@ -186,4 +187,16 @@ pub unsafe extern "C" fn pn_tex_bcn_decode_rows(
         upload::decode_rows(nvn_format, w, h, y0, y1, s, src_pitch, d, dst_pitch)
     }))
     .unwrap_or(false)
+}
+
+/// The texture pool-read rewrite's flags for a module (`pool::flags`): `vtx_bit` when the
+/// device's vertex-pipeline modules report their pool reads (`vstores`, unless
+/// `DM_VK_FORCE_NO_VSTORES`), `early_bit` always. The switch is read once, at the first call
+/// (device init), so every module of a run gets the same answer and no compile thread reads the
+/// environment while the control channel may set it.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_tex_pool_fb_flags(vstores: bool, vtx_bit: u32, early_bit: u32) -> u32 {
+    static FORCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let force = *FORCE.get_or_init(|| rt_config::pn_rt_config_force_no_vstores_env());
+    pool::flags(vstores, force, vtx_bit, early_bit)
 }

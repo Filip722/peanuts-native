@@ -257,6 +257,15 @@ bool pn_tex_bcn_decode_rows(int32_t nvn_format,
                             uint8_t *dst,
                             size_t dst_pitch);
 
+/**
+ * The texture pool-read rewrite's flags for a module (`pool::flags`): `vtx_bit` when the
+ * device's vertex-pipeline modules report their pool reads (`vstores`, unless
+ * `DM_VK_FORCE_NO_VSTORES`), `early_bit` always. The switch is read once, at the first call
+ * (device init), so every module of a run gets the same answer and no compile thread reads the
+ * environment while the control channel may set it.
+ */
+uint32_t pn_tex_pool_fb_flags(bool vstores, uint32_t vtx_bit, uint32_t early_bit);
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif  // __cplusplus
