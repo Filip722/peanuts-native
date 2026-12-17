@@ -332,7 +332,7 @@ mod tests {
     fn manifest_parses_as_nspdirect_java() {
         let d = std::env::temp_dir().join(format!("nspdirect-test-{}", std::process::id()));
         fs::create_dir_all(&d).unwrap();
-        fs::write(d.join(MANIFEST), "format\t1\ntitle_id\t0100152000022000\nversion\t1507328\nbase\t/x/b.nsp\nupdate\t/x/u.nsp\naoc\t2\t0100152000023002\t/x/d2.nsp\naoc\t1\t0100152000023001\t/x/d1.nsp\n").unwrap();
+        fs::write(d.join(MANIFEST), "format\t1\ntitle_id\t0200000000001000\nversion\t1507328\nbase\t/x/b.nsp\nupdate\t/x/u.nsp\naoc\t2\t0200000000002002\t/x/d2.nsp\naoc\t1\t0200000000002001\t/x/d1.nsp\n").unwrap();
         let m = parse_manifest(&d).unwrap();
         assert_eq!(m.romfs_spec(), "nsp:/x/b.nsp|/x/u.nsp");
         assert_eq!(m.exefs_dir(), d.join("updates").join("1507328").join("exefs"));
