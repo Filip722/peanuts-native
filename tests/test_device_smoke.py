@@ -355,12 +355,33 @@ class Telemetry(unittest.TestCase):
                '[dm] [vk] pass ends up to frame 4100 (300 frames, 3630 ends): targets 2400, barrier 900, bar_hazard 300, unknown 30\n'
                '[dm] [vk] pass ends up to frame 4400 (300 frames, 0 ends): none\n')
         x = ds.read_log(log)
-        self.assertEqual(x['pass_ends'][1], (3800, 300, {'targets': 2400, 'barrier': 900, 'bar_hazard': 300, 'area_crop': 30}))
-        self.assertEqual(x['pass_ends'][3], (4400, 300, {}))
+        self.assertEqual(x['pass_ends'][1], (3800, 300, {'targets': 2400, 'barrier': 900, 'bar_hazard': 300, 'area_crop': 30}, {}))
+        self.assertEqual(x['pass_ends'][3], (4400, 300, {}, {}))
         j = ds.judge_run(run(ticks=ticks((60, 3600), (100, 6000)), pace=[], pass_ends=x['pass_ends']), ds.read_route(ROUTE))
         self.assertEqual(j['pass_ends_unknown'], 30)   # 3500 is before the window
         self.assertEqual(j['pass_ends_per_frame'], round(7230 / 900, 2))
         self.assertEqual(j['pass_end_causes']['targets'], round(4800 / 900, 3))
+        self.assertIsNone(j['attachments'])   # builds without the attachments part
+
+    def test_attachment_ops(self):   # the "; attachments" part of the pass ends line: load / store ops per kind and the MB loaded and stored, a frame over the window
+        log = ('[dm] [vk] pass ends up to frame 3800 (300 frames, 900 ends): targets 600, barrier 300; flags area_crop 3; attachments '
+               'color load=600/300.0MB clear=300 dont_care=0 store=870/600.0MB store_dont_care=30, depth load=0/0.0MB clear=300 dont_care=0 store=300/150.0MB store_dont_care=0\n'
+               '[dm] [vk] pass ends up to frame 4100 (300 frames, 900 ends): none; attachments color load=600/300.0MB clear=300 dont_care=0 store=900/600.0MB store_dont_care=0\n')
+        x = ds.read_log(log)
+        self.assertEqual(x['pass_ends'][0][2], {'targets': 600, 'barrier': 300, 'area_crop': 3})
+        self.assertEqual(x['pass_ends'][0][3]['depth'], [0, 300, 0, 300, 0, 0.0, 150.0])
+        j = ds.judge_run(run(ticks=ticks((60, 3600), (100, 6000)), pace=[], pass_ends=x['pass_ends']), ds.read_route(ROUTE))
+        self.assertEqual(j['attachments']['color'], [2.0, 1.0, 0.0, 2.95, 0.05, 1.0, 2.0])
+        self.assertEqual((j['att_load_mb_per_frame'], j['att_store_mb_per_frame']), (1.0, 2.25))
+
+    def test_cb_switches(self):   # the replay line's "(N parts; switches C chunk, G gate, W flush wait)": command buffer switches a frame by reason, the window's median
+        line = '[dm] [vk] replay up to frame {f}: per frame 700 draws, 54 render passes, 9 clears / copies (8 in a pass), 90 barriers (80 full, 10 scoped), 5 inline uniform updates, 1.0 submissions (3.0 parts; switches {c} chunk, 1.00 gate, 0.50 flush wait); recording 4.00 ms a frame (5.71 us a draw)\n'
+        x = ds.read_log(''.join(line.format(f=f, c=c) for f, c in ((3500, 9.0), (3800, 1.0), (4100, 1.0))))
+        self.assertEqual(x['replay_stats'][1], (3800, 54.0, 90.0, (1.0, 1.0, 0.5)))
+        j = ds.judge_run(run(ticks=ticks((60, 3600), (100, 6000)), pace=[], replay_stats=x['replay_stats']), ds.read_route(ROUTE))
+        self.assertEqual(j['cb_switches'], {'chunk': 1.0, 'gate': 1.0, 'flush_wait': 0.5})
+        old = line.replace('(3.0 parts; switches {c} chunk, 1.00 gate, 0.50 flush wait)', '(3.0 parts)').format(f=3800)
+        self.assertIsNone(ds.read_log(old)['replay_stats'][0][3])   # older lines: no switch part
 
     def test_game_death_needs_more_than_one_empty_pidof(self):   # an adb hiccup once judged a running game dead and left it running for the next start
         class Fake(ds.Device):

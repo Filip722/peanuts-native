@@ -325,7 +325,7 @@ static void pace_tick(double period_s) {
         }
         sh_sync0 = syncs; sh_skip0 = fast_skips; sh_pg0 = pages_copied; sh_b0 = b; sh_ns0 = ns;
     }
-    { char eb[640]; uint64_t ends = 0; vka_rp_end_stats(eb, sizeof eb, &ends);   // the window's pass ends by cause (render-graph spec "Pass end causes")
+    { char eb[1024]; uint64_t ends = 0; vka_rp_end_stats(eb, sizeof eb, &ends);   // the window's pass ends by cause (render-graph spec "Pass end causes")
       VLOG("pass ends up to frame %llu (%.0f frames, %llu ends): %s", (unsigned long long)f, nf, (unsigned long long)ends, eb); }
     pace_cost(f, nf, draws - P.draws0, nf ? (rec - P.rec0) / 1e6 / nf : 0.0);
     vkpace_reset(&P, now, f, draws, rec, cpu);
