@@ -403,17 +403,40 @@ static void test_stub_base(const FxKeys *k, const FxGame *plain, const char *dir
             "an update that maps ranges of the base, over a base with no RomFS: refused, not as a damaged file, \"%s\"", nximport_last_error()); }
 }
 
+static void cache_max(const char *dir) {
+    int index = -1; int64_t size = -1;
+    uint8_t nacp[0x4000];
+    unsetenv("DM_CONTROL_NACP");
+    CHECK(cache_control_nacp(NULL, nacp) == -1, "no metadata for a folder without a control file");
+
+    char path[512]; snprintf(path, sizeof path, "%s/control.nacp", dir);
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    uint8_t fields[10] = {0, 0, 0, 0x10, 0, 0, 0, 0, 2, 0};
+    CHECK(fd >= 0 && pwrite(fd, fields, sizeof fields, 0x3180) == sizeof fields, "write the synthetic cache limits");
+    if (fd >= 0) close(fd);
+    setenv("DM_CONTROL_NACP", path, 1);
+    CHECK(h_fs_CacheMax(&index, &size) == RES_OK && index == 2 && size == (256 << 20), "control data supplies the cache quota and index maximum");
+    CHECK(!truncate(path, 0), "make the control record unreadable");
+    CHECK(cache_control_nacp(NULL, nacp) == -1, "a short control record supplies no cache limits");
+    unsetenv("DM_CONTROL_NACP");
+    unlink(path);
+}
+
 int main(void) {
     const char *td = getenv("TMPDIR"); char dir[500], keys[600], wrong[600], spec[1300], nup[700]; FxKeys k, kw; FxGame plain, comp, card;
     snprintf(dir, sizeof dir, "%s/nsp_test-XXXXXX", td && *td ? td : "/tmp");
     if (!mkdtemp(dir)) { perror(dir); return 2; }
+    cache_max(dir);
     snprintf(keys, sizeof keys, "%s/prod.keys", dir); snprintf(wrong, sizeof wrong, "%s/other.keys", dir);
     fx_keys_make(&k, keys); fx_keys_make(&kw, wrong);
     setenv("DM_NX_KEYS", keys, 1);
     { char t[20]; snprintf(t, sizeof t, "%016llx", (unsigned long long)TID); setenv("DM_PROGRAM_ID", t, 1); }   // the running game: the fixture's title
     strcpy(g_main.name, "main");
     if (nximport_keys(keys)) { printf("the fixture's keys do not load: %s\n", nximport_last_error()); return 2; }
-    fx_game(&k, dir, "plain", TID, 0, 0, &plain); fx_game(&k, dir, "lz4", TID, 1, 0, &comp); fx_game(&k, dir, "card", TID, 0, 1, &card);
+    uint8_t control[0x4000] = { [0x3183] = 8, [0x3188] = 3 }, record[0x4000];
+    FxCtl ctl = { .nacp = control, .nacp_n = sizeof control };
+    fx_game_ctl(&k, dir, "plain", TID, 0, 0, &plain, &ctl);
+    fx_game(&k, dir, "lz4", TID, 1, 0, &comp); fx_game(&k, dir, "card", TID, 0, 1, &card);
 
     test_importer(&plain, "a plain base and its patch");
     test_importer(&comp, "a compressed base and its compressed patch");
@@ -426,6 +449,7 @@ int main(void) {
       CHECK(a >= 0 && b >= 0 && mount_rom("dfd", spec, plain.ubuild) && !files_differ("dfd", plain.uf, plain.nuf), "DM_ROMFS=nsp:fd:<n>/<name>|fd:<n>/<name>: every file is the fixture's");
       CHECK(img_of("dfd") && img_of("dplain") && index_differs(img_of("dfd"), img_of("dplain")) < 0, "and its index is the one the paths give"); }
     snprintf(nup, sizeof nup, "%s/plain.nup", dir);
+    CHECK(cache_control_nacp(nup, record) == sizeof record && !memcmp(record, control, sizeof record), "read the selected update's cache limits from the .nup control record");
     snprintf(spec, sizeof spec, "%s|%s", plain.base, plain.upd); setenv("DM_NSP_ROMFS", spec, 1);   // the trial switch: the dumps, whatever DM_ROMFS names
     CHECK(mount_rom("dtrial", nup, plain.ubuild) && img_of("dtrial")->n > 1 && (img_of("dtrial")->e[img_of("dtrial")->n - 1].flags & IMG_ENT_NSP) && !files_differ("dtrial", plain.uf, plain.nuf),
           "DM_NSP_ROMFS=<base>|<update> mounts the dumps in place of the .nup DM_ROMFS names");
