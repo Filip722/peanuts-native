@@ -48,10 +48,10 @@ Three causes, each fixed:
 | *Super Mario Bros. Wonder*, title @40 s (read back) | 0 | 22.3-42.2 |
 | *Super Mario Bros. Wonder*, course @48 s (read back) | 0 | 42.8-76.0 |
 | *Super Mario Bros. Wonder*, course @57 s (read back) | 0 | 41.5-86.7 |
-| *Mario vs. Donkey Kong*, level @58 s (read back) | 0 | 2.3-6.0 |
-| the same scenes captured before the change (course @48 / @57, level @46 / @58) | 0 each | |
+| *Mario vs. Donkey Kong*, intro or title @58 s (read back) | 0 | 2.3-6.0 |
+| the same scenes captured before the change (course @48 / @57, intro / title @46 / @58) | 0 each | |
 
-Pixel parity, the first half of the 0.T1 exit check, holds on all of them. The second half, a GPU spread of at most 3 %, does not (see Open).
+The *Mario vs. Donkey Kong* captures at 46 and 58 s were meant as level frames; the route never got past the intro and the title there (its presses came too early), so they show the intro or the title. Pixel parity, the first half of the 0.T1 exit check, holds on all of them. The second half, a GPU spread of at most 3 %, does not (see Open).
 
 ### Open
 
