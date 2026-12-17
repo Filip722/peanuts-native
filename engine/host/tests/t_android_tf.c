@@ -121,6 +121,8 @@ static void t_dir(const char *dir, int val) {
 int main(void) {
     int val = have_val();
     if (!val) printf("spirv-val not on the PATH: structure checks only\n");
+    CHECK(!vka_tf_overlap(64, 32, 96, 4) && !vka_tf_overlap(64, 0, 64, 4), "adjacent or empty ranges");
+    CHECK(vka_tf_overlap(80, 8, 64, 32) && vka_tf_overlap(UINT64_MAX - 7, 8, UINT64_MAX, 1), "overlapping ranges");
     t_layout(); t_rewrite(val);
     const char *dir = getenv("DM_VK_SPV_DIR"); if (dir && *dir) t_dir(dir, val);
     if (g_fail) { printf("t_android_tf: %d FAILED\n", g_fail); return 1; }

@@ -475,6 +475,7 @@ static int init_once(void) {
         }
     }
 
+    V.xfb_direct = V.xfb && V.placed && !V.fd_alias && VKA_ENV("DM_VK_TF_DIRECT", 0);
     V.upload_type = V.guest_type;
     V.local_type = vka_mem_type(~0u, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
 
