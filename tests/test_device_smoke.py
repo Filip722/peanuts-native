@@ -457,6 +457,14 @@ class Telemetry(unittest.TestCase):
             self.assertFalse((out / 'kept' / ds.KEPT_MANIFEST).exists())
             self.assertEqual(ds.cmd_restore(types.SimpleNamespace(folder=str(out), serial=None)), 0)   # nothing left to put back
 
+    def test_env_for_one_game(self):   # one job for several games, each with its own capture time
+        lines = ds._parse_env_args(['DM_VK_X=1', '010015100B514000:DM_NVN_CAPTURE=@70:1:/a.nvncap', '0100b99019412000:DM_NVN_CAPTURE=@165:1:/b.nvncap'])
+        self.assertEqual(ds.env_for(lines, '010015100B514000'), ['DM_VK_X=1', 'DM_NVN_CAPTURE=@70:1:/a.nvncap'])
+        self.assertEqual(ds.env_for(lines, '0100B99019412000'), ['DM_VK_X=1', 'DM_NVN_CAPTURE=@165:1:/b.nvncap'])
+        with self.assertRaises(ds.Stop): ds._parse_env_args(['010015100B514000:DM_SAVE=/x'])
+        rep = {'baseline': {'env': ['010015100B514000:DM_VK_DRIVER=/a']}, 'candidate': {'env': ['010015100B514000:DM_VK_DRIVER=/b']}}
+        self.assertEqual((ds.drivers_on_purpose(rep, '010015100B514000'), ds.drivers_on_purpose(rep, '0100B99019412000')), (True, False))
+
     def test_faults(self):   # a job's failure named by kind: the runner's own, adb losing the device, or the game
         rep = {'games': {'g': {'name': 'G', 'status': 'ERROR', 'reasons': ['install of c.apk failed (installed now: none, after 20 s): Success'],
                                'runs': [dict(n=1, side='baseline', exit='died', max_frame=486), dict(n=2, side='candidate', exit=None, error='adb shell did not answer in 180 s')]}},

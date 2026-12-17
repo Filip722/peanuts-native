@@ -5,3 +5,14 @@ secs	70
 reach	2400@60
 window	45	15
 shots	50,58
+# Android (RG406V, explored 2026-12-17): there Plus does not skip the intro and the title comes only after 55-65 s, so the presses above miss it.
+# From the save "story-start" (file 1, the story begun; devenv/thor/smoke/saves): L+R repeated from 20 s opens the file select once the title is
+# there, A repeated from 70 s takes file 1, the story scene and the level's opening; level 1-1 stands from about 140-150 s (runs differ by about
+# 10 s, frame 5834 at 150 s in the slower one) with Mario idle, no presses after 146 s
+android_save	story-start
+android_keys	20:L+R~0.5*20/4,70:A*20/4
+android_secs	190
+android_reach	5500@175
+android_window	160	25
+android_shots	165,180
+android_hang	30

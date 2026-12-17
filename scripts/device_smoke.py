@@ -588,12 +588,27 @@ def prepare(dev, gid, minutes, min_free_gb, build_dir, fan_mode=None):
     raise Stop(f'Prepare did not end in {minutes} min')
 
 
+TITLE_ENV = re.compile(r'([0-9A-Fa-f]{16}):(.*)')   # <title id>:KEY=VAL: a line for that game's runs only (one job, several games, each its own capture time)
+
+
+def env_for(lines, gid):
+    """The env-<id>.txt lines of one game: the lines for every game, and those named for this one without their title prefix"""
+    out = []
+    for ln in lines:
+        m = TITLE_ENV.fullmatch(ln)
+        if not m: out.append(ln)
+        elif m[1].upper() == gid.upper(): out.append(m[2])
+    return out
+
+
 def _parse_env_args(items):
     out = []
     for item in items or ():
-        if '=' not in item:
-            raise Stop(f'env override must be KEY=VAL: {item!r}')
-        k, _, _ = item.partition('=')
+        m = TITLE_ENV.fullmatch(item)
+        body = m[2] if m else item
+        if '=' not in body:
+            raise Stop(f'env override must be KEY=VAL or <title id>:KEY=VAL: {item!r}')
+        k, _, _ = body.partition('=')
         k = k.strip()
         if not k:
             raise Stop(f'env override has empty key: {item!r}')
@@ -925,9 +940,9 @@ def driver_id(run):
     return (run.get('driver'), run.get('driver_name'), run.get('driver_version')) if run.get('driver_name') else None
 
 
-def drivers_on_purpose(rep):
-    """--baseline-env / --candidate-env pick different DM_VK_DRIVER lines: the run compares two drivers on purpose"""
-    pick = lambda side: [x for x in (rep.get(side) or {}).get('env') or () if x.startswith('DM_VK_DRIVER=')][-1:]
+def drivers_on_purpose(rep, gid=''):
+    """--baseline-env / --candidate-env pick different DM_VK_DRIVER lines (for every game, or for this one): the run compares two drivers on purpose"""
+    pick = lambda side: [x for x in env_for((rep.get(side) or {}).get('env') or (), gid) if x.startswith('DM_VK_DRIVER=')][-1:]
     return pick('baseline') != pick('candidate')
 
 
@@ -1319,7 +1334,7 @@ def run_game(dev, kept, gid, route, a, apks, out, rep):
                 if a.run_fan_mode is not None: dev.put_setting('fan_mode', a.run_fan_mode)
         base_env = _parse_env_args(getattr(a, 'baseline_env', []))
         cand_env = _parse_env_args(getattr(a, 'candidate_env', []))
-        extra_env = cand_env if side == 'candidate' else base_env
+        extra_env = env_for(cand_env if side == 'candidate' else base_env, gid)
         copy, nfiles = put_save(dev, kept, gid, route, a.saves, extra_env=extra_env)
         dev.launcher()
         if a.run_fan_mode is not None:
@@ -1353,7 +1368,7 @@ def run_game(dev, kept, gid, route, a, apks, out, rep):
         dev.app(f'rm -rf {dev.files}/saves-smoke')
         dev.sh(f'rm -rf {dev.files}/saves-smoke')
     base = [r for r in g['runs'] if r['side'] == 'baseline']; cand = [r for r in g['runs'] if r['side'] == 'candidate']
-    g['status'], g['reasons'], g['known'], g['diff'] = judge(base, cand, route, drivers_on_purpose(rep))
+    g['status'], g['reasons'], g['known'], g['diff'] = judge(base, cand, route, drivers_on_purpose(rep, gid))
 
 
 def cmd_run(a):
@@ -1383,6 +1398,8 @@ def cmd_run(a):
         print('warning: auto-brightness is enabled (screen_brightness_mode=1)', file=sys.stderr)
     base_env = _parse_env_args(getattr(a, 'baseline_env', []))
     cand_env = _parse_env_args(getattr(a, 'candidate_env', []))
+    stray = sorted({m[1].upper() for ln in base_env + cand_env for m in [TITLE_ENV.fullmatch(ln)] if m} - {g.upper() for g in games})
+    if stray: raise Stop(f'env lines for games this run does not play: {", ".join(stray)} (--games {a.games})')
     rep = {'schema': 'peanuts-device-smoke/1', 'started': datetime.datetime.now().isoformat(timespec='seconds'), 'order': a.order, 'package': a.package,
            'device': {'model': name if name.lower().startswith(maker.lower()) else f'{maker} {name}'.strip(), 'chip': dev.sh('getprop ro.soc.model'),
                       'ram_gib': round(int(mem[1]) / 2 ** 20) if mem else None, 'android': dev.sh('getprop ro.build.version.release'), 'env': env},
@@ -1468,7 +1485,7 @@ def cmd_rejudge(a):
             r.pop('timing', None); r.pop('interval', None); r.pop('pace', None)
         r.pop('pace_perf', None); r.pop('pace_cost', None); r.pop('replay_stats', None); r.pop('shadow', None); r.pop('pass_ends', None)
         base = [r for r in g.get('runs', []) if r['side'] == 'baseline']; cand = [r for r in g.get('runs', []) if r['side'] == 'candidate']
-        if base and cand: g['status'], g['reasons'], g['known'], g['diff'] = judge(base, cand, route, drivers_on_purpose(rep))
+        if base and cand: g['status'], g['reasons'], g['known'], g['diff'] = judge(base, cand, route, drivers_on_purpose(rep, gid))
     write_report(rep, out)
     print((out / 'report.md').read_text(encoding='utf-8'))
     return 1 if {g['status'] for g in rep['games'].values()} & {'NEW-FAIL', 'REGRESSION'} else 0
@@ -1499,8 +1516,8 @@ def main(argv):
     r.add_argument('--require-discharging', action='store_true'); r.add_argument('--require-uncapped', action='store_true')
     r.add_argument('--prepare-fan-mode', help='Settings.System fan_mode value during Prepare and inter-run cooldown (e.g. 5 for Sport on Odin 3)')
     r.add_argument('--run-fan-mode', help='Settings.System fan_mode value during timed game runs (e.g. 0 for Off)')
-    r.add_argument('--baseline-env', action='append', default=[], metavar='KEY=VAL', help='Extra env-<id>.txt line(s) for baseline runs')
-    r.add_argument('--candidate-env', action='append', default=[], metavar='KEY=VAL', help='Extra env-<id>.txt line(s) for candidate runs')
+    r.add_argument('--baseline-env', action='append', default=[], metavar='KEY=VAL', help='Extra env-<id>.txt line(s) for baseline runs; <title id>:KEY=VAL for one game only')
+    r.add_argument('--candidate-env', action='append', default=[], metavar='KEY=VAL', help='Extra env-<id>.txt line(s) for candidate runs; <title id>:KEY=VAL for one game only')
     r.add_argument('--soak', type=int, metavar='MINUTES', help='each route stretched to this many minutes, measured from its window to the end (the soak set: --games soak)')
     r.add_argument('--gpu-counters', metavar='GPUCTR', help='tools/gpuctr build (Mali): external memory bytes and GPU cycles per frame over the route window')
     r.add_argument('--simpleperf', action='store_true', help="the game's CPU profile over the route window (simpleperf as the app): each run's perf.txt, per thread and symbol")
