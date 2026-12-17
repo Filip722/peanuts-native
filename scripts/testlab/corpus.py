@@ -31,6 +31,7 @@ import shlex
 import statistics
 import subprocess
 import sys
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -377,13 +378,16 @@ def cmd_corpus(args: argparse.Namespace) -> int:
         print(f"wrote {args.job}: bash devenv/thor/q.sh --dev <device> submit <name> {args.job} <minutes>")
         return 0
     out = Path(args.out)
+    t0 = time.monotonic()
     results = run(frames, variants, args.serial or "", args.package, args.warm, args.repeat, out)
+    total_s = round(time.monotonic() - t0, 1)   # device time of the whole run (whether the device is what holds the gate up)
     rows, rc = judge(results, args.baseline, args.max_spread, tuple(args.expect_fail))
-    report = {"schema": "peanuts-corpus/1", "baseline": args.baseline, "warm": args.warm, "repeat": args.repeat,
+    report = {"schema": "peanuts-corpus/1", "baseline": args.baseline, "warm": args.warm, "repeat": args.repeat, "total_s": total_s,
               "variants": [{"name": v.name, "path": str(v.path), "env": v.env} for v in variants],
               "results": [asdict(r) for r in results], "verdicts": rows}
     (out / "corpus-report.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
-    md = markdown(results, rows)
+    md = (f"Corpus run: {len(frames)} frames x {len(variants)} variants (--warm {args.warm} --repeat {args.repeat}), {total_s / 60:.1f} min on the device\n\n"
+          + markdown(results, rows))
     (out / "corpus-report.md").write_text(md, encoding="utf-8")
     print(md, end="")
     return rc
