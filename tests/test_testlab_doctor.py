@@ -126,12 +126,16 @@ GPU1:
             )
             self.assertEqual([p.name for p in found], ["a_icd.json", "b_icd.json", "env_icd.json"])
 
-    @unittest.skipIf(os.name == "nt", "POSIX shell shim / /usr/bin PATH test")
+    @unittest.skipIf(os.name == "nt", "POSIX shell shim")
     def test_vulkan_capability_reports_summary(self):
         with tempfile.TemporaryDirectory() as td:
             icd_dir = Path(td) / "icd.d"
             icd_dir.mkdir()
             (icd_dir / "lvp_icd.json").write_text("{}", encoding="utf-8")
+            bindir = Path(td) / "bin"   # its own vulkaninfo: a machine without vulkan-tools has none in /usr/bin
+            bindir.mkdir()
+            (bindir / "vulkaninfo").write_text("#!/bin/sh\n", encoding="utf-8")
+            (bindir / "vulkaninfo").chmod(0o755)
 
             def fake_run(cmd, **kwargs):
                 return completed(
@@ -141,11 +145,11 @@ GPU1:
                 )
 
             cap = testlab.vulkan_capability(
-                {"PATH": "/usr/bin"}, fake_run, icd_dirs=[icd_dir], loader="libvulkan.so.1"
+                {"PATH": str(bindir)}, fake_run, icd_dirs=[icd_dir], loader="libvulkan.so.1"
             )
             self.assertEqual(cap.status, "OK")
             self.assertIn("ICDs=1 (lvp_icd.json)", cap.detail)
-            self.assertIn("Adreno", cap.detail)
+            self.assertIn("device=Adreno (TM) 740", cap.detail)
             missing = testlab.vulkan_capability(
                 {"PATH": ""}, lambda cmd, **kw: completed(cmd, 1), icd_dirs=[], loader=""
             )
