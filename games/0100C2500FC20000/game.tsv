@@ -37,5 +37,7 @@ shader_groups	/Pack/=pack /UI/=ui /Model/=model /Sound/=sound /Layout/=layout /B
 shader_note	NVN shaders from update 12.0.1. All three add-on RomFS packages were included in the scan.
 
 # ---- Playback ----
-# See README.md, Rendering. Skipped draws leave the tutorial floor and ink unlit on a cold start.
-recommend	any	pso_async=off
+option	DM_VK_PSO_DRAW_ONLY	Prepare shaders from gameplay	Prepare programs learned from draws instead of all shader pairs. This avoids running out of memory at startup. New effects may pause the first time they appear. Restart the game to apply.	restart
+# See README.md, Rendering. Compiling unused shader pairs exhausted memory on Thor.
+# Skipped draws leave the tutorial floor and ink unlit on a cold start.
+recommend	any	pso_async=off	option.DM_VK_PSO_DRAW_ONLY=on

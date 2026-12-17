@@ -8,7 +8,7 @@ The SDK sizes its heap from the reported memory usage. The default 64 MiB leaves
 
 ## Tested on
 
-AYN Thor, Snapdragon 8 Gen 2 / Adreno 740, 12 GB RAM, Android 13. Turnip 27.0.0-R2 (Mesa 27.0.0-devel, `git-2648b2059f`) reached walking, swimming, shooting, the grate section and the final wall-climb prompt on Game owned. Startup graphics pipeline prewarming was off. The process did not crash during that run. On a fresh save the frame-based route reached player control without manual input. I then swam through the ink, jumped down to the crate and fired at the first green balloon. This run used the profile's Background pipelines recommendation and disabled startup preparation manually (`DM_VK_PSO_PREP=0`). It reused the shader parts left by the failed launch.
+AYN Thor, Snapdragon 8 Gen 2 / Adreno 740, 12 GB RAM, Android 13. Turnip 27.0.0-R2 (Mesa 27.0.0-devel, `git-2648b2059f`), Game owned. With [the shader preparation change](https://github.com/igawa6/peanuts-native/pull/3361) and the profile defaults, a fresh save on an empty cache reached player control without manual inputs. I swam through yellow ink, opened the crate and fired at the green balloons. On the next launch Turnip reused all 351 pipeline keys. An earlier diagnostic run with startup preparation disabled reached the final wall-climb prompt.
 
 The full and targeted scans agreed on 31,224 shader keys, including 3,937 first found in Side Order. [DLC shader discovery](https://github.com/igawa6/peanuts-native/pull/3063) has landed on `dev`. Strict Android Prepare matched the generated tables and used a PC-made NUP with Battle-Boosting Bonuses, Inkopolis and Side Order.
 
@@ -24,9 +24,12 @@ The full and targeted scans agreed on 31,224 shader keys, including 3,937 first 
 
 The game uses near = -w. Without a seed or a depth hint, the host prepared shader parts for near = 0 and reported the mismatch when the game started. With `depth_mode gl` the first launch selected near = -w.
 
+## Shader preparation
+
+On an empty cache Android killed the game while preparing 27,707 pairs. Even one worker compiling pair 4 (zero-based) pushed process RSS from 1.35 to 3.92 GiB in 1.2 seconds. The profile recommends Prepare shaders from gameplay (`DM_VK_PSO_DRAW_ONLY=1`). This keeps the complete shader library and reuses pipelines from actual play. The game no longer has to compile the entire pair list at startup. First use can still pause.
+
 ## Open
 
-- Startup preparation still risks running out of memory. Android killed a cold launch while preparing 27,707 programs. The corrected depth mode did not prevent rapid memory growth. I stopped that replay at 4.9 GiB RSS.
 - Android killed NUP creation from raw backups under memory pressure. The successful Prepare run used a PC-made NUP.
 - A full active soak, progression to Splatsville and both Expansion Pass destinations in game remain unverified. There is no second-screen companion.
 - Qualcomm's stock driver reached character creation, but rendered corrupted character geometry and Android killed that run before player control, even with RAM saver on.
