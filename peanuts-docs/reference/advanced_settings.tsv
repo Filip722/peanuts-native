@@ -1,4 +1,4 @@
-# One row for each row of peanuts-docs/reference/env_switches.tsv (dm/tools/advanced_switches.py writes and checks it; the columns are described there). The launcher shows the
+# One row for each row of peanuts-docs/reference/env_switches.tsv (packer/advanced_switches.py writes and checks it; the columns are described there). The launcher shows the
 # friendly and advanced rows in Settings > Advanced and on each game's page; developer rows are behind "Show developer options"; internal rows are never shown.
 name	tier	area	label	try_if	type	choices	default	scope	warn	owner	profile_key	games	fixes	reason
 DMSH_VK_ABSENT_FILE	internal	Packing			text			both						Packer-generated per-build shader exclusion list [PEANUTS]
@@ -81,6 +81,7 @@ DM_DEVTOOLS	developer	Diagnostics			text			both
 DM_DIRTY_BLOCK_AT	developer	Game			text			both						
 DM_DIRTY_BLOCK_KB	developer	Game			text			both						
 DM_DIRTY_FAULT_RUN_KB	developer	Game			text			both						
+DM_DIRTY_FAULT_SITES	developer	Diagnostics			text			both						
 DM_DRS	developer	Graphics			text			both						
 DM_DRS_FLOOR_ROWS	developer	Graphics			text			both						
 DM_DYNAMIC_RESOLUTION	developer	Game			text			both						
@@ -177,6 +178,7 @@ DM_NVN_LOG	developer	Diagnostics			text			both
 DM_NVN_POOLS	developer	Diagnostics			text			both						
 DM_NVN_PROF	developer	Diagnostics			text			both						
 DM_NVN_PROGTRACE	developer	Diagnostics			text			both						
+DM_NVN_REPORT_VALUE_TS	developer	Graphics			text			both						
 DM_NVN_SHDUMP	developer	Diagnostics			text			both						
 DM_NVN_SHDUMP_DIR	developer	Diagnostics			text			both						
 DM_NVN_SHMAP	internal	Diagnostics			text			both						Mac or iOS only
@@ -202,6 +204,7 @@ DM_OPUS_DUMP	developer	Diagnostics			text			both
 DM_OPUS_SDK	developer	Diagnostics			text			both						
 DM_OVERLAY	developer	Game			text			both						
 DM_PACKER_COMMIT	developer	Diagnostics			text			both						
+DM_PACK_INTERRUPT	internal	Diagnostics			text			both						test harness
 DM_PAD_ANTI_DEADZONE	developer	Input			text			both						
 DM_PAD_DEADZONE	developer	Input			text			both						
 DM_PAD_LABELLED	developer	Input			text			both						
@@ -293,19 +296,16 @@ DM_SWKBD_INLINE_DELAY	developer	Game			text			both
 DM_SYMCHECK	developer	Diagnostics			text			both						
 DM_TEAM_ID	developer	Game			text			both						
 DM_TEMP	internal	Diagnostics			text			both						Mac or iOS only
-DM_TEST_BORDER	internal	Diagnostics			text			both						test harness
 DM_TEST_BUILD	internal	Diagnostics			text			both						test harness
 DM_TEST_CRASH	developer	Diagnostics			text			both						
 DM_TEST_FS_FAIL	developer	Diagnostics			text			both						
 DM_TEST_FS_FAILAT	developer	Diagnostics			text			both						
 DM_TEST_GEOMETRY	internal	Diagnostics			text			both						test harness
-DM_TEST_GEOMETRY_PRIMITIVE_ID	internal	Diagnostics			text			both						test harness
 DM_TEST_KEYRACE	developer	Diagnostics			text			both						
 DM_TEST_KILL_AT	developer	Diagnostics			text			both						
 DM_TEST_PRESENT_LAG	developer	Diagnostics			text			both						
 DM_TEST_SWKBD_HOLD_MS	developer	Diagnostics			text			both						
 DM_TEST_SWKBD_LAG_MS	developer	Diagnostics			text			both						
-DM_TEST_TRANSFORM_FEEDBACK	internal	Diagnostics			text			both						test harness
 DM_THERMAL_CAP	internal	Game			text			both						Mac, iOS; Android: a profile's thermal_cap [PEANUTS]
 DM_THR	developer	Diagnostics			text			both						
 DM_TIME	developer	Game			text			both						
@@ -337,6 +337,7 @@ DM_VK_BAR_SCOPED	developer	Graphics			text			both
 DM_VK_BC_RT	developer	Graphics			text			both						
 DM_VK_BIGIMG_MB	developer	Diagnostics			text			both						
 DM_VK_BIND_LOG	developer	Diagnostics			text			both						
+DM_VK_BIND_LOG_N	developer	Diagnostics			text			both						
 DM_VK_BISECT	developer	Diagnostics			text			both						
 DM_VK_BLEND_COPY	developer	Graphics			text			both						
 DM_VK_CAPTURE	internal	Diagnostics			text			both						Mac or iOS only
@@ -395,8 +396,10 @@ DM_VK_FSR3_OUT	developer	Graphics			text			both
 DM_VK_FSR3_SHARP	developer	Graphics			text			both						
 DM_VK_FSR3_WAVE	developer	Diagnostics			text		1 (quad shuffles) with Turnip, 0 with other drivers	both						
 DM_VK_FSR_SHARP	developer	Graphics			text			both						
+DM_VK_GAR_MEMO	developer	Performance			text			both						
 DM_VK_GATE_EVENT	developer	Graphics			text			both						
 DM_VK_GIVEBACK_ASYNC	developer	Graphics			text			both						
+DM_VK_GMEM_BYPASS	developer	Graphics			text		On	both						
 DM_VK_GMEM_REACH	developer	Diagnostics			text			both						
 DM_VK_GPL	developer	Graphics			text			both						
 DM_VK_GPL_GIVEUP	developer	Graphics			text			both						
@@ -443,6 +446,7 @@ DM_VK_IMG_RETYPE	developer	Memory			text			both
 DM_VK_IMG_SPV	internal	Diagnostics			text			both						test harness
 DM_VK_IMG_UPGRADE	developer	Memory			text			both						
 DM_VK_INSTANCE	advanced	Performance	Instanced draws		toggle			game		Game settings > Instanced draws				
+DM_VK_IR3_NOPREAMBLE	developer	Graphics			text			both						
 DM_VK_LC_GLOBAL	developer	Graphics			text			both						
 DM_VK_LOG_FROM	developer	Diagnostics			text			both						
 DM_VK_LOG_LINES	developer	Diagnostics			text			both						
@@ -462,6 +466,7 @@ DM_VK_MESH_LOG	developer	Diagnostics			text			both
 DM_VK_MESH_PREPASS_DEPTH	developer	Graphics			text			both						
 DM_VK_MESH_PREPASS_SIDE	developer	Graphics			text			both						
 DM_VK_MESH_PREPASS_SKIP	friendly	Graphics	Mesh prepass workaround	the picture shows spikes or flicker on models (it is a workaround for Qualcomm's driver)	toggle	Off=0;On=1	On with Qualcomm's driver when its mesh shaders are on, else off	both						
+DM_VK_MESH_SCAN_ALWAYS	developer	Performance			text			both						
 DM_VK_NANSCAN	developer	Diagnostics			text			both						
 DM_VK_NANSCAN_DRAWS	developer	Diagnostics			text			both						
 DM_VK_NANSCAN_DUMP	developer	Diagnostics			text			both						
@@ -471,6 +476,7 @@ DM_VK_NANSCAN_STEP	developer	Diagnostics			text			both
 DM_VK_NDSR	developer	Graphics			text			both						
 DM_VK_NDSR_INPUT	developer	Graphics			text			both						
 DM_VK_NDSR_SHARP	developer	Graphics			text			both						
+DM_VK_NO_FB_LOOP	developer	Graphics			text			both						
 DM_VK_NO_OCCLUSION	developer	Graphics			text			both						
 DM_VK_OCCLUSION	developer	Graphics			text			both						
 DM_VK_ONE_LANE	developer	Graphics			text		The game profile's one-lane shaders with Qualcomm's driver, none with others	both						
@@ -545,6 +551,8 @@ DM_VK_RED_REPEAT	developer	Graphics			text			both
 DM_VK_RELEASE_PART	developer	Graphics			text			both						
 DM_VK_REMAP_SPV	internal	Diagnostics			text			both						test harness
 DM_VK_REPLAY_NICE	developer	Graphics			text			both						
+DM_VK_REUP_LOG	developer	Diagnostics			text			both						
+DM_VK_REUP_SAME	developer	Graphics			text			both						
 DM_VK_ROWS	developer	Graphics			text			both						
 DM_VK_RP_AREA	developer	Graphics			text			both						
 DM_VK_RT_LOG	developer	Diagnostics			text			both						
@@ -607,11 +615,14 @@ DM_VK_TL_POLL	developer	Diagnostics			text			both
 DM_VK_TS_LOG	developer	Diagnostics			text			both						
 DM_VK_TU_FLUSHALL	developer	Graphics			text			both						
 DM_VK_TU_UBWC_HINT	developer	Graphics			text			both						
+DM_VK_UBM_HASH	developer	Graphics			text			both						
 DM_VK_UBWC	developer	Graphics			text			both						
 DM_VK_UBWC_RAWVIEW	developer	Graphics			text			both						
 DM_VK_UB_DEFER	developer	Graphics			text			both						
 DM_VK_UB_DEFER_OUTSIDE	developer	Graphics			text			both						
+DM_VK_UB_INC	developer	Graphics			text			both						
 DM_VK_UB_PEEK	developer	Diagnostics			text			both						
+DM_VK_UB_STATS	developer	Diagnostics			text			both						
 DM_VK_UNPLACE_REMAP	developer	Diagnostics			text			both						
 DM_VK_UPGRADE_INPUTS	developer	Diagnostics			text			both						
 DM_VK_UPGRADE_VALIDATE	developer	Graphics			text			both						
