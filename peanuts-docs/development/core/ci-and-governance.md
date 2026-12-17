@@ -98,7 +98,7 @@ Three supporting workflows maintain parser hardening, catalog consistency, and s
 
 1. Installs `capstone` and `lz4` Python packages for `crates/golden` rewriter parity tests.
 2. Ensures `clippy`, `rustfmt`, and `cbindgen` are present; runs `cargo fmt --manifest-path crates/Cargo.toml -p spv-passes -- --check` and `--edition 2024 --check` on changed `crates/**/*.rs` files in PRs.
-3. Runs `python3 scripts/rust_core_gate.py` (Rust tests, Clippy `-D warnings`, guardrails, 23 unit test modules, LF check).
+3. Runs `python3 scripts/rust_core_gate.py` (Rust tests, Clippy `-D warnings`, guardrails, the switch tables (`packer/env_switches.py --check`, `packer/advanced_switches.py --check`), the unit test modules in `UNITTEST_MODULES`, LF check).
 4. Compiles and executes `engine/host/tests/t_android_texlimit.c` natively with `gcc -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE`.
 5. Runs Android NDK `aarch64-linux-android31-clang` (`-x c -std=c11 -Wall -Wextra -Werror -fsyntax-only`) and `clang++` (`-x c++ -std=c++17 -Wall -Wextra -Werror -fsyntax-only`) across the four cbindgen-generated `engine/include/pn_*.h` headers (not the hand-written `pn_rt_env.h`), plus `aarch64-linux-android33-clang` syntax checks across `vka_readiness.c`, `vka_conformance.c`, `vka_hal.c`, `vka_rt_config.c`, `vka_shadow.c`, and `vka_bcn_fallback.c`.
 

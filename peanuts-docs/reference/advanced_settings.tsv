@@ -13,6 +13,7 @@ DMSH_VK_REQUIRE_ALL	developer	Packing			text			both
 DMSH_VK_RESULTS	developer	Diagnostics			text			both						
 DMSH_VK_SPVN	developer	Packing			text			both						
 DMSH_VK_SPVN_CACHE	internal	Packing			text			both						PC-only compile cache of the post-pass library [PEANUTS]
+DMSH_VK_SPVN_RUST	internal	Diagnostics			text			both						test harness
 DMSH_VK_WORKER	developer	Diagnostics			text			both						
 DMSH_VK_WORKERS	developer	Packing			text			both						
 DMSH_VK_XLATE_J	developer	Packing			text			both						
@@ -83,7 +84,7 @@ DM_DETCLOCK_PACE	developer	Performance			text			both
 DM_DEVTOOLS	developer	Diagnostics			text			both						
 DM_DIRTY_BLOCK_AT	developer	Game			text			both						
 DM_DIRTY_BLOCK_KB	developer	Game			text			both						
-DM_DIRTY_CHUNK	developer	Game			text			both						
+DM_DIRTY_CHUNK	developer	Performance			text			both						
 DM_DIRTY_FAULT_RUN_KB	developer	Game			text			both						
 DM_DIRTY_FAULT_SITES	developer	Diagnostics			text			both						
 DM_DRS	developer	Graphics			text			both						
@@ -342,7 +343,6 @@ DM_VK_BAR_SCOPED	developer	Graphics			text			both
 DM_VK_BC_RT	developer	Graphics			text			both						
 DM_VK_BIGIMG_MB	developer	Diagnostics			text			both						
 DM_VK_BIND_LOG	developer	Diagnostics			text			both						
-DM_VK_BIND_LOG_N	developer	Diagnostics			text			both						
 DM_VK_BISECT	developer	Diagnostics			text			both						
 DM_VK_BLEND_COPY	developer	Graphics			text			both						
 DM_VK_CAPTURE	internal	Diagnostics			text			both						Mac or iOS only
@@ -433,7 +433,7 @@ DM_VK_GS_CLAIM	developer	Graphics			text			both
 DM_VK_GS_FILL	developer	Graphics			text		1 with Qualcomm's driver, 0 with others	both						
 DM_VK_GS_SPV	internal	Diagnostics			text			both						test harness
 DM_VK_GUEST_FPCR	developer	Diagnostics			text			both						
-DM_VK_GW_ROWS	developer	Graphics			text			both						
+DM_VK_GW_ROWS	developer	Performance			text			both						
 DM_VK_GW_SORT_KEEP	developer	Graphics			text			both						
 DM_VK_HANG_EXIT	developer	Graphics			text			both						
 DM_VK_HANG_S	developer	Graphics			text			both						
@@ -537,6 +537,7 @@ DM_VK_PSO_LINK_NOW	developer	Performance			text			both
 DM_VK_PSO_MISS_BUDGET_MS	developer	Performance			text			both						
 DM_VK_PSO_PARTS_DELTA	developer	Performance			text			both						
 DM_VK_PSO_PARTS_KEEP_MB	developer	Performance			text			both						
+DM_VK_PSO_PARTS_RECLAIM	developer	Memory			text			both						
 DM_VK_PSO_PREFETCH	developer	Performance			text			both						
 DM_VK_PSO_PREP	developer	Performance			text			both						
 DM_VK_PSO_PREP_COVER	developer	Performance			text			both						
@@ -635,6 +636,7 @@ DM_VK_UB_DEFER	developer	Graphics			text			both
 DM_VK_UB_DEFER_OUTSIDE	developer	Graphics			text			both						
 DM_VK_UB_INC	developer	Graphics			text			both						
 DM_VK_UB_PEEK	developer	Diagnostics			text			both						
+DM_VK_UB_PREBAR_ELIDE	developer	Performance			text			both						
 DM_VK_UB_STATS	developer	Diagnostics			text			both						
 DM_VK_UNPLACE_REMAP	developer	Diagnostics			text			both						
 DM_VK_UPGRADE_INPUTS	developer	Diagnostics			text			both						

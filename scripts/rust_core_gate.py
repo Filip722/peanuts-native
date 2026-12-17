@@ -40,6 +40,7 @@ UNITTEST_MODULES = [
     "tests/test_testlab_corpus.py",
     "packer/tests/test_android_readiness.py",
     "packer/tests/test_android_recommend.py",
+    "packer/tests/test_env_switches.py",
 ]
 
 LF_CHECK_ROOTS = [
@@ -97,6 +98,10 @@ LF_CHECK_ROOTS = [
     "scripts/c_subsystem_baseline.json",
     "scripts/driver_branch_baseline.json",
     "scripts/rust_core_gate.py",
+    "packer/env_switches.py",
+    "packer/advanced_switches.py",
+    "peanuts-docs/reference/env_switches.tsv",
+    "peanuts-docs/reference/advanced_settings.tsv",
     "tests/test_check_no_hotpath_env.py",
     "tests/test_no_new_c_subsystems.py",
     "tests/test_check_driver_branches.py",
@@ -247,6 +252,13 @@ def main() -> int:
     )
     if rc != 0:
         return rc
+
+    # the switch tables follow the code: a switch rt-config or the C reads has its row, meaning and Advanced tier (packer/env_switches.py, packer/advanced_switches.py)
+    for name, script in (("3b3. Switch table current (env_switches.tsv)", "packer/env_switches.py"),
+                         ("3b4. Advanced settings table current (advanced_settings.tsv)", "packer/advanced_switches.py")):
+        rc = run_step(name, [py, script, "--check"], env)
+        if rc != 0:
+            return rc
 
     rc = run_step(
         "3c. No-internal-reflection guardrail",

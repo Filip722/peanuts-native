@@ -9,7 +9,9 @@ Writing and --check also print the gate lag: how many games' baselines are below
 Either prints the names the docs quote that nothing reads (a removed switch a doc may still describe as working).
 Switches read by vendored third-party code (third_party is not scanned) are listed in packer/env_switches_vendored.tsv (name, module directory under third_party). Such a
 switch counts as read by the module. When the module's directory is present its sources are scanned too, and a listed switch the module does not read loses its row like any other;
-while the module is not vendored yet the list is trusted."""
+while the module is not vendored yet the list is trusted.
+The Rust runtime config (crates/rt-config/src) is a reader like the C: the host reads most DM_* switches through it. A default gate there is an epoch gate (EPOCH_GATES);
+a switch whose rt-config docs say `-1` = epoch gate `<Id>` is that gate's, and its row's epoch and old_default must be the gate's."""
 from pathlib import Path
 import ast
 import datetime
@@ -26,14 +28,15 @@ RETIRED = 'peanuts-docs/reference/env_gates_retired.tsv'   # name and epoch of e
 LEDGER = 'packer/docs_patches.py'   # its OPTION_LEDGER names profile option rows (ledger_options)
 AUTO_H = REPO / 'engine/gfx/vk_android/vka_auto.h'   # the switches whose default depends on the driver
 CLASSES = ('player', 'path', 'switch', 'diagnostic', 'test')
-CODE = ('.c', '.m', '.h', '.inc', '.swift', '.py', '.sh', '.S', '.cpp')   # PEANUTS: .cpp, the companion runtime's sources (engine/peanuts/rt: DM_RT_VALUES)
+CODE = ('.c', '.m', '.h', '.inc', '.swift', '.py', '.sh', '.S', '.cpp', '.rs')   # PEANUTS: .cpp, the companion runtime's sources (engine/peanuts/rt: DM_RT_VALUES); .rs: rt-config (RT_CONFIG)
 NAME = r'(?:DM|DMSH_VK)_[A-Z0-9_]*[A-Z0-9]'   # the host's and tools' DM_* switches, and the Android shader build's DMSH_VK_* (vk_android_build.py)
-READ = r'(?:getenv\(|environ(?:\.get\(|\[))\s*["\'](' + NAME + r')["\']'   # a literal name in getenv(…), os.environ.get(…) or os.environ[…]
+RT_CONFIG = 'crates/rt-config/src'   # the Rust runtime config, the one crate that reads switches (its key tables and match arms name them)
+READ = r'(?:getenv\(|pn_env_get\(|environ(?:\.get\(|\[))\s*["\'](' + NAME + r')["\']'   # a literal name in getenv(…), pn_env_get(…) (the host's start-up reader), os.environ.get(…) or os.environ[…]
 
 
 def tracked():
     # app/src/main/cpp: the launcher's JNI shim (nxlaunch.c), which reads the game process's own switches (DM_TEST_CRASH)
-    out = subprocess.run(['git', 'ls-files', 'engine', 'packer', 'games', 'third_party', 'tools/ghidra', 'scripts', 'peanuts-docs', 'README.md', 'app/src/main/cpp'], cwd=REPO, capture_output=True, text=True, encoding='utf-8', check=True).stdout.split('\n')
+    out = subprocess.run(['git', 'ls-files', 'engine', 'packer', 'games', 'third_party', 'tools/ghidra', 'scripts', 'peanuts-docs', 'README.md', 'app/src/main/cpp', RT_CONFIG], cwd=REPO, capture_output=True, text=True, encoding='utf-8', check=True).stdout.split('\n')
     return [p for p in out if p and 'third_party' not in p.split('/')]
 
 
@@ -116,7 +119,10 @@ def fork_rows():
     if not have: return []
     read = set()
     for p in tracked():
-        if p.endswith(CODE) and (REPO / p).is_file(): read |= set(re.findall(r'(?:getenv|env_int)\(\s*"([A-Z][A-Z0-9_]*)"', (REPO / p).read_text(encoding='utf-8', errors='replace')))   # env_int: peanuts_gpufloor.c's getenv wrapper (#457)
+        if p.endswith(CODE) and (REPO / p).is_file():
+            text = (REPO / p).read_text(encoding='utf-8', errors='replace')
+            read |= set(re.findall(r'(?:getenv|env_int|pn_env_get)\(\s*"([A-Z][A-Z0-9_]*)"', text))   # env_int: peanuts_gpufloor.c's getenv wrapper (#457); pn_env_get: the host's start-up reader
+            if p.startswith(RT_CONFIG + '/'): read |= set(re.findall(r'"([A-Z][A-Z0-9_]*)"', text))   # rt-config names the keys it reads (PN_SHADERWATCH)
     return [l + '\n' for l in have if l.split('\t')[0] in read]
 # PEANUTS end
 
@@ -128,12 +134,21 @@ def guess(name, files, player):   # a new row's class, for whoever writes its me
     return 'diagnostic'
 
 
+def rt_gates(texts):
+    """{switch: (epoch, old_default)} for the switches rt-config resolves through an epoch gate: its docs name the gate (`-1` = epoch gate `<Id>`), EPOCH_GATES its numbers"""
+    src = ''.join(t for p, t in texts.items() if p.startswith(RT_CONFIG + '/'))
+    block = re.search(r'pub const EPOCH_GATES: &\[PnEpochGateInfo\] = &\[(.*?)\n\];', src, re.S)   # the table itself, not the tests' own gate rows
+    table = {g: (e, d) for g, e, d in re.findall(r'id: PnEpochGateId::(\w+),\s*subsystem: [\w:]+,\s*epoch: (\d+),\s*old_default: (-?\d+),', block.group(1) if block else '')}
+    return {n: table[g] for n, g in re.findall(r'`(' + NAME + r')`: `-1` = epoch gate `(\w+)`', src) if g in table}
+
+
 def gate_problems(gates):
     """What keeps each default gate {switch: (epoch, old_default, retire_by)} from holding: its columns, and that the replay's gate lookup (vka_env_slow) is the only
     reader of the switch, so every read of it sees the same default; a switch whose default depends on the driver (vka_auto.h) has no one old default"""
     out = []
     auto = set(re.findall(r'VKA_AUTO_ADD\([^;]*?"(DM_[A-Z0-9_]+)"', AUTO_H.read_text(encoding='utf-8'))) if gates else set()
     texts = {p: (REPO / p).read_text(encoding='utf-8', errors='replace') for p in tracked() if gates and p.endswith(CODE) and (REPO / p).is_file()}
+    rt = rt_gates(texts)
     for n, (epoch, old, retire) in sorted(gates.items()):
         if not re.fullmatch('[1-9][0-9]{0,5}', epoch): out.append(f'{n}: epoch {epoch!r} is not a whole number from 1')
         if not re.fullmatch(r'-?[0-9]+(\.[0-9]+)?', old): out.append(f'{n}: old_default {old!r} is not a number (the replay reads it as one)')
@@ -143,12 +158,18 @@ def gate_problems(gates):
             out.append(f'{n}: retire_by {retire!r} is not a date (YYYY-MM-DD)')
         if n in auto: out.append(f'{n}: its default depends on the driver (vka_auto.h), so one old default cannot stand for it')
         quoted = {p: len(re.findall(r'["\']' + n + r'=?["\']|\$\{?' + n + r'\b', t)) for p, t in texts.items()}   # as scan() finds reads
+        skip = ('engine/gfx/vk_android/vka_ctl.c', 'engine/gfx/vk_android/vka_dgates.h', LEDGER)   # vka_ctl.c: the live tables name keys; docs_patches.py: the option ledger names them
+        if n in rt:   # rt-config's epoch gate applies the old default
+            if rt[n] != (epoch, old): out.append(f'{n}: rt-config\'s epoch gate has epoch {rt[n][0]} and old default {rt[n][1]}, the row {epoch} and {old}')
+            others = [p for p in texts if quoted[p] and not p.startswith(RT_CONFIG + '/') and '/tests/' not in p and p not in skip]
+            if others: out.append(f'{n}: read besides rt-config, where its epoch gate does not apply ({", ".join(others)})')
+            continue
         via = {p: len(re.findall(r'VKA_ENVF?\(\s*"' + n + '"', t)) for p, t in texts.items()}
-        if not any(via.values()): out.append(f'{n}: nothing reads it through VKA_ENV, the only reader that applies default gates')
+        if not any(via.values()): out.append(f'{n}: nothing reads it through VKA_ENV or an rt-config epoch gate, the readers that apply default gates')
         defaults = [d.strip() for t in texts.values() for d in re.findall(r'VKA_ENVF?\(\s*"' + n + r'"\s*,\s*([^()]*?)\)', t)]
         if len(defaults) < sum(via.values()) or len(set(defaults)) > 1 or not all(re.fullmatch(r'-?[0-9]+(\.[0-9]+)?', d) for d in defaults):
             out.append(f'{n}: its VKA_ENV reads do not share one number as their default, so one old default cannot stand for them')
-        others = [p for p in texts if quoted[p] > via[p] and '/tests/' not in p and p not in ('engine/gfx/vk_android/vka_ctl.c', 'engine/gfx/vk_android/vka_dgates.h', LEDGER)]   # vka_ctl.c: the live tables name keys; docs_patches.py: the option ledger names them
+        others = [p for p in texts if quoted[p] > via[p] and '/tests/' not in p and p not in skip]
         if others: out.append(f'{n}: read besides VKA_ENV, where no default gate applies ({", ".join(others)})')
     lines = (REPO / RETIRED).read_text(encoding='utf-8').split('\n') if (REPO / RETIRED).is_file() else []
     if lines[:1] != ['name\tepoch']: out.append(f'{RETIRED}: its first line is not "name<TAB>epoch"')
