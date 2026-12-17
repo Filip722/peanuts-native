@@ -1,7 +1,7 @@
 {
-  "_comment": "Per-file ceilings of shader key comparisons in engine code (scripts/check_shader_keys.py). Lower only; a file not listed may hold none. vka_draw.c: vka_is_ndve_key's case labels and the NDSR network keys; vka_pso.c: the terrain-normal centroid variant; all to become kit keys.",
+  "_comment": "Per-file ceilings of shader key comparisons in engine code (scripts/check_shader_keys.py). Lower only; a file not listed may hold none. vka_draw.c: vka_is_ndve_key's case labels (the movie library's shaders, to become a library flag); vka_pso.c: the terrain-normal centroid variant, to become a kit key.",
   "ceilings": {
-    "engine/gfx/vk_android/vka_draw.c": 9,
+    "engine/gfx/vk_android/vka_draw.c": 8,
     "engine/gfx/vk_android/vka_pso.c": 1
   }
 }
