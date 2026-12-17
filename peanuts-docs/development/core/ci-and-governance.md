@@ -55,9 +55,9 @@ Eleven workflows under `.github/workflows/` partition verification across fast p
 | `game-lane.yml` | PR touching `games/**`, `kits/games/**`, `kits/mods/**`; `pull_request_target` on PR events | Job `rules` (`pull_request`, read-only token) runs `scripts/pr_ready.py --base`, per-game `check-profiles.sh`, `scripts/kits.py equivalence --only`, and `packer/tests/test_docs.py`. Job `lane` (`pull_request_target`, zero checkout of PR code) inspects up to 300 changed files via GitHub API, applies the `game-lane` label when only one game's files changed, and mentions authors from `kits/games/<id>.tsv` |
 | `docs.yml` | Path-filtered PR & push (`peanuts-docs/**`, `CONTRIBUTING.md`, `README.md`, `engine/**`, `crates/**`, `games/**`, `docs_style.py`, `test_docs.py`) | Runs `python3 packer/tests/test_docs.py` (every relative link, GitHub heading anchor, symlink resolution, and doc index) and `python3 scripts/docs_style.py <base> HEAD` on PRs |
 | `protected-files.yml` | `pull_request_target` & `pull_request` | Reads `.github/CODEOWNERS` exclusively from the base branch via GitHub API (`contents/.github/CODEOWNERS`), checks changed and renamed filenames (up to 3,000 files), fails if an unlisted login touches a protected path, and closes unauthorized PRs on `pull_request_target` |
-| `catalog.yml` | Push to `main` on catalog inputs; daily cron (`23 3 * * *`); manual dispatch | On `igawa6/peanuts-native`, runs `scripts/games_catalog.py --refresh` and `scripts/issue_forms.py`, committing updates to `release/games.json`, `app/src/main/res/raw/peanuts_games.json`, `release/games.tsv`, `README.md`, `peanuts-docs/project/README.github.md`, and `.github/ISSUE_TEMPLATE` |
+| `catalog.yml` | Push to `main` on catalog inputs; daily cron (`23 3 * * *`); manual dispatch | On `igawa6/peanuts-native`, runs `scripts/games_catalog.py --refresh` and `scripts/issue_forms.py`, committing updates to `release/games.json`, `app/src/main/res/raw/peanuts_games.json`, `release/games.tsv`, `peanuts-docs/players/supported-games.md`, and `.github/ISSUE_TEMPLATE` |
 | `fuzz.yml` | Nightly cron (`17 3 * * *`); manual dispatch | Runs `atheris` (libFuzzer) harnesses (`packer/fuzz/fuzz_*.py`) over synthetic in-code seeds against `packer/fuzz/known.tsv`; discoveries enter `packer/fuzz/corpus` and replay on every PR via `packer/tests/test_fuzz_corpus.py` |
-| `lint-python.yml` | Path-filtered PR & push (`**.py`, `pyproject.toml`, `lint.txt`, `lint_python_baseline.tsv`) | Guarded by `vars.UPSTREAM_CI == 'true'`; runs `ruff` and `pyright` against `packer/lint_python_baseline.tsv` so findings never grow above base |
+| `lint-python.yml` | Path-filtered PR & push (`**.py`, `pyproject.toml`, `lint.txt`, `lint_python_baseline.tsv`) | Guarded by `vars.UPSTREAM_CI == 'true'`; runs `ruff` and `pyright` against `tools/lint_python_baseline.tsv` so findings never grow above base |
 | `release-preview.yml` | Manual `workflow_dispatch` (`tag`, `version`, `version_code`, `create_draft_release`) | Refuses a tag, version or version code that would not install over the last core release (`scripts/check_core_release.py`, against the remote's tags), then builds tagged Conformance Preview APKs (`peanuts-native-conformance-<tag>.apk`), verifies with `check-apk-holes.py` and `aapt2`, writes `SHA256SUMS.txt`, uploads bundle artifacts, and restricts draft prerelease creation to `davdxpx` or `igawa6` |
 
 ### Security isolation for `pull_request_target` workflows
@@ -76,7 +76,7 @@ Two workflows (`protected-files.yml` and `game-lane.yml`'s `lane` job) run on `p
 Three supporting workflows maintain parser hardening, catalog consistency, and signed preview distribution without slowing down normal pull requests:
 
 - **Nightly parser fuzzing (`fuzz.yml`):** Executes `packer/fuzz/fuzz_*.py` harnesses under `atheris` (libFuzzer) for a configurable duration (`60 s` default) using synthetic in-code seeds only (never game dumps). Known issues recorded in `packer/fuzz/known.tsv` are skipped; new crashes, hangs, or oversized allocations fail the nightly run and upload `fuzz-findings` artifacts for 30 days. Confirmed inputs are added to `packer/fuzz/corpus` and replayed on every PR via `packer/tests/test_fuzz_corpus.py`.
-- **Catalog and issue-form sync (`catalog.yml`):** Runs on `igawa6/peanuts-native` when `release/release-titles.txt`, `VERSION`, `release/games.tsv`, `games/*/game.tsv`, `games/*/README.md`, `scripts/games_catalog.py`, or `scripts/issue_forms.py` change on `main` (and daily at `23 3 * * *` UTC to pick up new companion releases). Regenerates `release/games.json`, `app/src/main/res/raw/peanuts_games.json`, `release/games.tsv`, `README.md`, `peanuts-docs/project/README.github.md`, and `.github/ISSUE_TEMPLATE`, keeping `About > Games` and issue forms synchronized without manual edits.
+- **Catalog and issue-form sync (`catalog.yml`):** Runs on `igawa6/peanuts-native` when `release/release-titles.txt`, `VERSION`, `release/games.tsv`, `games/*/game.tsv`, `games/*/README.md`, `scripts/games_catalog.py`, or `scripts/issue_forms.py` change on `main` (and daily at `23 3 * * *` UTC to pick up new companion releases). Regenerates `release/games.json`, `app/src/main/res/raw/peanuts_games.json`, `release/games.tsv`, `peanuts-docs/players/supported-games.md`, and `.github/ISSUE_TEMPLATE`, keeping `About > Games` and issue forms synchronized without manual edits.
 - **Preview release builds (`release-preview.yml`):** Triggered manually via `workflow_dispatch` with explicit `tag`, `version`, `version_code`, and `create_draft_release`. Checks them with `scripts/check_core_release.py` (core-0.1.<n>, 0.3.0.<n>-core.1.<n>, 300000 + n, above the newest core tag), then compiles `peanuts-native-conformance-<tag>.apk`, validates package structure via `check-apk-holes.py` and `aapt2`, generates `SHA256SUMS.txt`, uploads `preview-release-<tag>`, and gates GitHub draft prerelease creation strictly to `davdxpx` or `igawa6`.
 
 ### Step-by-step execution of `policy.yml` and `rust-core.yml`
@@ -132,7 +132,7 @@ Checks PR diffs (`--base ... --head ...`) and full repository trees (`--check-tr
 4. **Anti-ratchet baseline guard:** Compares entry counts before and after the PR for three protected baseline files:
    - `release/game-ids-allowlist.tsv` (active non-comment line count)
    - `scripts/c_subsystem_baseline.json` (number of `"files"` entries; the line ceilings themselves are guarded by `check_no_new_c_subsystems.py --base`)
-   - `packer/lint_python_baseline.tsv` (sum of finding counts)
+   - `tools/lint_python_baseline.tsv` (sum of finding counts)
    Baseline counts may only shrink or stay equal unless a maintainer in `MAINTAINERS` applies the `baseline-update` label.
 5. **LF hygiene and PR scope summary:** Rejects `\r` bytes in added/modified non-Windows files (allowing `.bat`, `.ps1`, `.cmd`, and binary formats listed in `BINARY_EXTS`) and across `crates`, `scripts`, `.github`, and `peanuts-docs` (`LF_TREE_ROOTS`) in `--check-tree`. Emits a layer/LOC Markdown table to `--summary-file` (`GITHUB_STEP_SUMMARY`) and warns when a PR spans more than 3 layers or adds more than 1,500 lines.
 
@@ -147,7 +147,7 @@ python3 scripts/check_core_purity.py --base origin/dev --head HEAD
 
 Enforces [ARCHITECTURE.md](../../project/ARCHITECTURE.md#rules) Rule P5 across shared decision code:
 
-- **Target scope (`SHARED` minus `NOT_SHARED`):** Scans `crates/`, `engine/{host,gfx,peanuts,include,sanitizers}/`, `packer/`, `scripts/`, and `app/src/main/` across `.c`, `.h`, `.cc`, `.cpp`, `.hpp`, `.rs`, `.py`, `.java`, `.kt`, `.sh`, `.gradle`, `.cmake`, and `CMakeLists.txt` (excluding tests, `fuzz/`, `third_party/`, `rewriter_equiv/`, `examples/`, `crates/golden/`, `games/`, `packer/ios_metal.py`, `packer/docs_patches.py`, and `scripts/repo_move.py`).
+- **Target scope (`SHARED` minus `NOT_SHARED`):** Scans `crates/`, `engine/{host,gfx,peanuts,include,sanitizers}/`, `packer/`, `tools/`, `scripts/`, and `app/src/main/` across `.c`, `.h`, `.cc`, `.cpp`, `.hpp`, `.rs`, `.py`, `.java`, `.kt`, `.sh`, `.gradle`, `.cmake`, and `CMakeLists.txt` (excluding tests, `fuzz/`, `third_party/`, `rewriter_equiv/`, `examples/`, `crates/golden/`, `games/`, `packer/docs_patches.py`, and `scripts/repo_move.py`).
 - **Detection:** Extracts all `main=<32-hex build ID>` tokens from `games/*/game.tsv`, strips comments (`Stripper` handling both `#`/`"""` Python and `//`/`/* */` C/Rust/Java syntax), and flags any non-system 16-hex title ID (`0100...` / `0400...`) or 16-to-32-hex build ID prefix not already recorded in `release/game-ids-allowlist.tsv`.
 - **CLI modes:** `--new` (fail on non-allowlisted IDs), `--paths A B` (targeted files), `--warn` (emit GitHub `::warning` / `::notice` annotations without failing), and `--write-allowlist` (maintainer-only allowlist refresh when retiring entries).
 
@@ -240,7 +240,7 @@ The unified local and CI verification command (`python3 scripts/rust_core_gate.p
 |---|---|
 | `/.github/CODEOWNERS`, `/.github/workflows/` | `@igawa6 @davdxpx` |
 | `/LICENSE`, `/VERSION`, `/kits/signing-key.pub` | `@igawa6 @davdxpx` |
-| `/release/game-ids-allowlist.tsv`, `/scripts/c_subsystem_baseline.json`, `/scripts/driver_branch_baseline.json`, `/scripts/shader_key_baseline.json`, `/packer/lint_python_baseline.tsv` | `@igawa6 @davdxpx` |
+| `/release/game-ids-allowlist.tsv`, `/scripts/c_subsystem_baseline.json`, `/scripts/driver_branch_baseline.json`, `/scripts/shader_key_baseline.json`, `/tools/lint_python_baseline.tsv` | `@igawa6 @davdxpx` |
 | `/scripts/check_copyright_headers.py`, `/scripts/check_core_purity.py`, `/scripts/check_game_ids.py`, `/scripts/check_no_hotpath_env.py`, `/scripts/check_no_new_c_subsystems.py`, `/scripts/check_shader_keys.py`, `/scripts/check_no_working_name.py`, `/scripts/check_core_release.py`, `/scripts/check_driver_branches.py`, `/scripts/check_no_internal_reflection.py`, `/scripts/rust_core_gate.py` | `@igawa6 @davdxpx` |
 
 Any pull request from an unlisted account that touches or renames a protected path fails immediately and is closed on `pull_request_target` with a list of the protected paths touched.
@@ -252,7 +252,7 @@ Because GitHub restricts label assignment to repository maintainers with write p
 | Label | Applied By | Effect on CI Guardrails |
 |---|---|---|
 | `core-and-profile` | Maintainers (`davdxpx` / `igawa6`) | Permits a single PR to touch both `games/` profiles and `crates/` or `engine/` core code in `check_core_purity.py` |
-| `baseline-update` | Maintainers (`davdxpx` / `igawa6`) | Permits updating anti-ratchet baselines (`release/game-ids-allowlist.tsv`, `scripts/c_subsystem_baseline.json`, `packer/lint_python_baseline.tsv`) when paired with `CODEOWNERS` authorization |
+| `baseline-update` | Maintainers (`davdxpx` / `igawa6`) | Permits updating anti-ratchet baselines (`release/game-ids-allowlist.tsv`, `scripts/c_subsystem_baseline.json`, `tools/lint_python_baseline.tsv`) when paired with `CODEOWNERS` authorization |
 | `migration` | Maintainers | Paired with an `"Identical output:"` body line, converts `pr_ready.py` split-rule and kit-notes checks into informational notes during maintainer-led profile migrations (`game-lane.yml`) |
 | `game-lane` | `game-lane.yml` (`game_lane.py`) | Marks a PR that modifies strictly one game's files (`games/`, `kits/games/`, `kits/mods/`) and routes it to daily kit-fix batching |
 

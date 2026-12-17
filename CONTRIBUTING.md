@@ -30,7 +30,8 @@ Follow the repository directory layout and subsystem boundaries:
 - `engine/gfx/vk_android/`, `engine/gfx/nvn/`, `engine/host/`, `engine/peanuts/`: C/C++ runtime, Vulkan backend, multi-GPU HAL shims (`vka_hal.c`, `vka_shadow.c`, `vka_bcn_fallback.c`, `vka_conformance.c`), companion host hooks (`PnCoreHostApi`), and on-device NSP/XCI importer. Hot-path Vulkan files read configuration through `rt-config` (`vka_rt_config.c` and `PnLiveControls` via `vka_ctl.c`) with zero hot-path `getenv()` calls (enforced by `scripts/check_no_hotpath_env.py`).
 - `app/`: Android launcher (`dev.peanuts.*`), JNI pack bridge (`PnkNative`, `RustPackBridge`, `RustPackCutover`), `.pnk` import and capability UI (`PnkImporter`, `PnkStore`, `PnkCapabilitySheet`), `FrameGenSheet`, and standalone conformance runner (`ConformanceActivity`, `app/src/conformance/`). Internal `Class.forName("dev.peanuts.*")` or `Class.forName("dev.nxnative.*")` reflection is forbidden (enforced by `scripts/check_no_internal_reflection.py`).
 - `games/`: per-game profiles (`game.tsv`, shader tables, `README.md`, `smoke.tsv`, optional `patches.py` / `patches.tsv`).
-- `packer/`: shader chain tools (`dmsh_*.py`, `vk_android_*.py`), legacy Python fallback helpers, docs generators, and packer tests.
+- `packer/`: shader chain tools (`dmsh_*.py`, `vk_android_*.py`), the container readers (`packer/formats/`), legacy Python fallback helpers, and packer tests.
+- `tools/`: dev and diagnostic tools (`gpuprof.py`, `lint_python.py`, `android_replay.py`, docs gallery, …), none of them part of a build.
 - `kits/`, `scripts/`, `tests/`, `release/`, `peanuts-docs/`: build/mod kit metadata and catalog, verification/CI tooling, unit/conformance/HAL tests, release data, and documentation.
 
 Settings belong in typed configuration structs (`rt-config` / `env_switches.tsv` / `PnLiveControls` over `DM_CTL`), not ad-hoc `getenv()` calls in rendering or packing hot paths.
@@ -219,19 +220,21 @@ A signed generic-host build takes its prewarm seeds from the directory `PN_PREWA
 
 ### Checks of a release APK
 
-Release versioning, tags, hotfix branches, and preview channels are documented in [RELEASING.md](peanuts-docs/project/RELEASING.md). Run after building and signing a release APK:
+Release versioning, tags, hotfix branches, and preview channels are documented in [RELEASING.md](peanuts-docs/project/RELEASING.md).
 
 The checks to run on the APK that is to be published, after it is built and signed (`check-min-api.py`, `test_android_api31.py`,
 `check-apk-holes.py`): [release-and-kits.md, Checks of a release APK](peanuts-docs/development/release-and-kits.md#checks-of-a-release-apk).
 
 ### Build kits
 
-Build kits and the `.pnk` v1 kit ecosystem are designed by [@davdxpx](https://github.com/davdxpx) ([BUILD-KITS.md](peanuts-docs/development/BUILD-KITS.md), [pnk-kits.md](peanuts-docs/development/pnk-kits.md)) under `GPL-3.0-only` licensing:
+Build kits and the `.pnk` v1 kit ecosystem are designed by [@davdxpx](https://github.com/davdxpx) ([BUILD-KITS.md](peanuts-docs/development/BUILD-KITS.md), [pnk-kits.md](peanuts-docs/development/pnk-kits.md)) under `GPL-3.0-only`.
+In-app `.pnk` import (`PnkImporter`, `PnkStore`, `PnkCapabilitySheet`) checks a kit against `davdxpx/pnk-crates` and maps its capability tier into
+the launcher and `Profile.reload`.
 
 `scripts/kits.py`'s commands: [BUILD-KITS.md, Making and checking kits](peanuts-docs/development/BUILD-KITS.md#making-and-checking-kits). The commands of a
 release, in order, and a fix of a game's tables: [release-and-kits.md, Build kits](peanuts-docs/development/release-and-kits.md#build-kits).
 
-Whatever local tools or generators you use while developing, you are the sole author responsible for correctness, licensing (`GPL-3.0-only`), and verification of your pull request (see [Publishing rules](#publishing-rules-strict-checked-before-every-push)) and should start from [the PR template](.github/pull_request_template.md). Keep these non-negotiable standards:
+### The catalogue
 
 A mod for **Get mods** is a file in `kits/catalog/<title ID>/` ([BUILD-KITS.md](peanuts-docs/development/BUILD-KITS.md#the-catalogue)), checked by `kits.py mods verify`.
 What a mod needs to be listed: [release-and-kits.md, The catalogue](peanuts-docs/development/release-and-kits.md#the-catalogue).
@@ -242,6 +245,9 @@ You may use coding tools, AI ones included, to prepare a change — but you are 
 nothing in the repository or its history attributes it to a tool (see "Publishing rules" above). The checklist below
 applies to every change however it was produced. See `AGENTS.md` for the compact, machine-facing version.
 
+- **Keep host checks and device runs apart.** `cargo test` and `scripts/rust_core_gate.py` passing is not a device run; say which was run.
+- **Commit scopes** name the area: `crates(rt-config): …`, `gfx(hal): …`, `packer: …`. A change to the core architecture updates
+  [peanuts-docs/development/core/](peanuts-docs/development/core/README.md) in the same pull request.
 - **Verify on a real device before reporting something done.** A build succeeding, or code compiling, is not
   evidence a title boots, a companion loads, or a fix works. Every claim in a status note or commit message should
   trace back to something actually run on the Thor (or another dual-screen handheld) and watched.

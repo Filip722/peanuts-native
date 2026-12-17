@@ -31,7 +31,7 @@ MAINTAINERS = frozenset({"davdxpx", "igawa6"})
 BASELINE_FILES = (
     "release/game-ids-allowlist.tsv",
     "scripts/c_subsystem_baseline.json",
-    "packer/lint_python_baseline.tsv",
+    "tools/lint_python_baseline.tsv",
 )
 
 CORE_EXCLUDED_RE = re.compile(
@@ -207,7 +207,7 @@ def baseline_entry_count(path: str, raw_bytes: bytes) -> int:
     if path == "scripts/c_subsystem_baseline.json":
         data = json.loads(text)
         return len(data.get("files", []))
-    if path == "packer/lint_python_baseline.tsv":
+    if path == "tools/lint_python_baseline.tsv":
         total = 0
         for row in text.splitlines():
             s = row.strip()

@@ -243,7 +243,8 @@ Three FFI safety rules apply across every header:
 | `engine/` | C/C++ runtime host (`engine/host/`), NVN & Vulkan replay (`engine/gfx/`), companion/clock/import glue (`engine/peanuts/`), and `cbindgen` C99 headers (`engine/include/`) |
 | `games/` | Per-title build and runtime profiles (`games/<title ID>/`) |
 | `kits/` | Build kit and mod kit manifests, release notes, and public signing key (`kits/signing-key.pub`) |
-| `packer/` | Reference Python build pipeline, shader chain (`dmsh_*.py`, `vk_android_*.py`), fuzz harnesses (`packer/fuzz/`), and doc checks (`packer/tests/test_docs.py`) |
+| `packer/` | Reference Python build pipeline, shader chain (`dmsh_*.py`, `vk_android_*.py`), container readers (`packer/formats/`), fuzz harnesses (`packer/fuzz/`), and doc checks (`packer/tests/test_docs.py`) |
+| `tools/` | Dev and diagnostic tools that no build runs (`gpuprof.py`, `lint_python.py`, `android_replay.py`, …) |
 | `scripts/` | Local gate runner (`rust_core_gate.py`), purity/ID/copyright/env/reflection/C-subsystem guardrails, and publish hygiene (`check-publish.sh`) |
 | `tests/` | Unit, JNI, conformance APK, HAL, `ctl`, and guardrail test suites |
 | `peanuts-docs/` | Player, multiplayer, development, reference, and project documentation ([docs index](../../README.md)) |

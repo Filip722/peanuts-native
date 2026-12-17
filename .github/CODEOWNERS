@@ -22,7 +22,7 @@
 /engine/include/pn_framegen.h @igawa6 @davdxpx
 /engine/include/pn_gpu_hal.h @igawa6 @davdxpx
 /engine/include/pn_rt_env.h @igawa6 @davdxpx
-/packer/lint_python_baseline.tsv @igawa6 @davdxpx
+/tools/lint_python_baseline.tsv @igawa6 @davdxpx
 /scripts/check_copyright_headers.py @igawa6 @davdxpx
 /scripts/check_core_purity.py @igawa6 @davdxpx
 /scripts/check_game_ids.py @igawa6 @davdxpx

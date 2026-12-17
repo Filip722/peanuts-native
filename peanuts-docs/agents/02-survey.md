@@ -12,7 +12,7 @@ mistel-cli init <dump-dir> -o <project-dir> [--name <name>] [--targets peanuts] 
 mistel-cli recomp next [<project-dir>] [--work <work-dir>] --json
 ```
 
-- `recomp survey` (`recomp.survey`) runs `packer/insn_census.py`, `packer/nso_syms.py`, and `packer/loader_census.py` on the extracted ExeFS modules and emits a bring-up checklist. Pass `--ref <exefs-dir>` when comparing imports against an already-supported title's `exefs/`.
+- `recomp survey` (`recomp.survey`) runs `tools/insn_census.py`, `packer/nso_syms.py`, and `packer/loader_census.py` on the extracted ExeFS modules and emits a bring-up checklist. Pass `--ref <exefs-dir>` when comparing imports against an already-supported title's `exefs/`.
 - `init` (`project.init`) scaffolds a zero-game-data `mistel.toml` and `.pnk` kit tree (`kit.toml`, `profile/`) from the local dump in read-only mode.
 - `recomp next` (`recomp.next`) inspects the toolchain, work folder, and optional project directory and prints the next bring-up stage, CLI command, and MCP tool.
 

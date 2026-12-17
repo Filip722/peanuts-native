@@ -170,7 +170,7 @@ mistel-cli recomp port-update --old <exefs-dir> --new <exefs-dir> --project <dir
 ```
 
 - `check-patches` (`profile.check_patches`) validates `profile/patches.toml` (`patch-ops/1`) rules and verifies every `expect` byte sequence against an untouched local dump.
-- `recomp port-update` (`recomp.port_update`) ports offset sites across two ExeFS builds using `packer/nso.py` and `packer/nso_fnmap.py`, verifies rules against the new build, and emits a `[builds]` TOML snippet.
+- `recomp port-update` (`recomp.port_update`) ports offset sites across two ExeFS builds using `packer/nso.py` and `tools/nso_fnmap.py`, verifies rules against the new build, and emits a `[builds]` TOML snippet.
 
 ## On-device diagnostics (iOS)
 
