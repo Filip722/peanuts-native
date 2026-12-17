@@ -33,5 +33,6 @@
 /scripts/check_core_release.py @igawa6 @davdxpx
 /scripts/check_shader_keys.py @igawa6 @davdxpx
 /scripts/check_crate_layers.py @igawa6 @davdxpx
+/scripts/check_rust_vendor.py @igawa6 @davdxpx
 /scripts/check_no_internal_reflection.py @igawa6 @davdxpx
 /scripts/rust_core_gate.py @igawa6 @davdxpx

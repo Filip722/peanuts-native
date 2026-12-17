@@ -20,6 +20,7 @@ UNITTEST_MODULES = [
     "tests/test_check_core_release.py",
     "tests/test_check_shader_keys.py",
     "tests/test_check_crate_layers.py",
+    "tests/test_check_rust_vendor.py",
     "tests/test_no_internal_reflection.py",
     "tests/test_knowledge_ledger.py",
     "tests/test_copyright_headers.py",
@@ -105,6 +106,7 @@ LF_CHECK_ROOTS = [
     "scripts/check_core_release.py",
     "scripts/check_shader_keys.py",
     "scripts/check_crate_layers.py",
+    "scripts/check_rust_vendor.py",
     "tests/jni_host/JniHost.java",
     "scripts/shader_key_baseline.json",
     "scripts/check_no_internal_reflection.py",
@@ -125,6 +127,7 @@ LF_CHECK_ROOTS = [
     "tests/test_check_core_release.py",
     "tests/test_check_shader_keys.py",
     "tests/test_check_crate_layers.py",
+    "tests/test_check_rust_vendor.py",
     "tests/test_no_internal_reflection.py",
     "tests/test_copyright_headers.py",
     "tests/test_core_purity.py",
@@ -302,6 +305,14 @@ def main() -> int:
     rc = run_step(
         "3b7. Crate layers and C header parity tests",
         [py, "scripts/check_crate_layers.py"],
+        env,
+    )
+    if rc != 0:
+        return rc
+
+    rc = run_step(
+        "3b8. Rust dependencies vendorable (no binaries, licences, size)",
+        [py, "scripts/check_rust_vendor.py"],
         env,
     )
     if rc != 0:
