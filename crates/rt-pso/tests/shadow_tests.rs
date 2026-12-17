@@ -5,8 +5,9 @@
 
 use core::ffi::{c_char, c_int, c_void};
 use rt_pso::{
-    pn_pso_sh_dual_src, pn_pso_sh_fout_comps, pn_pso_sh_has_cap, pn_pso_sh_precise_depth,
-    pn_pso_sh_spec_freeze, pn_pso_sh_subgroup_rows, pn_pso_sh_vin_retype, pn_pso_shadow_line,
+    pn_pso_sh_dual_src, pn_pso_sh_fout_comps, pn_pso_sh_has_cap, pn_pso_sh_pfb,
+    pn_pso_sh_precise_depth, pn_pso_sh_spec_freeze, pn_pso_sh_subgroup_rows, pn_pso_sh_vin_retype,
+    pn_pso_shadow_line,
 };
 
 unsafe extern "C" {
@@ -131,6 +132,33 @@ unsafe extern "C" fn c_cap_yes(_w: *const u32, _nw: usize, _cap: u32) -> c_int {
     1
 }
 
+/// Stand-in for vka_spv_pool_fb: no pool read (NULL, empty error), as the C says for a module without one.
+unsafe extern "C" fn c_pfb_none(
+    _w: *const u32,
+    _nw: usize,
+    _set: u32,
+    _tb: u32,
+    _fs: u32,
+    _fb: u32,
+    _fl: u32,
+    _al: u32,
+    _on: *mut usize,
+    sites: *mut c_int,
+    early: *mut c_int,
+    err: *mut std::ffi::c_char,
+    errn: usize,
+) -> *mut u32 {
+    // SAFETY: the wrapper's own pointers.
+    unsafe {
+        *sites = 0;
+        *early = 0;
+        if errn > 0 {
+            *err = 0;
+        }
+    }
+    core::ptr::null_mut()
+}
+
 fn line() -> String {
     let mut b = [0 as c_char; 512];
     // SAFETY: a 512-byte buffer.
@@ -228,6 +256,50 @@ fn modes_pass_through_compare_and_replace() {
             0,
             "mode 2: Rust's answer"
         );
+        let (mut on, mut ps, mut pe) = (0usize, 9, 9);
+        let mut pfb_err = [1 as c_char; 16];
+        let o = pn_pso_sh_pfb(
+            c_pfb_none,
+            1,
+            m.as_ptr(),
+            m.len(),
+            1,
+            0,
+            2,
+            0,
+            2,
+            1,
+            &mut on,
+            &mut ps,
+            &mut pe,
+            pfb_err.as_mut_ptr(),
+            16,
+        );
+        assert!(
+            o.is_null() && ps == 0 && pe == 0 && pfb_err[0] == 0,
+            "mode 1, no pool read: the C answer, and the same in Rust"
+        );
+        let o = pn_pso_sh_pfb(
+            c_pfb_none,
+            2,
+            m.as_ptr(),
+            m.len(),
+            1,
+            0,
+            2,
+            0,
+            2,
+            1,
+            &mut on,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            pfb_err.as_mut_ptr(),
+            16,
+        );
+        assert!(
+            o.is_null(),
+            "mode 2: Rust's answer, sites and early may be null"
+        );
         let p = pn_pso_sh_vin_retype(
             c_vin_refuse,
             [0u32; 2].as_ptr(),
@@ -243,6 +315,6 @@ fn modes_pass_through_compare_and_replace() {
     }
     assert_eq!(
         line(),
-        "; shader rewrites compared with Rust (DM_VK_SPV_RT=1): 8, 3 differ (spec_freeze 1 of 2) (subgroup_rows 1 of 1) (has_cap 1 of 1); 1 shader module rewrite(s) made in Rust (DM_VK_SPV_RT=2)"
+        "; shader rewrites compared with Rust (DM_VK_SPV_RT=1): 9, 3 differ (spec_freeze 1 of 2) (subgroup_rows 1 of 1) (has_cap 1 of 1) [spec_freeze 2, dual_src 1, fout_comps 1, precise_depth 1, vin_retype 1, subgroup_rows 1, has_cap 1, pool_fb 1]; 1 shader module rewrite(s) made in Rust (DM_VK_SPV_RT=2)"
     );
 }

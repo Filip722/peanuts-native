@@ -17,7 +17,7 @@ unsafe extern "C" {
     fn malloc(size: usize) -> *mut c_void;
 }
 
-const NAMES: [&str; 7] = [
+const NAMES: [&str; 8] = [
     "spec_freeze",
     "dual_src",
     "fout_comps",
@@ -25,6 +25,7 @@ const NAMES: [&str; 7] = [
     "vin_retype",
     "subgroup_rows",
     "has_cap",
+    "pool_fb",
 ];
 static COMPARED: [AtomicU64; NAMES.len()] = [const { AtomicU64::new(0) }; NAMES.len()];
 static DIFFER: [AtomicU64; NAMES.len()] = [const { AtomicU64::new(0) }; NAMES.len()];
@@ -131,6 +132,21 @@ unsafe fn input<'a>(w: *const u32, nw: usize) -> &'a [u32] {
 
 pub type PnPsoSpecFreezeFn =
     unsafe extern "C" fn(*const u32, usize, u32, u32, *mut usize) -> *mut u32;
+pub type PnPsoPoolFbFn = unsafe extern "C" fn(
+    *const u32,
+    usize,
+    u32,
+    u32,
+    u32,
+    u32,
+    u32,
+    u32,
+    *mut usize,
+    *mut c_int,
+    *mut c_int,
+    *mut c_char,
+    usize,
+) -> *mut u32;
 pub type PnPsoDualSrcFn =
     unsafe extern "C" fn(*const u32, usize, *mut usize, *mut c_char, usize) -> *mut u32;
 pub type PnPsoFoutCompsFn = unsafe extern "C" fn(*const u32, usize, *mut u8) -> c_int;
@@ -226,6 +242,113 @@ pub unsafe extern "C" fn pn_pso_sh_dual_src(
             Err(why) => o.is_null() && same_text(&why, ce, errn),
         });
         count(1, same);
+    }
+    o
+}
+
+/// `vka_spv_pool_fb` (`c`) in `mode` 0, 1 or 2: the texture pool's read feedback (`crate::pool_fb`). `mode` comes
+/// second here (the others take it last) so the C call keeps its line's statements where they were.
+///
+/// # Safety
+/// The arguments are those of `vka_spv_pool_fb`; `c` must be that function. `sites` and `early` may be null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_pso_sh_pfb(
+    c: PnPsoPoolFbFn,
+    mode: c_int,
+    w: *const u32,
+    nw: usize,
+    set: u32,
+    tex_binding: u32,
+    fb_set: u32,
+    fb_binding: u32,
+    flags: u32,
+    alpha_spec: u32,
+    out_nw: *mut usize,
+    sites: *mut c_int,
+    early: *mut c_int,
+    err: *mut c_char,
+    errn: usize,
+) -> *mut u32 {
+    let a = crate::PoolFbArgs {
+        set,
+        tex_binding,
+        fb_set,
+        fb_binding,
+        flags,
+        alpha_spec,
+    };
+    let put = |s: c_int, e: c_int| {
+        // SAFETY: null or writable per contract.
+        unsafe {
+            if !sites.is_null() {
+                *sites = s;
+            }
+            if !early.is_null() {
+                *early = e;
+            }
+        }
+    };
+    if mode == 2 {
+        // SAFETY: per contract.
+        let r = std::panic::catch_unwind(|| crate::pool_fb(unsafe { input(w, nw) }, &a));
+        put(0, 0);
+        // SAFETY: `err` per contract (the C clears it first too).
+        unsafe { put_text(err, errn, "") };
+        // SAFETY: `out_nw`, `err` per contract.
+        return match r {
+            Ok(Ok(Some(o))) => {
+                put(o.sites, o.early);
+                unsafe { to_c(&o.words, out_nw) }
+            }
+            Ok(Ok(None)) => {
+                unsafe { put_text(err, errn, "") };
+                core::ptr::null_mut()
+            }
+            Ok(Err(why)) => {
+                unsafe { put_text(err, errn, &why) };
+                core::ptr::null_mut()
+            }
+            Err(_) => {
+                unsafe { put_text(err, errn, "rt-pso panicked") };
+                core::ptr::null_mut()
+            }
+        };
+    }
+    let (mut cs, mut ce) = (0, 0);
+    // SAFETY: the C function with its own arguments (its sites and early read here, then given on).
+    let o = unsafe {
+        c(
+            w,
+            nw,
+            set,
+            tex_binding,
+            fb_set,
+            fb_binding,
+            flags,
+            alpha_spec,
+            out_nw,
+            &mut cs,
+            &mut ce,
+            err,
+            errn,
+        )
+    };
+    put(cs, ce);
+    if mode == 1 {
+        // SAFETY: per contract.
+        let (module, cw, ct) = unsafe {
+            (
+                input(w, nw),
+                c_result(o, out_nw),
+                if o.is_null() { c_text(err, errn) } else { b"" },
+            )
+        };
+        let same = std::panic::catch_unwind(|| crate::pool_fb(module, &a)).is_ok_and(|r| match r {
+            Ok(Some(r)) => !o.is_null() && r.words == cw && r.sites == cs && r.early == ce,
+            Ok(None) => o.is_null() && ct.is_empty(),
+            Err(why) => o.is_null() && !ct.is_empty() && same_text(&why, ct, errn),
+        });
+        count(7, same);
     }
     o
 }
@@ -459,6 +582,14 @@ pub unsafe extern "C" fn pn_pso_shadow_line(out: *mut c_char, n: usize) -> usize
                 ));
             }
         }
+        let by: Vec<String> = NAMES
+            .iter()
+            .zip(&COMPARED)
+            .map(|(name, c)| (name, c.load(Ordering::Relaxed)))
+            .filter(|&(_, c)| c > 0)
+            .map(|(name, c)| format!("{name} {c}"))
+            .collect();
+        s.push_str(&format!(" [{}]", by.join(", ")));
     }
     let rust = USED_RUST.load(Ordering::Relaxed);
     if rust > 0 {

@@ -28,6 +28,8 @@ int pn_pso_spec_freeze(const uint32_t *w, size_t nw, uint32_t spec_id, uint32_t 
 int pn_pso_dual_src(const uint32_t *w, size_t nw, uint32_t *out, size_t out_cap, size_t *out_nw, char *err, size_t errn);
 int pn_pso_fout_comps(const uint32_t *w, size_t nw, uint8_t *comp);
 int pn_pso_precise_depth(const uint32_t *w, size_t nw, uint32_t *out, size_t out_cap, size_t *out_nw);
+int pn_pso_pool_fb(const uint32_t *w, size_t nw, uint32_t set, uint32_t tex_binding, uint32_t fb_set, uint32_t fb_binding, uint32_t flags,
+                   uint32_t alpha_spec, uint32_t *out, size_t out_cap, size_t *out_nw, int *sites, int *early, char *err, size_t errn);
 int pn_pso_has_cap(const uint32_t *w, size_t nw, uint32_t cap);
 int pn_pso_subgroup_rows(const uint32_t *w, size_t nw);
 int pn_pso_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint32_t smask, uint32_t *out, size_t out_cap, size_t *out_nw, char *err, size_t errn);
@@ -35,6 +37,20 @@ int pn_pso_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint32_t sma
 int main(int c, char **v) {
     FILE *f = fopen(v[1], "rb"); fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f);
     uint32_t *w = malloc(n); if (fread(w, 1, n, f) != (size_t)n) return 2; fclose(f);
+    if (c == 4 && !strcmp(v[2], "pfb")) {
+        unsigned fl = (unsigned)strtoul(v[3], NULL, 0);
+        size_t cn = 0, rn = 0; int cs = -1, ce = -1, rs = -1, re = -1; char cerr[200], rerr[200];
+        uint32_t *co = vka_spv_pool_fb(w, n / 4, 1, 0, 2, 0, fl, 1, &cn, &cs, &ce, cerr, sizeof cerr);
+        int rr = pn_pso_pool_fb(w, n / 4, 1, 0, 2, 0, fl, 1, NULL, 0, &rn, &rs, &re, rerr, sizeof rerr);
+        uint32_t *ro = NULL;
+        if (rr == -2) { ro = malloc(rn * 4 + 4); rr = pn_pso_pool_fb(w, n / 4, 1, 0, 2, 0, fl, 1, ro, rn, &rn, &rs, &re, rerr, sizeof rerr); }
+        int same;
+        if (co) same = rr == 1 && rn == cn && !memcmp(co, ro, cn * 4) && rs == cs && re == ce;
+        else same = rr != 1 && !strcmp(cerr, rerr) && (rr == 0) == !cerr[0];
+        if (same) printf("same %s %d %d\n", co ? "rewritten" : cerr[0] ? "refused" : "none", cs, ce);
+        else printf("differ: C %s (%zu words, %d %d, \"%s\"), Rust %d (%zu words, %d %d, \"%s\")\n", co ? "rewritten" : "NULL", cn, cs, ce, cerr, rr, rn, rs, re, rerr);
+        free(co); free(ro); return !same;
+    }
     if (c == 4 && !strcmp(v[2], "cap")) {
         uint32_t cap = (uint32_t)strtoul(v[3], NULL, 0);
         int cr = vka_spv_has_cap(w, n / 4, cap), rr = pn_pso_has_cap(w, n / 4, cap);
@@ -290,6 +306,29 @@ class PsoParity(unittest.TestCase):
         for p in sorted((ROOT / "tests" / "fixtures" / "spvn").glob("*.spv")):
             with self.subTest(fixture=p.name):
                 self.run_mode(p.read_bytes(), "depth")
+
+    def test_pool_fb(self):
+        """The texture pool's read feedback: the pool-reading pixel shaders of the C tests rewritten (with and without early tests), and
+        modules that read no pool, with and without vertex-pipeline stores"""
+        text = (ROOT / "engine" / "host" / "tests" / "t_android_spvpatch.c").read_text(encoding="utf-8")
+        mods = {}
+        for name, body in re.findall(r'static const uint32_t (SPV_PFB_\w+)\[\d*\] = \{(.*?)\};', text, re.S):
+            words = [int(x, 16) for x in re.findall(r'0x[0-9a-fA-F]+', body)]
+            mods[name] = struct.pack(f'<{len(words)}I', *words)
+        self.assertEqual(sorted(mods), ["SPV_PFB_DISCARD", "SPV_PFB_FRAG"])
+        for name, data in mods.items():
+            for fl in ("0", "1", "2", "3"):
+                with self.subTest(module=name, flags=fl):
+                    self.assertTrue(self.run_mode(data, "pfb", fl).startswith("same rewritten"))
+        cut = mods["SPV_PFB_FRAG"][: len(mods["SPV_PFB_FRAG"]) // 2]
+        with self.subTest(case="cut in half"):
+            self.assertTrue(self.run_mode(cut, "pfb", "2").startswith("same"))
+        others = dict(selftest_modules())
+        others.update({p.name: p.read_bytes() for p in sorted((ROOT / "tests" / "fixtures" / "spvn").glob("*.spv"))})
+        for name, data in others.items():
+            for fl in ("2", "3"):
+                with self.subTest(module=name, flags=fl):
+                    self.run_mode(data, "pfb", fl)
 
     def test_has_cap(self):
         def caps(*rest):

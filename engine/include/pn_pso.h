@@ -19,6 +19,17 @@
 #define PN_PSO_UNBOUNDED_IMAGE 2
 
 /**
+ * The device has vertexPipelineStoresAndAtomics: vertex, tessellation and geometry modules may take the code
+ * (`VKA_PFB_VTX_STORES`).
+ */
+#define PN_PSO_PFB_VTX_STORES 1
+
+/**
+ * A pixel shader whose tests give the same result early gets EarlyFragmentTests (`VKA_PFB_EARLY`).
+ */
+#define PN_PSO_PFB_EARLY 2
+
+/**
  * A pixel shader's facts for the pass planner.
  */
 typedef struct PnPsoFsFacts {
@@ -43,6 +54,20 @@ typedef struct PnPsoFsFacts {
 typedef uint32_t *(*PnPsoSpecFreezeFn)(const uint32_t*, size_t, uint32_t, uint32_t, size_t*);
 
 typedef uint32_t *(*PnPsoDualSrcFn)(const uint32_t*, size_t, size_t*, char*, size_t);
+
+typedef uint32_t *(*PnPsoPoolFbFn)(const uint32_t*,
+                                   size_t,
+                                   uint32_t,
+                                   uint32_t,
+                                   uint32_t,
+                                   uint32_t,
+                                   uint32_t,
+                                   uint32_t,
+                                   size_t*,
+                                   int*,
+                                   int*,
+                                   char*,
+                                   size_t);
 
 typedef int (*PnPsoFoutCompsFn)(const uint32_t*, size_t, uint8_t*);
 
@@ -121,6 +146,35 @@ int32_t pn_pso_fout_comps(const uint32_t *w,
 int32_t pn_pso_has_cap(const uint32_t *w, size_t nw, uint32_t cap);
 
 /**
+ * C ABI of [`pool_fb`]. Returns 1 with the rewritten module in `out`, its length in `*out_nw`, the reads given the
+ * code in `*sites` and the mode added in `*early`; 0 when the module reads no pool (`err` empty); -3 when it cannot
+ * take the code, with the reason in `err` (`errn` bytes, NUL-terminated and cut to fit, as `snprintf`); -2 when
+ * `out` is null or `out_cap` too small, with the length needed in `*out_nw` (call again with that much room); -1 on
+ * a null `w` or `out_nw`, or a panic. `*sites` and `*early` are 0 unless the module was rewritten; `sites`, `early`
+ * and `err` may be null.
+ *
+ * # Safety
+ * `w` must point to `nw` readable words, `out` be null or point to `out_cap` writable words, `out_nw` point to a
+ * writable `usize`, `sites` and `early` each be null or point to a writable `int32_t`, and `err` be null or point to
+ * `errn` writable bytes.
+ */
+int32_t pn_pso_pool_fb(const uint32_t *w,
+                       size_t nw,
+                       uint32_t set,
+                       uint32_t tex_binding,
+                       uint32_t fb_set,
+                       uint32_t fb_binding,
+                       uint32_t flags,
+                       uint32_t alpha_spec,
+                       uint32_t *out,
+                       size_t out_cap,
+                       size_t *out_nw,
+                       int32_t *sites,
+                       int32_t *early,
+                       char *err,
+                       size_t errn);
+
+/**
  * C ABI of [`precise_depth`]. Returns 1 with the rewritten module in `out` and its length in `*out_nw`; 0 when
  * there is nothing to do; -2 when `out` is null or `out_cap` too small, with the length needed in `*out_nw` (call
  * again with that much room); -1 on a null `w` or `out_nw`, or a panic.
@@ -162,6 +216,29 @@ uint32_t *pn_pso_sh_dual_src(PnPsoDualSrcFn c,
                              char *err,
                              size_t errn,
                              int mode);
+
+/**
+ * `vka_spv_pool_fb` (`c`) in `mode` 0, 1 or 2: the texture pool's read feedback (`crate::pool_fb`). `mode` comes
+ * second here (the others take it last) so the C call keeps its line's statements where they were.
+ *
+ * # Safety
+ * The arguments are those of `vka_spv_pool_fb`; `c` must be that function. `sites` and `early` may be null.
+ */
+uint32_t *pn_pso_sh_pfb(PnPsoPoolFbFn c,
+                        int mode,
+                        const uint32_t *w,
+                        size_t nw,
+                        uint32_t set,
+                        uint32_t tex_binding,
+                        uint32_t fb_set,
+                        uint32_t fb_binding,
+                        uint32_t flags,
+                        uint32_t alpha_spec,
+                        size_t *out_nw,
+                        int *sites,
+                        int *early,
+                        char *err,
+                        size_t errn);
 
 /**
  * A pixel shader module's scans in one call: its output components into `fcomp` (when not null), as
