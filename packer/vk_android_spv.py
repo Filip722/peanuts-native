@@ -1973,7 +1973,7 @@ def hmma_lds(m, keep=None):
 # their UV set that way); m.io() names only location 0, so vin_mask bound attribute 0 alone and attributes 1-15 read undefined values (flat, opaque quads)
 def io_locations(m, sc):
     """{location: element type} of the Location-decorated Input / Output variables, an array spread over one location per element (vec4 or smaller elements)
-    (vk_android_spvn.py io_locations: spvn.c list_io_locations)"""
+    (vk_android_spvn.py io_locations: crates/spv-passes list_io_locations)"""
     out = {}
     for loc, (_, t) in m.io(sc).items():
         el, n = m.strip_arrays(t) if m.op(t) == OP_TYPE_ARRAY else (t, 1)

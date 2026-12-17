@@ -1,4 +1,4 @@
-"""PEANUTS: the native post-passes (vk_android_spvn.py, libdmsh_spvn from vk_android_spv_native/spvn.c) write the same modules as vk_android_spv.py. Real translated
+"""PEANUTS: the native post-passes (vk_android_spvn.py, the Rust post-pass library from crates/spv-passes) write the same modules as vk_android_spv.py. Real translated
 modules (tests/fixtures/spvn: Yoshi's Crafted World, Trails in the Sky 1st Chapter, Hyrule Warriors: Age of Calamity; every stage the builds have and the
 rewrites that fire on them) go through finish()'s steps with both, and every step's result and the module's bytes after it must be equal; the steps the library
 does not make raise Fallback (finish() then makes the shader with the Python), and DMSH_VK_SPVN=0 turns the library off."""
@@ -73,7 +73,7 @@ def with_helper(op_in_helper, name='helper'):
                    ins(54, 1, 20, 0, 2), ins(248, 21), ins(57, 1, 22, 30), ins(253), ins(56)], 40)
 
 
-@unittest.skipUnless(spvn.available, f'no libdmsh_spvn: {spvn.WHY}')
+@unittest.skipUnless(spvn.available, f'no post-pass library: {spvn.WHY}')
 class NativeSameAsPython(unittest.TestCase):
     def test_fixtures_step_by_step(self):
         files = sorted(FIXTURES.glob('*.spv'))
@@ -128,9 +128,8 @@ class NativeSameAsPython(unittest.TestCase):
     def test_in_the_digest(self):
         """The library makes the modules too, so its sources move DMSH_VK_CHAIN as vk_android_spv.py does (peanuts-docs/development/android/SHADERS.md, Versions)"""
         src = (ROOT / 'packer/vk_android_build.py').read_text()
-        for f in ('packer/vk_android_spvn.py', 'packer/vk_android_spv_native/spvn.c'): self.assertIn(f"'{f}'", src)
+        self.assertIn("'packer/vk_android_spvn.py'", src)
         gradle = (ROOT / 'app/build.gradle').read_text()
-        self.assertIn("include 'packer/vk_android_spv_native/spvn.c'", gradle)
         self.assertIn("include 'crates/spv-passes/src/*.rs'", gradle)
         self.assertIn("inputs.dir(new File(cratesDir, 'spv-passes/src'))", gradle)
         for path in (ROOT / 'crates/spv-passes/src').glob('*.rs'):
@@ -145,17 +144,19 @@ class Switch(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), 'False DMSH_VK_SPVN=0')
 
     def test_other_sources_refused(self):
-        """A library whose embedded SHA-256 is not spvn.c's is not used (the Python runs)"""
+        """A library whose embedded SHA-256 is not RUST_SOURCE is not used (the Python runs): this tree's library with that tag changed"""
         if not spvn.available: self.skipTest(spvn.WHY)
         import tempfile
+        data = Path(spvn.LIB._name).read_bytes()
+        self.assertIn(spvn.RUST_SOURCE.encode(), data)
         with tempfile.TemporaryDirectory() as d:
-            lib = os.path.join(d, 'libother.so')
-            cc = os.environ.get('CC') or 'cc'
-            subprocess.run([cc, '-shared', '-fPIC', '-O2', '-DSPVN_SOURCE="0000"', '-o', lib, spvn.SOURCE], check=True, capture_output=True)
+            lib = os.path.join(d, 'other' + Path(spvn.LIB._name).suffix)
+            Path(lib).write_bytes(data.replace(spvn.RUST_SOURCE.encode(), b'0' * 64))
             env = dict(os.environ, DMSH_VK_SPVN=lib)
-            r = subprocess.run([sys.executable, '-c', 'import vk_android_spvn as s; print(s.available)'], cwd=ROOT / 'packer', env=env,
+            r = subprocess.run([sys.executable, '-c', 'import vk_android_spvn as s; print(s.available, s.WHY)'], cwd=ROOT / 'packer', env=env,
                                capture_output=True, text=True, check=True)
-            self.assertEqual(r.stdout.strip(), 'False')
+            self.assertTrue(r.stdout.startswith('False '), r.stdout)
+            self.assertIn('built from other sources', r.stdout)   # loaded and refused, not just unloadable
 
 
 if __name__ == '__main__':

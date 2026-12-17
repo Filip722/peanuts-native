@@ -448,9 +448,9 @@ class Rewrites(unittest.TestCase):
         self.valid(m4)
 
     def test_split_input_arrays_native(self):   # PEANUTS(upstream-candidate)
-        # the native post-passes (vk_android_spvn.py, spvn.c list_io_locations) reflect the same locations and make the same bytes
+        # the native post-passes (vk_android_spvn.py, crates/spv-passes list_io_locations) reflect the same locations and make the same bytes
         import vk_android_spvn as spvn
-        if not spvn.available: self.skipTest(f'no libdmsh_spvn: {spvn.WHY}')
+        if not spvn.available: self.skipTest(f'no post-pass library: {spvn.WHY}')
         for src in (VS_ARRAY, FS):
             data = self.module(src).data()
             py, nat = spv.Module(data), spvn.Module(data)
@@ -492,7 +492,7 @@ class Rewrites(unittest.TestCase):
                 native = spvn.Module(before)
                 with patch.object(spv, 'geometry_viewport_cap', wraps=spv.geometry_viewport_cap) as fallback:
                     self.assertEqual(spvn.geometry_viewport_cap(native), ['MultiViewport'])
-                    if spvn._rust_passes() is not None: fallback.assert_not_called()
+                    fallback.assert_not_called()   # pass 40 ran in the library
                 self.assertEqual(native.data(), m.data())
 
     def test_valid_geometry_outputs_unchanged(self):

@@ -166,7 +166,7 @@ For direct NSP and XCI imports on the Python fallback path, `packer/romfs.py` (`
 
 ## 39 SPIR-V post-passes (`crates/spv-passes`)
 
-`crates/spv-passes` replaces `packer/vk_android_spv.py` and `packer/vk_android_spv_native/spvn.c` with pure, `libc`-free Rust operating on little-endian SPIR-V binaries (`SPIRV_MAGIC = 0x0723_0203`, `MAX_BOUND = 1 << 28`, `MAX_MODULE_BYTES = 256 MiB`).
+`crates/spv-passes` replaced the C post-passes (`spvn.c`, removed) and stands beside `packer/vk_android_spv.py` (the fallback) as pure, `libc`-free Rust operating on little-endian SPIR-V binaries (`SPIRV_MAGIC = 0x0723_0203`, `MAX_BOUND = 1 << 28`, `MAX_MODULE_BYTES = 256 MiB`).
 
 ### Complete pass and query index (`1..=39`)
 
@@ -218,7 +218,7 @@ For direct NSP and XCI imports on the Python fallback path, `packer/romfs.py` (`
 - **`spvn_*` C ABI (`SPVN_ABI_VERSION = 1`, `SPVN_FALLBACK = -1`)**:
 
 ```c
-const char *spvn_source(void);                              // "spv-passes-rust-v1"
+const char *spvn_source(void);                              // RUST_SOURCE: SHA-256 of crates/spv-passes/src
 int         spvn_abi(void);                                 // SPVN_ABI_VERSION (1)
 SpvHandle  *spvn_new(const uint8_t *data, size_t len);
 void        spvn_free(SpvHandle *m);

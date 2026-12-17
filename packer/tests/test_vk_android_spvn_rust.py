@@ -1,11 +1,11 @@
-"""The Rust post-passes (crates/spv-passes, the spvn_* ABI that libpeanuts_pack.so exports) against the C ones (libdmsh_spvn from vk_android_spv_native/spvn.c):
-every module goes through finish()'s steps (test_vk_android_spvn.steps) with both libraries, and every step's result and the module's bytes after it must be equal.
-A module the libraries leave to the Python (Fallback) must fall back in both. Any change in these bytes moves DMSH_VK_CHAIN, so the switch to the Rust library
-needs this to hold over a real shader set, not only over the fixtures.
+"""The Rust post-passes (crates/spv-passes, the spvn_* ABI that libpeanuts_pack.so exports) against the Python ones (vk_android_spv.py) over a real shader set:
+every module goes through finish()'s steps (test_vk_android_spvn.steps) with both, and every step's result and the module's bytes after it must be equal; a module
+the library leaves to the Python (Fallback) is made by the Python in finish() anyway. The fixtures' comparison is test_vk_android_spvn.py's; here RUST_SOURCE and
+the tool. Any change in these bytes moves DMSH_VK_CHAIN.
 
-DMSH_VK_SPVN_RUST = the Rust library built from this tree (cargo build --release -p spv-passes, crates/ → target/release/libspv_passes.so); unset, the comparisons skip.
-As a tool: test_vk_android_spvn_rust.py --rust <lib> [--json <out>] <dir or .spv> ... compares every SPIR-V module under the paths (loose files or the modules
-of a dmsh_vk.lib; each content once; the stage from a name <key>.<stage>.spv, else from the entry point) and prints the identical and different counts and, per difference, the step and the first differing byte."""
+As a tool: test_vk_android_spvn_rust.py [--rust <lib>] [--json <out>] <dir or .spv> ... compares every SPIR-V module under the paths (loose files or the modules
+of a dmsh_vk.lib; each content once; the stage from a name <key>.<stage>.spv, else from the entry point) with the library vk_android_spvn.py loads (or <lib>) and
+prints the identical and different counts and, per difference, the step and the first differing byte."""
 import argparse
 import ctypes
 import hashlib
@@ -34,7 +34,7 @@ def load_rust(path):
     lib.spvn_abi.restype, lib.spvn_source.restype = ctypes.c_int, ctypes.c_char_p
     if lib.spvn_abi() != 1: return None
     tag = lib.spvn_source().decode()
-    if tag != spvn.RUST_SOURCE: return None   # spvn.c's own build (comparing it with itself proves nothing), or other Rust sources than this tree's
+    if tag != spvn.RUST_SOURCE: return None   # other Rust sources than this tree's
     spec = importlib.util.spec_from_file_location('vk_android_spvn_rust', ROOT / 'packer' / 'vk_android_spvn.py')
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
@@ -75,16 +75,17 @@ def first_diff(a, b):
 
 
 def compare(C, R, data, stage, outcomes=None):
-    """None when both libraries give the same results and bytes at every step, else what differs first; outcomes counts the C side's ('ok' or the raise)"""
+    """None when C (the Python passes) and R (the library) give the same results and bytes at every step, or R falls back (finish() then runs C); else what
+    differs first; outcomes counts R's ('ok' or the raise)"""
     (kc, c, *wc), (kr, r, *wr) = run(C, data, stage), run(R, data, stage)
-    if outcomes is not None: outcomes[c if kc == 'raise' else 'ok'] = outcomes.get(c if kc == 'raise' else 'ok', 0) + 1
-    if (kc, c) == (kr, r): return None
+    if outcomes is not None: outcomes[r if kr == 'raise' else 'ok'] = outcomes.get(r if kr == 'raise' else 'ok', 0) + 1
+    if (kc, c) == (kr, r) or (kr, r) == ('raise', 'Fallback'): return None
     if kc != kr or kc == 'raise':   # where it raised: the library's function and line (spvn_why), or the Python's message
-        return {'step': 'outcome', 'c': f'{c}: {wc[0]}' if kc == 'raise' else 'ok', 'rust': f'{r}: {wr[0]}' if kr == 'raise' else 'ok'}
-    if [s for s, _, _ in c] != [s for s, _, _ in r]: return {'step': 'steps', 'c': [s for s, _, _ in c], 'rust': [s for s, _, _ in r]}
+        return {'step': 'outcome', 'python': f'{c}: {wc[0]}' if kc == 'raise' else 'ok', 'rust': f'{r}: {wr[0]}' if kr == 'raise' else 'ok'}
+    if [s for s, _, _ in c] != [s for s, _, _ in r]: return {'step': 'steps', 'python': [s for s, _, _ in c], 'rust': [s for s, _, _ in r]}
     for (s, a, ab), (_, b, bb) in zip(c, r):
-        if a != b: return {'step': s, 'what': 'result', 'c': repr(a)[:200], 'rust': repr(b)[:200]}
-        if ab != bb: return {'step': s, 'what': 'bytes', 'offset': first_diff(ab, bb), 'c_len': len(ab), 'rust_len': len(bb)}
+        if a != b: return {'step': s, 'what': 'result', 'python': repr(a)[:200], 'rust': repr(b)[:200]}
+        if ab != bb: return {'step': s, 'what': 'bytes', 'offset': first_diff(ab, bb), 'python_len': len(ab), 'rust_len': len(bb)}
     return {'step': '?'}
 
 
@@ -117,48 +118,14 @@ def modules(paths, skipped=None):
             seen.add(h); yield name, data, stage
 
 
-RUST = os.environ.get('DMSH_VK_SPVN_RUST')
-
-
 class RustSource(unittest.TestCase):
     def test_rust_source_current(self):
         """vk_android_spvn.py's RUST_SOURCE is the hash of crates/spv-passes/src (what the Rust library embeds), so a change of the Rust passes moves the tools
         digest (vk_android_build.py VK_FILES has vk_android_spvn.py) and an older Rust library is refused"""
         self.assertEqual(spvn.RUST_SOURCE, spvn.rust_source_sha(), 'crates/spv-passes/src changed: set RUST_SOURCE in packer/vk_android_spvn.py to this value')
 
-    def test_switch_off_android(self):
-        """DMSH_VK_SPVN=rust names libpeanuts_pack.so only on Android; elsewhere it wants a path"""
-        import subprocess
-        r = subprocess.run([sys.executable, '-c', 'import vk_android_spvn as s; print(s.available)'], cwd=ROOT / 'packer', env=dict(os.environ, DMSH_VK_SPVN='rust'),
-                           capture_output=True, text=True, check=True)
-        self.assertEqual(r.stdout.strip(), 'False')
 
-
-@unittest.skipUnless(spvn.available and RUST, f'no libdmsh_spvn ({spvn.WHY}) or no DMSH_VK_SPVN_RUST')
-class RustSameAsC(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.R = load_rust(RUST)
-        if cls.R is None: raise unittest.SkipTest(f'{RUST}: not a spvn ABI 1 library built from this tree (RUST_SOURCE)')
-
-    def test_fixtures(self):
-        files = sorted(FIXTURES.glob('*.spv'))
-        self.assertGreaterEqual(len(files), 10)
-        for f in files:
-            with self.subTest(fixture=f.name):
-                self.assertIsNone(compare(spvn, self.R, f.read_bytes(), f.name.split('.')[1]))
-
-    def test_synthetic(self):
-        """The other spvn tests' modules: a descriptor array at a computed index, the fallback shapes (the raw helper, HMMA, an unreadable module)"""
-        import test_vk_android_nonuniform as nu
-        import test_vk_android_spvn as t
-        mods = [nu.module().data(), t.with_helper(t.ins(120, 3, 32, 33)), t.with_helper(t.ins(249, 31), name=spv.HMMA_NAME), t.with_helper(t.ins(249, 31)),
-                b'\x03\x02\x23\x07' + b'\0' * 15]
-        for i, data in enumerate(mods):
-            for stage in ('vs', 'ps', 'cs'):
-                with self.subTest(module=i, stage=stage):
-                    self.assertIsNone(compare(spvn, self.R, data, stage))
-
+class Tool(unittest.TestCase):
     def test_library_input(self):
         """A dmsh_vk.lib gives its modules (the form a phone's shader set comes in)"""
         import tempfile
@@ -170,37 +137,37 @@ class RustSameAsC(unittest.TestCase):
         self.assertEqual(sorted(m for _, m, _ in got), sorted(f.read_bytes() for f in files))
         self.assertEqual(sorted(s for _, _, s in got), sorted(f.name.split('.')[1] for f in files))
 
+    @unittest.skipUnless(spvn.available, f'no post-pass library: {spvn.WHY}')
     def test_harness_sees_a_difference(self):
-        """compare() reports a changed byte (so a pass of the comparison above is not one of two equal empty logs)"""
+        """compare() reports a changed byte (so a pass of a comparison is not one of two equal empty logs)"""
         data = (FIXTURES / '1eb74749b0d762c8.ps.spv').read_bytes()
         self.assertGreater(len(steps(spvn, data, 'ps')), 10)
-        class Flipped:   # the C library with the header generator byte of every module it hands out changed
+        class Flipped:   # the library with the header generator byte of every module it hands out changed
             def __getattr__(self, n): return getattr(spvn, n)
             class Module(spvn.Module):
                 def data(self): d = bytearray(super().data()); d[8] ^= 1; return bytes(d)   # the generator word: passes ignore it
-        self.assertIsNone(compare(spvn, spvn, data, 'ps'))
-        self.assertEqual((compare(spvn, Flipped(), data, 'ps') or {}).get('what'), 'bytes')
+        self.assertIsNone(compare(spv, spvn, data, 'ps'))
+        self.assertEqual((compare(spv, Flipped(), data, 'ps') or {}).get('what'), 'bytes')
         self.assertEqual(first_diff(b'abcd', b'abXd'), 2)
         self.assertEqual(first_diff(b'ab', b'abc'), 2)
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description='C vs Rust SPIR-V post-passes over a shader set')
-    ap.add_argument('--rust', default=RUST, required=not RUST)
+    ap = argparse.ArgumentParser(description='Python vs Rust SPIR-V post-passes over a shader set')
+    ap.add_argument('--rust', help='the library to compare (default: the one vk_android_spvn.py loads)')
     ap.add_argument('--json')
     ap.add_argument('paths', nargs='+')
     a = ap.parse_args(argv)
-    if not spvn.available: sys.exit(f'no libdmsh_spvn: {spvn.WHY}')
-    R = load_rust(a.rust)
+    R = load_rust(a.rust) if a.rust else spvn if spvn.available else sys.exit(f'no post-pass library: {spvn.WHY}')
     if R is None: sys.exit(f'{a.rust}: not a spvn ABI 1 library built from this tree (RUST_SOURCE)')
     same, diff, by_stage, outcomes, skipped = 0, [], {}, {}, {}
     for i, (name, data, stage) in enumerate(modules(a.paths, skipped)):
-        d = compare(spvn, R, data, stage, outcomes)
+        d = compare(spv, R, data, stage, outcomes)
         by_stage[stage] = by_stage.get(stage, 0) + 1
         if d is None: same += 1
         else: d['module'] = name; d['stage'] = stage; diff.append(d)
         if (i + 1) % 1000 == 0: print(f'{i + 1} modules, {len(diff)} different', flush=True)
-    out = {'modules': same + len(diff), 'identical': same, 'different': len(diff), 'stages': by_stage, 'c_outcomes': outcomes, 'skipped': skipped, 'differences': diff}
+    out = {'modules': same + len(diff), 'identical': same, 'different': len(diff), 'stages': by_stage, 'rust_outcomes': outcomes, 'skipped': skipped, 'differences': diff}
     print(json.dumps({k: v for k, v in out.items() if k != 'differences'}))
     for d in diff[:50]: print(json.dumps(d))
     if a.json: Path(a.json).write_text(json.dumps(out, indent=1), encoding='utf-8', newline='')

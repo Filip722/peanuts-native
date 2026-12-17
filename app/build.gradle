@@ -708,7 +708,6 @@ tasks.register('apk', Copy) {
 //   lib/arm64-v8a/libdmsh_xlate.so, libSPIRV-Tools-shared.so   the translator and the validator, which vk_android_build.py loads through ctypes in that process
 //   lib/arm64-v8a/libzbicdec.so   the ZBIC decoder (third_party/zstd-zbic), which nso.py loads through ctypes for the segments of system 22.0.0+ modules
 //   lib/arm64-v8a/libcra.so       the unscramble of Camelot's archive (packer/cra_unscramble.c), which cra.py loads through ctypes in the shader split
-//   lib/arm64-v8a/libdmsh_spvn.so PEANUTS: the shaders step's SPIR-V post-passes (packer/vk_android_spv_native/spvn.c), which vk_android_spvn.py loads through ctypes
 //   lib/arm64-v8a/libdmsh_rwspin.so PEANUTS: the rewriter's spin wait search (packer/rwspin_native/rwspin.c), which patch_nso.py loads through ctypes
 //   lib/arm64-v8a/libunoodle.so   PEANUTS: the split's Oodle decoder (third_party/ooz, GPL-3.0-or-later), loaded by ctypes in a worker process (ooz_split.py)
 //   assets/pack/python.zip   the Python home (lib/python3.14 with lib-dynload, capstone, lz4), unpacked to filesDir by PackNative
@@ -721,7 +720,6 @@ if (nxPackEngine == 'native') {
     def stage = file(stageProp)
     def nxPack = layout.buildDirectory.dir('nxpack')
     def need = ['lib/libpython3.14.so', 'lib/libnxpack.so', 'lib/libzbicdec.so', 'lib/libcra.so', 'lib/libdmsh_xlate.so', 'lib/libSPIRV-Tools-shared.so', 'python/lib/python3.14/os.py']
-    need += ['lib/libdmsh_spvn.so']   // PEANUTS: the SPIR-V post-passes in C (packer/android/build.sh <work dir> zbic makes it); the phone's Python would run them many times slower
     need += ['lib/libdmsh_rwspin.so']   // PEANUTS: the rewriter's spin wait search in C (zbic makes it too); in Python it was most of the phone's rewrite
     need += ['lib/libunoodle.so']   // PEANUTS: the split's Oodle decoder (zbic makes it too); without it the split waits for the rewrite beside it at its first Oodle stream
     // PEANUTS: HAL's .cmp containers need lz4.frame; an older stage silently lost Kirby's 9,693 particle shaders (issue #78).
@@ -743,18 +741,6 @@ if (nxPackEngine == 'native') {
             logger.lifecycle(out)
         }
     }
-    // PEANUTS begin: the stage's libdmsh_spvn.so must be built from this tree's spvn.c: it carries that file's SHA-256 (spvn_source), and vk_android_spvn.py on the
-    // phone runs the Python passes instead of a library of other sources (slow, but the same shaders); this says so at build time
-    def spvnCheck = tasks.register('nxPackSpvnCheck') {
-        def lib = new File(stage, 'lib/libdmsh_spvn.so'), src = new File(repo, 'packer/vk_android_spv_native/spvn.c')
-        inputs.files(lib, src)
-        doLast {
-            def sha = java.security.MessageDigest.getInstance('SHA-256').digest(src.bytes).encodeHex().toString()
-            if (!new String(lib.bytes, 'ISO-8859-1').contains(sha))
-                throw new GradleException("$lib was not built from this tree's spvn.c (SHA-256 $sha): run packer/android/build.sh <work dir> zbic (Linux: scripts/ondevice-stage.sh <work dir> zbic)")
-        }
-    }
-    // PEANUTS end
     // PEANUTS begin: likewise libdmsh_rwspin.so and this tree's rwspin.c (rws_source; patch_nso.py names the same SHA-256 in RWSPIN_SHA and searches in Python
     // with a library of other sources: the same output, minutes slower on a phone)
     def rwspinCheck = tasks.register('nxPackRwspinCheck') {
@@ -783,9 +769,9 @@ if (nxPackEngine == 'native') {
     }
     // PEANUTS end
     def jni = tasks.register('nxPackJni', Sync) {
-        dependsOn xlateCheck, spvnCheck, rwspinCheck, unoodleCheck   // PEANUTS: spvnCheck, rwspinCheck, unoodleCheck
+        dependsOn xlateCheck, rwspinCheck, unoodleCheck   // PEANUTS: rwspinCheck, unoodleCheck
         from(new File(stage, 'lib')) { include 'libpython3.14.so', 'libnxpack.so', 'libzbicdec.so', 'libcra.so', 'libdmsh_xlate.so', 'libSPIRV-Tools-shared.so' }
-        from(new File(stage, 'lib')) { include 'libdmsh_spvn.so', 'libdmsh_rwspin.so', 'libunoodle.so' }   // PEANUTS
+        from(new File(stage, 'lib')) { include 'libdmsh_rwspin.so', 'libunoodle.so' }   // PEANUTS
         into nxPack.map { it.dir('jni/arm64-v8a') }
     }
     def pyZip = tasks.register('nxPackPython', Zip) {
@@ -822,7 +808,6 @@ if (nxPackEngine == 'native') {
             // and the translator library's own sources: xlate_tree.py checks libdmsh_xlate.so was built from this tree
             include 'packer/dmsh_xlate_android/*.cs', 'packer/dmsh_xlate_android/*.csproj'
             include 'crates/spv-passes/src/*.rs'   // Rust post-passes in vk_android_build.py VK_FILES
-            include 'packer/vk_android_spv_native/spvn.c'   // PEANUTS: in the tools digest (vk_android_build.py VK_FILES), and what vk_android_spvn.py checks libdmsh_spvn.so against
             include 'packer/rwspin_native/rwspin.c'   // PEANUTS: the source of libdmsh_rwspin.so (patch_nso.py RWSPIN_SHA names its SHA-256)
             exclude '**/bin/**', '**/obj/**'
             exclude '**/__pycache__/**', '**/.DS_Store'

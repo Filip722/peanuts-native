@@ -12,8 +12,6 @@ DMSH_VK_RAW	developer	Diagnostics			text			both
 DMSH_VK_REQUIRE_ALL	developer	Packing			text			both						
 DMSH_VK_RESULTS	developer	Diagnostics			text			both						
 DMSH_VK_SPVN	developer	Packing			text			both						
-DMSH_VK_SPVN_CACHE	internal	Packing			text			both						PC-only compile cache of the post-pass library [PEANUTS]
-DMSH_VK_SPVN_RUST	internal	Diagnostics			text			both						test harness
 DMSH_VK_WORKER	developer	Diagnostics			text			both						
 DMSH_VK_WORKERS	developer	Packing			text			both						
 DMSH_VK_XLATE_J	developer	Packing			text			both						

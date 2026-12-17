@@ -7,7 +7,7 @@
 # the alpha test constant and the integer-output / dual-source modules of pixel shaders, the viewport mask of emulated passthrough kept in the shader,
 # reflection from the SPIR-V, every module checked by spirv-val --target-env vulkan1.3, and one library file the replay (engine/gfx/vk_android) maps.
 # This tool is not one of DMSH_CHAIN's files: the Apple libraries do not change with it. Its own version DMSH_VK_CHAIN (engine/gfx/nvn/dmsh_chain_vk.h) covers this file,
-# vk_android_spv.py, dmsh_abi_vk.h and DMSH_CHAIN itself (PEANUTS: and the native post-passes, vk_android_spvn.py and vk_android_spv_native/spvn.c): it is their hash (the tools digest), or, when vk_android_same.tsv has a row for that digest, the earlier version
+# vk_android_spv.py, dmsh_abi_vk.h and DMSH_CHAIN itself (PEANUTS: and the native post-passes, vk_android_spvn.py and crates/spv-passes): it is their hash (the tools digest), or, when vk_android_same.tsv has a row for that digest, the earlier version
 # whose libraries a full build with these tools reproduced byte for byte (a change that cannot change the output, such as the result cache below, then keeps every library
 # already made valid). A row is added only after that comparison (android/SHADERS.md#versions); a change of output gets no row and moves the version.
 # Usage: vk_android_build.py --target vulkan <Switch package dir> <output cache dir> [key...]   (no keys = all; output in <output cache dir>/v-<DMSH_VK_CHAIN>/)
@@ -41,7 +41,7 @@ from typing import Any   # PEANUTS(upstream-candidate): borrowed functions join 
 HERE = os.path.dirname(os.path.abspath(__file__)); GFX = os.path.join(HERE, '../engine/gfx'); REPO = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import dmsh_chain, dmsh_abi as abi, dmsh_ampere, split_pool, tool_lock, vk_android_spv as spv, vk_android_delta as delta
-import vk_android_spvn as spvn   # PEANUTS: the post-passes in C (libdmsh_spvn), the same modules; vk_android_spv.py when the library is absent (finish)
+import vk_android_spvn as spvn   # PEANUTS: the post-passes in Rust (crates/spv-passes), the same modules; vk_android_spv.py when the library is absent (finish)
 
 try: from compression import zstd   # Python 3.14; before it, pip install backports.zstd (shader_split.py needs it too)
 except ImportError:
@@ -49,7 +49,7 @@ except ImportError:
     except ImportError: zstd = None
 ABI_VK = os.path.join(GFX, 'nvn', 'dmsh_abi_vk.h'); HEADER_VK = os.path.join(GFX, 'nvn', 'dmsh_chain_vk.h')
 VK_FILES = ['packer/vk_android_build.py', 'packer/vk_android_spv.py', 'packer/vk_android_delta.py', 'engine/gfx/nvn/dmsh_abi_vk.h',
-            'packer/vk_android_spvn.py', 'packer/vk_android_spv_native/spvn.c',
+            'packer/vk_android_spvn.py',
             'crates/spv-passes/src/ffi.rs', 'crates/spv-passes/src/index.rs', 'crates/spv-passes/src/lib.rs',
             'crates/spv-passes/src/module.rs', 'crates/spv-passes/src/passes.rs']
 SAME_TSV = os.path.join(HERE, 'vk_android_same.tsv')
@@ -86,7 +86,7 @@ def vk_version():
 def header_text(v, a):
     return ('// Generated file (packer/vk_android_build.py --header): the Android Vulkan shader library version this source tree expects. It covers DMSH_CHAIN\n'
             '// (the translator front half), vk_android_build.py, vk_android_spv.py, vk_android_delta.py, dmsh_abi_vk.h and the native post-passes (vk_android_spvn.py,\n'
-            '// vk_android_spv_native/spvn.c and crates/spv-passes); the replay loads <library dir>/v-<V>/dmsh_vk.lib.\n'   # PEANUTS: the native post-passes
+            '// crates/spv-passes); the replay loads <library dir>/v-<V>/dmsh_vk.lib.\n'   # PEANUTS: the native post-passes
             '// DMSH_VK_ABI: what the replay reads of a library (vk_android_delta.py abi_digest); a library of another version with this ABI is played while its update runs\n'
             f'#define DMSH_VK_CHAIN "{v}"\n'
             f'#define DMSH_VK_ABI "{a}"\n')
@@ -678,7 +678,7 @@ def tess_modes_set(m, modes):
 # PEANUTS(upstream-candidate) end
 
 
-# PEANUTS begin: the post-passes in C. finish runs the steps below with the library's module (vk_android_spvn.py, every pass in libdmsh_spvn, the module parsed once and
+# PEANUTS begin: the native post-passes. finish runs the steps below with the library's module (vk_android_spvn.py, every pass in crates/spv-passes, the module parsed once and
 # written once a variant); a step the library does not make (Fallback: the HMMA lowering, the raw global memory helpers' rewrites, the viewport mask, a sample offset,
 # per-primitive inputs, any shape the Python raises on) makes the shader again with vk_android_spv.py from its translated module. Both write the same bytes
 # (android/SHADERS.md, Native post-passes; DMSH_VK_SPVN=0 runs the Python alone)

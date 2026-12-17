@@ -60,21 +60,22 @@ Where one Pokopia shader's time goes (`cProfile`, one thread, 1,022 shaders, 180
 
 About 70 % of the step holds the GIL, so one interpreter's threads ran it on about one core; DKB's shaders spend ~30 ms there (ONDEVICE.md), Pokopia's ~110. The largest single cost is `promote_locals`; a faster form that writes the same modules would keep the library version (a `vk_android_same.tsv` row) and helps on every core count. <!-- PEANUTS -->Done for every pass: [Native post-passes](#native-post-passes-2026-11-28).
 
-<!-- PEANUTS begin: the post-passes in C -->
+<!-- PEANUTS begin: the native post-passes -->
 #### Native post-passes (2026-11-28)
 
 `finish` (`vk_android_build.py`) runs `vk_android_spv.py`'s passes on each translated module; in Python they were most of the shaders step (`Module` parsing and its
-nine re-indexes a shader, `promote_locals`, `value_uses`, `retype_outputs`, the words packed back through a generator), and they hold the GIL. `libdmsh_spvn`
-(`packer/vk_android_spv_native/spvn.c`, loaded by `vk_android_spvn.py` through `ctypes`, which drops the GIL for each call) has the module and the passes in C:
+nine re-indexes a shader, `promote_locals`, `value_uses`, `retype_outputs`, the words packed back through a generator), and they hold the GIL. The post-pass library
+(`crates/spv-passes`, its `spvn_*` C ABI loaded by `vk_android_spvn.py` through `ctypes`, which drops the GIL for each call) has the module and the passes in Rust:
 the module is parsed once into the library, each pass runs there, and its words come back once for each module the library stores (base, `MOD_UINT`,
 `MOD_UINT_MIXED`, a copy for `shuffle_lds`). `finish` keeps the orchestration and the reflection bookkeeping in Python and calls the same function names on
 either module (`finish_with(S, …)`, `spv_of`).
 
-- **The same bytes.** Each C function is the Python function of the same name, transliterated: the same instruction list, the same index with the same update
-  rules (what the Python changes by hand between two `index()` calls, the C changes by hand; dictionary iteration in insertion order, e.g. `find_type`'s first
+- **The same bytes.** Each library function is the Python function of the same name, transliterated (first into C, `spvn.c`, 2026-11-28; then into Rust, which
+  replaced the C on 2026-12-17): the same instruction list, the same index with the same update
+  rules (what the Python changes by hand between two `index()` calls, the library changes by hand; dictionary iteration in insertion order, e.g. `find_type`'s first
   match, `resources()`' order), the same new ids in the same order, and the same evaluation order where the Python would raise. The library is part of the tools
-  digest (`VK_FILES`: `vk_android_spvn.py`, `spvn.c`), so a change to it moves `DMSH_VK_CHAIN` like any pass change; this change itself got a
-  `vk_android_same.tsv` row after full builds reproduced the libraries byte for byte (below).
+  digest (`VK_FILES`: `vk_android_spvn.py` with `RUST_SOURCE`, `crates/spv-passes/src`), so a change to it moves `DMSH_VK_CHAIN` like any pass change; the C
+  library got a `vk_android_same.tsv` row after full builds reproduced the libraries byte for byte (below).
 - **Fallback.** What the library does not make raises `Fallback`, and `finish` makes that shader again with `vk_android_spv.py` from its translated module: the HMMA
   lowering (`hmma_lds`), the GlobalToStorage raw helpers' rewrites (any `OpConvertUToPtr` outside the entry point: `simplify_helpers`' CAS / inPool part,
   `loop_pool_search`, `cache_raw_loads`), the emulated passthrough's viewport mask, a non-constant sample offset (`lower_sample_offsets`), per-primitive mesh
@@ -82,15 +83,12 @@ either module (`finish_with(S, …)`, `spv_of`).
   and a `shuffle_lds` that applies run the Python on the fresh copy they get anyway (the library checks first whether `shuffle_lds` applies); so does
   `split_input_arrays` for a vertex shader with an Input array (the library counts them: `list_io_locations`). The build's summary
   says how many shaders each made: `post-passes: native (post-pass library) N, redone in Python K; <step> n …; finish <s> of thread time`.
-- **Which library.** `DMSH_VK_SPVN`: unset, on Android the Rust passes in the APK's `libpeanuts_pack.so`, else `libdmsh_spvn.so` (the APK's `lib/`, built by
-  `packer/android/build.sh <work dir> zbic`, as `libcra.so`; `build.gradle` refuses a stage whose library was not built from the tree's `spvn.c`); a phone's
-  `shaders.log` names the one that ran (`post-pass library: …`, and why the Rust one was not used when it was not). Elsewhere a library compiled from `spvn.c` with `cc` (or `CC`) into
-  `~/.cache/dmsh_spvn/<SHA-256>/` (`DMSH_VK_SPVN_CACHE`) the first time; `0` = the Python passes; a path = that library. The library carries `spvn.c`'s SHA-256
-  (`spvn_source`); one of other sources is not used. Without a library (no compiler) the Python runs, with the same output. `rust` = the same ABI from the
-  Rust passes (`crates/spv-passes`): on Android the APK's `libpeanuts_pack.so`, elsewhere give the path of a build (`cargo build --release -p spv-passes`). The
-  Rust library carries the SHA-256 of `crates/spv-passes/src` (`build.rs`), which `vk_android_spvn.py` holds as `RUST_SOURCE`, so a change of the Rust passes moves
-  the tools digest. `packer/tests/test_vk_android_spvn_rust.py` compares the Rust and C libraries step by step (`DMSH_VK_SPVN_RUST`, or as a tool over `.spv` files
-  and `dmsh_vk.lib` libraries). Checked on: a full prepare of Super Mario Bros. Wonder on an Anbernic RG406V
+- **Which library.** `DMSH_VK_SPVN`: unset, the Rust passes: on Android the APK's `libpeanuts_pack.so` (a phone's `shaders.log` names it, `post-pass library: …`,
+  and says why when it was not used); elsewhere `crates/spv-passes`' own build (`crates/target/release`, or `CARGO_TARGET_DIR`), which `cargo build --release -p
+  spv-passes` makes the first time it is missing or stale; `0` = the Python passes; a path = that library. The library carries the SHA-256 of `crates/spv-passes/src`
+  (`build.rs`), which `vk_android_spvn.py` holds as `RUST_SOURCE`, so a change of the Rust passes moves the tools digest and a library of other sources is not
+  used. Without a library (no cargo) the Python runs, with the same output. `packer/tests/test_vk_android_spvn_rust.py` compares the library with the Python step
+  by step, also as a tool over `.spv` files and `dmsh_vk.lib` libraries. Checked on: a full prepare of Super Mario Bros. Wonder on an Anbernic RG406V
   (Mali-G57, 2026-12-16: 12,817 shaders, 13,669 modules) by a test build whose Rust passes 1-39 are today's; its `dmsh_vk.lib` (92,746,099 bytes) equals the
   one a 0.2.1-dev build made on the same device (post-passes in C or Python, which give the same bytes) byte for byte, apart from the translator chain field
   the APK stamps into the header. The game has no geometry shaders, so pass 40 did not run there.
@@ -115,14 +113,14 @@ Crafted World and Trails in the Sky):
 | the same with `SPIRV_VAL=libSPIRV-Tools-shared.so` (the phone's way), `J=8` / `J=1` | 8.9 / 18.6 s | 3.7 / 10.1 s | 30.6 / 10.0 → 4.0 / 2.7 s |
 
 What stays in Python in `finish`: the reflection (`classify`, `place`, `facts_of`), the result's JSON; around it the validator (a subprocess on a PC unless
-`SPIRV_VAL` names the library), zstd and the translator. The passes themselves: 0.4 s of the 604-key sample against about 9 s in Python. Not measured on a
-phone: the stage's `libdmsh_spvn.so` builds with NDK r30 (`--target=aarch64-linux-android33`, no warnings) but has not run on one yet.
+`SPIRV_VAL` names the library), zstd and the translator. The passes themselves: 0.4 s of the 604-key sample against about 9 s in Python. (Measured with the C
+library, 2026-11-28; the Rust passes replaced it with the same output.)
 
 <!-- PEANUTS end -->
 
 ### Versions
 
-`DMSH_VK_CHAIN` (`engine/gfx/nvn/dmsh_chain_vk.h`) is the library version: the hash of `DMSH_CHAIN`, `vk_android_build.py`, `vk_android_spv.py`, `vk_android_delta.py`, `dmsh_abi_vk.h` <!-- PEANUTS -->and the native post-passes (`vk_android_spvn.py`, `vk_android_spv_native/spvn.c`) (the tools digest, `vk_android_build.py --digest`), or the earlier version that `packer/vk_android_same.tsv` names for that digest. After changing any of the files, or after `DMSH_CHAIN` changes, run `vk_android_build.py --header` and commit the header (`packer/tests/test_vk_android_abi.py` fails on a stale one).
+`DMSH_VK_CHAIN` (`engine/gfx/nvn/dmsh_chain_vk.h`) is the library version: the hash of `DMSH_CHAIN`, `vk_android_build.py`, `vk_android_spv.py`, `vk_android_delta.py`, `dmsh_abi_vk.h` <!-- PEANUTS -->and the native post-passes (`vk_android_spvn.py`, `crates/spv-passes/src`) (the tools digest, `vk_android_build.py --digest`), or the earlier version that `packer/vk_android_same.tsv` names for that digest. After changing any of the files, or after `DMSH_CHAIN` changes, run `vk_android_build.py --header` and commit the header (`packer/tests/test_vk_android_abi.py` fails on a stale one).
 
 A change that cannot change the libraries (a cache, progress, how a tool is called) need not move the version and make every library already on a phone stale: build the full library of a game with the new tools, compare `dmsh_vk.lib` (and `index.json`, `_vk_build.json`) with the current version's byte for byte, and only when they are equal add the row `<new digest>\t<current version>\t<what changed and the evidence>` to `vk_android_same.tsv` (then `--header` leaves the header as it is). A change of output never gets a row. The result files are stamped with the digest, so the build cache starts over either way. The library header records both versions and the ABI; the replay loads a library whose `chain` and `vk_chain` are the ones it was compiled with, or, while that one is missing, an older one of the same ABI ([Delta updates](#delta-updates)). A version that moves sends phones a delta update, not a full build, once its manifest is published.
 

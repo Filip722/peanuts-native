@@ -7,7 +7,6 @@
 # Usage: build.sh <work dir> [all|python|tools|zbic]   (default all; zbic adds only libzbicdec.so and libcra.so to an existing stage; downloads and intermediate files go into the work dir: put it on the dump drive, not in the home folder)
 # → <work dir>/stage/
 #     lib/libpython3.14.so, libnxpack.so, libzbicdec.so, libcra.so, libdmsh_xlate.so, libSPIRV-Tools-shared.so   the app's jniLibs (arm64-v8a)
-#     lib/libdmsh_spvn.so                      PEANUTS: the shader build's SPIR-V post-passes in C (packer/vk_android_spv_native; made by zbic, as libcra.so)
 #     lib/libdmsh_rwspin.so                    PEANUTS: the rewriter's spin wait search in C (packer/rwspin_native; made by zbic, as libcra.so)
 #     lib/libunoodle.so                        PEANUTS: the split's Oodle decoder, ooz (third_party/ooz, GPL-3.0-or-later; made by zbic, as libcra.so)
 #     python/lib/python3.14/                   the Python home: the standard library with lib-dynload/, site-packages/capstone (+ lib/libcapstone.so), site-packages/lz4
@@ -80,12 +79,6 @@ if [[ $WHAT == all || $WHAT == python || $WHAT == zbic ]]; then
   $=CC -shared -fPIC -O2 -Wall -Werror -ffile-prefix-map=$HERE/../..=. -Wl,-soname,libcra.so -Wl,-z,max-page-size=16384 -o $S/lib/libcra.so $HERE/../cra_unscramble.c
   $BIN/llvm-strip --strip-debug $S/lib/libcra.so
   if grep -qaF "$HOME" $S/lib/libcra.so; then echo "[RED] $S/lib/libcra.so names this machine's home folder"; exit 1; fi
-  # PEANUTS begin: libdmsh_spvn.so (packer/vk_android_spv_native/spvn.c): the shader build's SPIR-V post-passes in C, which vk_android_spvn.py loads through
-  # ctypes by its bare name; without it the phone runs the same passes in Python (peanuts-docs/development/android/SHADERS.md, Native post-passes)
-  sh $HERE/../vk_android_spv_native/build.sh $S/lib/libdmsh_spvn.so $=CC
-  $BIN/llvm-strip --strip-debug $S/lib/libdmsh_spvn.so
-  if grep -qaF "$HOME" $S/lib/libdmsh_spvn.so; then echo "[RED] $S/lib/libdmsh_spvn.so names this machine's home folder"; exit 1; fi
-  # PEANUTS end
   # PEANUTS begin: libdmsh_rwspin.so (packer/rwspin_native/rwspin.c): the rewriter's spin wait search in C, which patch_nso.py loads through ctypes by its bare
   # name; without it the phone runs the same search in Python (peanuts-docs/reference/rewriter.md, "The spin wait search in C")
   sh $HERE/../rwspin_native/build.sh $S/lib/libdmsh_rwspin.so $=CC

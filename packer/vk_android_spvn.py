@@ -1,30 +1,24 @@
-"""vk_android_spv.py's module and post-passes from libdmsh_spvn (vk_android_spv_native/spvn.c) through ctypes, for vk_android_build.py finish(): the module is parsed once
-into the library, every pass runs there, and its words come back once per module the library stores. The functions have vk_android_spv.py's names and results, so
-finish() runs the same code with either (vk_android_build.py spv_of). The library writes every module byte for byte as the Python does (android/SHADERS.md, Native
-post-passes); a pass it does not have, or a shape the Python would raise on, raises Fallback, and finish() then makes that shader again with vk_android_spv.py.
+"""vk_android_spv.py's module and post-passes from the Rust post-pass library (crates/spv-passes, its spvn_* C ABI) through ctypes, for vk_android_build.py
+finish(): the module is parsed once into the library, every pass runs there, and its words come back once per module the library stores. The functions have
+vk_android_spv.py's names and results, so finish() runs the same code with either (vk_android_build.py spv_of). The library writes every module byte for byte as the
+Python does (android/SHADERS.md, Native post-passes); a pass it does not have, or a shape the Python would raise on, raises Fallback, and finish() then makes that
+shader again with vk_android_spv.py.
 
-Which library (DMSH_VK_SPVN): unset, on Android the Rust passes in the APK's libpeanuts_pack.so, else (not in this APK, or built from other sources) libdmsh_spvn.so
-(the APK's lib/, as libdmsh_xlate.so); elsewhere one built from spvn.c with the C compiler into a
-cache folder named after the source's SHA-256 (DMSH_VK_SPVN_CACHE, default ~/.cache/dmsh_spvn; built once per source, by `cc`, or CC); 0 = none (the Python passes);
-a path = that library; rust = the same ABI from the Rust passes (crates/spv-passes), on Android in the APK's libpeanuts_pack.so. The library must carry spvn.c's
-SHA-256 (spvn_source), or for the Rust passes RUST_SOURCE (the SHA-256 of crates/spv-passes/src, crates/spv-passes/build.rs), so one built from other sources is not
-used; RUST_SOURCE is written here so that a change of those passes moves the tools digest (vk_android_build.py VK_FILES). Without a library the Python runs: same
-output."""
-import ctypes, functools, hashlib, os, struct, subprocess, sys, tempfile
+Which library (DMSH_VK_SPVN): unset, on Android the APK's libpeanuts_pack.so; elsewhere crates/spv-passes' own build (crates/target/release, or CARGO_TARGET_DIR),
+which cargo makes the first time it is missing or stale; 0 = none (the Python passes); a path = that library. The library must carry RUST_SOURCE (the SHA-256 of
+crates/spv-passes/src that build.rs embeds), so one built from other sources is not used; RUST_SOURCE is written here so that a change of those passes moves the
+tools digest (vk_android_build.py VK_FILES). Without a library the Python runs: same output."""
+import ctypes, hashlib, os, subprocess, sys
 import vk_android_spv as spv
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SOURCE = os.path.join(HERE, 'vk_android_spv_native', 'spvn.c')
 RUST_SOURCE = '3b43f8d9e50341cde243cad25cd404f6daabbe06378ee6b1e7699482290be69c'   # crates/spv-passes/src (packer/tests/test_vk_android_spvn_rust.py checks it)
-RUST_SRC = os.path.join(HERE, '..', 'crates', 'spv-passes', 'src')
+CRATES = os.path.join(HERE, '..', 'crates')
+RUST_SRC = os.path.join(CRATES, 'spv-passes', 'src')
 
 
 class Fallback(Exception):
     """The library does not make this module (a pass it does not have, or a shape the Python would raise on): make the shader with vk_android_spv.py"""
-
-
-def source_sha():
-    with open(SOURCE, 'rb') as f: return hashlib.sha256(f.read()).hexdigest()
 
 
 def rust_source_sha(src=RUST_SRC):
@@ -35,37 +29,29 @@ def rust_source_sha(src=RUST_SRC):
     return h.hexdigest()
 
 
-def compile_lib(out, cc=None):
-    """spvn.c → a shared library at out with the host's C compiler (as vk_android_spv_native/build.sh host does)"""
-    cc = cc or os.environ.get('CC') or 'cc'
-    flags = ['-shared', '-fPIC', '-O2', '-std=gnu11', '-fvisibility=hidden', f'-DSPVN_SOURCE="{source_sha()}"']
-    if sys.platform == 'darwin': flags += ['-undefined', 'dynamic_lookup']
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(out), suffix='.tmp'); os.close(fd)
+def rust_lib_path():
+    """Where `cargo build --release -p spv-passes` puts the library on this computer"""
+    name = {'win32': 'spv_passes.dll', 'darwin': 'libspv_passes.dylib'}.get(sys.platform, 'libspv_passes.so')
+    return os.path.join(os.environ.get('CARGO_TARGET_DIR') or os.path.join(CRATES, 'target'), 'release', name)
+
+
+def _current(path):
     try:
-        subprocess.run([cc, *flags, '-o', tmp, SOURCE], check=True, capture_output=True)
-        os.replace(tmp, out)
-    finally:
-        if os.path.exists(tmp): os.unlink(tmp)
-    return out
+        with open(path, 'rb') as f: return RUST_SOURCE.encode() in f.read()
+    except OSError: return False
 
 
 def _find():
     """→ (paths, why): the libraries to try in order, none for the Python passes"""
     want = os.environ.get('DMSH_VK_SPVN')
     if want == '0': return [], 'DMSH_VK_SPVN=0'
-    if want == 'rust':
-        if sys.platform == 'android': return ['libpeanuts_pack.so'], ''
-        return [], 'DMSH_VK_SPVN=rust: off Android name the library (crates/: cargo build --release -p spv-passes)'
     if want: return [want], ''
-    if sys.platform == 'android': return ['libpeanuts_pack.so', 'libdmsh_spvn.so'], ''   # the Rust passes, the C ones if this APK has no Rust library
-    if not os.path.exists(SOURCE): return [], 'no spvn.c'
-    ext = '.dylib' if sys.platform == 'darwin' else '.dll' if sys.platform == 'win32' else '.so'
-    cache = os.environ.get('DMSH_VK_SPVN_CACHE') or os.path.join(os.path.expanduser('~'), '.cache', 'dmsh_spvn')
-    path = os.path.join(cache, source_sha()[:16], 'libdmsh_spvn' + ext)
-    if not os.path.exists(path):
-        try: compile_lib(path)
-        except (OSError, subprocess.CalledProcessError) as e: return [], f'no C compiler build ({type(e).__name__})'
+    if sys.platform == 'android': return ['libpeanuts_pack.so'], ''
+    if not os.path.isdir(RUST_SRC): return [], 'no crates/spv-passes'
+    path = rust_lib_path()
+    if not _current(path):
+        try: subprocess.run(['cargo', 'build', '--release', '-q', '-p', 'spv-passes', '--manifest-path', os.path.join(CRATES, 'Cargo.toml')], check=True, capture_output=True)
+        except (OSError, subprocess.CalledProcessError) as e: return [], f'no cargo build of crates/spv-passes ({type(e).__name__})'
     return [path], ''
 
 
@@ -76,10 +62,9 @@ def _open(path):
     """→ (the library, '') or (None, why it is not used)"""
     try: L = ctypes.CDLL(path)
     except OSError as e: return None, f'{path}: {e}'
-    try: L.spvn_source.restype = ctypes.c_char_p
+    try: L.spvn_source.restype = ctypes.c_char_p; src = (L.spvn_source() or b'').decode('ascii', 'replace')
     except AttributeError: return None, f'{path} has no spvn ABI'
-    src = L.spvn_source().decode()
-    if src != RUST_SOURCE and os.path.exists(SOURCE) and src != source_sha(): return None, f'{path} was built from other sources than {SOURCE} or crates/spv-passes'
+    if src != RUST_SOURCE: return None, f'{path} was built from other sources than crates/spv-passes'
     return L, ''
 
 
@@ -91,7 +76,7 @@ def _load():
         L, w = _open(path)
         if L: break
         why.append(w)
-    if sys.platform == 'android':   # which passes a phone's build ran, for its log (the C library when the APK's Rust one was not used, and why)
+    if sys.platform == 'android':   # which passes a phone's build ran, for its log (and why the APK's library was not used)
         print(f"post-pass library: {path if L else 'none (the Python passes)'}{' after ' + '; '.join(why) if why else ''}{'' if L or why or not WHY else ': ' + WHY}", file=sys.stderr, flush=True)
     if L is None:
         if why: WHY = '; '.join(why)
@@ -261,24 +246,9 @@ def io_locations(m, sc):
     return {r[1 + 2 * i]: r[2 + 2 * i] for i in range(n)}
 
 
-@functools.cache
-def _rust_passes():
-    """Only pass 40 uses the Rust library. Keep its module handles separate from spvn.c."""
-    if sys.platform != 'android': return None
-    try:
-        lib = ctypes.CDLL('libpeanuts_pack.so')
-        if lib.spvn_abi() != 1: return None
-        lib.spvn_source.restype = ctypes.c_char_p
-        if lib.spvn_source().decode() != RUST_SOURCE: return None   # as _open: a library of other sources is not used
-        _bind(lib)
-        return lib
-    except (OSError, AttributeError):
-        return None
-
-
 def geometry_viewport_cap(m):
     data = m.data()
-    lib = _rust_passes()
+    lib = LIB
     if lib is not None:
         h = lib.spvn_new(data, len(data))
         if h:
@@ -293,7 +263,7 @@ def geometry_viewport_cap(m):
                         return ['MultiViewport']
             finally:
                 lib.spvn_free(h)
-    # Older builds may lack libpeanuts_pack or report an unknown pass.
+    # A library without pass 40 reports an unknown pass.
     py = spv.Module(data)
     added = spv.geometry_viewport_cap(py)
     if added: m._reload(py.data())
