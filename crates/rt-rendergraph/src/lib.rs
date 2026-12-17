@@ -5,6 +5,7 @@
 // and per command buffer switch.
 
 pub mod abi;
+pub mod gbar;
 pub mod graph;
 pub mod lower;
 pub mod overwrite;
