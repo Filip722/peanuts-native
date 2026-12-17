@@ -5,6 +5,8 @@
 //! replay can compare both before it takes the Rust one. They live here and not in `spv-passes`: a change there
 //! moves the build's shader chain (its source hash is part of every game's library), a change here does not.
 
+pub mod dual_src;
 pub mod spec_freeze;
 
+pub use dual_src::{dual_src, pn_pso_dual_src};
 pub use spec_freeze::{pn_pso_spec_freeze, spec_freeze};

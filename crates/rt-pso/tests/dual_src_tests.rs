@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 davdxpx
+// dual_src on small fragment modules: the one rewrite it makes, the modules it refuses with their reasons, and its C ABI.
+
+use rt_pso::{dual_src, pn_pso_dual_src};
+
+const OP_DECORATE: u32 = 71;
+const OP_VARIABLE: u32 = 59;
+
+fn ins(op: u32, a: &[u32]) -> Vec<u32> {
+    let mut v = vec![((a.len() as u32 + 1) << 16) | op];
+    v.extend_from_slice(a);
+    v
+}
+
+/// A fragment module with Output variables %20 (Location 0) and %21.. (one per entry of `locs`, Location as given,
+/// `idx` an Index decoration on the first of them), then one function.
+fn module(locs: &[u32], idx: Option<u32>) -> Vec<u32> {
+    let mut w = vec![0x0723_0203, 0x0001_0300, 0, 40, 0];
+    w.extend(ins(17, &[1]));
+    w.extend(ins(14, &[0, 1]));
+    w.extend(ins(OP_DECORATE, &[20, 30, 0]));
+    for (k, &l) in locs.iter().enumerate() {
+        w.extend(ins(OP_DECORATE, &[21 + k as u32, 30, l]));
+    }
+    if let Some(v) = idx {
+        w.extend(ins(OP_DECORATE, &[21, 32, v]));
+    }
+    w.extend(ins(19, &[2]));
+    w.extend(ins(33, &[3, 2]));
+    w.extend(ins(22, &[4, 32]));
+    w.extend(ins(23, &[5, 4, 4]));
+    w.extend(ins(32, &[6, 3, 5]));
+    w.extend(ins(OP_VARIABLE, &[6, 20, 3]));
+    for k in 0..locs.len() as u32 {
+        w.extend(ins(OP_VARIABLE, &[6, 21 + k, 3]));
+    }
+    w.extend(ins(54, &[2, 1, 0, 3]));
+    w.extend(ins(248, &[7]));
+    w.extend(ins(253, &[]));
+    w.extend(ins(56, &[]));
+    w
+}
+
+#[test]
+fn moves_location_one_to_index_one() {
+    let m = module(&[1], None);
+    let o = dual_src(&m).expect("rewritten");
+    assert_eq!(o.len(), m.len() + 4);
+    let at = o
+        .windows(4)
+        .position(|x| x == [(4 << 16) | OP_DECORATE, 21, 30, 0])
+        .expect("Location 0");
+    assert_eq!(o[at + 4..at + 8], [(4 << 16) | OP_DECORATE, 21, 32, 1]);
+    assert!(
+        !o.windows(4)
+            .any(|x| x == [(4 << 16) | OP_DECORATE, 21, 30, 1])
+    );
+}
+
+#[test]
+fn refuses_with_the_c_texts() {
+    assert_eq!(dual_src(&[1, 2, 3]).unwrap_err(), "not SPIR-V");
+    let mut m = module(&[1], None);
+    m[3] = 0;
+    assert_eq!(dual_src(&m).unwrap_err(), "empty id bound");
+    assert_eq!(
+        dual_src(&module(&[], None)).unwrap_err(),
+        "requires unique Location 1 output (found 0)"
+    );
+    assert_eq!(
+        dual_src(&module(&[1, 1], None)).unwrap_err(),
+        "requires unique Location 1 output (found 2)"
+    );
+    assert_eq!(
+        dual_src(&module(&[1], Some(1))).unwrap_err(),
+        "already has Index 1 output"
+    );
+    assert_eq!(
+        dual_src(&module(&[1], Some(0))).unwrap_err(),
+        "Location 1 output already has Index decoration"
+    );
+    let mut m = module(&[1], None);
+    let i = m
+        .windows(4)
+        .position(|x| x == [(4 << 16) | OP_DECORATE, 20, 30, 0])
+        .unwrap();
+    m[i + 3] = 2;
+    assert_eq!(dual_src(&m).unwrap_err(), "no Location 0 output");
+    let mut m = module(&[1], None);
+    m.truncate(m.len() - 1);
+    m.push(5 << 16 | 56);
+    assert!(
+        dual_src(&m)
+            .unwrap_err()
+            .starts_with("bad instruction at word ")
+    );
+}
+
+#[test]
+fn c_abi_writes_the_module_or_the_reason() {
+    let m = module(&[1], None);
+    let mut out = vec![0u32; m.len() + 4];
+    let (mut n, mut err) = (0usize, [0 as core::ffi::c_char; 64]);
+    // SAFETY: valid input, an output buffer of nw + 4 words, a length slot and an error buffer.
+    let r = unsafe {
+        pn_pso_dual_src(
+            m.as_ptr(),
+            m.len(),
+            out.as_mut_ptr(),
+            out.len(),
+            &mut n,
+            err.as_mut_ptr(),
+            err.len(),
+        )
+    };
+    assert_eq!(r, 1);
+    assert_eq!(&out[..n], dual_src(&m).unwrap().as_slice());
+    // SAFETY: as above, one word short: refused.
+    let r = unsafe {
+        pn_pso_dual_src(
+            m.as_ptr(),
+            m.len(),
+            out.as_mut_ptr(),
+            m.len() + 3,
+            &mut n,
+            err.as_mut_ptr(),
+            err.len(),
+        )
+    };
+    assert_eq!(r, -1);
+    let bad = module(&[], None);
+    let mut small = [0 as core::ffi::c_char; 9];
+    // SAFETY: as above; the reason is cut to the 9-byte buffer.
+    let r = unsafe {
+        pn_pso_dual_src(
+            bad.as_ptr(),
+            bad.len(),
+            out.as_mut_ptr(),
+            out.len(),
+            &mut n,
+            small.as_mut_ptr(),
+            small.len(),
+        )
+    };
+    assert_eq!(r, 0);
+    // SAFETY: NUL-terminated by the call.
+    let s = unsafe { core::ffi::CStr::from_ptr(small.as_ptr()) };
+    assert_eq!(s.to_str().unwrap(), "requires");
+    // SAFETY: null pointers are rejected before any access.
+    let r = unsafe {
+        pn_pso_dual_src(
+            core::ptr::null(),
+            0,
+            core::ptr::null_mut(),
+            0,
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+            0,
+        )
+    };
+    assert_eq!(r, -1);
+}

@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 davdxpx
-"""Parity: rt-pso's spec_freeze (crates/rt-pso) writes the same bytes as vka_spv_spec_freeze (engine/gfx/vk_android/vka_spvpatch.c), or leaves the
-same modules alone, on small compute modules of every kind it tells apart and on the SPIR-V fixtures in tests/fixtures/spvn, for several SpecIds and
-values. One host program links both (the C file and rt-pso's static library for the host). Skipped without a host C compiler or cargo."""
+"""Parity: rt-pso's rewrites (crates/rt-pso) write the same bytes as their C functions in engine/gfx/vk_android/vka_spvpatch.c, or leave the same
+modules alone (dual_src: with the same reason), on small modules of every kind each rewrite tells apart and on the SPIR-V fixtures in tests/fixtures/spvn.
+spec_freeze is run for several SpecIds and values. One host program links both (the C file and rt-pso's static library for the host). Skipped without a
+host C compiler or cargo."""
 from __future__ import annotations
 
 import os
@@ -23,10 +24,18 @@ MAIN = r'''
 #include <stdlib.h>
 #include <string.h>
 int pn_pso_spec_freeze(const uint32_t *w, size_t nw, uint32_t spec_id, uint32_t value, uint32_t *out, size_t out_cap, size_t *out_nw);
-/* argv: module spec_id value; prints "same", "both none" or what differs */
+int pn_pso_dual_src(const uint32_t *w, size_t nw, uint32_t *out, size_t out_cap, size_t *out_nw, char *err, size_t errn);
+/* argv: module spec_id value (spec_freeze) or module "dual" (dual_src); prints "same", "both none" or what differs */
 int main(int c, char **v) {
     FILE *f = fopen(v[1], "rb"); fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f);
     uint32_t *w = malloc(n); if (fread(w, 1, n, f) != (size_t)n) return 2; fclose(f);
+    if (c == 3 && !strcmp(v[2], "dual")) {
+        char ce[256] = "", re[256] = ""; size_t cn = 0, rn = 0; uint32_t *ro = malloc(n + 16);
+        uint32_t *co = vka_spv_dual_src(w, n / 4, &cn, ce, sizeof ce); int r = pn_pso_dual_src(w, n / 4, ro, n / 4 + 4, &rn, re, sizeof re);
+        if (!co && r == 0 && !strcmp(ce, re)) { printf("both none: %s\n", ce); return 0; }
+        if (co && r == 1 && cn == rn && !memcmp(co, ro, cn * 4)) { puts("same"); return 0; }
+        printf("differ: C %s %zu words '%s', Rust %d %zu words '%s'\n", co ? "rewrote" : "none", cn, ce, r, rn, re); return 1;
+    }
     uint32_t sid = (uint32_t)strtoul(v[2], 0, 10), val = (uint32_t)strtoul(v[3], 0, 10);
     size_t cn = 0; uint32_t *co = vka_spv_spec_freeze(w, n / 4, sid, val, &cn);
     uint32_t *ro = malloc(n); size_t rn = 0; int r = pn_pso_spec_freeze(w, n / 4, sid, val, ro, n / 4, &rn);
@@ -69,6 +78,26 @@ CASES = {
 PARAMS = ((0, 0), (0, 1), (3, 9), (5, 4), (42, 1))
 
 
+def frag(locs=(1,), idx=None, loc0=0, bound=40, cut=False, late=False):
+    """A fragment module with Output variables %20 (Location loc0) and %21.. (one per entry of locs), idx an Index decoration on %21; late: the
+    Location 1 decoration of %21 comes only after the function"""
+    w = ins(17, 1) + ins(14, 0, 1) + ins(71, 20, 30, loc0)
+    for k, l in enumerate(locs): w += ins(71, 21 + k, 30, l) if not (late and k == 0) else []
+    if idx is not None: w += ins(71, 21, 32, idx)
+    w += ins(19, 2) + ins(33, 3, 2) + ins(22, 4, 32) + ins(23, 5, 4, 4) + ins(32, 6, 3, 5) + ins(59, 6, 20, 3)
+    for k in range(len(locs)): w += ins(59, 6, 21 + k, 3)
+    w += ins(54, 2, 1, 0, 3) + ins(248, 7) + ins(253) + ([5 << 16 | 56] if cut else ins(56))
+    if late: w += ins(71, 21, 30, 1)
+    return struct.pack(f'<{5 + len(w)}I', 0x07230203, 0x00010300, 0, bound, 0, *w)
+
+
+DUAL = {
+    'one': frag(), 'none_at_1': frag(()), 'two_at_1': frag((1, 1)), 'index_1': frag(idx=1), 'index_0': frag(idx=0),
+    'no_loc0': frag(loc0=2), 'empty_bound': frag(bound=0), 'cut': frag(cut=True), 'loc2_and_1': frag((2, 1)),
+    'not_spirv': b'\x00' * 24, 'decorated_late': frag(late=True),
+}
+
+
 def host_rt_pso_lib() -> Path:
     cargo = shutil.which("cargo")
     if cargo is None:
@@ -84,7 +113,7 @@ def host_rt_pso_lib() -> Path:
 
 
 @unittest.skipIf(HOST_CC is None, "no host C compiler")
-class SpecFreezeParity(unittest.TestCase):
+class PsoParity(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         lib = host_rt_pso_lib()
@@ -115,6 +144,23 @@ class SpecFreezeParity(unittest.TestCase):
                 with self.subTest(case=name, spec_id=sid, value=val):
                     rewritten += self.run_one(data, sid, val) == "same"
         self.assertGreater(rewritten, 0, "no case was rewritten: the cases test nothing")
+
+    def test_dual_src(self):
+        rewritten = 0
+        for name, data in DUAL.items():
+            with self.subTest(case=name):
+                rewritten += self.run_dual(data) == "same"
+        for p in sorted((ROOT / "tests" / "fixtures" / "spvn").glob("*.spv")):
+            with self.subTest(fixture=p.name):
+                self.run_dual(p.read_bytes())
+        self.assertGreater(rewritten, 0, "no case was rewritten: the cases test nothing")
+
+    def run_dual(self, data: bytes) -> str:
+        p = Path(self.d.name) / "m.spv"
+        p.write_bytes(data)
+        r = subprocess.run([str(self.exe), str(p), "dual"], capture_output=True, text=True, check=False)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout.strip()
 
     def test_fixtures(self):
         for p in sorted((ROOT / "tests" / "fixtures" / "spvn").glob("*.spv")):
