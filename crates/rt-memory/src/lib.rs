@@ -2,6 +2,8 @@
 // Copyright (C) 2026 davdxpx
 //! Guest memory and resource lifetime for the Vulkan replay.
 //!
+//! - [`guest`]: the placed guest segments and the holes in them, and where a guest range is for
+//!   the GPU (`vka_mem.c` lookup, `vka_addr`).
 //! - [`lifetime`]: images and views reached only through generation-checked handles, destroyed
 //!   only after the last submission that used them is done.
 //! - [`texlimit`]: the texture cache's limit and which images it may evict, in which order.
@@ -13,6 +15,7 @@
 //!   prune and once at device setup.
 
 pub mod ffi;
+pub mod guest;
 pub mod lifetime;
 pub mod shadow;
 pub mod strategy;
