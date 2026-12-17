@@ -3580,7 +3580,7 @@ static int init_cmd(A32Bindings *b, void *fn, uint32_t *r, A32WaitOp *wait) {
     if (!dev || !object(b, r[0], sizeof(NVNcommandBuffer), 4, 1)) return -1;
     int shared = wait && wait->read_only;
     if (shared) {
-        if (object_overlaps_non_cmd(b, r[0], sizeof(NVNcommandBuffer), NULL)) return -1;
+        if (object_overlaps_non_cmd(b, r[0], sizeof(NVNcommandBuffer), NULL)) return A32_CALL_RETRY_WRLOCK;
         pthread_mutex_lock(&g_cmd_mu);
         A32CmdBuf **buckets = __atomic_load_n(&b->cmd_buckets, __ATOMIC_RELAXED);
         if (!buckets || !b->cmd_finish_fn || b->cmd_count >= 4096 ||
@@ -3625,6 +3625,9 @@ static int init_cmd(A32Bindings *b, void *fn, uint32_t *r, A32WaitOp *wait) {
         return 1;
     }
     a32_drain_retired_cmds(b);
+    // A worker can reuse a stack temporary after copying an NVN texture to the heap.
+    // Only the exclusive path may detach the address from the still-live token.
+    detach_stack_overlaps(b, r[0], sizeof(NVNcommandBuffer));
     // Allow per-frame arenas (e.g. sead::FrameHeap) to overwrite unfinalized idle
     // NVNcommandBuffer structs at exact or shifted offsets; still reject overlaps
     // with other object types or an actively recording command buffer.
