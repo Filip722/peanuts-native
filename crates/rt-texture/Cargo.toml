@@ -4,12 +4,10 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license = "GPL-3.0-only"
-description = "Textures for the Vulkan replay: one format plan per NVN format (the Vulkan format, its block, how it is decoded)"
+description = "Textures for the Vulkan replay: one format plan per NVN format (the Vulkan format, its block, how it is decoded) and the parallel texture upload's plan"
 
 [lib]
 crate-type = ["rlib"]
 
 [dependencies]
-
-[dev-dependencies]
 rt-gpu-hal = { path = "../rt-gpu-hal" }

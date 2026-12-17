@@ -4,10 +4,15 @@
 //!
 //! - [`format`]: the format plan, one per NVN format and device: the Vulkan format an image is
 //!   made in, the one it is viewed in, its block, and whether its blocks are decoded on the CPU.
-//! - [`ffi`]: the C ABI (`engine/include/pn_texture.h`), asked once per NVN format.
+//! - [`upload`]: the parallel texture upload's plan: whether the upload helper threads take a
+//!   texture, its pieces and the runs of block rows they deswizzle (and decode, for BCn).
+//! - [`ffi`]: the C ABI (`engine/include/pn_texture.h`), asked once per NVN format and once per
+//!   big texture upload.
 
 pub mod ffi;
 pub mod format;
+pub mod upload;
 
 pub use ffi::*;
 pub use format::{PnFormatPlan, PnTexDecode, plan};
+pub use upload::{PnUploadIn, PnUploadPart, PnUploadPiece, PnUploadPlan};

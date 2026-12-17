@@ -554,6 +554,8 @@ pub struct PnLiveControls {
     pub rg_shadow: AtomicBool,
     /// `DM_VK_MEM_SHADOW`: the texture cache tells `crates/rt-memory` about its views and images, which follows their lifetime and counts where it differs (default `false`).
     pub mem_shadow: AtomicBool,
+    /// `DM_VK_UPLOAD_MT_BCN`: the upload helper threads (`DM_VK_UPLOAD_MT`) also take big BCn textures that the GPU cannot sample, each deswizzling and decoding its rows on the CPU (default `false`: the replay thread decodes them alone).
+    pub upload_mt_bcn: AtomicBool,
     /// `DM_VK_MEM_LIFETIME`: `crates/rt-memory`'s lifetime table decides with the texture cache: an image is destroyed no earlier than the table's retire fence, and a view of an image the table released is not handed out: `-1` = HAL default (`mem_lifetime`), `0` = off, `1` = on.
     pub mem_lifetime: AtomicI32,
     /// `DM_VK_DEPTH_OFF_OP`: the depth compare op a draw with depth testing off gets: `-1` the default (`ALWAYS`), `0` the game's own op (as before 0.1.5), `1` `ALWAYS`.
@@ -832,6 +834,7 @@ impl PnLiveControls {
             watchdog_s_bits: AtomicU32::new(0.0f32.to_bits()),
             rg_shadow: AtomicBool::new(false),
             mem_shadow: AtomicBool::new(false),
+            upload_mt_bcn: AtomicBool::new(false),
             mem_lifetime: AtomicI32::new(-1),
             depth_off_op: AtomicI32::new(-1),
             rg_rules: AtomicI32::new(-1),
@@ -1515,6 +1518,9 @@ impl PnLiveControls {
             "DM_VK_MEM_SHADOW" => {
                 self.mem_shadow.store(v.and_then(parse_c_bool).unwrap_or(false), Ordering::Release);
             }
+            "DM_VK_UPLOAD_MT_BCN" => {
+                self.upload_mt_bcn.store(v.and_then(parse_c_bool).unwrap_or(false), Ordering::Release);
+            }
             "DM_VK_MEM_LIFETIME" => {
                 self.mem_lifetime.store(v.and_then(parse_c_i32).unwrap_or(-1), Ordering::Release);
             }
@@ -2074,6 +2080,7 @@ pub const ALL_LIVE_KEYS: &[&str] = &[
     "DM_VK_RG_SHADOW",
     "DM_VK_MEM_SHADOW",
     "DM_VK_MEM_LIFETIME",
+    "DM_VK_UPLOAD_MT_BCN",
     "DM_VK_RG_RULES",
     "DM_VK_READBACK_LOG",
     "DM_VK_DEPTH_OFF_OP",

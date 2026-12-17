@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 davdxpx
+// The parallel upload's plan: the rules vka_tex.c upload_mt applied (which uploads the helpers
+// take, pieces, runs of block rows of at least 64 KB), and the BCn textures decoded by parts.
+
+use rt_texture::upload::{BCN_MAX_BYTES, plan};
+use rt_texture::{PnUploadIn, PnUploadPart};
+
+fn rgba(w: u32, h: u32, levels: u32, layers: u32) -> PnUploadIn {
+    PnUploadIn {
+        w,
+        h,
+        depth: 1,
+        levels,
+        layers,
+        min_bytes: 256 << 10,
+        threads: 3,
+        bw: 1,
+        bh: 1,
+        bpb: 4,
+        ..Default::default()
+    }
+}
+
+fn rows_of(i: PnUploadIn) -> impl FnMut(u32) -> i32 {
+    move |lv| {
+        let h = (i.h >> (lv - i.base)).max(1);
+        (if i.bcn {
+            h.div_ceil(4)
+        } else {
+            h.div_ceil(u32::from(i.bh))
+        }) as i32
+    }
+}
+
+#[test]
+fn an_rgba_texture_is_split_into_pieces_and_runs_of_rows() {
+    let i = rgba(512, 512, 2, 2);
+    let p = plan(&i, rows_of(i)).expect("1.25 MiB, over the minimum");
+    assert_eq!(p.pieces.len(), 4, "levels x layers, level first");
+    assert_eq!(
+        (p.pieces[1].level, p.pieces[1].layer, p.pieces[2].level),
+        (0, 1, 1)
+    );
+    let q = p.pieces[0];
+    assert_eq!(
+        (q.w, q.h, q.z, q.bx, q.by, q.pitch, q.bytes),
+        (512, 512, 1, 512, 512, 2048, 2048 * 512)
+    );
+    // 65536 / 2048 = 32 rows a part: 16 parts for level 0's 512 rows, in order, covering every row
+    let level0: Vec<&PnUploadPart> = p.parts.iter().filter(|r| r.piece == 0).collect();
+    assert_eq!(level0.len(), 16);
+    assert!(
+        level0.windows(2).all(|w| w[0].y1 == w[1].y0) && level0[0].y0 == 0 && level0[15].y1 == 512
+    );
+    assert!(
+        p.parts
+            .iter()
+            .all(|r| !r.decode && r.src_pitch == p.pieces[r.piece as usize].pitch)
+    );
+    assert!(p.parts.windows(2).all(|w| w[0].piece <= w[1].piece));
+}
+
+#[test]
+fn the_serial_path_keeps_what_upload_mt_refused() {
+    let i = rgba(512, 512, 1, 1);
+    assert!(plan(&i, rows_of(i)).is_some());
+    for j in [
+        PnUploadIn { refused: true, ..i },
+        PnUploadIn { threads: 0, ..i },
+        PnUploadIn {
+            min_bytes: (1 << 20) + 1,
+            ..i
+        },
+        PnUploadIn {
+            w: 255,
+            h: 255,
+            ..i
+        },
+        PnUploadIn {
+            levels: 4097,
+            layers: 1,
+            w: 4096,
+            h: 4096,
+            ..i
+        },
+    ] {
+        assert!(plan(&j, rows_of(j)).is_none(), "{j:?}");
+    }
+    assert!(
+        plan(
+            &PnUploadIn {
+                min_bytes: 0,
+                w: 1,
+                h: 1,
+                ..i
+            },
+            |_| 1
+        )
+        .is_some(),
+        "a minimum of 0 is 1 byte"
+    );
+    assert!(
+        plan(&i, |_| 511).is_none(),
+        "a level the deswizzler sees otherwise"
+    );
+    assert!(plan(&i, |_| -1).is_none());
+}
+
+#[test]
+fn a_soft_texture_asks_for_its_texture_levels() {
+    let i = PnUploadIn {
+        base: 2,
+        ..rgba(512, 512, 2, 1)
+    };
+    let mut asked = Vec::new();
+    assert!(
+        plan(&i, |lv| {
+            asked.push(lv);
+            (512u32 >> (lv - 2)) as i32
+        })
+        .is_some()
+    );
+    assert_eq!(asked, vec![2, 3]);
+}
+
+#[test]
+fn a_3d_level_is_one_piece_with_all_its_slices_in_each_part() {
+    let i = PnUploadIn {
+        depth: 16,
+        is3d: true,
+        ..rgba(256, 256, 2, 1)
+    };
+    let p = plan(&i, rows_of(i)).unwrap();
+    assert_eq!((p.pieces[0].z, p.pieces[1].z), (16, 8));
+    // 1024 bytes a row x 16 slices: 4 rows a part
+    assert_eq!(p.parts.iter().filter(|r| r.piece == 0).count(), 64);
+}
+
+#[test]
+fn bcn_goes_to_the_helpers_only_with_the_switch_and_within_its_limits() {
+    // BC1 (8 bytes a 4x4 block) decoded to RGBA8: the image's sizes are the decoded ones
+    let i = PnUploadIn {
+        bcn: true,
+        bcn_bpb: 8,
+        bcn_mt: true,
+        ..rgba(1024, 1024, 1, 1)
+    };
+    let p = plan(&i, rows_of(i)).expect("4 MiB decoded");
+    assert_eq!((p.pieces[0].pitch, p.pieces[0].bytes), (4096, 4 << 20));
+    // the storage's 256 block rows of 256 x 8 bytes: 32 rows a part
+    assert_eq!(p.parts.len(), 8);
+    assert!(p.parts.iter().all(|r| r.decode && r.src_pitch == 2048));
+    assert_eq!(p.parts.last().unwrap().y1, 256);
+    for j in [
+        PnUploadIn { bcn_mt: false, ..i },
+        PnUploadIn {
+            is3d: true,
+            depth: 4,
+            ..i
+        },
+        PnUploadIn { bcn_bpb: 0, ..i },
+    ] {
+        assert!(plan(&j, rows_of(j)).is_none(), "{j:?}");
+    }
+    let big = PnUploadIn {
+        w: 4096,
+        h: 4096 + 4,
+        ..i
+    };
+    assert!(
+        u64::from(big.w) * u64::from(big.h) * 4 > BCN_MAX_BYTES
+            && plan(&big, rows_of(big)).is_none()
+    );
+    // a height that is no multiple of 4: the last block row is a part's end
+    let odd = PnUploadIn { h: 1022, ..i };
+    let p = plan(&odd, rows_of(odd)).unwrap();
+    assert_eq!(p.parts.last().unwrap().y1, 256);
+}
+
+#[test]
+fn a_bcn_surface_decoded_by_the_plans_parts_is_the_whole_surface_decoded() {
+    // Every BCn format, heights that are not a multiple of 4: decode_rows on each part of the plan
+    // gives what one decode of the whole level gives.
+    use rt_gpu_hal::decode_surface;
+    use rt_texture::format::bcn_decoded;
+    use rt_texture::upload::{decode_rows, part_texel_rows};
+    let mut seed = 0x9E37_79B9u32;
+    for f in 0x41..=0x50 {
+        let (_, _, _, bpp) = bcn_decoded(f).unwrap();
+        let block = if matches!(f, 0x41 | 0x42 | 0x45 | 0x46 | 0x49 | 0x4A) {
+            8u8
+        } else {
+            16
+        };
+        for (w, h) in [(1024u32, 70u32), (300, 1023), (5, 9), (1, 1)] {
+            let i = PnUploadIn {
+                bcn: true,
+                bcn_bpb: block,
+                bcn_mt: true,
+                bpb: bpp,
+                min_bytes: 1,
+                ..rgba(w, h, 1, 1)
+            };
+            let p = plan(&i, rows_of(i)).expect("one level");
+            let spitch = p.parts[0].src_pitch as usize;
+            let src: Vec<u8> = (0..spitch * h.div_ceil(4) as usize)
+                .map(|_| {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    seed as u8
+                })
+                .collect();
+            let dpitch = p.pieces[0].pitch as usize;
+            let mut whole = vec![0u8; dpitch * h as usize];
+            assert!(decode_surface(f, w, h, 1, &src, spitch, &mut whole, dpitch));
+            let mut parts = vec![0u8; whole.len()];
+            for r in &p.parts {
+                let rows = &src[r.y0 as usize * spitch..r.y1 as usize * spitch];
+                let (t0, t1) = part_texel_rows(h, r.y0, r.y1).unwrap();
+                let out = &mut parts[t0 as usize * dpitch..t1 as usize * dpitch];
+                assert!(
+                    decode_rows(f, w, h, r.y0, r.y1, rows, spitch, out, dpitch),
+                    "format {f:#x} {w}x{h} part {r:?}"
+                );
+            }
+            assert!(parts == whole, "format {f:#x} {w}x{h}");
+        }
+    }
+    assert!(
+        !decode_rows(0x41, 4, 4, 0, 1, &[0; 8], 8, &mut [0; 15], 4),
+        "a destination too small"
+    );
+    assert_eq!(
+        (part_texel_rows(70, 17, 18), part_texel_rows(70, 18, 18)),
+        (Some((68, 70)), None)
+    );
+    assert!(
+        !decode_rows(0x25, 4, 4, 0, 1, &[0; 8], 8, &mut [0; 64], 16),
+        "no BCn format"
+    );
+}
+
+#[test]
+fn a_later_level_the_deswizzler_sees_otherwise_and_bad_blocks_refuse() {
+    let i = rgba(512, 512, 3, 1);
+    assert!(
+        plan(&i, |lv| if lv == 2 { 7 } else { (512u32 >> lv) as i32 }).is_none(),
+        "level 2 has 128 rows, not 7"
+    );
+    for j in [
+        PnUploadIn { bw: 0, ..i },
+        PnUploadIn { bh: 0, ..i },
+        PnUploadIn { bpb: 0, ..i },
+    ] {
+        assert!(plan(&j, rows_of(j)).is_none(), "{j:?}");
+    }
+    let b = PnUploadIn {
+        bcn: true,
+        bcn_bpb: 8,
+        bcn_mt: true,
+        bw: 4,
+        bh: 4,
+        ..rgba(1024, 1024, 1, 1)
+    };
+    assert!(
+        plan(&b, rows_of(b)).is_none(),
+        "BCn decoded into a compressed format"
+    );
+}

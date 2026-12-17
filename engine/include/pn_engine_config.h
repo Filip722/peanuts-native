@@ -1841,6 +1841,10 @@ typedef struct PnLiveControls {
      */
     PN_ATOMIC(bool) mem_shadow;
     /**
+     * `DM_VK_UPLOAD_MT_BCN`: the upload helper threads (`DM_VK_UPLOAD_MT`) also take big BCn textures that the GPU cannot sample, each deswizzling and decoding its rows on the CPU (default `false`: the replay thread decodes them alone).
+     */
+    PN_ATOMIC(bool) upload_mt_bcn;
+    /**
      * `DM_VK_MEM_LIFETIME`: `crates/rt-memory`'s lifetime table decides with the texture cache: an image is destroyed no earlier than the table's retire fence, and a view of an image the table released is not handed out: `-1` = HAL default (`mem_lifetime`), `0` = off, `1` = on.
      */
     PN_ATOMIC(int32_t) mem_lifetime;

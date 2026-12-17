@@ -385,6 +385,7 @@ fn battle1_key_coverage_is_complete_and_unique() {
         "DM_VK_EAGER_TEX",
         "DM_VK_UPLOAD_MT",
         "DM_VK_UPLOAD_MT_MIN",
+        "DM_VK_UPLOAD_MT_BCN",
         "DM_VK_TEX_LINGER",
         "DM_VK_TEX_LINGER_FRESH",
         "DM_VK_IMG_DEAD",
@@ -1077,7 +1078,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert_eq!(live.debug_flags.load(Ordering::Acquire), 0);
     assert!(live.overlay_visible.load(Ordering::Acquire));
 
-    let overrides: [(&str, &str); 228] = [
+    let overrides: [(&str, &str); 229] = [
         ("DM_FPS_LIMIT", "45"),
         ("DM_FPS_TARGET", "60"),
         ("DM_FPS_HOLD", "0"),
@@ -1303,6 +1304,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
         ("DM_VK_RG_SHADOW", "1"),
         ("DM_VK_MEM_SHADOW", "1"),
         ("DM_VK_MEM_LIFETIME", "1"),
+        ("DM_VK_UPLOAD_MT_BCN", "1"),
         ("DM_VK_RG_RULES", "2"),
         ("DM_VK_READBACK_LOG", "1"),
         ("DM_VK_DEPTH_OFF_OP", "0"),
@@ -1448,6 +1450,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert!(live.rg_shadow.load(Ordering::Acquire));
     assert!(live.mem_shadow.load(Ordering::Acquire));
     assert_eq!(live.mem_lifetime.load(Ordering::Acquire), 1);
+    assert!(live.upload_mt_bcn.load(Ordering::Acquire));
     assert_eq!(live.depth_off_op.load(Ordering::Acquire), 0);
     assert_eq!(live.rg_rules.load(Ordering::Acquire), 2);
     assert_eq!(live.readback_log.load(Ordering::Acquire), 1);
@@ -1487,6 +1490,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert!(!live.rg_shadow.load(Ordering::Acquire));
     assert!(!live.mem_shadow.load(Ordering::Acquire));
     assert_eq!(live.mem_lifetime.load(Ordering::Acquire), -1);
+    assert!(!live.upload_mt_bcn.load(Ordering::Acquire));
     assert_eq!(live.depth_off_op.load(Ordering::Acquire), -1);
     assert_eq!(live.rg_rules.load(Ordering::Acquire), -1);
     assert_eq!(live.readback_log.load(Ordering::Acquire), 0);
