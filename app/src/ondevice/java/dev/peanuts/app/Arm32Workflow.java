@@ -111,6 +111,9 @@ final class Arm32Workflow {
         File tempDir = new File(context.getCacheDir(), "temp");
         saveDir.mkdirs();
         tempDir.mkdirs();
+        // A private smoke route for this title only. Never read inputs from the game dump.
+        File keys = new File(context.getFilesDir(), "arm32-keys-" + saveDir.getName() + ".txt");
+        if (keys.isFile()) env.add("DM_KEYS=@" + keys.getAbsolutePath());
         env.add("DM_SAVE=" + saveDir.getAbsolutePath());
         env.add("DM_TEMP=" + tempDir.getAbsolutePath());
         env.add("HOME=" + context.getFilesDir().getAbsolutePath());
