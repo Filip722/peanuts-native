@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/resource.h>
 
+extern void hid_keys_init(void);
 extern void crash_install(void);
 extern void crash_thread_init(void);
 extern void vka_a32_start_trace(void);
@@ -75,6 +76,7 @@ int a32_launch_prepared(int argc) {
     }
 #endif
     if (!err) {
+        hid_keys_init();
         vka_a32_start_trace();
         err = a32_run_main(host);
     }
