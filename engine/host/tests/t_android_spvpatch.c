@@ -1264,7 +1264,7 @@ int main(void) {
             for (size_t i = 5; i < on;) {
                 uint32_t op = o[i] & 0xffffu, len = o[i] >> 16;
                 if (op == 71u && len == 4 && o[i + 1] == 9u && o[i + 2] == 30u && o[i + 3] == 0u) loc0_out9++;
-                if (op == 71u && len == 4 && o[i + 1] == 9u && o[i + 2] == 31u && o[i + 3] == 1u) idx1_out9++;
+                if (op == 71u && len == 4 && o[i + 1] == 9u && o[i + 2] == 32u && o[i + 3] == 1u) idx1_out9++;
                 i += len;
             }
             CHECK(loc0_out9 == 1 && idx1_out9 == 1, "out1 decorated with Location 0 + Index 1 (%d/%d)", loc0_out9, idx1_out9);
