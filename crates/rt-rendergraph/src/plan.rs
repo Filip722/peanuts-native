@@ -494,6 +494,7 @@ impl Planner<'_> {
             Some(o) => {
                 if layers == o.targets.layers && rect.inside(o.targets.width, o.targets.height) {
                     o.late_clears += 1;
+                    o.discarded = [false; LOAD_SLOTS]; // the clear's contents are stored
                 } else {
                     self.end(EndCause::Clear);
                     self.plan.clears_outside += 1;
@@ -563,7 +564,10 @@ impl Planner<'_> {
             }
             PlanOp::Discard(target) => {
                 if let Some(o) = self.open.as_mut() {
+                    // with pass_keep a SET_RT leaves the pass over the old targets open: the
+                    // discard names the new ones, so it must not drop the open pass's contents
                     match target {
+                        _ if o.targets != self.current => {}
                         DiscardTarget::Color(slot) if usize::from(slot) < 8 => {
                             o.discarded[usize::from(slot)] = true;
                         }
@@ -1089,5 +1093,35 @@ mod tests {
             turnip(),
         );
         assert_eq!(p4.passes[0].store[0], Store::Store);
+    }
+
+    #[test]
+    fn l1_discard_of_new_targets_keeps_the_open_pass() {
+        // pass_keep: SET_RT 2 leaves the pass over 1 open; the discard is for 2's contents.
+        let p = plan(
+            &[
+                set(1),
+                DRAW,
+                set(2),
+                PlanOp::Discard(DiscardTarget::Color(0)),
+                DRAW,
+            ],
+            turnip(),
+        );
+        assert_eq!(p.passes[0].store[0], Store::Store);
+    }
+
+    #[test]
+    fn l1_late_clear_after_discard_is_stored() {
+        let p = plan(
+            &[
+                set(1),
+                DRAW,
+                PlanOp::Discard(DiscardTarget::Color(0)),
+                clear_color(0, full()),
+            ],
+            turnip(),
+        );
+        assert_eq!(p.passes[0].store[0], Store::Store);
     }
 }
