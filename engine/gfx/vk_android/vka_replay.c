@@ -10,6 +10,7 @@
 // Exit status: 0 the frame equals the live one (within --max-pixels), 1 it differs, 2 the capture cannot be replayed by this build ([RED] line)
 #if defined(__ANDROID__)
 #include "vka_capture.h"
+#include "vka_hal.h"   // vka_shadow_on, vka_shadow_sync_pre (the warm restore on the shadow pool)
 #include "../nvn/nvn_mtl.h"
 #include "../nvn/nvn_dirty.h"
 #include "../nvn/nvn_hmap.h"
@@ -285,7 +286,8 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     printf("capture %s: %s frame %s, build %s, host %s, chain %s (this build: chain %s)\n", path, title, frame, build, commit, chain, DMSH_CHAIN);
     apply_env(head, hn);
     setenv("DM_VK_STATS", "0", 0);   // frame numbers jump between replays: no every-300-frames lines
-    setenv("DM_VK_PREWARM", "0", 0); setenv("DM_VK_PSO_ASYNC", "0", 0);   // no background pipeline making: the first replay skipped the draws whose pipeline was still being made
+    setenv("DM_VK_PREWARM", "0", 0);   // no background pipeline making beside the replay's timings (vka_pso.c prewarm list)
+    setenv("DM_VK_PSO_ASYNC", "0", 0);   // pipelines on the frame path: the first replay skipped the draws whose pipeline was still being made
     if (!getenv("DM_VK_SHLIB") && head_get(head, hn, "vk_shlib", v, sizeof v)) setenv("DM_VK_SHLIB", v, 1);
     if (!getenv("DM_VK_PCACHE")) {   // a cache of this replayer's own beside it, seeded once from the live run's (read only: the app's file is left alone)
         char self[1024], pc[1100]; ssize_t sl = readlink("/proc/self/exe", self, sizeof self - 1);
@@ -374,9 +376,14 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
         if (rep) for (uint32_t r = 0; r < rp_nrg; r++) if (rp_rg[r].mem)   // back to the state at the first submit: runs of the blocks that changed, their pages unprotected first (the dirty tracker's)
             for (uint64_t o = 0; o < rp_rg[r].size;) {
                 uint64_t e = o; while (e < rp_rg[r].size) { size_t l = (size_t)MIN(4096, rp_rg[r].size - e); if (!memcmp(rp_rg[r].mem + e, rp_rg[r].orig + e, l)) break; e += l; }
-                if (e > o) { dm_guest_write_prepare(rp_rg[r].mem + o, (size_t)(e - o)); memcpy(rp_rg[r].mem + o, rp_rg[r].orig + o, (size_t)(e - o)); restored += e - o; o = e; } else o += 4096; }
-        { int vka_shadow_on(void); void vka_shadow_sync_pre(void); if (rep && vka_shadow_on()) {   // shader stores stay in the shadow pool's copy, unseen above: the pages it holds from guest RAM again, before the timing
-            for (uint32_t r = 0; r < rp_nrg; r++) if (rp_rg[r].mem) dm_guest_write_prepare(rp_rg[r].mem, (size_t)rp_rg[r].size); vka_shadow_sync_pre(); } }
+                if (e > o) { dm_guest_write_prepare(rp_rg[r].mem + o, (size_t)(e - o)); memcpy(rp_rg[r].mem + o, rp_rg[r].orig + o, (size_t)(e - o)); restored += e - o; o = e; }
+                else o += 4096;
+            }
+        if (rep && vka_shadow_on()) {   // shader stores stay in the shadow pool's copy, unseen above: the pages it holds from guest RAM again, before the timing
+            for (uint32_t r = 0; r < rp_nrg; r++)
+                if (rp_rg[r].mem) dm_guest_write_prepare(rp_rg[r].mem, (size_t)rp_rg[r].size);
+            vka_shadow_sync_pre();
+        }
         if (rep) printf("replay %d: %.1f MB of pool memory restored to the capture's in %.0f ms\n", index + rep, restored / 1048576.0, (mono() - tr0) / 1e6);
         uint64_t fill0 = g_fill_n, prep_ns = 0, tw0 = 0;
         for (uint32_t s = 1; s <= nsub; s++) {
@@ -499,6 +506,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     }
     vka_pso_save(1);
     if (warm > 1) printf("best of the warm replays: submits CPU %.2f ms, GPU %.2f ms, wall %.2f ms\n", best_cpu, best_gpu < 1e29 ? best_gpu : -1.0, best_wall);
+    vka_rg_log_summary();   // the pass planner's shadow over this process's replays (DM_VK_RG_SHADOW), the line testlab corpus reports per frame
     if (same_all) printf("MATCH: the replayed frame equals the live frame\n");
     else if (ok_all) printf("MATCH within --max-pixels %llu: at most %llu pixels differ\n", (unsigned long long)maxpx, (unsigned long long)worst_px);
     else printf("[RED] MISMATCH: the replayed frame differs from the live frame%s\n", lpix ? "" : " (compared by digest only)");

@@ -200,7 +200,9 @@ void mtl_set_frame(uint64_t f) {
           { void vka_draw_unplaced(char *b, size_t n); vka_draw_unplaced(pb, sizeof pb); if (pb[0]) VRED("%s", pb); } }   // PEANUTS: draws and buffers lost to memory that is not placed, while the counts move (vka_draw.c)
         { static uint64_t fc; if (f - fc >= 1800) { vka_disp_census(f); fc = f; } }   // (every 1,800 frames)
         vka_dobj_census(f);   // DM_VK_DISP_OBJ (its own interval)
-        f0 = f; d0 = g_stat_draws; rp0 = vka_n_rp; b0 = vka_n_bar; sb0 = vka_n_sbar; ub0 = g_n_ub; s0 = g_n_sub; r0 = g_rec_ns; o0 = g_stat_ops; pc0 = g_n_pclear; ch0 = g_n_chunks; gt0 = g_n_gate; fw0 = g_n_fw;   // PEANUTS: sb0
+        f0 = f; d0 = g_stat_draws; rp0 = vka_n_rp; b0 = vka_n_bar; sb0 = vka_n_sbar; ub0 = g_n_ub; s0 = g_n_sub; r0 = g_rec_ns; o0 = g_stat_ops; pc0 = g_n_pclear; ch0 = g_n_chunks;   // PEANUTS: sb0
+        gt0 = g_n_gate;
+        fw0 = g_n_fw;
     }
 }
 uint64_t vka_frame(void) { return g_frame; }
@@ -814,7 +816,8 @@ int vka_rp_flush_wait(void) {
     vka_enc_start(g_cb);
     vka_gbar_cb(g_cb);
     vka_draw_cb_switch(g_cb);
-    vka_dyn_invalidate(); g_n_fw += (uint64_t)submitted;
+    vka_dyn_invalidate();
+    g_n_fw += (uint64_t)submitted;   // a command buffer switch for the wait (the statistics' flush waits)
     return (submitted && !r) ? 1 : 0;
 }
 // PEANUTS: DM_VK_CHUNK_PASS's default, on its own line to change after a wider comparison: 150 since 2026-11-21 (was 600), measured only on Breath of the Wild with
@@ -2442,7 +2445,13 @@ static void gate_ev_wait(const void *a) {   // (on the encoder thread when it is
     vk.vkCmdWaitEvents(ga.cb, 1, &ga.ev, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 1, &mb, 0, NULL, 0, NULL);
 }
 void vka_rp_gate(uint64_t g, VkEvent ev) {
-    if (g_cb && g_nx < NCHUNK && g_stat_ops > g_sub_ops0) { vka_disp_settle(g_cb); vka_rp_end_why(PN_RG_END_GATE); uint64_t c0 = g_n_chunks; chunk(); g_n_gate += g_n_chunks - c0; }
+    if (g_cb && g_nx < NCHUNK && g_stat_ops > g_sub_ops0) {
+        vka_disp_settle(g_cb);
+        vka_rp_end_why(PN_RG_END_GATE);
+        uint64_t c0 = g_n_chunks;
+        chunk();
+        g_n_gate += g_n_chunks - c0;   // the switches the gate really made (chunk() makes none once no part is left)
+    }
     if (g > g_gate_next) g_gate_next = g;   // (two gates before a submission: the later one, as gates open in order)
     if (g_cb && ev) {   // (outside a pass: a wait with the host stage may not be in one)
         vka_rp_end_why(PN_RG_END_GATE);
