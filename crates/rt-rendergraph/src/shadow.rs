@@ -96,6 +96,8 @@ pub struct PnRgProgramFacts {
     pub fs_depth_write: bool,
     pub unbounded_reads: u8,
     pub facts_known: bool,
+    /// The output locations it stores all four components of (rule L6 needs those).
+    pub fs_full_outputs: u8,
 }
 
 /// Callbacks into the replay, used only during `pn_rg_shadow_submit`. All three are required.
@@ -245,6 +247,9 @@ pub(crate) struct UpdateStats {
     /// (merge candidates), and `OP_TILED_CACHE` records.
     pub(crate) same_targets: [u64; PN_RG_CAUSES],
     pub(crate) tiled_cache: u64,
+    /// Rule L6: passes whose first draw marks colour slots it may overwrite whole, and the slots.
+    pub(crate) l6_passes: u64,
+    pub(crate) l6_slots: u64,
 }
 
 /// The barriers at pass ends the plan and the replay both ended there: equal, or differing in
@@ -351,6 +356,7 @@ impl Facts for HookFacts<'_> {
             known: out.known,
             fs: out.facts_known.then_some(FsFacts {
                 outputs: out.fs_outputs,
+                full_outputs: out.fs_full_outputs,
                 discard: out.fs_discard,
                 sample_mask: out.fs_sample_mask,
                 depth_write: out.fs_depth_write,
@@ -447,7 +453,8 @@ impl From<&PnRgShadowSwitches> for SkeletonConfig {
             // for a plan the replay applies
             dup_slots: false,
             absorb_clears: false,
-            overwrite_candidates: false,
+            // L6 marks candidates and moves no pass end: counted in the summary
+            overwrite_candidates: true,
             // hoisting changes what the replay records: candidates only
             hoist_updates: false,
         }
@@ -688,6 +695,10 @@ impl ShadowState {
                     self.updates.hoistable += p.plan.hoists.len() as u64;
                     self.updates.hazards_avoided += u64::from(p.plan.ub_hazards_hoistable);
                     self.updates.tiled_cache += u64::from(p.plan.tiled_cache);
+                    for pass in p.plan.passes.iter().filter(|x| x.overwrite != 0) {
+                        self.updates.l6_passes += 1;
+                        self.updates.l6_slots += u64::from(pass.overwrite.count_ones());
+                    }
                     for w in p.plan.passes.windows(2) {
                         if w[0].targets == w[1].targets {
                             let c = (w[0].end.code() as usize).min(PN_RG_CAUSES - 1);
@@ -1079,6 +1090,14 @@ unsafe fn shadow_summary(rg: *mut PnRenderGraph, buf: *mut std::ffi::c_char, len
             "; pass begins asked of the plan {}, planned there {}",
             plan_asks[0] + plan_asks[1],
             plan_asks[0]
+        );
+    }
+    if updates.l6_passes != 0 {
+        use std::fmt::Write;
+        let _ = write!(
+            text,
+            "; L6 candidate passes {} ({} colour slots)",
+            updates.l6_passes, updates.l6_slots
         );
     }
     if updates.tiled_cache != 0 {

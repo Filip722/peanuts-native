@@ -18,7 +18,7 @@ use rt_ir::{
     OP_TF_BIND, OP_TF_STATE, OP_TILED_CACHE, OP_UPDATE_UB, OP_VIEWPORTS, OP_VP_SWIZZLE,
     OP_WAIT_EVENT, OP_WAIT_SYNC, PBindBuf, PBindProgram, PBindState, PBindUboSmall, PBindVbuf,
     PBindVbuf1, PClearColor, PClearDs, PDiscard, PDraw, PDrawIdx, PRastDiscard, PRenderCond,
-    PScissor, PSetRt, PTfState, PUpdateUb, Record,
+    PScissor, PSetRt, PTfState, PUpdateUb, PViewports, Record,
 };
 
 use crate::plan::{
@@ -63,6 +63,8 @@ pub struct FsFacts {
     /// Colour output locations it has, bit per target (a superset: an output of another number
     /// class than its target is dropped at the draw).
     pub outputs: u8,
+    /// Output locations whose four components it stores.
+    pub full_outputs: u8,
     pub discard: bool,
     pub sample_mask: bool,
     pub depth_write: bool,
@@ -189,7 +191,31 @@ pub struct QueueState {
     /// reported it (`COND_*` bits).
     pub cond_outcome: Option<u8>,
     pub bufs: Bindings,
+    /// The fixed-function state rule L6 reads (`OP_BIND_STATE` kinds 1, 3, 4, 5 as raw words, the
+    /// first viewport), `None` until bound and after a malformed walk.
+    pub raster: Raster,
 }
+
+/// The raw `OP_BIND_STATE` words and the first viewport (nvn_obj.h `color_st`, `ms_st`,
+/// `poly_st`, `ds_st`; bit-fields laid out from the low bit, as on AArch64).
+#[derive(Copy, Clone, Debug, Default, PartialEq)]
+pub struct Raster {
+    pub color: Option<u32>,
+    pub ms: Option<[u8; 10]>,
+    pub poly: Option<u32>,
+    pub ds: Option<u64>,
+    /// Viewport 0: x, y, width, height.
+    pub viewport: Option<[f32; 4]>,
+}
+
+const BIND_STATE_COLOR: i32 = 1;
+const BIND_STATE_MS: i32 = 3;
+const BIND_STATE_POLY: i32 = 4;
+const BIND_STATE_DS: i32 = 5;
+/// `NVN_LOGIC_OP_COPY`, `NVN_ALPHA_FUNC_ALWAYS`, `NVN_POLYGON_MODE_FILL`.
+const LOGIC_OP_COPY: u32 = 3;
+const ALPHA_FUNC_ALWAYS: u32 = 8;
+const POLYGON_MODE_FILL: u32 = 2;
 
 impl QueueState {
     /// The replay drops a finalized program from every queue's bindings (`vka_rp_prog_forget`);
@@ -222,10 +248,82 @@ impl QueueState {
             & outputs
     }
 
+    /// Rule L6 candidates: the colour slots a draw writes whole wherever it covers, with nothing
+    /// of the target read or kept: full write mask, no blend, logic op copy, no alpha test,
+    /// alpha to coverage or coverage to colour, depth and stencil tests off, polygons filled,
+    /// viewport 0 and the scissor over the render area, and a pixel shader with an output for the
+    /// slot that stores all four components there and neither discards nor writes the sample mask,
+    /// a target of one layer, and one primitive from the draw itself: a triangle of 3 vertices or
+    /// a strip, fan or quad of 4, one instance, no indirect or multi-draw count (an exact sample
+    /// count of the occlusion proof, `overwrite::OverwriteProofs`, then means every pixel once).
+    /// No candidate under a render condition (the caller).
+    /// shortcut: a pixel shader reading its own target (the replay's feedback loop), an output of
+    /// another number class than its target (the replay leaves that slot unwritten) and render
+    /// targets at another scale (DM_RES_SCALE) are not seen here; the replay refuses L6 for those
+    /// before it applies it.
+    fn overwrites(&self, d: Option<&PDraw>, di: Option<&PDrawIdx>) -> u8 {
+        let one_primitive = match (d, di) {
+            (Some(d), _) => {
+                d.ind == 0 && d.mdi_cnt == 0 && d.instances <= 1 && prim_one(d.prim, d.count)
+            }
+            (_, Some(d)) => {
+                d.ind == 0 && d.mdi_cnt == 0 && d.instances <= 1 && prim_one(d.prim, d.count)
+            }
+            _ => false,
+        };
+        if !one_primitive {
+            return 0;
+        }
+        let r = &self.raster;
+        let (Some(color), Some(ms), Some(poly), Some(ds), Some(vp), Some(rt), Some(m)) = (
+            r.color,
+            r.ms,
+            r.poly,
+            r.ds,
+            r.viewport,
+            self.targets,
+            self.chmask,
+        ) else {
+            return 0;
+        };
+        let Some(fs) = self.programs[STAGE_FRAGMENT as usize].and_then(|p| p.fs) else {
+            return 0;
+        };
+        let (logic, alpha) = (color >> 8 & 0xf, color >> 12 & 0xf);
+        let fixed = !self.rast_discard
+            && !self.discard_unsure
+            && !fs.discard
+            && !fs.sample_mask
+            && logic == LOGIC_OP_COPY
+            && (alpha == 0 || alpha == ALPHA_FUNC_ALWAYS)
+            && ms[2] == 0 // alpha to coverage
+            && ms[6] == 0 // coverage to colour
+            && poly >> 3 & 3 == POLYGON_MODE_FILL
+            && ds & 1 == 0 // depth test
+            && ds >> 6 & 1 == 0; // stencil test
+        let (w, h) = (rt.width as f32, rt.height as f32);
+        let [x, y, vw, vh] = vp;
+        let viewport = x <= 0.0 && y <= 0.0 && x + vw >= w && y + vh >= h;
+        let scissor = self.scissor.is_none_or(|[sx, sy, sw, sh]| {
+            sx <= 0
+                && sy <= 0
+                && i64::from(sx) + i64::from(sw) >= i64::from(rt.width)
+                && i64::from(sy) + i64::from(sh) >= i64::from(rt.height)
+        });
+        if !(fixed && viewport && scissor) || rt.layers != 1 {
+            return 0;
+        }
+        let full = (0..8)
+            .filter(|i| m >> (4 * i) & 0xf == 0xf)
+            .fold(0u8, |c, i| c | 1 << i);
+        full & !(color as u8) & fs.full_outputs
+    }
+
     /// After a malformed walk the replay may have applied records this walk did not see: the
     /// write mask and the discard state are no longer known.
     fn forget_draw_state(&mut self) {
         self.chmask = None;
+        self.raster = Raster::default();
         self.discard_unsure = true;
         self.bufs.unsure_vbuf = 0xffff;
         self.bufs.unsure_other = true;
@@ -400,6 +498,12 @@ impl Lowered {
 
 /// `NVN_PRIM_MESH`: a mesh draw (`OP_DRAW` only); the replay reads no vertex input for it.
 const PRIM_MESH: i32 = 0x100;
+
+/// One primitive of `count` vertices: NVN triangles (4) of 3, a triangle strip (5), fan (6) or
+/// quads (7) of 4.
+fn prim_one(prim: i32, count: i32) -> bool {
+    matches!((prim, count), (4, 3) | (5..=7, 3 | 4))
+}
 
 /// The ranges a draw reads by itself (index bytes, indirect arguments, the multi-draw count) and
 /// whether it is a mesh draw. `gpu_mdi`: the replay issues its multi-draw whole (`vka_mdi_gpu`).
@@ -699,10 +803,23 @@ fn lower_one(
         }
         OP_BIND_STATE => {
             let b = r.read::<PBindState>();
-            if b.kind == BIND_STATE_CHMASK {
-                q.chmask = Some(u32::from_le_bytes([
-                    b.bytes[0], b.bytes[1], b.bytes[2], b.bytes[3],
-                ]));
+            let word = u32::from_le_bytes([b.bytes[0], b.bytes[1], b.bytes[2], b.bytes[3]]);
+            match b.kind {
+                BIND_STATE_CHMASK => q.chmask = Some(word),
+                BIND_STATE_COLOR => q.raster.color = Some(word),
+                BIND_STATE_MS => q.raster.ms = b.bytes[..10].try_into().ok(),
+                BIND_STATE_POLY => q.raster.poly = Some(word),
+                BIND_STATE_DS => q.raster.ds = b.bytes[..8].try_into().ok().map(u64::from_le_bytes),
+                _ => {}
+            }
+            PlanOp::State
+        }
+        OP_VIEWPORTS => {
+            let v = r.read::<PViewports>();
+            // viewport 0 (a record from another first leaves it)
+            if v.first == 0 && v.n > 0 {
+                let [x, y, w, h, ..] = v.v[0];
+                q.raster.viewport = Some([x, y, w, h]);
             }
             PlanOp::State
         }
@@ -799,9 +916,11 @@ fn lower_one(
                         PlanOp::Draw {
                             storage_writes: q.draw_writes(),
                             colors: q.colors(),
-                            // shortcut: L6 candidates need blend, depth/stencil, scissor/viewport
-                            // and the program's discard / sample mask (program facts, task 1.6)
-                            overwrites: 0,
+                            overwrites: if maybe || q.render_cond != RenderCond::Draw {
+                                0
+                            } else {
+                                q.overwrites(d.as_ref(), di.as_ref())
+                            },
                             reads: out.draw_reads(q, own, mesh, maybe),
                         }
                     }
@@ -888,6 +1007,7 @@ mod tests {
     const TF_PROG: u64 = 0x7000;
     const UNKNOWN_PROG: u64 = 0x8000;
     const ONE_OUTPUT_PROG: u64 = 0x9000;
+    const DISCARD_PROG: u64 = 0xa000;
 
     struct Mock;
 
@@ -938,8 +1058,10 @@ mod tests {
                 writing_stages,
                 tf_capture: prog == TF_PROG,
                 known: prog != UNKNOWN_PROG,
-                fs: (prog == ONE_OUTPUT_PROG).then_some(FsFacts {
+                fs: (prog == ONE_OUTPUT_PROG || prog == DISCARD_PROG).then_some(FsFacts {
                     outputs: 0b1,
+                    full_outputs: 0b1,
+                    discard: prog == DISCARD_PROG,
                     ..FsFacts::default()
                 }),
             };
@@ -1727,5 +1849,146 @@ mod tests {
         .unwrap();
         assert!(matches!(l.ops[1], PlanOp::Draw { colors, .. } if colors == COLORS_UNKNOWN));
         assert!(matches!(l.ops[3], PlanOp::Draw { colors, .. } if colors == 0b1));
+    }
+
+    fn bind_state(kind: i32, raw: &[u8]) -> Vec<u8> {
+        let mut b: PBindState = zeroed();
+        b.kind = kind;
+        b.bytes[..raw.len()].copy_from_slice(raw);
+        rec(OP_BIND_STATE, &bytes(&b))
+    }
+
+    fn viewport(x: f32, y: f32, w: f32, h: f32) -> Vec<u8> {
+        let mut v: PViewports = zeroed();
+        v.n = 1;
+        v.v[0] = [x, y, w, h, 0.0, 1.0];
+        rec(OP_VIEWPORTS, &bytes(&v))
+    }
+
+    fn quad(instances: i32) -> Vec<u8> {
+        let mut d: PDraw = zeroed();
+        d.prim = 7;
+        d.count = 4;
+        d.instances = instances;
+        rec(OP_DRAW, &bytes(&d))
+    }
+
+    /// A quad that overwrites target 0 whole as far as its state shows, after `change`.
+    fn l6_draw(change: Vec<u8>) -> u8 {
+        l6_draw_with(change, quad(1))
+    }
+
+    fn l6_draw_with(change: Vec<u8>, draw: Vec<u8>) -> u8 {
+        let mut q = QueueState::default();
+        let copy = (LOGIC_OP_COPY << 8 | ALPHA_FUNC_ALWAYS << 12).to_le_bytes();
+        let l = lower_seg(
+            &[
+                set_rt(7, 0),
+                bind_state(BIND_STATE_CHMASK, &u32::MAX.to_le_bytes()),
+                bind_state(BIND_STATE_COLOR, &copy),
+                bind_state(BIND_STATE_MS, &[0; 10]),
+                bind_state(BIND_STATE_POLY, &(POLYGON_MODE_FILL << 3).to_le_bytes()),
+                bind_state(BIND_STATE_DS, &[0; 8]),
+                viewport(0.0, 0.0, W as f32, H as f32),
+                bind(ONE_OUTPUT_PROG, 0x3),
+                change,
+                draw,
+            ],
+            &mut q,
+        )
+        .unwrap();
+        match l.ops[9] {
+            PlanOp::Draw { overwrites, .. } => overwrites,
+            ref op => panic!("{op:?}"),
+        }
+    }
+
+    #[test]
+    fn a_draw_is_an_l6_candidate_only_where_its_state_reads_and_keeps_nothing() {
+        let nothing = simple(OP_BLEND_COLOR);
+        assert_eq!(l6_draw(nothing), 0b1);
+        let blend = (1u32 | LOGIC_OP_COPY << 8).to_le_bytes();
+        assert_eq!(l6_draw(bind_state(BIND_STATE_COLOR, &blend)), 0, "blend");
+        assert_eq!(
+            l6_draw(bind_state(BIND_STATE_DS, &[1, 0, 0, 0, 0, 0, 0, 0])),
+            0,
+            "depth test"
+        );
+        assert_eq!(
+            l6_draw(bind_state(BIND_STATE_DS, &[1 << 6, 0, 0, 0, 0, 0, 0, 0])),
+            0,
+            "stencil test"
+        );
+        assert_eq!(l6_draw(viewport(0.0, 0.0, 640.0, H as f32)), 0, "viewport");
+        assert_eq!(l6_draw(scissor(0, 0, 640, H as i32)), 0, "scissor");
+        let mask = 0xffff_fff7u32.to_le_bytes(); // target 0 without alpha
+        assert_eq!(
+            l6_draw(bind_state(BIND_STATE_CHMASK, &mask)),
+            0,
+            "write mask"
+        );
+        assert_eq!(
+            l6_draw(bind_state(BIND_STATE_MS, &[0, 0, 1, 0, 0, 0, 0, 0, 0, 0])),
+            0,
+            "alpha to coverage"
+        );
+        assert_eq!(
+            l6_draw(bind(TF_PROG, 0x3)),
+            0,
+            "pixel shader facts not known"
+        );
+        assert_eq!(l6_draw(bind(DISCARD_PROG, 0x3)), 0, "discard");
+        let xor = (6u32 << 8).to_le_bytes();
+        assert_eq!(l6_draw(bind_state(BIND_STATE_COLOR, &xor)), 0, "logic op");
+        let less = (LOGIC_OP_COPY << 8 | 2 << 12).to_le_bytes();
+        assert_eq!(
+            l6_draw(bind_state(BIND_STATE_COLOR, &less)),
+            0,
+            "alpha test"
+        );
+        let unset = (LOGIC_OP_COPY << 8).to_le_bytes();
+        assert_eq!(
+            l6_draw(bind_state(BIND_STATE_COLOR, &unset)),
+            0b1,
+            "no alpha test set"
+        );
+        assert_eq!(
+            l6_draw(bind_state(BIND_STATE_POLY, &(1u32 << 3).to_le_bytes())),
+            0,
+            "lines"
+        );
+        let discard = rec(OP_RAST_DISCARD, &bytes(&PRastDiscard { on: 1 }));
+        assert_eq!(l6_draw(discard), 0, "rasterizer discard");
+        assert_eq!(l6_draw(render_cond(0)), 0, "a render condition from memory");
+        // the primitive: one, from the draw itself
+        let none = simple(OP_BLEND_COLOR);
+        assert_eq!(l6_draw_with(none.clone(), quad(2)), 0, "two instances");
+        assert_eq!(l6_draw_with(none.clone(), draw()), 0, "points");
+        let mut tri: PDraw = zeroed();
+        tri.prim = 4;
+        tri.count = 3;
+        assert_eq!(
+            l6_draw_with(none.clone(), rec(OP_DRAW, &bytes(&tri))),
+            0b1,
+            "a triangle"
+        );
+        tri.count = 6;
+        assert_eq!(
+            l6_draw_with(none.clone(), rec(OP_DRAW, &bytes(&tri))),
+            0,
+            "two triangles"
+        );
+        tri.count = 3;
+        tri.ind = 0x9000;
+        assert_eq!(
+            l6_draw_with(none, rec(OP_DRAW, &bytes(&tri))),
+            0,
+            "indirect"
+        );
+        // viewport 0 untouched by a record from viewport 1
+        let mut v: PViewports = zeroed();
+        v.first = 1;
+        v.n = 1;
+        assert_eq!(l6_draw(rec(OP_VIEWPORTS, &bytes(&v))), 0b1);
     }
 }

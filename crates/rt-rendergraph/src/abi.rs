@@ -1052,10 +1052,10 @@ fn fold_mask(plan: u16, c: &[PnRgQueuedClear], w: u32, h: u32) -> u16 {
 /// ABI 1.3: fills the pixel shader's facts of a program bind (`PnRgProgramFacts`), as the
 /// replay's side read them from crates/rt-pso (`pn_pso_facts_get`) and its shader entry
 /// (`fout_mask`, the colour output locations: a blended target is written whatever components
-/// the shader stores).
+/// the shader stores; `fcomp`, 8 bytes: the components it stores at each location, 0xf for all).
 ///
 /// # Safety
-/// `out` null or a writable `PnRgProgramFacts`.
+/// `out` null or a writable `PnRgProgramFacts`; `fcomp` null or readable for 8 bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pn_rg_fs_facts(
     out: *mut PnRgProgramFacts,
@@ -1064,9 +1064,19 @@ pub unsafe extern "C" fn pn_rg_fs_facts(
     depth_write: bool,
     unbounded_reads: u8,
     fout_mask: u8,
+    fcomp: *const u8,
 ) {
+    // SAFETY: null or readable for 8 bytes per this function's contract.
+    let comps: [u8; 8] = if fcomp.is_null() {
+        [0; 8]
+    } else {
+        unsafe { std::ptr::read_unaligned(fcomp.cast()) }
+    };
     // SAFETY: null or writable per this function's contract.
     if let Some(o) = unsafe { out.as_mut() } {
+        o.fs_full_outputs = (0..8)
+            .filter(|&i| fout_mask >> i & 1 != 0 && comps[i] & 0xf == 0xf)
+            .fold(0, |m, i| m | 1 << i);
         o.facts_known = true;
         o.fs_discard = discard;
         o.fs_sample_mask = sample_mask;
@@ -1972,9 +1982,24 @@ mod tests {
             known: true,
             ..Default::default()
         };
-        unsafe { pn_rg_fs_facts(&mut f, true, false, true, 2, 0b101) };
+        let comps = [0xf, 0, 0x7, 0, 0, 0, 0, 0];
+        unsafe { pn_rg_fs_facts(&mut f, true, false, true, 2, 0b101, comps.as_ptr()) };
         assert!(f.facts_known && f.fs_discard && !f.fs_sample_mask && f.fs_depth_write);
         assert_eq!((f.unbounded_reads, f.fs_outputs, f.key), (2, 0b101, 5));
-        unsafe { pn_rg_fs_facts(std::ptr::null_mut(), true, true, true, 3, 0xff) };
+        // location 2 stores rgb only: not written whole
+        assert_eq!(f.fs_full_outputs, 0b1);
+        unsafe { pn_rg_fs_facts(&mut f, false, false, false, 0, 0b1, std::ptr::null()) };
+        assert_eq!(f.fs_full_outputs, 0);
+        unsafe {
+            pn_rg_fs_facts(
+                std::ptr::null_mut(),
+                true,
+                true,
+                true,
+                3,
+                0xff,
+                comps.as_ptr(),
+            )
+        };
     }
 }

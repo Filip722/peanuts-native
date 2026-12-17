@@ -553,6 +553,10 @@ typedef struct PnRgProgramFacts {
     bool fs_depth_write;
     uint8_t unbounded_reads;
     bool facts_known;
+    /**
+     * The output locations it stores all four components of (rule L6 needs those).
+     */
+    uint8_t fs_full_outputs;
 } PnRgProgramFacts;
 
 /**
@@ -865,17 +869,18 @@ int32_t pn_rg_plan_fold(struct PnRenderGraph *rg,
  * ABI 1.3: fills the pixel shader's facts of a program bind (`PnRgProgramFacts`), as the
  * replay's side read them from crates/rt-pso (`pn_pso_facts_get`) and its shader entry
  * (`fout_mask`, the colour output locations: a blended target is written whatever components
- * the shader stores).
+ * the shader stores; `fcomp`, 8 bytes: the components it stores at each location, 0xf for all).
  *
  * # Safety
- * `out` null or a writable `PnRgProgramFacts`.
+ * `out` null or a writable `PnRgProgramFacts`; `fcomp` null or readable for 8 bytes.
  */
 void pn_rg_fs_facts(struct PnRgProgramFacts *out,
                     bool discard,
                     bool sample_mask,
                     bool depth_write,
                     uint8_t unbounded_reads,
-                    uint8_t fout_mask);
+                    uint8_t fout_mask,
+                    const uint8_t *fcomp);
 
 /**
  * ABI 1.3: as `pn_rg_plan_pass_info` for the planned pass of `sub` that begins at record
