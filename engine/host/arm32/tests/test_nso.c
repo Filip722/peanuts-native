@@ -81,12 +81,12 @@ static void reject(const char *why) {
     reset();
 }
 
-static void verify(uint32_t symbol) {
+static void verify(uint32_t address) {
     A32Set *s = NULL;
     assert(!a32_load_nso(files, 2, npdm, sizeof npdm, NULL, 0, &s));
     uint32_t size;
     const uint8_t *p = a32_image(s, 0, &size);
-    assert(size == 16384 && get(p + G_DATA) == files[1].base + symbol + 4);
+    assert(size == 16384 && get(p + G_DATA) == address + 4);
     assert(!get(p + END - 8) && get(p + END - 4) == files[0].base && !get(p + END));
     assert(get(buf[0] + DATA) == 4);
 #ifdef TEST_A32_TRANSLATE
@@ -109,7 +109,7 @@ void test_nso(void) {
     nx_sha256(f + TEXT + 2, 40, f + 0xa0);
     nx_sha256(f + RO, 96, f + 0xc0);
     nx_sha256(f + DATA, 96, f + 0xe0);
-    verify(G_DATA);
+    verify(files[1].base + G_DATA);
     f[DATA] ^= 1;
     reject("NSO segment hash mismatch");
     npdm[12] = 5;
@@ -167,11 +167,17 @@ void test_nso(void) {
     put(f + RO + 64, G_DATA + 8);
     reject("bad relocation target");
     put(f + RO + 36, END);
-    verify(END); // one-past-end symbol with no size is a label
+    verify(files[1].base + END); // one-past-end symbol with no size is a label
+    f[RO + 46] = 0xf1;
+    f[RO + 47] = 0xff;
+    verify(END); // SHN_ABS keeps the label value without adding the load base.
+    put(f + RO + 40, 1);
+    reject("unsupported symbol");
+    put(f + RO + 36, END);
     put(f + RO + 40, 1);
     reject("bad symbol value");
     put(f + RO + 36, END + 1);
     reject("bad symbol value");
-    verify(G_DATA);
+    verify(files[1].base + G_DATA);
     printf("PASS NSO0/MOD0 linking, BSS, hashes, %d rejected sets, clean reload\n", rejected);
 }
