@@ -6,6 +6,7 @@ program_id	0100C2500FC20000
 
 # ---- App ----
 name	Splatoon 3
+baseline	3
 
 # ---- Versions ----
 build	v2883584	12.0.1	main=90550d9101b015325e1a1c2d4195adb4	sdk=6a0a2600867712cd6f6c4dec53ae0d9c
@@ -28,7 +29,13 @@ mem_used	0x7600000
 sys_resource	0x0
 # the NPDM declares a 39-bit address space: the Switch's 64 GB alias region, reserved without commit
 address_space	39
+# The tutorial uses near = -w. Without this hint the first launch prepares the wrong shader parts.
+depth_mode	gl
 
 # ---- Shader split ----
 shader_groups	/Pack/=pack /UI/=ui /Model/=model /Sound/=sound /Layout/=layout /Bake/=bake /Phive/=phive /Locker/=locker /Gyml/=gyml /AnimationEvent/=animationevent /Banc/=banc /Component/=component /RSDB/=rsdb /CameraAnimation/=cameraanimation /Fest/=fest /Catalog/=catalog /Mals/=mals /Lib/=lib /NavTable/=navtable /Event/=event /Effect/=effect /UniqueSequenceSPL/=uniquesequencesp /System/=system /Env/=env
 shader_note	NVN shaders from update 12.0.1. All three add-on RomFS packages were included in the scan.
+
+# ---- Playback ----
+# See README.md, Rendering. Skipped draws leave the tutorial floor and ink unlit on a cold start.
+recommend	any	pso_async=off

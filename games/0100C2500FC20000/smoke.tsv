@@ -1,6 +1,7 @@
 # New save. Choose the default Inkling and Smallfry, then aim at Smallfry and walk into the tutorial.
 android_save	new
-android_keys	32:A~0.32,37:A~0.32,42:A~0.32,47:A~0.32,52:A~0.32,57:A~0.32,63:Right~0.25,65:A~0.32,73:A~0.32,80:Right~0.25,82:A~0.32,101:R-0.39/0~0.32,106:LUp~1.1,110:L-0.18/1~2.5
-android_secs	128
-android_reach	6000@122
-android_shots	121
+# Use rendered frames so loading Smallfry cannot consume the confirmation inputs.
+android_keys	f1570:A~0.32,f1870:A~0.32,f2170:A~0.32,f2470:A~0.32,f2770:A~0.32,f3070:A~0.32,f3430:Right~0.25,f3550:A~0.32,f4770:A~0.32,f5250:Right~0.25,f5370:A~0.32,f6750:R-0.39/0~0.32,f7050:LUp~1.1,f7290:L-0.18/1~2.5
+android_secs	174
+android_reach	7500@165
+android_shots	156,170
