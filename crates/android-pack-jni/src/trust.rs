@@ -228,8 +228,8 @@ mod tests {
         sign_kit_cert, sign_kit_toml, sign_signed_toml, RevocationEntry, TrustTier,
     };
 
-    const TITLE: &str = "0100abcd00010000";
-    const OTHER: &str = "0100abcd00020000";
+    const TITLE: &str = "01000000000abc10";   // system-range IDs with letters: no game is named, case still tested
+    const OTHER: &str = "01000000000abc20";
     const TODAY: &str = "2026-12-17";
     const ROOT: [u8; 32] = [0x11; 32];
     const OFFICIAL: [u8; 32] = [0x22; 32];
