@@ -19,6 +19,7 @@ UNITTEST_MODULES = [
     "tests/test_no_working_name.py",
     "tests/test_check_core_release.py",
     "tests/test_check_shader_keys.py",
+    "tests/test_check_crate_layers.py",
     "tests/test_no_internal_reflection.py",
     "tests/test_knowledge_ledger.py",
     "tests/test_copyright_headers.py",
@@ -99,6 +100,7 @@ LF_CHECK_ROOTS = [
     "scripts/check_no_working_name.py",
     "scripts/check_core_release.py",
     "scripts/check_shader_keys.py",
+    "scripts/check_crate_layers.py",
     "scripts/shader_key_baseline.json",
     "scripts/check_no_internal_reflection.py",
     "scripts/check_copyright_headers.py",
@@ -117,6 +119,7 @@ LF_CHECK_ROOTS = [
     "tests/test_no_working_name.py",
     "tests/test_check_core_release.py",
     "tests/test_check_shader_keys.py",
+    "tests/test_check_crate_layers.py",
     "tests/test_no_internal_reflection.py",
     "tests/test_copyright_headers.py",
     "tests/test_core_purity.py",
@@ -284,6 +287,14 @@ def main() -> int:
     rc = run_step(
         "3b6. Shader-key ratchet (no shader keys in engine code)",
         [py, "scripts/check_shader_keys.py"],
+        env,
+    )
+    if rc != 0:
+        return rc
+
+    rc = run_step(
+        "3b7. Crate layers and C header parity tests",
+        [py, "scripts/check_crate_layers.py"],
         env,
     )
     if rc != 0:

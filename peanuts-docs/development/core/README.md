@@ -115,6 +115,19 @@ Every crate, C bridge, Java module, and pull request must uphold six engineering
 | `rt-ir` | `crates/rt-ir` | Read-only view over the NVN command records (`segment_records`, `SubmissionView`, generated payload types) | Input of the Phase 1 pass planner |
 | `rt-memory` | `crates/rt-memory` | Image and view lifetime by generation-checked handles retired after their last fence (`Lifetimes`), the texture cache's limit and eviction rules (`texlimit`, the replay's only copy: `vka_tex.c` calls `pn_mem_tl_*`), the guest memory strategy from the startup probes (`PnMemChoice`, incl. the AHardwareBuffer alias), C ABI `engine/include/pn_memory.h` | Linked into every host (`PN_HAS_RT_MEMORY`); `DM_VK_MEM_SHADOW` follows `vka_tex.c`'s image and view lifetime beside it, `DM_VK_MEM_LIFETIME` lets it decide retire fences and stale views |
 
+### Crate layers
+
+One topic per crate, and dependencies point one way (`scripts/check_crate_layers.py`, in the gate and `policy.yml`):
+
+| Layer | Crates | May depend on |
+|---|---|---|
+| base | `rt-config` (switches), `rt-gpu-hal` (backend facts and defaults), `rt-ir` (the command format) | no workspace crate |
+| runtime | `rt-memory`, `rt-rendergraph`, `rt-scheduler`, `rt-framegen`, `rt-companion` | base crates only, never another runtime crate |
+| build | `archives`, `shader-split`, `spv-passes`, `rewriter`, `android-pack-jni`, `peanuts-pack`, `golden` | build crates and `rt-config` |
+| tool | `nvn-ir-gen`, `conformance` | base crates only |
+
+A new crate takes its layer in the script's table, or the check fails; dev-dependencies are no layers (tests may use any crate). A runtime part that needs another one (a draw or pipeline crate on `rt-memory`, say) moves the shared piece down into a base crate instead. Every C header cbindgen writes into `engine/include/` has a test in its crate that compares it with cbindgen's output; `pn_scheduler.h` (`crates/rt-scheduler`) has none yet and is listed in the script as the one gap.
+
 ## Build and runtime pipelines end-to-end
 
 Every Switch title flows through two decoupled pipelines: an offline or on-device streaming build pipeline (`crates/archives` through `android-pack-jni`) and a policy-specialized native execution pipeline (`crates/rt-config` through `rt-gpu-hal`).
@@ -306,7 +319,7 @@ Architectural boundaries are enforced continuously across eleven GitHub Actions 
 python3 scripts/rust_core_gate.py
 ```
 
-Running `rust_core_gate.py` executes `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets -- -D warnings`, the static guard scripts (`check_no_hotpath_env.py`, `check_no_new_c_subsystems.py` with its C line ratchet, `check_driver_branches.py` (driver checks only in the HAL), `check_shader_keys.py` (no shader keys in engine code), `check_no_working_name.py` (no version in the runtime's name), `check_no_internal_reflection.py`, `check_copyright_headers.py`, `check_game_ids.py --new`, `check_core_purity.py --check-tree`), the switch tables (`packer/env_switches.py --check`, `packer/advanced_switches.py --check`: every switch the C or `rt-config` reads has its row in `peanuts-docs/reference/env_switches.tsv` and `advanced_settings.tsv`), the Python and JVM unit test suites (`UNITTEST_MODULES`), and repository-wide LF line-ending verification. See [ci-and-governance.md](ci-and-governance.md) for the complete specification of every workflow, ratchet baseline, and governance rule.
+Running `rust_core_gate.py` executes `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets -- -D warnings`, the static guard scripts (`check_no_hotpath_env.py`, `check_no_new_c_subsystems.py` with its C line ratchet, `check_driver_branches.py` (driver checks only in the HAL), `check_shader_keys.py` (no shader keys in engine code), `check_crate_layers.py` (crate layers and C header parity tests), `check_no_working_name.py` (no version in the runtime's name), `check_no_internal_reflection.py`, `check_copyright_headers.py`, `check_game_ids.py --new`, `check_core_purity.py --check-tree`), the switch tables (`packer/env_switches.py --check`, `packer/advanced_switches.py --check`: every switch the C or `rt-config` reads has its row in `peanuts-docs/reference/env_switches.tsv` and `advanced_settings.tsv`), the Python and JVM unit test suites (`UNITTEST_MODULES`), and repository-wide LF line-ending verification. See [ci-and-governance.md](ci-and-governance.md) for the complete specification of every workflow, ratchet baseline, and governance rule.
 
 ### Local developer quick-start commands
 

@@ -73,6 +73,8 @@ jobs:
         run: python3 scripts/check_driver_branches.py
       - name: Enforce no shader keys in engine code (shader-key ratchet)
         run: python3 scripts/check_shader_keys.py
+      - name: Enforce crate layers and a cbindgen parity test for every generated C header
+        run: python3 scripts/check_crate_layers.py
       - name: Enforce no version in the runtime's name
         run: python3 scripts/check_no_working_name.py
       - name: Enforce static Java dispatch (no internal reflection)
@@ -96,6 +98,7 @@ jobs:
             tests/test_check_driver_branches.py \
             tests/test_no_working_name.py \
             tests/test_check_shader_keys.py \
+            tests/test_check_crate_layers.py \
             tests/test_no_internal_reflection.py \
             tests/test_knowledge_ledger.py \
             tests/test_protected_files.py
