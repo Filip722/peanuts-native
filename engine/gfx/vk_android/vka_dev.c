@@ -1305,7 +1305,7 @@ static void *wd_main(void *arg) {
         }
         uint64_t pm = atomic_load(&g_wd_present_ms);
         if (worst_age > thresh) { if (!stalled) { stalled = 1; wd_dump(now, thresh, 0, (int)(worst_word >> 56), worst_age); } }
-        else if (pm && now - pm > thresh) { if (!stalled) { stalled = 1; wd_dump(now, thresh, 1, 0, now - pm); } }
+        else if (pm && now > pm && now - pm > thresh) { if (!stalled) { stalled = 1; wd_dump(now, thresh, 1, 0, now - pm); } }
         else stalled = 0;
     }
     return NULL;
