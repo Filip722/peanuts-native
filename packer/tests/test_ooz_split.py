@@ -192,7 +192,7 @@ class Phone(unittest.TestCase):
         s = (REPO / 'app/src/ondevice/java/dev/peanuts/app/PackService.java').read_text(encoding='utf-8')
         self.assertIn('findLibrary("unoodle")', s)
         self.assertIn('PackEngine.setenv("DM_OODLE_OOZ_LIB", ooz == null ? "" : "libunoodle.so");', s)
-        self.assertLess(s.index('"DM_OODLE_OOZ_LIB"'), s.index('File envFile = new File(od, "env.txt");'), 'env.txt can turn it off')
+        self.assertLess(s.index('"DM_OODLE_OOZ_LIB"'), s.index('PackJobPlanner.readEnvAssignments(new File(od, "env.txt"))'), 'env.txt can turn it off')
         self.assertIn('PackEngine.setenv("DM_UE_HOST"', s)
 
     def test_stage_and_apk(self):

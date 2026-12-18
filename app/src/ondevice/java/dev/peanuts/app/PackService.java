@@ -1383,6 +1383,9 @@ public final class PackService extends Service {
         // direct NSP/XCI RomFS (engine/peanuts/nsp_romfs.py via libnximport.so + prod.keys)
         String nxImp = pyLib == null ? null : ((dalvik.system.BaseDexClassLoader) getClassLoader()).findLibrary("nximport");
         PackEngine.setenv("DM_NXIMPORT_LIB", nxImp == null ? "" : "libnximport.so");
+        // the same reader in Rust (crates/nx-romfs): off unless env.txt sets DM_NX_READER=rust
+        String nxRomfs = pyLib == null ? null : ((dalvik.system.BaseDexClassLoader) getClassLoader()).findLibrary("nx_romfs");
+        PackEngine.setenv("DM_NX_ROMFS_LIB", nxRomfs == null ? "" : "libnx_romfs.so");
         File nxKeys = dev.peanuts.PeanutsPrefs.keysFile(this);
         PackEngine.setenv("DM_NX_KEYS", nxKeys.isFile() ? nxKeys.getPath() : "");
         if (nxKeys.isFile()) dev.peanuts.build.NspDirect.setKeysPath(nxKeys.getPath());

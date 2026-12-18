@@ -7,7 +7,8 @@ Paths are named `<direct_dir>/nsp-direct.tsv:romfs[/<subpath>]` or
 add-on dump paths; zero RomFS bytes are copied on disk.
 
 Requires `libnximport.so` (Android/Linux), `libnximport.dll` (Windows), or `libnximport.dylib` (macOS)
-(override with `DM_NXIMPORT_LIB`), and `DM_NX_KEYS=<prod.keys>`.
+(override with `DM_NXIMPORT_LIB`), and `DM_NX_KEYS=<prod.keys>`. DM_NX_READER=rust loads nx-romfs instead (crates/nx-romfs: the same
+nximport_romfs_* functions in Rust; `DM_NX_ROMFS_LIB`, else `libnx_romfs.so`), and only it.
 """
 import ctypes
 import errno
@@ -48,7 +49,9 @@ def _load_lib():
     with _lib_lock:
         if _lib is not None:
             return _lib
-        cands = []
+        cands = _rust_candidates()
+        if cands:
+            return _load_first(cands, rust=True)
         env_lib = os.environ.get('DM_NXIMPORT_LIB', '').strip()
         if env_lib:
             cands.append(env_lib)
@@ -62,33 +65,50 @@ def _load_lib():
         here = Path(__file__).resolve().parent
         for nm in names:
             cands.append(str(here / 'import' / 'build' / nm))
-        last_err = None
-        for cand in cands:
-            try:
-                lib = ctypes.CDLL(cand)
-                lib.nximport_last_error.restype = ctypes.c_char_p
-                lib.nximport_last_error.argtypes = []
-                lib.nximport_keys.restype = ctypes.c_int
-                lib.nximport_keys.argtypes = [ctypes.c_char_p]
-                lib.nximport_romfs_open.restype = ctypes.c_void_p
-                lib.nximport_romfs_open.argtypes = [ctypes.c_char_p]
-                lib.nximport_romfs_close.restype = None
-                lib.nximport_romfs_close.argtypes = [ctypes.c_void_p]
-                lib.nximport_romfs_count.restype = ctypes.c_uint64
-                lib.nximport_romfs_count.argtypes = [ctypes.c_void_p]
-                lib.nximport_romfs_entries.restype = ctypes.POINTER(_NxRomfsEnt)
-                lib.nximport_romfs_entries.argtypes = [ctypes.c_void_p]
-                lib.nximport_romfs_names.restype = ctypes.POINTER(ctypes.c_char)
-                lib.nximport_romfs_names.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint64)]
-                lib.nximport_romfs_find.restype = ctypes.c_int64
-                lib.nximport_romfs_find.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
-                lib.nximport_romfs_read.restype = ctypes.c_int64
-                lib.nximport_romfs_read.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_size_t]
-                _lib = lib
-                return lib
-            except OSError as e:
-                last_err = e
-        raise Error(f'cannot load libnximport ({last_err}); set DM_NXIMPORT_LIB or ensure libnximport is on the library path')
+        return _load_first(cands)
+
+
+def _rust_candidates():
+    """DM_NX_READER=rust: nx-romfs only (DM_NX_ROMFS_LIB, else the platform's libnx_romfs name); otherwise none, and libnximport is loaded"""
+    if os.environ.get('DM_NX_READER', '').strip() != 'rust':
+        return []
+    env = os.environ.get('DM_NX_ROMFS_LIB', '').strip()
+    names = ['nx_romfs.dll'] if sys.platform == 'win32' else ['libnx_romfs.dylib'] if sys.platform == 'darwin' else ['libnx_romfs.so']
+    return ([env] if env else []) + names
+
+
+def _load_first(cands, rust=False):
+    """The first candidate that loads, its functions declared; Error naming the last failure"""
+    global _lib
+    last_err = None
+    for cand in cands:
+        try:
+            lib = ctypes.CDLL(cand)
+            lib.nximport_last_error.restype = ctypes.c_char_p
+            lib.nximport_last_error.argtypes = []
+            lib.nximport_keys.restype = ctypes.c_int
+            lib.nximport_keys.argtypes = [ctypes.c_char_p]
+            lib.nximport_romfs_open.restype = ctypes.c_void_p
+            lib.nximport_romfs_open.argtypes = [ctypes.c_char_p]
+            lib.nximport_romfs_close.restype = None
+            lib.nximport_romfs_close.argtypes = [ctypes.c_void_p]
+            lib.nximport_romfs_count.restype = ctypes.c_uint64
+            lib.nximport_romfs_count.argtypes = [ctypes.c_void_p]
+            lib.nximport_romfs_entries.restype = ctypes.POINTER(_NxRomfsEnt)
+            lib.nximport_romfs_entries.argtypes = [ctypes.c_void_p]
+            lib.nximport_romfs_names.restype = ctypes.POINTER(ctypes.c_char)
+            lib.nximport_romfs_names.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint64)]
+            lib.nximport_romfs_find.restype = ctypes.c_int64
+            lib.nximport_romfs_find.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+            lib.nximport_romfs_read.restype = ctypes.c_int64
+            lib.nximport_romfs_read.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_size_t]
+            _lib = lib
+            return lib
+        except OSError as e:
+            last_err = e
+    if rust:
+        raise Error(f'cannot load nx-romfs for DM_NX_READER=rust ({last_err}); set DM_NX_ROMFS_LIB or unset DM_NX_READER')
+    raise Error(f'cannot load libnximport ({last_err}); set DM_NXIMPORT_LIB or ensure libnximport is on the library path')
 
 
 def _last_error(lib):

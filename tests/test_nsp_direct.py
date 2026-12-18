@@ -275,5 +275,50 @@ class NativeDirectRomfsTests(unittest.TestCase):
         self.assertEqual((dlc_path / rel).read_bytes(), want)
 
 
+class RustReaderSwitchTests(unittest.TestCase):
+    """DM_NX_READER=rust: nsp_romfs.py loads nx-romfs (crates/nx-romfs, the same nximport_romfs_* functions in Rust) and only it; otherwise
+    libnximport as before. The APK carries libnx_romfs.so and PackService names it before env.txt, where the switch is set"""
+    def setUp(self):
+        self.saved = {k: os.environ.get(k) for k in ('DM_NX_READER', 'DM_NX_ROMFS_LIB')}
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    def test_the_switch_picks_the_library(self):
+        os.environ.pop('DM_NX_READER', None)
+        self.assertEqual(nsp_romfs._rust_candidates(), [], 'off: libnximport')
+        os.environ['DM_NX_READER'] = 'c'
+        self.assertEqual(nsp_romfs._rust_candidates(), [])
+        os.environ['DM_NX_READER'] = 'rust'
+        os.environ.pop('DM_NX_ROMFS_LIB', None)
+        names = nsp_romfs._rust_candidates()
+        self.assertEqual(len(names), 1)
+        self.assertIn('nx_romfs', names[0])
+        os.environ['DM_NX_ROMFS_LIB'] = 'libnx_romfs.so'
+        self.assertEqual(nsp_romfs._rust_candidates()[0], 'libnx_romfs.so')
+        with self.assertRaises(nsp_romfs.Error) as e:
+            nsp_romfs._load_first(['/no/such/libnx_romfs.so'], rust=True)
+        self.assertIn('DM_NX_READER=rust', str(e.exception))
+        with self.assertRaises(nsp_romfs.Error) as e:   # off: the importer's message, as before the switch
+            nsp_romfs._load_first(['/no/such/libnximport.so'])
+        self.assertIn('cannot load libnximport', str(e.exception))
+
+    def test_the_apk_carries_it_and_the_packer_names_it(self):
+        svc = (REPO / 'app/src/ondevice/java/dev/peanuts/app/PackService.java').read_text(encoding='utf-8')
+        self.assertIn('PackEngine.setenv("DM_NX_ROMFS_LIB", nxRomfs == null ? "" : "libnx_romfs.so");', svc)
+        self.assertLess(svc.index('"DM_NX_ROMFS_LIB"'), svc.index('PackJobPlanner.readEnvAssignments(new File(od, "env.txt"))'), 'env.txt can set DM_NX_READER after it')
+        self.assertNotIn('setenv("DM_NX_READER"', svc, 'off unless env.txt turns it on')
+        gradle = (REPO / 'app/build.gradle').read_text(encoding='utf-8')
+        self.assertIn("'-p', 'nx-romfs'", gradle)
+        self.assertIn("new File(relDir, 'libnx_romfs.so')", gradle)
+        rows = (REPO / 'peanuts-docs/reference/env_switches.tsv').read_text(encoding='utf-8')
+        self.assertIn('\nDM_NX_READER\tswitch\t', rows)
+        self.assertIn('\nDM_NX_ROMFS_LIB\tpath\t', rows)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -591,6 +591,7 @@ def nxRustAndroid = tasks.register('nxRustAndroid') {
     inputs.dir(new File(cratesDir, 'rt-texture/src'))
     inputs.dir(new File(cratesDir, 'rt-host/src'))
     inputs.dir(new File(cratesDir, 'android-pack-jni/src'))
+    inputs.dir(new File(cratesDir, 'nx-romfs/src'))
     inputs.files(new File(cratesDir, 'Cargo.toml'), new File(cratesDir, 'Cargo.lock'), new File(cratesDir, 'archives/build.rs'), new File(repo, 'third_party/zstd/zstddeclib.c'))
     outputs.dir(nxRustDir)
     doLast {
@@ -602,7 +603,7 @@ def nxRustAndroid = tasks.register('nxRustAndroid') {
         def cc = new File(llvmBin, win ? 'aarch64-linux-android33-clang.cmd' : 'aarch64-linux-android33-clang')
         def ar = new File(llvmBin, win ? 'llvm-ar.exe' : 'llvm-ar')
         if (!cc.isFile() || !ar.isFile()) throw new GradleException("nxRustAndroid: NDK LLVM tools missing under $llvmBin")
-        def pb = new ProcessBuilder([cargo, 'build', '--manifest-path', new File(cratesDir, 'Cargo.toml').path, '--release', '--target', 'aarch64-linux-android', '-p', 'rt-host', '-p', 'android-pack-jni', '--locked'])
+        def pb = new ProcessBuilder([cargo, 'build', '--manifest-path', new File(cratesDir, 'Cargo.toml').path, '--release', '--target', 'aarch64-linux-android', '-p', 'rt-host', '-p', 'android-pack-jni', '-p', 'nx-romfs', '--locked'])
         pb.directory(repo)
         pb.environment().put('CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER', cc.absolutePath)
         pb.environment().put('CARGO_TARGET_AARCH64_LINUX_ANDROID_AR', ar.absolutePath)
@@ -618,6 +619,8 @@ def nxRustAndroid = tasks.register('nxRustAndroid') {
         def aOut = new File(nxRustDir.get().asFile, 'lib/arm64-v8a/librt_host.a')
         soOut.parentFile.mkdirs(); aOut.parentFile.mkdirs()
         java.nio.file.Files.copy(new File(relDir, 'libpeanuts_pack.so').toPath(), soOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        // PEANUTS: nx-romfs, the direct NSP/XCI RomFS reader in Rust that nsp_romfs.py loads with DM_NX_READER=rust (PackService sets DM_NX_ROMFS_LIB)
+        java.nio.file.Files.copy(new File(relDir, 'libnx_romfs.so').toPath(), new File(soOut.parentFile, 'libnx_romfs.so').toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
         java.nio.file.Files.copy(new File(relDir, 'librt_host.a').toPath(), aOut.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
 }
