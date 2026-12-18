@@ -72,6 +72,20 @@ the shell user, which cannot read the test app's driver folder, so it timed the 
 `028c0391bc` a corpus variant pushes every library beside `libnxhost.so` and is refused when it names a driver without what
 loads it; the Thor variant names a copy of the driver under `/data/local/tmp/testlab-drivers`.
 
+On the G57 the corpus is read for exits and digests; its spread verdicts decide nothing there, and the timing claim for Mali
+comes from the live ABBA runs (FPS, GPU p50 and p95). The spread most likely comes from the GPU clock.
+`20261218-075020-2526217-messung-clk-probe` replayed four Mali frames in six fresh processes each with the Mali counters every
+100 ms: each timed replay shows as its own burst of active GPU cycles (it also holds about 120 ms of applying the captured
+state), and those bursts hold the same work in every process while the replay's time does not. `mvdk-level-a` 28.2 to 29.2
+million cycles for 14.04 to 24.63 ms, in one process 28.5 then 29.2 million for 24.63 then 17.32 ms; `wonder-title` 39.6 to
+40.8 million, `wonder-course-b` 98.1 to 99.7 million. The same cycles in more time also fit idle gaps inside the timed span;
+the clock itself is closed to the shell user on this device (every node under `/sys/class/devfreq`, `23140000.gpu` included).
+On the Thor the same probe (`20261218-075631-2528478-messung-clk-probe-thor`, four frames, 24 processes) read the KGSL clock
+about every 70 ms: 401 MHz outside three ramps to 680 MHz (back down within 0.9 to 2.2 s), which fell while a process was
+loading or between processes, and every frame's process medians within 1.3 %. The 14 to 16 % outliers of the earlier Thor runs
+(3 processes of about 120) did not recur in these 24, so the Thor keeps the 3 % rule with three processes, with an outlier now
+and then still possible.
+
 ## Where the replay's CPU time goes
 
 | Job | Compared | Result |
