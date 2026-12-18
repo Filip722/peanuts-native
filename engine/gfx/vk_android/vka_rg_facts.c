@@ -141,7 +141,7 @@ void vka_rg_leave(int parked) {
 void vka_rg_log_summary(void) { char b[1024]; if (g_rg && RG_LIVE_ON() && pn_rg_shadow_summary(g_rg, b, sizeof b)) VLOG("render graph comparison: %s", b); }   // also at a replay's end (vka_replay.c)
 void vka_rg_end(uint32_t bits) { if (vka_rg_n) pn_rg_shadow_end(g_rg, g_sub, vka_rg_at, bits); }
 void vka_rg_cond(uint32_t outcome) { if (vka_rg_n) pn_rg_shadow_cond(g_rg, g_sub, outcome); }
-int vka_rg_quiet(void) { return vka_rg_n && (g_rules & PN_RG_RULE_B3_END_NARROW) && pn_rg_plan_quiet(g_rg, g_sub, vka_rg_at); }   // B3: a pass begun at the record replayed may overlap the passes before it (vka_gbar.c)
+int vka_rg_quiet(void) { return vka_rg_n && (g_rules & PN_RG_RULE_B3_END_NARROW) && pn_rg_plan_quiet(g_rg, g_sub, vka_rg_at); }   // PEANUTS: rule B3, a pass begun at the record replayed may overlap the passes before it (vka_gbar.c); not seen: vertex, index or indirect reads of memory a render target also holds
 // L2: the queued clears to fold into the pass beginning at the record being replayed (bit k: c[k]), -1: the replay decides (pn_rg_plan_fold)
 int vka_rg_fold(const vka_pclear *c, int n, uint32_t w, uint32_t h) {
     PnRgQueuedClear q[16];
