@@ -83,7 +83,7 @@ static const char *encode(emit_t *e, const uint8_t *image, uint32_t start, uint3
             return "invalid ARM branch fixup";
         int64_t delta = (int64_t)(offsets[b.guest_target / 4] / 4) - b.tr_idx;
         if (delta < -(1 << 25) || delta >= (1 << 25)) return "ARM64 branch out of range";
-        e->code[b.tr_idx] = a64_b((int32_t)delta);
+        e->code[b.tr_idx] = (e->code[b.tr_idx] & 0xfc000000u) | ((uint32_t)delta & 0x03ffffffu); // b or bl
     }
     while (e->len % (PAGE_BYTES / 4)) emit(e, a64_nop());
     return NULL;

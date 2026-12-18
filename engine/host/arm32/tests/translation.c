@@ -65,8 +65,47 @@ static void encodings(void) {
     a32_translation_free(t);
 }
 
+// A call records {guest return, translated return} in the thread's return ring, then calls with bl/blr so the CPU predicts the return.
+static int has(const uint32_t *code, uint32_t from, uint32_t to, uint32_t word) {
+    for (uint32_t i = from; i < to; ++i)
+        if (code[i] == word) return 1;
+    return 0;
+}
+
+static void ring_calls(void) {
+    const uint32_t STR_GUEST = 0xf8376b0e, STR_HOST = 0xf8376ad0, ADR_RETURN = 0x10000070, BLR_DISPATCH = 0xd63f0360;
+    A32Set *s = calloc(1, sizeof(*s) + sizeof(Module));
+    assert(s);
+    s->count = 1;
+    Module *m = &s->modules[0];
+    m->nseg = 1;
+    m->size = 16384;
+    m->base = 0x400000;
+    m->data = calloc(1, m->size);
+    assert(m->data);
+    uint32_t *words = (uint32_t *)m->data;
+    words[0] = 0xeb000000; // BL +8 (word 2)
+    words[1] = 0xe12fff33; // BLX r3
+    words[2] = 0xe320f000; // NOP
+    words[3] = 0xe12fff1e; // BX lr
+    m->seg[0] = (Segment){0, 0, 16, 16, R | X};
+    A32Translation *t = NULL;
+    assert(!a32_translate(s, 1 << 20, &t));
+    const A32Code *c = a32_code(t, 0);
+    const uint32_t *at = c->index + 4;
+    uint32_t bl0 = at[0] / 4, bl1 = at[1] / 4, blx1 = at[2] / 4;
+    assert(has(c->code, bl0, bl1, STR_GUEST) && has(c->code, bl0, bl1, STR_HOST));
+    assert(c->code[bl1 - 3] == ADR_RETURN);
+    assert(c->code[bl1 - 1] == (0x94000000u | ((at[2] / 4 - (bl1 - 1)) & 0x03ffffffu)));
+    assert(has(c->code, bl1, blx1, STR_GUEST) && has(c->code, bl1, blx1, STR_HOST));
+    assert(c->code[blx1 - 3] == ADR_RETURN && c->code[blx1 - 1] == BLR_DISPATCH);
+    a32_translation_free(t);
+    a32_free(s);
+}
+
 void translation_test(A32Set *s) {
     encodings();
+    ring_calls();
     reject(NULL, 0, "invalid module set");
     assert(a32_translate(s, 0, NULL));
     A32Translation *t = NULL;

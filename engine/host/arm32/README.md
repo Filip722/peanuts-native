@@ -63,6 +63,20 @@ copies the ABI header and entry assembly into the temporary directory and
 extracts the instruction encoder into `a32_encoder.inc`. It replaces a signed
 left shift of a negative branch displacement with multiplication by four.
 The upstream command-line parser, image decoder and file writer are omitted.
+
+PN adds a return ring to the three pinned files (`RING_*` in
+`prepare_encoder.py`; each change must match the pinned text exactly once).
+`BL` and `BLX` record the guest return address and the translated address
+after the call in a 64-entry ring in `arm32_ctx_t`, then call with `bl` or
+`blr`. The dispatcher first compares its target with the newest entry and, on
+a match, returns with `ret`, which the CPU predicts. Translation is one word
+at a time, so the recorded translated address is always the translation of the
+recorded guest address: a match gives the lookup's own answer, and any other
+target (switch tables, unwinding, recursion deeper than the ring) takes the
+normal lookup. The ring uses x22 and x24 (its two halves) and w23 (the newest
+entry), which `arm32_enter` saves, and changes no flags. A change to these files
+changes the packer stamp, so the phone prepares the game's code again.
+`tests/calls.S` checks calls and returns against the lookup's results.
 See [the license](LICENSE-nxnative) for attribution.
 
 For an embedding test, run `python3 prepare_encoder.py "$NXNATIVE_ROOT" "$build"`

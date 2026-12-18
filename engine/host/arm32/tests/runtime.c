@@ -19,6 +19,7 @@ enum { MAIN = 0x400000, SDK = 0x420000, ENTRY = MAIN + 64, HLE = 0x0800000c, DAT
 #include "thread_checks.h"
 #include "sync_checks.h"
 #include "integration_checks.h"
+#include "calls_checks.h"
 
 static uint32_t args[4] = {0, SDK + 65536, HLE, MAIN + DATA};
 static NxArm32 *host;
@@ -1420,6 +1421,12 @@ int main(void) {
     if (integration_err) fprintf(stderr, "%s\n", integration_err);
     assert(!integration_err);
     puts("PASS integration: 5 paired rounds, 80 workers, isolated callbacks and teardown");
+    open_fixture(path, NX_A32_EXECUTE);
+    const char *calls_err = check_calls(host);
+    if (calls_err) fprintf(stderr, "%s\n", calls_err);
+    assert(!calls_err);
+    nxhost_arm32_close(host);
+    puts("PASS calls and returns: nesting, recursion past the ring, unwinding, register calls, flags, conditional calls");
     test_lifecycle(path);
     test_slot_reuse(path);
     open_fixture(path, NX_A32_EXECUTE);

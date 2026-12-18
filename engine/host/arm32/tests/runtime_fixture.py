@@ -11,12 +11,14 @@ import pack_arm32
 import pack_android
 
 
-def assemble(tools, name):
+def assemble(tools, name, limit=256, link=False):
     src = Path(__file__).with_name(name + '.S')
     subprocess.run([tools / 'armv7a-linux-androideabi31-clang', '-c', src, '-o', name + '.o'], check=True)
+    if link:  # BL to a label is left as a relocation: link at 0 so the copied bytes hold the real offsets
+        subprocess.run([tools / 'ld.lld', '-Ttext=0', '-e', '0', name + '.o', '-o', name + '.o'], check=True)
     subprocess.run([tools / 'llvm-objcopy', '-O', 'binary', '-j', '.text', name + '.o', name + '.bin'], check=True)
     code = Path(name + '.bin').read_bytes()
-    if not code or len(code) > 256 or len(code) % 4:
+    if not code or len(code) > limit or len(code) % 4:
         raise ValueError('invalid ARM32 fixture: ' + name)
     return code
 
@@ -62,6 +64,7 @@ def executable(provider):
         text[0x500:0x500+len(sync)] = sync
         text[0x600:0x600+len(memory)] = memory
         text[0x700:0x700+len(integration)] = integration
+        text[0x1000:0x1000+len(calls)] = calls
     header = f[:256]
     struct.pack_into('<I', header, 12, 0)
     struct.pack_into('<12I', header, 16, 256, 0, len(text), 0, 256+len(text), r, 96, 0,
@@ -120,6 +123,7 @@ lifecycle = assemble(tools, 'lifecycle')
 sync = assemble(tools, 'sync')
 memory = assemble(tools, 'memory')
 integration = assemble(tools, 'integration')
+calls = assemble(tools, 'calls', 1024, link=True)  # placed alone at main+0x1000
 launch = assemble(tools, 'launch')
 condition = assemble(tools, 'condition')
 getinfo = assemble(tools, 'getinfo')
