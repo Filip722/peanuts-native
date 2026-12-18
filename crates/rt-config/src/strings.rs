@@ -249,7 +249,12 @@ where
 
     for id in PnConfigStrId::ALL {
         let idx = id as usize;
-        let val = get(id.env_key()).and_then(|s| to_nonempty_cstring(&s));
+        let mut val = get(id.env_key()).and_then(|s| to_nonempty_cstring(&s));
+        if id == PnConfigStrId::Temp
+            && let Some(t) = val.as_ref().and_then(|c| c.to_str().ok())
+        {
+            val = to_nonempty_cstring(&crate::temp_dir::resolve(t, get("TMPDIR").as_deref()));
+        }
         match val {
             Some(cs) => {
                 let raw = cs.as_ptr().cast_mut();

@@ -8,6 +8,7 @@ pub mod parse;
 pub mod policy;
 pub mod session;
 pub mod strings;
+pub mod temp_dir;
 pub mod vulkan;
 
 pub use env_store::{pn_rt_env_get, pn_rt_env_init, pn_rt_env_refresh, pn_rt_env_set_override};

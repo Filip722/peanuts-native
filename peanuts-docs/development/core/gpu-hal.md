@@ -346,6 +346,12 @@ cannot take on the device it runs on, and step around it, per GPU and driver bui
   three clean runs (with it off, three starts) take it a step back up, and a step that failed twice on a driver build is
   not tried again. The mark is lifted while the app is in the background, so the system ending a backgrounded app is no
   death. An explicit `DM_VK_PREWARM` wins.
+- **Where these files live:** the game's `DM_TEMP` folder (else HOME). `crates/rt-config` `temp_dir` makes sure the
+  process can write there: a folder that takes no file, as one a previous installation of the app left with another
+  owner, gives way to `$TMPDIR/pn-temp/<the folder's name>` for every file reached through `PnConfigStrId_Temp`
+  (the guest's `temp:` mount and its cache storage, which `hle_fs.c` reads from the environment, keep the given
+  folder), with one red line. A guard file that
+  cannot be read or written is a red line of its own.
 - **`prep_guard.rs` (`DM_VK_PSO_PREP_GUARD`, default on):** the preparing step writes the program each thread compiles to
   `<parts cache>.inflight`; programs a killed run was inside go to `<parts cache>.skip` and are left out next time.
   It moved here from `vka_pso.c` and `vka_psoguard.h` with the same file layout.

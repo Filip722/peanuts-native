@@ -225,8 +225,15 @@ static HELD: AtomicBool = AtomicBool::new(false);
 pub(crate) fn save(path: &Path, s: &GuardState) {
     // A rename replaces the file whole: a death between the two calls leaves the old one.
     let tmp = path.with_extension("tmp");
-    if std::fs::write(&tmp, s.render()).is_ok() {
-        let _ = std::fs::rename(&tmp, path);
+    // (on stderr, as the replay's other early lines: the engine log has it)
+    static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if let Err(e) = std::fs::write(&tmp, s.render()).and_then(|()| std::fs::rename(&tmp, path))
+        && !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed)
+    {
+        eprintln!(
+            "[dm] [RED] guard: {} not written ({e}): a death in a guarded phase goes unseen",
+            path.display()
+        );
     }
 }
 
@@ -278,10 +285,26 @@ pub unsafe extern "C" fn pn_guard_open(
     }
     let tag = text(tag);
     let path = Path::new(&dir).join(file_name(vendor, device, driver, tag.as_deref()));
-    let mut state = GuardState::parse(&std::fs::read_to_string(&path).unwrap_or_default());
+    let text = match std::fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => {
+            eprintln!(
+                "[dm] [RED] guard: {} not read ({e}): started without its history",
+                path.display()
+            );
+            String::new()
+        }
+    };
+    let mut state = GuardState::parse(&text);
     let line = state.after_start();
     crate::budget::loaded(&state);
     save(&path, &state);
+    eprintln!(
+        "[dm] guard: on ({}; prewarm step {})",
+        path.display(),
+        state.phases[PN_GUARD_PREWARM as usize].step
+    );
     let Ok(mut g) = GUARD.lock() else {
         return false;
     };
