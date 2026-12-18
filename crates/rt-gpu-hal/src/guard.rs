@@ -9,6 +9,7 @@
 //! paused) the mark is lifted, so the system ending a backgrounded app is no death. Nothing here names a driver: a driver
 //! that never crashes there never sees a step.
 
+use std::io::Write as _;
 use std::ffi::{CStr, c_char};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -232,7 +233,9 @@ pub(crate) fn save(path: &Path, s: &GuardState) {
     if let Err(e) = std::fs::write(&tmp, s.render()).and_then(|()| std::fs::rename(&tmp, path))
         && !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed)
     {
-        eprintln!(
+        // (writeln, not eprintln: a log that takes no line must not abort the process)
+        let _ = writeln!(
+            std::io::stderr(),
             "[dm] [RED] guard: {} not written ({e}): a death in a guarded phase goes unseen",
             path.display()
         );
@@ -379,10 +382,15 @@ pub extern "C" fn pn_guard_stop() {
     STOPPED.store(true, Ordering::Relaxed);
     HELD.store(true, Ordering::Relaxed);
     let Some(l) = g.as_mut() else { return };
-    l.held = None;
-    if l.state.open.take().is_some() {
+    let open = l.state.open.take().or(l.held.take());
+    if open.is_some() {
         save(&l.path, &l.state);
     }
+    let _ = writeln!(
+        std::io::stderr(),
+        "[dm] guard: stopped by the player{}",
+        if open.is_some() { " inside a guarded phase: its mark is lifted, no crash" } else { "" }
+    );
 }
 
 /// Marks `phase` as running (written before the phase starts; kept lifted while the app is in the background).
