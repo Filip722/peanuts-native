@@ -61,6 +61,7 @@ public final class GamePage {
         public String titleId, name, gameDir, packDir, missing, savesLine;
         public Runnable again, close, top, play;
         public boolean edition, built;
+        public boolean arm32;   // an ARM32 game (dev.peanuts.app.Arm32Card: its profile says arch 32): the page as for any game
         public Boolean recommended;   // null: no recommendation for this device
         public LinearLayout performance, saves, storage;   // upstream's page with every section, its Saves and Storage tabs (when their area shows)
         public java.util.function.Consumer<Meta> meta;

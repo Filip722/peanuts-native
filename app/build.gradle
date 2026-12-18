@@ -94,6 +94,7 @@ if (!(nxPackEngine in ['fake', 'native'])) throw new GradleException("nxPackEngi
 // leaves them out of the APK, and the app downloads each game's build kit (./gradlew nxKits) when it builds the game. A release turns it on with -PnxKits=remote
 // once the kits of its version are on its line's kits release (scripts/release-kits.sh): an APK without its kits published could build nothing
 def nxKits = providers.gradleProperty('nxKits').getOrElse('bundled')
+if (nxArm32Pack && nxKits == 'remote') throw new GradleException('nxArm32Pack needs -PnxKits=bundled: an ARM32 game has no build kit, and the app relies on that (BuildService, PackService)')
 if (!(nxKits in ['bundled', 'remote'])) throw new GradleException("nxKits must be bundled or remote, not $nxKits")
 if (nxKits == 'remote' && !(nxGenericHost && nxPackEngine == 'native')) throw new GradleException('-PnxKits=remote needs the generic host and the native pack engine')
 // PEANUTS: the releases' signing key (BUILD-KITS.md, Signing): a remote app takes a fetched manifest, history or index only with its signature (Kits.signed).
@@ -518,6 +519,19 @@ android {
         buildConfigField 'String', 'NX_DMSH_VK_ABI_COMPAT', "\"${defineOf('engine/gfx/vk_android/vka_abi_compat.h', 'VKA_ABI_COMPAT_FOR') == defineOf('engine/gfx/nvn/dmsh_chain_vk.h', 'DMSH_VK_ABI') ? defineOf('engine/gfx/vk_android/vka_abi_compat.h', 'DMSH_VK_ABI_COMPAT') : ''}\""
         manifestPlaceholders.arm32Prepared = nxArm32Prepared.toString()
         buildConfigField 'boolean', 'NX_ARM32_PREPARED', "$nxArm32Prepared"
+        // the ARM32 games: the profiles whose game.tsv says arch 32 (Arm32Card.listed). Home builds and plays them with the ARM32 job; only the ARM32 test builds
+        buildConfigField 'String', 'NX_ARM32_TITLES', "\"${nxArm32Prepared ? nxGames.findAll { g -> new File(repo, "games/$g/game.tsv").readLines().any { it ==~ /arch\t+32\s*/ } }.collect { it.toUpperCase() }.join(' ') : ''}\""
+        // the ARM32 translator's stamp: the one 64-hex line in the staged packer library (engine/host/arm32/build_packer.py pn_a32_pack_v1). A build whose
+        // code another translator made needs a new build (Arm32Store.sameEncoder); empty without the ARM32 packer
+        def nxArm32Encoder = ''
+        if (nxArm32Pack) {
+            def stageDir = providers.gradleProperty('nxPackStage').orElse(providers.environmentVariable('NX_PACK_STAGE')).getOrNull()
+            def packer = stageDir ? new File(stageDir, 'lib/libpna32pack.so') : null
+            def stamps = packer?.isFile() ? (new String(packer.bytes, 'ISO-8859-1') =~ /(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/).collect { it }.unique() : []
+            if (stamps.size() != 1) throw new GradleException("nxArm32Pack: expected one translator stamp in ${packer ?: '<stage>/lib/libpna32pack.so'}, found ${stamps.size()}")
+            nxArm32Encoder = stamps[0]
+        }
+        buildConfigField 'String', 'NX_ARM32_ENCODER', "\"$nxArm32Encoder\""
         buildConfigField 'String', 'NX_PACK_ENGINE', "\"$nxPackEngine\""
         // The DM_ switches some part of this build reads (peanuts-docs/reference/env_switches.tsv, which packer/env_switches.py keeps current), space-separated: a user line naming
         // another DM_ variable gets a [RED] line in the game's log (Readiness.unknownSwitches; GitHub #40 had DM_VK_PS0_ASYNC, a zero for the O)
@@ -754,7 +768,7 @@ if (nxPackEngine == 'native') {
             include 'packer/formats/*.py'   // the split's readers (ssr_<name>.py): the glob packer/*.py below takes no folder under packer
             include 'scripts/pack_android.py', 'scripts/pack_dump.py', 'scripts/dump_layout.py', 'scripts/nsp_extract.py', 'scripts/nup_meta.py', 'scripts/log_digest.py', 'scripts/packer_env.py', 'packer/*.py', 'games/*.py', 'engine/gfx/nvn/*.h'
             if (nxArm32Pack) include 'scripts/pack_arm32.py', 'engine/host/arm32/LICENSE-nxnative'   // the ARM32 packer (libpna32pack.so) is adapted from nxnative (MIT)
-            if (nxArm32Prepared) include 'scripts/prepare_arm32.py', 'scripts/prepare_arm32_shaders.py', 'scripts/arm32_romfs.py'
+            if (nxArm32Prepared) include 'scripts/prepare_arm32.py', 'scripts/prepare_arm32_shaders.py', 'scripts/prepare_arm32_romfs.py', 'scripts/arm32_romfs.py'
             include 'engine/peanuts/profile/mod_memory.tsv'   // PEANUTS: a modded variant's memory numbers, read by gen_runtime_profile.py
             include 'engine/peanuts/profile/gen_runtime_profile.py'   // PEANUTS: a build with a code mod that adds a module writes its own profile.bin with it (pack_android.py --modules); without the file every such build stopped at "Rewriting the game's code"
             include 'engine/peanuts/nsp_romfs.py'   // PEANUTS: direct NSP/XCI RomFS reader for romfs.py (NSP Direct Stage 2)

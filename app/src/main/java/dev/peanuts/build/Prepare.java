@@ -163,6 +163,18 @@ final class Prepare {
         // found in review, the DQ3 HD-2D case — ~10 minutes lost on a build the sheet never warned about). Now it only goes on when the sheet's own
         // Version row got the player's explicit "Build anyway" for this request (consent); a resumed job that was already marked tryAnyway (anyBuild from the
         // existing job.json) still resumes as it was, since that choice was already made once
+        // An ARM32 game (its profile says arch 32: Arm32Card.listed): its own job (Arm32Jobs: code and shaders into its Arm32Store build folder), started and
+        // followed below as any job. No version list, pack adoption or Try anyway: its check step compares the prepared code with the game files
+        final boolean arm32 = program == 0 && dev.peanuts.app.Arm32Card.listed(id);
+        Object job = null;
+        if (arm32) {
+            File af = dev.peanuts.app.Arm32Jobs.job(c, dump, id);
+            boolean resumed = existing != null && Upstream.jobFile(existing).equals(af) && !reimported && java.util.Arrays.asList("running", "paused", "failed", "pending").contains(Upstream.jobState(existing));
+            if (!resumed) existing = null;
+            job = resumed ? existing : Upstream.jobRead(af);
+            anyBuild = false;
+        }
+        if (!arm32) {
         Object r = program > 0 ? Upstream.dumpCheckProgram(dump, program, fresh) : Upstream.dumpCheck(dump, fresh, anyBuild);
         String error = (String) Upstream.get(r, "error");
         if (error != null && !anyBuild && Boolean.TRUE.equals(Upstream.get(r, "otherBuild"))) {
@@ -192,7 +204,6 @@ final class Prepare {
         if (!rid.isEmpty()) id = rid;
         File dumpR = (File) Upstream.get(r, "dump");
         long version = ((Number) Upstream.get(r, "version")).longValue();
-        Object job = null;
         if (reimported) existing = null;   // the job of the old game file: step 3 takes its pack over with the shaders to make again
         if (existing != null) {
             String s = Upstream.jobState(existing);
@@ -258,6 +269,7 @@ final class Prepare {
             Upstream.jobSave(job);
             Upstream.jobRemember(c, Upstream.jobFile(job));
         }
+        }   // !arm32
         if (anyBuild && !Upstream.jobTryAnyway(job)) { Upstream.jobTryAnyway(job, true); Upstream.jobSave(job); }
         // The card's Try anyway for a job that stopped and asked (AutoRelax.asks: add-on content not imported): the player's own choice, made on the build card
         // or by the control interface, arrives as this run's consent. Only a failed job whose failure offers it is relaxed
@@ -322,7 +334,7 @@ final class Prepare {
                 log("prepare: the job is done");
                 p.on(percent.prepared(SystemClock.elapsedRealtime()), "Build finished");
                 Object j = Upstream.jobRead(file);
-                note(Upstream.jobPack(j), o);
+                if (!arm32) note(Upstream.jobPack(j), o);   // an ARM32 build folder holds the verified package only (Arm32Store)
                 Upstream.addGame(c, j);
                 return Upstream.jobPack(j);
             }

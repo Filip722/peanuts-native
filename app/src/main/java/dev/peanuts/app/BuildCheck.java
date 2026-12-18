@@ -168,6 +168,7 @@ final class BuildCheck {
     /** The pack's build rows: module → build ID (32 hex digits, as pack_android.py writes them) */
     static Map<String, String> builds(Pack p) {
         Map<String, String> out = new LinkedHashMap<>();
+        if (p == null) return out;   // no pack: an ARM32 game's start (GameActivity.startArm32), whose builds no profile row is matched against
         for (String b : p.builds) {
             int eq = b.indexOf('=');
             if (eq > 0) out.put(b.substring(0, eq), b.substring(eq + 1).toLowerCase(Locale.ROOT));

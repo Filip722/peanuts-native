@@ -9,7 +9,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import java.io.File;
 import java.io.IOException;
-import java.io.RandomAccessFile;
 import java.util.Locale;
 
 /** Explicit ARM32 preparation. Never add an incomplete ARM64 pack to the library. */
@@ -24,18 +23,6 @@ public final class Arm32PrepareActivity extends Activity {
         if (graphics == null) return;
         GpuDriver.Info driver = GpuDriver.selected(this, titleId);
         graphics.setText("Selected GPU driver · " + (driver == null ? "System" : driver.label()));
-    }
-
-    static Intent offer(MainActivity owner, File dump, String id) throws IOException {
-        if (!BuildConfig.NX_ARM32_PREPARED || !dump.isDirectory()) return null;
-        long version = DumpLayout.newest(dump);
-        if (version < 0 || version > 0xffffffffL || !id.equals(DumpLayout.npdmTitle(dump, version))) return null;
-        try (RandomAccessFile meta = new RandomAccessFile(DumpLayout.path(dump, version, "exefs/main.npdm"), "r")) {
-            meta.seek(12);
-            if ((meta.readUnsignedByte() & 0x0b) != 0) return null;
-        }
-        return new Intent(owner, Arm32PrepareActivity.class).putExtra("dump", dump.getAbsolutePath())
-                .putExtra("title", Long.parseUnsignedLong(id, 16)).putExtra("version", version);
     }
 
     @Override protected void onCreate(Bundle saved) {

@@ -1026,6 +1026,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         dev.peanuts.ui.StartCover.add(this, rootView, rootView.indexOfChild(pausedView), overlay, this::end);   // PEANUTS: Smooth Experience's start screen in place of the log's lines (dev.peanuts.ui.StartCover)
         File game = new File(getIntent().getStringExtra("game")), packDir = new File(getIntent().getStringExtra("pack"));
         File files = getExternalFilesDir(null);
+        if (BuildConfig.NX_ARM32_PREPARED && getIntent().getBooleanExtra("arm32", false)) { startArm32(id, name, game, packDir, files); return; }   // an ARM32 card (Arm32Card)
         try {
             Pack pack = Pack.read(packDir);
             String romfs = pack.romfsPath(game);   // a folder's RomFS folder, or <file>.nup:<selector>/romfs (NUP.md)
@@ -1237,6 +1238,91 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (langNote != null) Native.note(langNote);   // PEANUTS: #639
             for (String n : advNotes) Native.note(n);
             if (sceneNote != null) Native.note(sceneNote);
+            input = Native.hasInput();
+            started = true;
+            hostSetup();
+            overlay.setText(name + ": starting. Log: " + log);
+            ui.postDelayed(this::tail, 500);
+            ui.postDelayed(this::fpsTick, 500);
+        } catch (IOException | RuntimeException e) {
+            fail(String.valueOf(e.getMessage()));
+        }
+    }
+
+    /**
+     * An ARM32 game's start (the launcher's ARM32 card, MainActivity.launchArm32): its prepared code from its Arm32Store build folder (Arm32Workflow.startInGame:
+     * verified, bound, nxhost --arm32-prepared, its shader library), with what every start has: the player's lines, the GPU driver and button mapping, the
+     * normal save folder (saveDir: the picked folder, its lock and recovery), the log, the live control file and the exit record. No pack, RomFS, add-on, mod,
+     * variant, UI overlay or generic profile: the prepared code has what it needs. The ARM32 test screen's save (Arm32Saves.oldDir) is copied in once, when the
+     * normal save folder is empty
+     */
+    private void startArm32(String id, String name, File game, File packDir, File files) {
+        try {
+            long title = getIntent().getLongExtra("arm32_title", 0), version = getIntent().getLongExtra("arm32_version", -1);
+            List<String> user = new ArrayList<>(guard(AdvancedSettings.lines(this, id, PROTECTED), "Advanced", false));
+            List<String> envTxt = guard(userEnv(new File(files, "env.txt")), "env.txt", false);
+            user.addAll(envTxt);
+            List<String> extra = guard(envLines(Prefs.gameEnv(this, id)), "the game's settings", false);
+            extra.removeAll(dev.peanuts.build.GameEnv.own(this, false));
+            user.addAll(extra);
+            user.addAll(guard(userEnv(new File(files, "env-" + id + ".txt")), "env-" + id + ".txt", testApp()));
+            File save = saveDir(files, game, id);
+            String migrated = Arm32Saves.migrate(Arm32Saves.oldDir(getFilesDir(), title), save) ? "save: migrated from the ARM32 test folder " + Arm32Saves.oldDir(getFilesDir(), title) : null;
+            SaveGuard.start(this);
+            File temp = mkdirs(new File(files, "temp/" + id));
+            log = new File(LogProvider.dir(this), id + "-" + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date()) + ".log");
+            pruneLogs(id);
+            ExitWatch.log(log);
+            List<String> env = new ArrayList<>(List.of(
+                    "DM_SAVE=" + save, "DM_TEMP=" + temp, "HOME=" + files, "TMPDIR=" + getCacheDir(), "DM_BUILD_COMMIT=" + BuildConfig.NX_COMMIT,
+                    "DM_CTL=" + new File(files, "ctl.txt"), "NX_EXIT_RECORD=" + ExitWatch.record(this)));
+            env.add(0, "NX_BUILD_TAG=" + Prefs.buildTag(this) + " \u00b7 signer " + Prefs.signerId(this));
+            try (java.io.InputStream fin = getAssets().open(GameFonts.ASSET)) {   // the shared-font stand-in, as for every game
+                File fontDir = new File(getFilesDir(), "fonts");
+                GameFonts.place(fontDir, GameFonts.STANDARD, Streams.readAll(fin));
+                env.add(GameFonts.envLine(fontDir));
+            } catch (IOException e) { unknownNotes.add("[nxlaunch] the shared font stand-in is not placed (" + e.getMessage() + "): the host uses the phone's own fonts"); }
+            try (java.io.InputStream fin = getAssets().open(GameFonts.EXT_ASSET)) {
+                GameFonts.place(new File(getFilesDir(), "fonts"), GameFonts.EXT, Streams.readAll(fin));
+            } catch (java.io.FileNotFoundException e) {   // an APK built without fontTools: the host's [YELLOW] line says so
+            } catch (IOException e) { unknownNotes.add("[nxlaunch] the button-icon font is not placed (" + e.getMessage() + "): button icons in game text draw as '?'"); }
+            env.addAll(dev.peanuts.build.GameEnv.own(this, true));   // the Miis, the users' pictures, the firmware's fonts and MiiModel (OwnEnv)
+            String gpuNote = settingsEnv(id, null, env);   // the game's settings, as for any game (its GPU driver, frame rate, display, controls): the same host reads them
+            // No game profile is loaded here, so the host's own default (an empty profile's 0) would be handheld whatever the Console mode says
+            // (ScreenMode.env leaves the line out when the choice is the profile's): say the chosen mode. The player's lines below still win
+            if (ScreenMode.fixed(id) == null && env.stream().noneMatch(kv -> kv.startsWith("DM_OPMODE=")))
+                env.add("DM_OPMODE=" + (1 - ScreenMode.mode(this, id)));
+            if (!testApp() && user.removeIf(kv -> kv.startsWith("DM_TEST_CRASH="))) unknownNotes.add("[nxlaunch] DM_TEST_CRASH not taken: the test app only");
+            env.addAll(user);
+            boolean stretch = false;
+            int picSize = PictureFit.SIZE_MAX;
+            float picAspect = 16f / 9f;
+            String ctl = null;
+            for (String kv : env) {   // the last line wins, as for the host (start)
+                if (kv.startsWith("DM_OVERLAY=")) overlayEnv = !kv.substring(11).trim().equals("0");
+                if (kv.startsWith("DM_VK_STRETCH=")) stretch = envOn(kv.substring(14));
+                if (kv.startsWith("DM_VK_PICTURE_SIZE=")) picSize = PictureFit.size((int) envNum(kv.substring(19)));
+                if (kv.startsWith("DM_VK_PICTURE_ASPECT=")) {
+                    String[] wh = kv.substring(21).trim().split(":");
+                    try { if (wh.length == 2 && Integer.parseInt(wh[0]) > 0 && Integer.parseInt(wh[1]) > 0) picAspect = Integer.parseInt(wh[0]) / (float) Integer.parseInt(wh[1]); } catch (NumberFormatException e) { /* the present ignores it */ }
+                }
+                if (kv.startsWith("DM_CTL=")) ctl = kv.substring(7).trim();
+            }
+            runCtl = ctl == null || ctl.isEmpty() ? null : ctl;
+            controls.setAspect(picAspect);
+            controls.setPicture(runStretch = stretch, runPictureSize = picSize);
+            pinStart();   // Use fast cores (Game settings, Settings)
+            String shaders = Arm32Workflow.startInGame(this, title, version, env, log, files);
+            hostRunning = true;
+            Native.note("[nxlaunch] game: " + game + " (ARM32, prepared code " + packDir + ", shader library " + (shaders != null ? shaders : "none") + ")");
+            Native.note("[nxlaunch] save: " + save + " (" + saveHow + ")" + (saveNote != null ? "; " + saveNote : ""));
+            if (migrated != null) Native.note("[nxlaunch] " + migrated);
+            Native.note("nxnative " + BuildConfig.VERSION_NAME + " (" + BuildConfig.NX_COMMIT + "); " + name + " " + id + " ARM32 version " + version);
+            Native.note("device " + Build.MANUFACTURER + " " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + "), " + Build.SUPPORTED_ABIS[0]);
+            Native.note(gpuNote + " (picked in the launcher; a DM_VK_DRIVER line in env.txt wins, the host's [vk] driver line says which ran)");
+            for (String n : unknownNotes) Native.note(n);
+            if (!refused.isEmpty()) Native.note("[RED] env: not taken: " + String.join(", ", refused) + ": the launcher sets the game's paths");
+            if (Prefs.rumble(this, id)) { rumble = new Rumble(this); if (!rumble.start()) rumble = null; else for (int p : pads) rumble.route(p); }
             input = Native.hasInput();
             started = true;
             hostSetup();

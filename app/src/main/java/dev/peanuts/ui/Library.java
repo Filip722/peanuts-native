@@ -928,7 +928,11 @@ public final class Library {
     /** One cover of the grid: upstream's game or a scanned title, or both when they are the same game */
     private static final class Row {
         final Object game; final Upstream.Entry entry; final LibraryScanner.Title title;
-        Row(Object game, Upstream.Entry entry, LibraryScanner.Title title) { this.game = game; this.entry = entry; this.title = title; }
+        final boolean arm32Outdated;   // an ARM32 build whose code another translator made: Build needed (Arm32Card.outdated)
+        Row(Object game, Upstream.Entry entry, LibraryScanner.Title title) {
+            this.game = game; this.entry = entry; this.title = title;
+            arm32Outdated = entry != null && dev.peanuts.app.Arm32Card.outdated(entry.packDir);
+        }
         String id() { return title != null ? title.titleId : entry.titleId; }
         String name() { return title != null ? title.name : entry.name; }
         boolean directMissing() {
@@ -945,6 +949,7 @@ public final class Library {
                 if (!Upstream.hasProfile(entry.titleId)) return NO_PROFILE;
                 if (title != null && title.versionState == LibraryScanner.VersionState.FILE_GONE) return BUILD;
                 if (title == null && directMissing()) return BUILD;
+                if (arm32Outdated) return BUILD;
                 return READY;
             }
             return title.status == LibraryScanner.Status.READY ? READY : title.status == LibraryScanner.Status.BUILD ? BUILD : NO_PROFILE;
@@ -2312,6 +2317,7 @@ public final class Library {
         LibraryScanner.VersionState vs = r.title != null ? r.title.versionState : r.directMissing() ? LibraryScanner.VersionState.FILE_GONE : LibraryScanner.VersionState.UNKNOWN;
         boolean fileGone = vs == LibraryScanner.VersionState.FILE_GONE, wrongVersion = vs == LibraryScanner.VersionState.UNSUPPORTED;
         String buildWords = fileGone ? "File gone" : wrongVersion ? "Wrong version" : "Build needed";
+        if (dev.peanuts.app.Arm32Card.listed(r.id())) buildWords = PUi.joined(buildWords, dev.peanuts.app.Arm32Card.LABEL).toString();   // an ARM32 game (its profile says arch 32)
         k.state = k.building ? (k.stopped || k.queueStopped ? "Build stopped" : k.queued ? queuedWords(k.qi) : PUi.joined("Building", k.ownBuild ? b.percent + " %" : "in progress"))
                 : st == READY ? "Ready" : st == BUILD ? buildWords : a.getString(R.string.not_supported_yet);
         k.stateColor = k.building ? (k.stopped || k.queueStopped ? R.color.pn_danger : k.queued ? R.color.pn_text_2 : R.color.pn_accent)
@@ -3435,7 +3441,7 @@ public final class Library {
             return;
         }
         if (st == READY) {
-            k.kind = BottomScreen.Card.K_READY; k.state = "Ready";
+            k.kind = BottomScreen.Card.K_READY; k.state = r.entry != null && dev.peanuts.app.Arm32Card.playable(r.entry.packDir) ? dev.peanuts.app.Arm32Card.LABEL : "Ready";
             k.companion = companionVersion(r); k.played = r.used(); k.play = play(r.id());
             k.primary = tap; k.primaryLabel = r.game != null ? "Play" : "Open"; k.primaryIcon = r.game != null ? R.drawable.ic_play : 0;
             if (r.game != null) { k.second = hold; k.secondLabel = "Game page"; k.together = together(r, () -> bottom(r, tap, hold)); }
@@ -3449,6 +3455,7 @@ public final class Library {
             k.kind = BottomScreen.Card.K_BUILD;
             LibraryScanner.VersionState vs = r.title != null ? r.title.versionState : r.directMissing() ? LibraryScanner.VersionState.FILE_GONE : LibraryScanner.VersionState.UNKNOWN;
             k.state = vs == LibraryScanner.VersionState.FILE_GONE ? "File gone" : vs == LibraryScanner.VersionState.UNSUPPORTED ? "Wrong version" : "Build needed";
+            if (dev.peanuts.app.Arm32Card.listed(r.id())) k.state = PUi.joined(k.state, dev.peanuts.app.Arm32Card.LABEL).toString();
             k.found = vs == LibraryScanner.VersionState.FILE_GONE ? "Its file is no longer where it was found." : found(r.title);
             k.primary = tap; k.primaryLabel = "Build…"; k.primaryIcon = R.drawable.ic_build;   // the sheet, as the tap
         } else {

@@ -1454,8 +1454,20 @@ public final class GameSheet {
      * Build, or Build anyway: for an UNSUPPORTED version (P1) this always asks first (Prepare never relaxes the check on its own any more, so without this
      * question the build would just stop and ask again from its stopped card)
      */
+    private static android.content.SharedPreferences arm32Notices(android.content.Context c) {
+        return c.getApplicationContext().getSharedPreferences("arm32", android.content.Context.MODE_PRIVATE);
+    }
+
+    private static String arm32Notice(String titleId) { return "notice_" + titleId.toUpperCase(java.util.Locale.ROOT); }
+
     private void startBuild() {
         if (title == null || probing != null) return;   // probing: the picked update is still being read, and its version decides the request
+        if (dev.peanuts.app.Arm32Card.listed(titleId) && !arm32Notices(a).getBoolean(arm32Notice(titleId), false)) {   // an ARM32 game's first Build: what the experimental path means
+            new Sheet(a).setTitle(dev.peanuts.app.Arm32Card.noticeTitle(title.name)).setMessage(dev.peanuts.app.Arm32Card.NOTICE)
+                    .setPositiveButton("Build", (d, w) -> { arm32Notices(a).edit().putBoolean(arm32Notice(titleId), true).apply(); startBuild(); })
+                    .setNegativeButton("Cancel", null).show();
+            return;
+        }
         if (chosenVersionState() == LibraryScanner.VersionState.UNSUPPORTED) {
             PUi.confirmDanger(a, "Build anyway?", "Version " + versionText(chosenUpdate != null ? chosenUpdate.version : LibraryScanner.baseVersion(title))
                             + " is untested. This app version supports " + supportedShortText() + ". The build goes on without that check, so the game may not start, "

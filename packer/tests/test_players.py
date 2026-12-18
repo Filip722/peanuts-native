@@ -13,6 +13,7 @@ SETTING = re.compile(r'new Ui\.Setting\(\s*\w+\s*,\s*"[^"]*"\s*,\s*"([^"]+)"')
 # needs a reason.
 UNDOCUMENTED = {
     'Extra environment': 'testers only (env lines)',
+    'ARM32 tools': 'the ARM32 test app only (-PnxArm32Pack, refused in a release): no player sees it',
     'ADB control (debug)': 'a debug switch for developers and testers, off for players',
     'Build again': 'the game sheet\'s build (faq/building.md)',
     'Delete save data': 'a row of the Saves tab',

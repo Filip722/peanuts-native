@@ -51,6 +51,11 @@ final class Ondevice {
         root.addView(panel.view, index);
     }
 
+    /** Manage › ARM32 tools of an ARM32 card: the experimental screen (check, prepare and test the prepared code) for the card's game and build */
+    static void arm32Tools(MainActivity a, String gameDir, String packDir) {
+        a.startActivity(new Intent(a, Arm32PrepareActivity.class).putExtra("dump", gameDir).putExtra("title", Arm32Card.title(packDir)).putExtra("version", Arm32Card.version(packDir)));
+    }
+
     /** Prepare the dump (MainActivity's Add game, a game card's Prepare again): checked off the main thread, then asked before anything is written */
     static void prepare(MainActivity a, File dump, boolean again) { if (dev.peanuts.ui.Library.queuePrepare(a, dump)) return; if (panel != null && panel.a == a) panel.picked(dump, false, null, again); }   // PEANUTS: while the library builds, its build queue takes this Prepare (issue #348)
 
@@ -501,6 +506,12 @@ final class Ondevice {
             if (j.program() > 0 && Pack.nupMembers(j.dump()).isEmpty()) { addApplication(j); return; }   // PEANUTS: program n is started from its application's card (Edition.program); a collection's game has a card of its own
             Prefs.open(a, "ondevice").edit().putString("added", addedKey(j)).apply();
             if (listed(j)) return;
+            if (j.arm32()) {   // an ARM32 game's card: its pack folder is its Arm32Store build folder (Arm32Card)
+                Game.put(a, new Game(j.titleId(), j.name(), j.dump().getPath(), j.pack().getPath()));
+                a.refresh();
+                android.widget.Toast.makeText(a, j.name() + " is ready to play.", android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
             Pack p;
             try { p = Pack.read(j.pack()); } catch (IOException e) { return; }
             if (p.simulated) return;
@@ -517,6 +528,7 @@ final class Ondevice {
 
         /** Play needs the pack (Pack.read: pack.tsv and its modules) and its shader library of this APK's version */
         boolean ready(Job j) {
+            if (j.arm32()) return "done".equals(j.state());   // its code and shaders are in its build folder; Play checks them again (Arm32Workflow.reuse)
             if (!"done".equals(j.state()) || j.apkChanged()) return false;
             try {
                 Pack p = Pack.read(j.pack());
@@ -557,12 +569,9 @@ final class Ondevice {
                 boolean any = anyBuild;
                 try {
                     String id = Pack.titleIdOf(dump);   // a .nup, a folder's base, or an update-only dump's newest update
-                    if (BuildConfig.NX_ARM32_PREPARED && !card && packOverride == null) {
-                        android.content.Intent experimental = Arm32PrepareActivity.offer(a, dump, id);
-                        if (experimental != null) {
-                            h.post(() -> { if (!a.isFinishing() && !a.isDestroyed()) a.startActivity(experimental); });
-                            return;
-                        }
+                    if (Arm32Card.listed(id) && !card && packOverride == null && Arm32Detect.of(dump) == Arm32Detect.Kind.ARM32) {   // a profile with arch 32 only: another ARM32 game takes the normal path, which says it is not included
+                        pickedArm32(dump, id, start, again);   // an ARM32 game: its own job (Job.createArm32)
+                        return;
                     }
                     File jf = Job.fileOf(DumpCheck.workOf(dump, id));
                     if (jf.isFile()) {
@@ -588,6 +597,69 @@ final class Ondevice {
                 }
                 h.post(() -> checked(f, start, packOverride, again, card));
             }, "nxpack-check").start();
+        }
+
+        /** An ARM32 game picked (off the main thread): its job beside it, its checks (DumpCheck.checkArm32) and its name, then checkedArm32 on the main thread */
+        private void pickedArm32(File dump, String id, boolean start, boolean again) {
+            Job old = null;
+            File jf = Job.fileOf(DumpCheck.workOf(dump, id));
+            try { if (jf.isFile()) old = Job.read(jf); } catch (IOException e) { /* another format: a new job replaces it */ }
+            DumpCheck.Result r = DumpCheck.checkArm32(dump, old == null);
+            String name = Arm32Jobs.name(dump, id);
+            Job existing = old;
+            h.post(() -> checkedArm32(r, existing, name, start, again));
+        }
+
+        /**
+         * An ARM32 game's Prepare: a job in progress for it is resumed; else, asked first, a new job (Job.createArm32) whose code and shaders go to the game's
+         * Arm32Store build folder. One job at a time, as for any game
+         */
+        void checkedArm32(DumpCheck.Result r, Job old, String name, boolean start, boolean again) {
+            if (!r.ok()) {
+                Ui.explain(a, "Cannot build this game", r.error, r.detail).setPositiveButton("OK", null).show();
+                show();
+                return;
+            }
+            if (old != null && old.arm32() && old.dump().getPath().equals(r.dump.getPath()) && old.version() == r.version) {
+                String s = old.state();
+                if (s.equals("running") || s.equals("paused") || s.equals("failed") || s.equals("pending")) {
+                    Job.remember(a, old.file);
+                    job = old;
+                    show();
+                    if (start) startService(old);
+                    else confirm("Resume the build?", old.statusText(false) + "\n\nTap Resume to go on from where it stopped.", "Resume", () -> startService(old));
+                    return;
+                }
+            }
+            if (alive() && job != null && !"done".equals(job.state())) {
+                a.error(job.name() + " is being built now. Tap Pause on its card first, then try again.");
+                return;
+            }
+            File build;
+            try {
+                build = new Arm32Store(a.getNoBackupFilesDir()).buildDir(Long.parseUnsignedLong(r.titleId, 16), r.version);
+            } catch (IOException | NumberFormatException e) {
+                a.error("The build could not start: " + e.getMessage());
+                return;
+            }
+            Runnable go = () -> {
+                try {
+                    Job j = Job.createArm32(r, build, name);
+                    j.save();
+                    Job.remember(a, j.file);
+                    job = j;
+                    show();
+                    startService(j);
+                } catch (Exception e) {
+                    a.error("The build could not start: " + e.getMessage());
+                }
+            };
+            if (start) { go.run(); return; }
+            String text = "This is an ARM32 game. ARM32 games are experimental in this app.\n\nThe app checks the game files, converts the game's code if that has not been done "
+                    + "already, then makes its shaders for this phone, in the background. Your game files are not changed.";
+            String where = "Game files: " + r.dump + "\nVersion: " + Profile.versionName(r.version) + "\nWorking files: " + r.work + "\nBuild: " + build;
+            Ui.explain(a, "Prepare " + name + (again ? " again?" : "?"), text, where)
+                    .setPositiveButton(again ? "Prepare again" : "Prepare", (d, w) -> go.run()).setNegativeButton("Cancel", null).show();
         }
 
         void checked(Found f, boolean start, File packOverride, boolean again, boolean card) {

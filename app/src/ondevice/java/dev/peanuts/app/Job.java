@@ -34,6 +34,8 @@ final class Job {
     /** Each step's share of the progress bar, roughly its time on the phone (ONDEVICE.md "Time and power"); the shaders' share is counted by shader */
     private static final int[] WEIGHT = {1, 5, 12, 78, 4};
     static final int REWRITE = 1, SHADERS = 3, PACK = 4;
+    /** job.json's "kind" of an ARM32 game's job (Arm32Steps); absent: an ARM64 game's, as every job before ARM32 games came to the library */
+    static final String KIND_ARM32 = "arm32";
     /** The steps whose outputs depend on the APK's shader chain: a job made by another APK starts them over */
     static final int FIRST_CHAIN_STEP = SHADERS;
     /**
@@ -90,6 +92,27 @@ final class Job {
         j.o.put("adopted", packDir.getPath());
         return j;
     }
+
+    /**
+     * A new job for an ARM32 game (Arm32Detect): its code and shaders go to the game's Arm32Store build folder (buildDir: the card's pack, Arm32Card), never a
+     * pack of the app's. The working files and logs stay where an ARM64 job's are. Split and pack are not ARM32 steps (Arm32Steps)
+     */
+    static Job createArm32(DumpCheck.Result r, File buildDir, String name) throws JSONException {
+        Job j = create(r, buildDir);
+        j.o.put("kind", KIND_ARM32).put("pack", buildDir.getPath()).put("own_pack", false).put("name", name);
+        for (int i = 0; i < STEPS.length; i++) if (!Arm32Steps.runs(i)) j.stepState(STEPS[i], "done");
+        return j;
+    }
+
+    /** "arm32" for an ARM32 game's job, "" for an ARM64 game's */
+    synchronized String kind() { return o.optString("kind", ""); }
+
+    synchronized boolean arm32() { return KIND_ARM32.equals(kind()); }
+
+    /** The step's number as "Step n of stepCount()" shows it: an ARM32 job counts only the steps it runs */
+    synchronized int stepNumber(int i) { return arm32() ? Arm32Steps.number(i) : i + 1; }
+
+    synchronized int stepCount() { return arm32() ? Arm32Steps.COUNT : STEPS.length; }
 
     // PEANUTS begin: a modded variant build (dev.peanuts.build.ModdedBuild/Prepare.runModded, DESIGN-MODS.md "Code injection"/"ExeFS binary patch"):
     // its own job, created the normal way (create()) with its own work/pack folders, carrying the rewrite step's extra argv and reusing the normal
@@ -198,6 +221,12 @@ final class Job {
 
     /** Starts the chain's steps over with this APK's versions; the caller deletes their outputs */
     synchronized void resetChainSteps() throws JSONException {
+        if (arm32()) {   // an ARM32 job's chain step is its shaders alone: its library is keyed by the code and this APK's chain (Arm32Shaders)
+            o.getJSONObject("steps").put(STEPS[SHADERS], new JSONObject().put("state", "pending").put("done", 0).put("total", 0).put("stage", ""));
+            o.put("apk", apk());
+            if ("done".equals(state())) o.put("state", "paused").put("reason", "apk");
+            return;
+        }
         // Direct NSP/XCI splits could already include DLC; older NUP and folder splits must be redone.
         int from = splitComplete() ? FIRST_CHAIN_STEP : FIRST_CHAIN_STEP - 1;
         for (int i = from; i < STEPS.length; i++) o.getJSONObject("steps").put(STEPS[i], new JSONObject().put("state", "pending").put("done", 0).put("total", 0).put("stage", ""));
@@ -531,6 +560,7 @@ final class Job {
      * the library from them. → the steps set pending, empty when every output is there
      */
     synchronized java.util.List<String> dropMissing() {
+        if (arm32()) return new java.util.ArrayList<>();   // no ARM64 pack outputs: its check step finds prepared code that went (Arm32Workflow.reuse)
         int n = STEPS.length;
         boolean[] done = new boolean[n], present = new boolean[n];
         for (int i = 0; i < n; i++) { done[i] = "done".equals(stepState(STEPS[i])); present[i] = true; }
@@ -643,7 +673,7 @@ final class Job {
 
     /** The card's line under the bar: "37 % · 21,548 shaders left · about 35 min left · the other 70 are reused" (the parts it knows) */
     synchronized String detailText() {
-        if (keeping()) return PrepareText.progressLine(Math.round(overall() * 100), false, 0, 0, "", 0);
+        if (keeping() || arm32()) return PrepareText.progressLine(Math.round(overall() * 100), false, 0, 0, "", 0);
         boolean during = !"done".equals(stepState(STEPS[SHADERS])) && !step(STEPS[SHADERS]).optString("stage").isEmpty();
         return PrepareText.progressLine(Math.round(overall() * 100), during, shadersDone(), shadersTotal(), etaText(shadersEta()), shadersKept());
     }
@@ -651,6 +681,7 @@ final class Job {
     /** "Translating shaders: 12,345 of 22,852" during the shaders step ("Writing the shader library" at its end), else the step and its count when it has one */
     synchronized String stepText() {
         int i = current();
+        if (arm32()) return STEP_TEXT[i];   // its tools report no count: the step's own words
         String note = note(i);
         if (i == SHADERS) {
             String stage = step(STEPS[i]).optString("stage");
@@ -680,7 +711,7 @@ final class Job {
     /** One line for the screen and the notification: what the job is doing or why it stopped */
     synchronized String statusText(boolean serviceAlive) {
         String s = state();
-        String step = ", step " + (current() + 1) + " of " + STEPS.length;   // PEANUTS: build text in the player's words (0.1.8)
+        String step = ", step " + stepNumber(current()) + " of " + stepCount();   // PEANUTS: build text in the player's words (0.1.8)
         switch (s) {
             case "done": return "Ready to play.";
             case "failed": return PrepareText.failedText(STEP_TEXT[current()], error(), o.has("fix"));

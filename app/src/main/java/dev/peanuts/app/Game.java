@@ -173,6 +173,7 @@ final class Game implements GameList.View {
      * so the game page and the Frontend folder count it as built, as the cover does (#2530)
      */
     static boolean ready(Game g) {
+        if (Arm32Card.isArm32(g.packDir)) return BuildConfig.NX_ARM32_PREPARED && new File(g.packDir).isDirectory();   // an ARM32 game's build: no pack (Play checks it: MainActivity.launchArm32)
         try {
             Pack p = Pack.read(new File(g.packDir));
             if (!p.titleId.equalsIgnoreCase(g.titleId) || p.unfinishedModule() != null) return false;

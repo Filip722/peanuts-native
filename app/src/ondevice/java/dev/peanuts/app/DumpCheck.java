@@ -67,6 +67,25 @@ final class DumpCheck {
         return r;
     }
 
+    /**
+     * An ARM32 game (Arm32Detect) as a job's game: its title ID, its newest version (the one its code is prepared from) and its work folder, with the free
+     * space and the writable folder checked as for any game. No profile or build-ID check: ARM32 games have no ARM64 profile (Job.createArm32)
+     */
+    static Result checkArm32(File dump, boolean needFree) {
+        Result r = new Result();
+        r.dump = dump;
+        try {
+            r.titleId = Pack.titleIdOf(dump);
+        } catch (IOException e) {
+            r.error = "The game files cannot be read."; r.detail = String.valueOf(e.getMessage()); return r;
+        }
+        r.version = Arm32Detect.newestVersion(dump);
+        r.build = r.version;
+        if (r.version < 0 || r.version > 0xffffffffL) { r.error = "The game files have no version this app can build."; r.detail = dump.getPath(); return r; }
+        r.error = space(r, needFree);
+        return r;
+    }
+
     /** PEANUTS: a path inside program n's newest package of a .nup, as the tools take it (&lt;dump&gt;.nup:program/n/update/&lt;v&gt;/&lt;sub&gt;); its base's when that package lacks the part */
     static String programPath(File dump, int n, String sub) throws IOException {
         Nup nup = Nup.open(dump);

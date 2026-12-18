@@ -3,6 +3,10 @@ package dev.peanuts.app;
 import android.content.Context;
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
@@ -10,6 +14,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /** Experimental ARM32 preparation and process start. Call from separate worker processes. */
@@ -71,6 +76,46 @@ final class Arm32Workflow {
         }
     }
 
+    /** Whether the build's RomFS image (romfs/arm32.romfs, which the ARM32 host serves to the game) is there for this code: its prefix names the code's pin
+     *  and its length is the file's (scripts/prepare_arm32_romfs.py ready; the host checks it again at the start) */
+    static boolean romfsReady(Context context, long title, long version) {
+        try {
+            Arm32Store.Selection selected = new Arm32Store(context.getNoBackupFilesDir()).resolve(title, version);
+            Path image = selected.dir.toPath().getParent().resolve("romfs/arm32.romfs");
+            if (!Files.isRegularFile(image, LinkOption.NOFOLLOW_LINKS)) return false;
+            byte[] head = new byte[96];
+            try (java.io.InputStream in = Files.newInputStream(image, LinkOption.NOFOLLOW_LINKS)) {
+                if (Streams.readInto(in, head, 0, head.length) != head.length) return false;   // readNBytes is API 33
+            }
+            ByteBuffer buf = ByteBuffer.wrap(head).order(ByteOrder.LITTLE_ENDIAN);
+            return Arrays.equals(Arrays.copyOfRange(head, 0, 8), "PNROMFS1".getBytes(StandardCharsets.US_ASCII))
+                    && Arrays.equals(Arrays.copyOfRange(head, 8, 84), selected.pin) && buf.getInt(84) == 0 && buf.getLong(88) == Files.size(image) - head.length;
+        } catch (IOException invalid) {
+            return false;
+        }
+    }
+
+    /** Writes the build's RomFS image from the game files (scripts/prepare_arm32_romfs.py, log arm32-romfs.log): a standard RomFS of the selected version's
+     *  RomFS behind the prefix that binds it to this code. A shader library made before it no longer matches (Arm32Shaders.library), so the shader step makes it again */
+    static void prepareRomfs(Context context, File dump, long title, long version, byte[] checked) throws IOException {
+        Arm32Store store = new Arm32Store(context.getNoBackupFilesDir());
+        Path base = store.build(title, version);
+        PackEngine packer = engine(context);
+        try (FileChannel guard = FileChannel.open(base.resolve("lock"), StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+             FileLock lock = guard.tryLock()) {
+            if (lock == null) throw new IOException("ARM32 preparation in progress");
+            Arm32Store.Selection selected = store.resolve(title, version);
+            selected.requireMatch(checked);
+            File log = new File(context.getFilesDir(), "arm32-romfs.log");
+            int rc = packer.run("scripts/prepare_arm32_romfs.py", new String[] {dump.getAbsolutePath(), selected.dir.getAbsolutePath()}, log.getPath());
+            if (rc != 0 || !romfsReady(context, title, version))
+                throw new IOException("The game data for the ARM32 build could not be written. See arm32-romfs.log.");
+        } catch (OverlappingFileLockException busy) {
+            throw new IOException("ARM32 preparation in progress", busy);
+        }
+    }
+
     static void prepareShaders(Context context, File dump, long title, long version, byte[] checked) throws IOException {
         Arm32Store store = new Arm32Store(context.getNoBackupFilesDir());
         Path base = store.build(title, version);
@@ -93,6 +138,27 @@ final class Arm32Workflow {
     }
 
     private static native boolean bind(String directory, byte[] pin);
+
+    /**
+     * The library's start of an ARM32 game (GameActivity.startArm32, process :game): the build's selected code verified and bound, its shader library, then the
+     * host with env (the start's normal lines: save, temp, home, log, control file, driver, the player's). Returns the shader library's path, null without one
+     */
+    static String startInGame(Context context, long title, long version, List<String> env, File log, File files) throws IOException {
+        if (!BuildConfig.NX_ARM32_PREPARED) throw new IOException("ARM32 launch disabled");
+        Arm32Store.Selection selected = new Arm32Store(context.getNoBackupFilesDir()).resolve(title, version);
+        System.loadLibrary("nxhost");
+        System.loadLibrary("nxlaunch");
+        if (!bind(selected.dir.getAbsolutePath(), selected.pin)) throw new IOException("ARM32 launch already bound");
+        ArrayList<String> all = new ArrayList<>(env);
+        File shaders = library(selected.dir.toPath().getParent(), title, selected.token());
+        if (shaders != null) all.add("DM_VK_SHLIB=" + shaders.getAbsolutePath());
+        // A private smoke route for this title only (the test screen's): kept where that tooling writes it
+        File keys = new File(context.getFilesDir(), String.format(java.util.Locale.US, "arm32-keys-%016x.txt", title));
+        if (keys.isFile()) all.add("DM_KEYS=@" + keys.getAbsolutePath());
+        int rc = Native.start(new String[] {"nxhost", "--arm32-prepared"}, all.toArray(new String[0]), log.getAbsolutePath(), files.getAbsolutePath());
+        if (rc != 0) throw new IOException("the host did not start (" + rc + (rc == -1 ? ": a start was already tried in this process" : "") + ")");
+        return shaders != null ? shaders.getAbsolutePath() : null;
+    }
 
     static void start(Context context, long title, long version, File log, File exit, String tag,
                       byte[] checked, List<String> driver) throws IOException {

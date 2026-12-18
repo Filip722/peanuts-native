@@ -708,6 +708,18 @@ public final class MainActivity extends Activity {
         np.topMargin = dp(8);
         c.addView(name, np);
         GameMeta.loadControl(new File(g.gameDir), Edition.control(this, g), m -> { if (m.icon != null) Ui.tileIcon(tile, m.icon); });   // with the edition switch on, program 1's icon
+        if (Arm32Card.playable(g.packDir)) {   // an ARM32 game: its state, and its page has Play (launchArm32)
+            TextView a32 = Ui.status(this, Arm32Card.LABEL, R.color.pn_text_2);
+            a32.setTextSize(12);
+            a32.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams ap = Ui.wrap();
+            ap.topMargin = dp(8);
+            c.addView(Ui.pill(a32), ap);
+            Ui.focusCard(this, c, v -> manage(g));
+            c.setForeground(Ui.ripple(this, Ui.round(0, dp(20), 0, 0)));
+            c.setOnLongClickListener(v -> { manage(g); return true; });
+            return c;
+        }
         boolean other = Profile.of(g.titleId) == null;   // no profile in this APK: it cannot run here (Profile.missing says why)
         TextView st = other ? Ui.status(this, getString(R.string.not_supported_yet), R.color.pn_danger) : Ui.status(this, "Checking\u2026", R.color.pn_text_2);   // PEANUTS: shared unsupported-game label
         st.setTextSize(12);
@@ -985,11 +997,18 @@ public final class MainActivity extends Activity {
         }, "nx-game-files").start();
         Ui.add(content, Ui.section(this, "Pack"), 16);
         LinearLayout pack = Ui.add(content, Ui.listCard(this), 6);
-        if (Ondevice.isDump(new File(g.gameDir)) && noProfile == null)
-            pack.addView(new Ui.Setting(this, "🔁", "Prepare again", v -> { page(false); Ondevice.prepare(this, new File(g.gameDir), true); }).value("Remakes what does not fit").chevron(this).view);
+        boolean arm32 = Arm32Card.playable(g.packDir);   // an ARM32 game: its build is in the app (Arm32Card), made by its own job
+        if (arm32 || Ondevice.isDump(new File(g.gameDir)) && noProfile == null)
+            pack.addView(new Ui.Setting(this, "🔁", "Prepare again", v -> {
+                page(false);
+                if (arm32) dev.peanuts.ui.GameSheet.open(this, g.titleId);   // an ARM32 game: the Build area's Rebuild, through the build queue (Home's Building)
+                else Ondevice.prepare(this, new File(g.gameDir), true);
+            }).value("Remakes what does not fit").chevron(this).view);
+        if (arm32)
+            pack.addView(new Ui.Setting(this, "🧪", "ARM32 tools", v -> Ondevice.arm32Tools(this, g.gameDir, g.packDir)).value("The experimental screen: check, prepare and test the code").chevron(this).view);
         if (Ondevice.shows(g))   // its card is the progress card: the job's own Manage (Forget, the deletes)
             pack.addView(new Ui.Setting(this, "⏳", "Preparing", v -> { page(false); Ondevice.manageJob(this); }).value("Forget the job or delete its files").chevron(this).view);
-        pack.addView(new Ui.Setting(this, "📦", "Export pack…", v -> PackUi.exportPick(this, g)).value("One .zip, into a folder you pick").chevron(this).view);
+        if (!arm32) pack.addView(new Ui.Setting(this, "📦", "Export pack…", v -> PackUi.exportPick(this, g)).value("One .zip, into a folder you pick").chevron(this).view);
         if (noProfile == null)
             pack.addView(new Ui.Setting(this, "📲", "Import pack…", v -> PackUi.importPick(this, g)).value("A .zip or a pack folder").chevron(this).view);
         pack.addView(new Ui.Setting(this, "📁", "Folders", v -> Folders.dialog(this, g)).value("Game, pack and save folders").chevron(this).view);
@@ -1227,6 +1246,7 @@ public final class MainActivity extends Activity {
         String plain;             // an NSP this app does not read (Nsp.Refused): what to tell the player; error is then the technical detail
         boolean unsupported;      // no profile in this APK
         boolean dump;             // a dump Prepare starts from (Pack.isDump)
+        boolean arm32;            // an ARM32 game (Arm32Detect, the arm32ag test app): its own build job (Ondevice), no ARM64 profile or pack
         PackFind.Found pack;      // a pack that plays now or after the automatic shader update (Folders.find), null: none
         DumpLayout.Found found;   // without a pack: the version Prepare would start from, or why it cannot (DumpLayout.find)
         String key;               // its game build (Game.key: title, version, main's build ID), null when it cannot be told
@@ -1274,15 +1294,16 @@ public final class MainActivity extends Activity {
                 Pick k = new Pick(g);
                 out.add(k);
                 if (Nup.wrongCase(g)) { k.error = g.getName() + ": rename it so that its name ends in \".nup\" or \".nsp\" (lower case)."; continue; }
-                // A code-only experiment has no ARM64 profile or playable library card.
-                if (BuildConfig.NX_ARM32_PREPARED && single && picked.size() == 1 && g.isDirectory()) {
-                    try {
-                        Intent offer = Arm32PrepareActivity.offer(this, g, Pack.titleIdOf(g));
-                        if (offer != null) {
-                            runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) startActivity(offer); });
-                            return;
-                        }
-                    } catch (IOException ignored) { /* The normal picker reports invalid game files below. */ }
+                // An ARM32 game (its newest version's main.npdm, any input kind) has no ARM64 profile or pack: Prepare builds it with its own job (Job.createArm32)
+                if (Arm32Card.listed(idOrNull(g)) && Arm32Detect.of(g) == Arm32Detect.Kind.ARM32) {   // a profile with arch 32 only
+                    try { k.id = Pack.titleIdOf(g); } catch (IOException e) {
+                        k.error = e.getMessage();
+                        if (e instanceof Nsp.Refused) k.plain = ((Nsp.Refused) e).plain;
+                        continue;
+                    }
+                    k.arm32 = true;
+                    android.util.Log.i("nxnative", "Add game: " + g + " (" + k.id + "): ARM32, its own build job");
+                    continue;
                 }
                 try { k.id = Pack.playableIdOf(g); } catch (IOException e) {   // playableIdOf: program 0, else a program n > 0 this APK runs (a Switch 2 Edition)
                     k.error = e.getMessage();
@@ -1312,6 +1333,7 @@ public final class MainActivity extends Activity {
                 else error(k.error);
                 return;
             }
+            if (k.arm32) { Ondevice.prepare(this, k.game, false); return; }
             askReplace(k.name, k.game, k.others, replace -> {
                 if (k.pack != null) { addWithPack(k.game, k.id, k.pack.dir, replace); return; }
                 if (replace != null) removeEntries(replace);   // the user chose this dump: the other's card goes now (nothing is deleted), this one's comes with its pack
@@ -1336,9 +1358,11 @@ public final class MainActivity extends Activity {
             return;
         }
         List<String> ok = new ArrayList<>(), unsupported = new ArrayList<>(), prepare = new ArrayList<>(), noPack = new ArrayList<>(), failed = new ArrayList<>(), twice = new ArrayList<>();
+        List<String> arm32 = new ArrayList<>();
         for (Pick k : picks) {
             if (k.unsupported) { unsupported.add(k.game.getName() + " (" + k.id + ")"); continue; }
             if (k.error != null) { failed.add(k.plain != null ? k.game.getName() + ": " + k.plain : k.error); continue; }
+            if (k.arm32) { arm32.add(k.game.getName()); continue; }
             if (k.pack != null) {
                 String err = add(k.game, k.id, k.pack.dir, null);
                 if (err == null) ok.add(k.pack.pack.name.isEmpty() ? k.name : k.pack.pack.name);
@@ -1358,6 +1382,8 @@ public final class MainActivity extends Activity {
                 .append(". Install a build that includes them (Settings › About lists the games this one has).");
         if (!noPack.isEmpty()) m.append(m.length() > 0 ? "\n\n" : "").append("No pack found: ").append(TextUtils.join(", ", noPack))
                 .append(". Add it on its own to pick its pack folder.");
+        if (!arm32.isEmpty()) m.append(m.length() > 0 ? "\n\n" : "").append("ARM32 (experimental): ").append(TextUtils.join(", ", arm32))
+                .append(". Add it on its own to build it.");
         if (!failed.isEmpty()) m.append(m.length() > 0 ? "\n\n" : "").append("Not added: ").append(TextUtils.join(" ", failed));
         if (!twice.isEmpty()) m.append(m.length() > 0 ? "\n\n" : "").append("Another dump of the same game was on the list already, so both cards are kept: ")
                 .append(TextUtils.join(", ", twice)).append(". the game page › Remove from list takes one away (nothing is deleted).");
@@ -1481,6 +1507,7 @@ public final class MainActivity extends Activity {
         final Game asked = card;   // PEANUTS: the card as asked for, before its edition switch: what Play without mods starts again (modsNotReady)
         dev.peanuts.play.PlayMode.launching(this, card.titleId);   // PEANUTS: the device's player ID for Peanuts Local, made in the launcher before any start, and a fresh Nextendo game token (PlayMode)
         if (needAccess(new File(card.gameDir))) return;
+        if (BuildConfig.NX_ARM32_PREPARED && Arm32Card.isArm32(card.packDir)) { launchArm32(card); return; }   // an ARM32 game: no pack, mods or edition
         if (Edition.on(this, card.titleId) && Edition.offered(card)) {   // the card's edition switch: program 1 of its set, as a game of its own (Edition.forPlay)
             Game e = Edition.forPlay(this, card);
             if (e == null) {
@@ -1609,6 +1636,55 @@ public final class MainActivity extends Activity {
         start(g);
     }
 
+    /**
+     * An ARM32 card's Play (Arm32Card): the game-file, save and busy checks every game gets; then, off the main thread, its build: the game files' newest version
+     * is the one its code was prepared from, the prepared code verifies (Arm32Store.resolve: its pin and digest) and its shader library is there. A build that no
+     * longer fits offers Prepare again, whose check step compares the code with the game files (Arm32Workflow.reuse). The start goes through start(g): the
+     * driver questions, then GameActivity with the ARM32 extras (startWithDriver)
+     */
+    private void launchArm32(Game g) {
+        File saveGone = Folders.goneSave(this, g);
+        if (saveGone != null) { Folders.saveGoneDialog(this, g, saveGone); return; }
+        String savesFolder = Folders.savesFolderProblem(this, g);
+        if (savesFolder != null) { Folders.savesFolderDialog(this, g, savesFolder); return; }
+        String gone = gone(g);
+        if (gone != null) {
+            Ui.explain(this, "Game file gone", GameFile.goneText(new File(g.gameDir).getName()), gone)
+                    .setPositiveButton("Pick it again", (d, w) -> relink(g)).setNeutralButton("Remove", (d, w) -> confirmRemove(g)).setNegativeButton("Cancel", null).show();
+            return;
+        }
+        if (SaveUi.busy(g.titleId)) { error("A save backup or restore of " + g.name + " is still working: Play waits for it."); return; }
+        File gd = new File(g.gameDir);
+        long title = Arm32Card.title(g.packDir), version = Arm32Card.version(g.packDir);
+        new Thread(() -> {
+            String why = null;
+            try {
+                long newest = Arm32Detect.newestVersion(gd);
+                if (newest != version) why = "The game files now hold " + Profile.versionName(newest) + "; this build was made from " + Profile.versionName(version) + ".";
+                else if (!Arm32Workflow.romfsReady(this, title, version)) why = "Its game data for the ARM32 build is not written yet.";   // the host serves it to the game (romfs/arm32.romfs)
+                else if (!Arm32Workflow.shadersReady(this, title, version, new Arm32Store(getNoBackupFilesDir()).resolve(title, version).token()))
+                    why = "Its shaders for this phone are not made yet.";
+            } catch (IOException e) {
+                why = String.valueOf(e.getMessage());
+            }
+            String problem = why;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (problem == null) { start(g); return; }
+                android.util.Log.w("nxnative", "[RED] " + g.titleId + ": the ARM32 build cannot start: " + problem);
+                // Rebuild opens the game's Build area, as for any game: a build from there goes through the build queue, so Home lists it under Building
+                Ui.explain(this, "Rebuild " + g.name + "?", "This ARM32 game's build does not fit its game files, or it is not finished. Rebuild checks the "
+                                + "game files and makes what is missing.", problem + "\nBuild: " + g.packDir)
+                        .setPositiveButton("Rebuild", (d, w) -> { page(false); dev.peanuts.ui.GameSheet.open(this, g.titleId); }).setNegativeButton("Cancel", null).show();
+            });
+        }, "nx-arm32-check").start();
+    }
+
+    /** A game file's title ID, null when it cannot be read (the normal path then says why) */
+    private static String idOrNull(File g) {
+        try { return Pack.titleIdOf(g); } catch (IOException | RuntimeException e) { return null; }
+    }
+
     /** The games Play anyway was chosen for in this process (an untested game version): asked once per launcher start, not at every Play */
     private static final java.util.Set<String> playAnyway = new java.util.HashSet<>();
 
@@ -1680,6 +1756,8 @@ public final class MainActivity extends Activity {
     private void startWithDriver(Game g, ProgramSwitchActivity.Handoff switched) {
         Game.touch(this, g);   // the entry played last is the one kept if the list ever holds this game twice
         Intent intent = new Intent(this, GameActivity.class).putExtra("title_id", g.titleId).putExtra("name", g.name).putExtra("game", g.gameDir).putExtra("pack", g.packDir);
+        if (BuildConfig.NX_ARM32_PREPARED && Arm32Card.isArm32(g.packDir))   // GameActivity starts its prepared ARM32 code (Arm32Workflow.startInGame)
+            intent.putExtra("arm32", true).putExtra("arm32_title", Arm32Card.title(g.packDir)).putExtra("arm32_version", Arm32Card.version(g.packDir));
         if (getIntent().getBooleanExtra("no_pause", false) || switched != null && switched.noPause) intent.putExtra("no_pause", true);
         if (getIntent().getBooleanExtra("show_when_locked", false) || switched != null && switched.showWhenLocked) intent.putExtra("show_when_locked", true);   // PEANUTS: a test run over the lock screen (GameActivity, issue #198)
         if (switched != null) {

@@ -44,12 +44,17 @@ final class Arm32Store {
     private final Path root;
 
     Arm32Store(File noBackupDir) {
-        root = noBackupDir.toPath().resolve("arm32-v1");
+        root = noBackupDir.toPath().resolve(Arm32Card.STORE);
     }
 
     Path build(long title, long version) throws IOException {
         if (title == 0 || version < 0 || version > 0xffffffffL) throw new IOException("Invalid ARM32 identity");
         return root.resolve(String.format(Locale.ROOT, "%016X-%08X", title, version));
+    }
+
+    /** The build's folder: an ARM32 library card's pack folder (Arm32Card) */
+    File buildDir(long title, long version) throws IOException {
+        return build(title, version).toFile();
     }
 
     private static void directory(Path dir, boolean create) throws IOException {
@@ -78,6 +83,27 @@ final class Arm32Store {
         return record[76];
     }
 
+    static final String OUTDATED = "Its code was made by another version of the ARM32 translator. Rebuild it.";
+
+    /** Whether a record (title, version, then the packer's 32-byte stamp) was made by this app's translator (BuildConfig.NX_ARM32_ENCODER). The pack and the
+     *  host only compare the code with its own record, so after an app update that changes the translator the old code would keep running */
+    static boolean sameEncoder(byte[] pin) {
+        String hex = BuildConfig.NX_ARM32_ENCODER;
+        if (hex.length() != 64) return true;   // an app without the ARM32 packer: nothing to compare with
+        for (int i = 0; i < 32; i++)
+            if ((byte) Integer.parseInt(hex.substring(2 * i, 2 * i + 2), 16) != pin[12 + i]) return false;
+        return true;
+    }
+
+    /** A build folder whose record another translator made; false without a record (the other checks answer then) */
+    static boolean outdated(File buildDir) {
+        try {
+            return !sameEncoder(read(buildDir.toPath().resolve("current"), 77));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     Selection resolve(long title, long version) throws IOException {
         Path base = build(title, version);
         directory(root, false);
@@ -85,6 +111,7 @@ final class Arm32Store {
         byte[] record = read(base.resolve("current"), 77);
         byte[] pin = java.util.Arrays.copyOf(record, 76);
         check(title, version, pin);
+        if (!sameEncoder(pin)) throw new IOException(OUTDATED);
         Path code = base.resolve("code" + slot(record));
         Arm32Package.verify(code.toFile(), pin);
         return new Selection(code, pin);

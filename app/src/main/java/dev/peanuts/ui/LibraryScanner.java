@@ -112,6 +112,8 @@ final class LibraryScanner {
         File launch;
         /** The pack found for it (null until READY) */
         File packDir;
+        /** An ARM32 game: its profile says arch 32 (dev.peanuts.app.Arm32Card.listed; the test app's ARM32 builds only). Its build is the ARM32 job */
+        boolean arm32;
         Title(String titleId) { this.titleId = titleId; }
         /** The newest update's version, else the base's */
         long version() { long v = base != null ? base.version : 0; for (Source u : updates) v = Math.max(v, u.version); return v; }
@@ -177,6 +179,7 @@ final class LibraryScanner {
             if (t.name == null) for (Upstream.Entry e : list) if (e.titleId.equals(t.titleId) && !e.name.isEmpty()) { t.name = e.name; break; }
             if (t.name == null || t.name.isEmpty()) t.name = t.titleId;
             // the status
+            t.arm32 = dev.peanuts.app.Arm32Card.listed(t.titleId);   // an ARM32 game without such a profile has none: NO_PROFILE below
             if (!profiles.containsKey(t.titleId)) t.status = Status.NO_PROFILE;
             else {
                 t.packDir = packOf(t, list);

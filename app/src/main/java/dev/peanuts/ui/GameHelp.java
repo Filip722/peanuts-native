@@ -59,6 +59,7 @@ public final class GameHelp {
         m.put("Delete save data", "Backs the save up, then deletes it, so the game starts from the beginning.");
         // Build: the area's rows of upstream's Prepare
         m.put("Prepare again", "Makes the game's pack again from its dump, for what no longer fits.");
+        m.put("ARM32 tools", "The experimental screen of an ARM32 game: check its prepared code, prepare it again and test its start.");
         m.put("Preparing", "The preparation of this game that runs now: forget it, or delete its files.");
         m.put("Export pack…", "Saves the game's pack as one .zip, in a folder you pick.");
         m.put("Import pack…", "Takes a pack from a .zip or a folder. It is checked before it replaces anything.");

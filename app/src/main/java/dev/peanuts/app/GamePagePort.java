@@ -37,6 +37,7 @@ public final class GamePagePort {
         f.gameDir = g.gameDir;
         f.packDir = g.packDir;
         f.missing = Profile.missing(g.titleId, g.name);
+        f.arm32 = Arm32Card.playable(g.packDir);   // its profile says arch 32: the page as for any game, Play through MainActivity.launchArm32
         f.again = again;
         f.close = close;
         f.top = a::gameSettingsTop;

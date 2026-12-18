@@ -82,7 +82,7 @@ public final class GameAreasJvmTest {
         // the groups of an area in their order, More last
         eq("[Driver, Picture, Speed, More]", GameAreas.groups(GameAreas.GRAPHICS));
         eq("[Pack, On this device, More]", GameAreas.groups(GameAreas.FILES));
-        eq("[Prepare, More]", GameAreas.groups(GameAreas.BUILD));   // PEANUTS: upstream's Prepare rows, in the Build area
+        eq("[Prepare, ARM32, More]", GameAreas.groups(GameAreas.BUILD));   // PEANUTS: upstream's Prepare rows, in the Build area; ARM32 tools of an ARM32 game (the ARM32 test app only: an empty group is not shown)
         eq("[More]", GameAreas.groups(GameAreas.MODS));
 
         // icons that follow the value

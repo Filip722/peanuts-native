@@ -698,7 +698,7 @@ public final class PackService extends Service {
         try {
             // A job of a game this app version does not include (a job.json an APK with its profile made: the launcher remembers it across installs): its steps would
             // run with no profile in tools.zip and stop at an error no one can act on. One sentence instead, and no Retry (the card shows none for FIX_NONE)
-            String missing = Profile.missing(j.titleId(), j.name());
+            String missing = j.arm32() ? null : Profile.missing(j.titleId(), j.name());   // an ARM32 game has no profile (Arm32Steps)
             if (missing != null) {
                 stepLog(j, "not started: " + missing);
                 j.fail(PrepareText.notIncluded(missing));
@@ -719,7 +719,7 @@ public final class PackService extends Service {
             j.state("running", null, null);
             save(j, true);
             RewriteBeside.stopLeftover(besidePid(j));   // PEANUTS: a rewrite an earlier packer process left running
-            if (dev.peanuts.build.Kits.remote()) {
+            if (dev.peanuts.build.Kits.remote()) {   // never for an ARM32 game, which has no build kit: app/build.gradle refuses nxArm32Pack with nxKits=remote
                 // PEANUTS: program n of a multi-program game (nextProgram, Ondevice.programDue) has a kit of its own, which the game's build gets with its own
                 // (BuildService.stepKit); one not on the phone yet (a build before that, a download that failed) is fetched here, else the job says why
                 if (j.program() > 0 && dev.peanuts.build.Kits.kit(this, j.titleId()) == null)
@@ -766,13 +766,14 @@ public final class PackService extends Service {
                 }
                 j.stepState(s, "done");
                 ranNow.add(s);
-                if (s.equals("rewrite")) j.codeModules(Outputs.codeModules(j.pack()));   // what the pack step and a later check of this step look for
+                if (s.equals("rewrite") && !j.arm32()) j.codeModules(Outputs.codeModules(j.pack()));   // what the pack step and a later check of this step look for
                 save(j, true);
                 if (s.equals("split")) Job.deleteTree(j.splitScan(this));   // recorded done: the scan results are no longer needed
             }
             if (j.next() < 0) {
                 j.state("done", null, null);
                 // the split and the translation results are not needed once the library is in the pack
+                if (!j.arm32()) {   // an ARM32 job made none of them: its code and shaders are in its Arm32Store build folder
                 try {
                     if (!dev.peanuts.build.ReuseCheck.due(getNoBackupFilesDir(), j.titleId())) Outputs.delete(new File(j.dir(), "split"));   // PEANUTS: kept for the full check of the shaders this build kept (checkKept), which deletes it
                     else if (j.modArgs().isEmpty()) dev.peanuts.build.ReuseCheck.remember(getNoBackupFilesDir(), j.titleId(), j.file);   // PEANUTS: the job it checks with, for every way a job ends (ReuseCheck.startAny); not a build with code mods, which runs no shaders step and keeps no split (found in review)
@@ -783,6 +784,7 @@ public final class PackService extends Service {
                 Job.deleteTree(j.ueShaders(this));   // PEANUTS: an Unreal game's decoded archives (Job.ueShaders)
                 j.deleteResults(this);
                 Job.deleteTree(new File(j.dir(), "lib"));
+                }
             } else if (stopReason != null) {
                 j.state("paused", stopReason, null);
                 stepLog(j, "paused: " + stopReason + " (" + Job.reasonText(stopReason) + ")");
@@ -1166,8 +1168,72 @@ public final class PackService extends Service {
         }
     }
 
+    /**
+     * Step i of an ARM32 game's job (Arm32Steps; the tools are Arm32Workflow's, each one call that ends before the job can pause, as identify and pack do):
+     * identify checks the game is still the ARM32 build the job is for and whether matching prepared code is already there (then the code step is not needed),
+     * rewrite converts the code into the game's Arm32Store build folder, shaders makes the shader library for it. null when it is done, else why it failed
+     */
+    private String stepArm32(Job j, int i) {
+        String s = Job.STEPS[i];
+        long title = Long.parseUnsignedLong(j.titleId(), 16), version = j.version();
+        File dump = j.dump(), log = new File(new File(j.dir(), "logs"), s + ".log");
+        log.getParentFile().mkdirs();
+        try {
+            // A .nup used where it is (PickedNup): the tools read its stand-in path through a descriptor this process holds, as the ARM64 steps' do
+            String nupFd = Nup.picked(dump) ? nupFd(dump) + ":" + dump.getAbsolutePath() : "";
+            PackEngine.setenv("DM_NUP_FD", nupFd);
+            switch (s) {
+                case "identify":
+                    if (Arm32Detect.of(dump) != Arm32Detect.Kind.ARM32 || Arm32Detect.newestVersion(dump) != version) {
+                        failure = new PrepareText.Failure("The game files changed after this build started. Add the game again.", dump.getPath(), PrepareText.FIX_RETRY);
+                        return "the game files are no longer the ARM32 build " + j.titleId() + " " + Profile.versionName(version);
+                    }
+                    try {
+                        Arm32Workflow.reuse(this, dump, title, version, log);
+                        stepLog(j, "identify: the prepared ARM32 code matches the game files; the code step is not needed");
+                        j.stepState("rewrite", "done");
+                    } catch (IOException none) {
+                        stepLog(j, "identify: no matching prepared ARM32 code (" + none.getMessage() + "): the code step converts it");
+                        if ("done".equals(j.stepState("rewrite"))) j.stepState("rewrite", "pending");
+                    }
+                    j.stepProgress(s, 1, 1, "identify");
+                    return null;
+                case "rewrite":
+                    stepLog(j, "rewrite: converting the ARM32 code (scripts/prepare_arm32.py)");
+                    Arm32Workflow.prepare(this, dump, title, version, log);
+                    j.stepProgress(s, 1, 1, "");
+                    return null;
+                case "shaders": {
+                    byte[] token = new Arm32Store(getNoBackupFilesDir()).resolve(title, version).token();
+                    // the game data the ARM32 host serves to the game first: the shader library is made from it and records it
+                    if (Arm32Workflow.romfsReady(this, title, version)) {
+                        stepLog(j, "shaders: the game data (romfs/arm32.romfs) for this code is already there");
+                    } else {
+                        stepLog(j, "shaders: writing the game data (scripts/prepare_arm32_romfs.py, log arm32-romfs.log)");
+                        Arm32Workflow.prepareRomfs(this, dump, title, version, token);
+                    }
+                    if (Arm32Workflow.shadersReady(this, title, version, token)) {
+                        stepLog(j, "shaders: the shader library for this code and this app is already there");
+                    } else {
+                        stepLog(j, "shaders: making the shader library (scripts/prepare_arm32_shaders.py, log arm32-shaders.log)");
+                        Arm32Workflow.prepareShaders(this, dump, title, version, token);
+                    }
+                    j.stepProgress(s, 1, 1, "");
+                    return null;
+                }
+                default:   // split and pack are not ARM32 steps (Job.createArm32 marks them done)
+                    j.stepProgress(s, 1, 1, "");
+                    return null;
+            }
+        } catch (IOException e) {
+            failure = new PrepareText.Failure(Job.STEP_TEXT[i] + " stopped. " + PrepareText.RETRY_SHARE, PrepareText.capital(String.valueOf(e.getMessage())) + ".", PrepareText.FIX_RETRY);
+            return String.valueOf(e.getMessage());
+        }
+    }
+
     /** Runs step i; null when it is done, else why it failed */
     private String step(Job j, int i) throws IOException {
+        if (j.arm32()) return stepArm32(j, i);
         String s = Job.STEPS[i];
         if (s.equals("identify")) {
             File nxKeys = dev.peanuts.PeanutsPrefs.keysFile(this);   // PEANUTS: direct NSP RomfsCheck needs prod.keys path
@@ -1977,7 +2043,7 @@ public final class PackService extends Service {
             boolean again = j.canGoOn() && j.hotAgain();   // PEANUTS: repeated heat pauses: Go on anyway first, and why (#803)
             if (again) why += "\n" + PackPolicy.HOT_AGAIN;   // PEANUTS
             b.setContentText(again ? PackPolicy.HOT_AGAIN : PrepareText.capital(Job.reasonText(j.reason())) + ".").setStyle(new Notification.BigTextStyle().bigText(j.stepText() + ", " + pct + " %\n" + why))   // PEANUTS: again
-                    .setSubText("Step " + (i + 1) + " of " + Job.STEPS.length + ", " + pct + " %").setOngoing(true);   // PEANUTS: the Pause action after Go on anyway when it comes first
+                    .setSubText("Step " + j.stepNumber(i) + " of " + j.stepCount() + ", " + pct + " %").setOngoing(true);   // PEANUTS: the Pause action after Go on anyway when it comes first
             Notification.Action goOnAction = null;   // PEANUTS
             if (j.canGoOn()) {
                 Intent goOn = new Intent(this, PackService.class).setAction(ACTION_GO_ON).putExtra(EXTRA_FROM, "notification");
@@ -1994,7 +2060,7 @@ public final class PackService extends Service {
             long d = j.stepDone(i), t = j.stepTotal(i);
             if (t > 1) b.setProgress((int) Math.min(t, Integer.MAX_VALUE), (int) Math.min(d, t), false);
             else b.setProgress(100, pct, false);
-            b.setContentText(j.stepText() + j.quietText()).setSubText("Step " + (i + 1) + " of " + Job.STEPS.length + ", " + pct + " %").setOngoing(true).addAction(pauseAction);   // PEANUTS: build text in the player's words (0.1.8)
+            b.setContentText(j.stepText() + j.quietText()).setSubText("Step " + j.stepNumber(i) + " of " + j.stepCount() + ", " + pct + " %").setOngoing(true).addAction(pauseAction);   // PEANUTS: build text in the player's words (0.1.8)
         } else {
             String why = state.equals("failed") ? j.failureSummary() : "Paused: " + Job.reasonText(j.reason()) + ".";
             b.setContentText(j.stepText() + ", " + pct + " %").setStyle(new Notification.BigTextStyle().bigText(j.stepText() + ", " + pct + " %\n" + why)).setOngoing(false);

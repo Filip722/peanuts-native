@@ -632,6 +632,7 @@ public final class BuildService extends Service {
      * prepared none). A version counted before adds nothing
      */
     private void cracked(BuildRequest r, File dump, long since) {
+        if (dev.peanuts.app.Arm32Card.listed(r.titleId)) return;   // an ARM32 build has no pack to count
         long version = -1, shaders = 0;
         try {
             File jf = Upstream.jobFileOf(Upstream.workOf(dump, r.titleId));
@@ -693,7 +694,10 @@ public final class BuildService extends Service {
         try {
             if (r.buildDestination != null && !new File(r.buildDestination).isDirectory())
                 throw new IOException("The game's build folder cannot be reached. Connect its storage again, or pick another Build destination, then tap Retry.\n" + r.buildDestination);
-            stepKit(r);
+            // An ARM32 game (its profile says arch 32: Arm32Card.listed): no build kit, runtime shader capture, companion or kit files (they are an ARM64 pack's);
+            // its .nup is imported as for any game, then Prepare runs its own job (Arm32Jobs)
+            final boolean arm32 = dev.peanuts.app.Arm32Card.listed(r.titleId);
+            if (!arm32) stepKit(r);
             File dump = stepImport(r);
             log("game file: " + fileLine(dump));
             try {
@@ -715,13 +719,13 @@ public final class BuildService extends Service {
             IOException prepareFailed = null;
             try {
                 pack = stepPrepare(r, dump);
-                if (!cancelled) pack = stepRuntimeShaders(r, dump, pack);
+                if (!cancelled && !arm32) pack = stepRuntimeShaders(r, dump, pack);
             } catch (IOException e) {
                 prepareFailed = e;   // the companion is still installed (it goes beside the dump's work folder, which Prepare made): the next Build has only the pack left to do
             }
             if (cancelled) throw new BuildListener.Failure("Build cancelled.", BuildListener.CANCELLED);
             GameEnv.ensureDefaults(this, r.titleId);
-            GameEnv.ensureBuildId(this, r.titleId, dump);
+            if (!arm32) GameEnv.ensureBuildId(this, r.titleId, dump);
             afterFailedPrepare = prepareFailed != null;
             try {
                 if (prepareFailed == null || r.companionPackage != null && !r.companionPackage.isEmpty()) stepCompanion(r, pack);   // a failed Prepare with no companion chosen is not recorded as stopped at the companion (#1442)
@@ -734,15 +738,16 @@ public final class BuildService extends Service {
                 afterFailedPrepare = false;
             }
             if (prepareFailed != null) throw prepareFailed;
+            // an ARM32 build has no build kit, and is never remote (app/build.gradle refuses nxArm32Pack with nxKits=remote): both lines leave it as it is
             if (!Kits.remote()) GenericProfile.forget(pack);
             try { Kits.keep(this, r.titleId, pack); } catch (IOException e) { log("build kit: its play files were not kept in the pack (" + e.getMessage() + ")"); }   // play takes them from the APK then
             String nupNote = nupForPrograms == null ? "" : " It plays from one .nup" + (nupForProgramsBytes > 0 ? " of about " + Reimport.size(nupForProgramsBytes) : "")
                     + " because it holds other games too, which playing its NSP directly leaves out.";   // #2603: why it is not played directly
             ok = true;
-            message = name + " is ready to play." + reused(r, dump) + shadersLeftOut(r, dump) + r.leftOutNote() + Kits.builtWith(this, r.titleId) + nupNote;
+            message = arm32 ? name + " is ready to play (ARM32, experimental)." + r.leftOutNote() : name + " is ready to play." + reused(r, dump) + shadersLeftOut(r, dump) + r.leftOutNote() + Kits.builtWith(this, r.titleId) + nupNote;
             progress("done", 100, message);
             dev.peanuts.ui.CrackedCount.never(() -> cracked(r, dump, startedAt), e -> Log.w(TAG, "peanuts cracked: the build is not counted: " + e));   // after done; a failure in it is logged, never the build's
-            startCheck(r, dump);
+            if (!arm32) startCheck(r, dump);   // an ARM32 build has no pack shaders to check (ReuseCheck)
             dev.peanuts.launch.FrontendFolder.changed(this);   // the game is on Home now: its entry in the Frontend folder
             if (directToDrop != null) {   // the .nup build has ended ready: the direct folder it replaces is no longer needed
                 NspDirect.deleteDirectDir(directToDrop);
@@ -1259,6 +1264,7 @@ public final class BuildService extends Service {
     }
 
     private void stepCompanion(BuildRequest r, File pack) throws IOException {
+        if (dev.peanuts.app.Arm32Card.listed(r.titleId)) return;   // an ARM32 game has no dual-screen companion
         if (r.companionPackage == null || r.companionPackage.isEmpty()) { progress("companion", percent.skip(BuildPercent.COMPANION, SystemClock.elapsedRealtime()), "No dual-screen companion chosen"); return; }
         File root = companionRoot(pack, dumpWork(r, pack));
         log("companion " + r.companionPackage + " for " + r.titleId + " into " + root);
