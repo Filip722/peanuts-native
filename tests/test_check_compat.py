@@ -88,8 +88,8 @@ class CheckCompatTest(unittest.TestCase):
             row("a", "", "switch", "VK_PREWARM=0"): "switch value 'VK_PREWARM=0' is not DM_NAME=value",
             row("a", "", "switch", "DM_VK_PREWARM="): "switch value 'DM_VK_PREWARM=' is not DM_NAME=value",
             row("a", "", "switch", "DM_GPU_ACCURACY=2"): "switch DM_GPU_ACCURACY is not in compat_switches.txt",
-            row("a", "shader=bff359bda0d159d1", "spv_replace", "../x.spv"): "spv_replace value '../x.spv' is not a .spv file name",
-            row("a", f"spv_hash={sha}", "spv_replace", "x.spv"): "spv_replace needs shader in match",
+            row("a", f"spv_hash={sha}", "spv_replace", "../x.spv"): "spv_replace value '../x.spv' is not a .spv file name",
+            row("a", "shader=bff359bda0d159d1", "spv_replace", "x.spv"): "spv_replace needs spv_hash in match",
             row("a", "", "draw_skip", "0x14a8aaf3e0a9edbd"): "draw_skip value '0x14a8aaf3e0a9edbd' is not 16 hex digits",
             row("a", "", "pipeline_variant", "late_depth"): "effect pipeline_variant is not available yet",
             row("a", "", "hal_fact", "prewarm_step=1"): "effect hal_fact is not available yet",
@@ -121,13 +121,11 @@ class CheckCompatTest(unittest.TestCase):
         )
 
     def test_spv_file_next_to_the_table(self) -> None:
-        line = row("a", "shader=bff359bda0d159d1", "spv_replace", "fix.spv")
+        line = row("a", "spv_hash=" + "ab" * 32, "spv_replace", "fix.spv")
         self.assertEqual(self.problems(line), ["line 3: spv_replace file 'fix.spv' is not next to compat.tsv"])
         (self.tmp / "kit" / "fix.spv").write_bytes(b"\x03\x02\x23\x07")
         self.assertEqual(self.problems(line), [])
-        _, warnings = cc.check([self.tmp], TODAY)
-        self.assertEqual(len(warnings), 1, "no spv_hash: a warning")
-        self.assertIn("spv_replace without spv_hash", warnings[0])
+        self.assertEqual(cc.check([self.tmp], TODAY), ([], []), "the shader key is optional")
 
     def test_review_overdue_is_a_warning(self) -> None:
         tail = "\tjob\t2026-01-01\t2026-12-01\tWhy."

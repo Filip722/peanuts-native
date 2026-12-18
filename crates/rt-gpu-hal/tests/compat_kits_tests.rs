@@ -36,7 +36,7 @@ fn kits_named_by_the_launcher_are_loaded_in_order() {
     let spec = CString::new(spec).unwrap();
     // SAFETY: NUL-terminated, and null is allowed.
     let kept = unsafe { pn_compat_load_kits(spec.as_ptr()) };
-    assert_eq!(kept, 6, "the game kit's six sample rows");
+    assert_eq!(kept, 7, "the game kit's seven sample rows");
     assert_eq!(unsafe { pn_compat_load_kits(std::ptr::null()) }, 0);
     let got = lines();
     assert!(

@@ -336,6 +336,8 @@ static int init_once(void) {
     vk.vkGetPhysicalDeviceProperties2(V.pd, &pp0);
     // The typed per-backend defaults (vka_hal.h): set here, before the first switch below reads them
     vka_hal_defaults_init((int)pdr0.driverID, V.props.vendorID, V.props.driverVersion, strstr(V.props.deviceName, "Adreno (TM) 740") != NULL);
+    void vka_rt_config_compat(uint32_t vendor, uint32_t device, uint32_t driver_id, uint32_t driver_version, const char *tag);   // vka_rt_config.c
+    vka_rt_config_compat(V.props.vendorID, V.props.deviceID, pdr0.driverID, V.props.driverVersion, vka_driver_tag());   // the fix table (compat.tsv of the signed kits): before the switches a row may set are read (DM_VK_PREWARM once more, at the launch prepare, before this)
     int mesh_qcom = mesh_ext && vka_hal_defaults()->mesh_through_compute && mesh_cfg < 0;
     int x_mesh = mesh_ext && mesh_cfg != 0 && !mesh_qcom;
     if (x_mesh) dext[ndext++] = VK_EXT_MESH_SHADER_EXTENSION_NAME;
@@ -567,11 +569,8 @@ static int init_once(void) {
     vk.vkGetPhysicalDeviceProperties2(V.pd, &p2);
     VLOG("driver: %s (%s), driver ID %d, conformance %u.%u.%u.%u, driver version %#x; %s", pdr.driverName, pdr.driverInfo, pdr.driverID, pdr.conformanceVersion.major,
          pdr.conformanceVersion.minor, pdr.conformanceVersion.subminor, pdr.conformanceVersion.patch, V.props.driverVersion, vka_driver_tag() ? "custom (DM_VK_DRIVER)" : "the system's");
-    switch (vka_hal_driver_profile_init((int)pdr.driverID, pdr.driverInfo)) {   // a driver build the HAL knows by name (rt-gpu-hal PnDriverProfile)
-    case 1: VRED("driver profile MaliSX2 (a repackaged Arm driver, custom): reports of games on it say little about the stock driver"); break;
-    case 2: VRED("driver profile PanVK Mesa 27.0.0-devel: one build of it crashed in libvulkan_panfrost.so on a Mali-G57 where Mesa 26.3 and the stock driver ran"); break;
-    default: break;
-    }
+    const char *profile_note = pn_hal_driver_profile_note(vka_hal_driver_profile_init((int)pdr.driverID, pdr.driverInfo));   // a driver build the HAL knows by name (rt-gpu-hal PnDriverProfile)
+    if (profile_note) VRED("%s", profile_note);
     V.driver_id = (int)pdr.driverID;
     // PEANUTS: DM_VK_TU_FLUSHALL=1 (a game option) has the launcher put TU_DEBUG=flushall in the environment (GameActivity.settingsEnv): say what Turnip got
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG

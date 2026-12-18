@@ -5,6 +5,7 @@
 
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
 #include "pn_engine_config.h"
+#include "pn_gpu_hal.h"
 
 static pthread_mutex_t g_rt_mu = PTHREAD_MUTEX_INITIALIZER;
 static int g_rt_init;
@@ -29,6 +30,26 @@ void vka_rt_config_init(uint32_t baseline, uint64_t holds_mask) {
              (unsigned long long)g_pn_cfg.debug.flags);
     }
     pthread_mutex_unlock(&g_rt_mu);
+}
+
+// A switch a fix row sets: in the env store, and in the live controls when it is one of them (only then their generation moves)
+static void compat_set(const char *key, const char *val) {
+    pn_rt_env_set_override(key, val);
+    pn_live_controls_apply_kv(&g_pn_live, key, val);
+}
+// The device is known: the fix table's rows for it apply (rt-gpu-hal compat.rs). A switch row sets its switch only where the player did not, then the config is read again
+void vka_rt_config_compat(uint32_t vendor, uint32_t device, uint32_t driver_id, uint32_t driver_version, const char *tag) {
+    pn_compat_overrides(vka_rt_str(PnConfigStrId_SpvOverride));
+    pn_compat_load_kits(pn_rt_env_get("DM_COMPAT_KITS"));   // the signed kits' tables the launcher names (PnkStore.compat), the game's kit first
+    pthread_mutex_lock(&g_rt_mu);
+    pn_compat_enable(g_pn_cfg.dev.compat, vka_rt_str(PnConfigStrId_CompatSkip));
+    pn_compat_facts(vendor, device, driver_id, driver_version, tag, DM_GAME_PROGRAM_ID);
+    if (pn_compat_apply_switches(pn_rt_env_get, compat_set))
+        g_pn_cfg = pn_engine_config_from_env(g_pn_cfg.baseline_epoch, g_pn_cfg.epoch_holds_mask);
+    pthread_mutex_unlock(&g_rt_mu);
+    char line[512];
+    while (pn_compat_line(line, sizeof line))
+        VLOG("%s", line);
 }
 
 int vka_rt_config_gpu_floor_beat_default(void) {
@@ -137,85 +158,6 @@ int vka_rt_thermal_cap(void) {
         return g_pn_cfg.power.thermal_cap_30fps ? 1 : 0;
     }
     return pn_rt_config_thermal_cap_env() ? 1 : 0;
-}
-#else
-void vka_rt_config_init(uint32_t baseline, uint64_t holds_mask) {
-    (void)baseline;
-    (void)holds_mask;
-}
-
-int vka_rt_config_gpu_floor_beat_default(void) {
-    return 0;
-}
-
-const struct PnEngineConfig *vka_rt_cfg(void) {
-    return NULL;
-}
-
-struct PnLiveControls *vka_rt_live(void) {
-    return NULL;
-}
-
-int vka_rt_epoch_active(uint32_t gate_id) {
-    (void)gate_id;
-    return 0;
-}
-
-const char *vka_rt_str(uint32_t id) {
-    (void)id;
-    return NULL;
-}
-
-const char *vka_rt_str_or(uint32_t id, const char *fallback) {
-    (void)id;
-    return fallback;
-}
-
-size_t vka_rt_live_str(uint32_t id, char *out, size_t cap) {
-    (void)id;
-    if (out && cap > 0) out[0] = 0;
-    return 0;
-}
-
-int vka_rt_auto_key_set(const char *key) {
-    (void)key;
-    return 0;
-}
-
-int vka_rt_selftest_frames(void) {
-    return 0;
-}
-
-uint64_t vka_rt_debug_flags(void) {
-    return 0;
-}
-
-int vka_rt_red_repeat(void) {
-    return 1;
-}
-
-int vka_rt_force_no_null_desc(void) {
-    return 0;
-}
-
-void vka_rt_lsfg_env(int *enabled, int *mult, int *target, int *flow) {
-    if (enabled) *enabled = 0;
-    if (mult) *mult = 2;
-    if (target) *target = 0;
-    if (flow) *flow = 0;
-}
-
-void vka_rt_hal_force_flags(int *force_shadow, int *force_bcn_fallback) {
-    if (force_shadow) *force_shadow = 0;
-    if (force_bcn_fallback) *force_bcn_fallback = 0;
-}
-
-int vka_rt_fd_alias_enabled(void) {
-    return 1;
-}
-
-int vka_rt_thermal_cap(void) {
-    return 0;
 }
 #endif
 #endif

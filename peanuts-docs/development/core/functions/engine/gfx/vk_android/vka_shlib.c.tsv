@@ -1,0 +1,3 @@
+kind	name	function	commit	fate	where	test	why
+function	ov_read			moved	crates/rt-gpu-hal/src/compat.rs::pn_compat_overrides	crates/rt-gpu-hal/tests/compat_spirv_tests.rs::modules_and_switches_through_the_c_abi	
+function	spv_override			moved	crates/rt-gpu-hal/src/compat.rs::pn_compat_spirv	crates/rt-gpu-hal/tests/compat_spirv_tests.rs::modules_and_switches_through_the_c_abi	

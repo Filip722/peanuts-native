@@ -9,10 +9,11 @@
 //! Columns, tab-separated, after a header line (`#` lines are comments):
 //! `id match effect value evidence added review why`.
 
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
-use std::ffi::{CStr, CString, c_char};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex, RwLock};
 
 /// The header line's columns.
@@ -47,7 +48,8 @@ pub struct Match {
     /// A custom driver's tag; `-` = the system driver.
     pub driver_tag: Option<String>,
     pub title: Option<u64>,
-    /// The shader key and the SHA-256 of the original module (`spv_replace` only): matched when the module is made.
+    /// `spv_replace` only: the shader key (informative) and the SHA-256 of the original module's bytes, which is what the
+    /// replay matches when it unpacks a module.
     pub shader: Option<u64>,
     pub spv_hash: Option<[u8; 32]>,
 }
@@ -292,8 +294,8 @@ fn parse_effect(effect: &str, v: &str, m: &Match) -> Result<Effect, String> {
             if !ok {
                 return Err(format!("spv_replace value '{v}' is not a .spv file name"));
             }
-            if m.shader.is_none() {
-                return Err("spv_replace needs shader in match".to_string());
+            if m.spv_hash.is_none() {
+                return Err("spv_replace needs spv_hash in match".to_string());
             }
             return Ok(Effect::SpvReplace(v.to_string()));
         }
@@ -450,8 +452,10 @@ pub fn log_line(r: &CompatRow, from: &str, today: (u16, u8, u8)) -> String {
 struct Entry {
     row: CompatRow,
     from: String,
-    /// `spv_replace`: the file's path in its kit folder (`pn_compat_spv_replace` hands it out); none without a folder.
-    path: Option<CString>,
+    /// `spv_replace`: the file's path in its kit folder; none without a folder.
+    path: Option<String>,
+    /// `spv_replace`: the file's bytes once read (inner none: it could not be read, or is not whole SPIR-V words).
+    data: Option<Option<Vec<u8>>>,
     logged: bool,
     /// Its line about `DM_COMPAT_SKIP` was handed out.
     skip_said: bool,
@@ -459,7 +463,7 @@ struct Entry {
 
 #[derive(Default)]
 struct State {
-    /// Never removed from: the paths handed out stay valid.
+    /// Never removed from.
     rows: Vec<Entry>,
     /// The kits loaded, by `from`.
     loaded: Vec<String>,
@@ -475,12 +479,26 @@ struct State {
     pending: VecDeque<String>,
     /// Skip ids no row has that were logged.
     unknown_said: Vec<String>,
+    /// `DM_VK_SPV_OVERRIDE`: each pair's original and patched bytes, none where a file was not read.
+    overrides: Vec<Option<(Vec<u8>, Vec<u8>)>>,
+    /// Switches `pn_compat_apply_switches` set or left to the player.
+    decided: Vec<String>,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
 /// The applied `draw_skip` keys, sorted: a draw takes only a read lock, and nothing without any.
 static DRAW: RwLock<Vec<u64>> = RwLock::new(Vec::new());
 static ANY_DRAW: AtomicBool = AtomicBool::new(false);
+/// A `DM_VK_SPV_OVERRIDE` pair or an applied `spv_replace` row with a folder: `pn_compat_spirv` looks at modules only then.
+static ANY_SPV: AtomicBool = AtomicBool::new(false);
+/// Replacements logged (the first 8 of each kind).
+static OVERRIDE_LOGS: AtomicU32 = AtomicU32::new(0);
+static REPLACE_LOGS: AtomicU32 = AtomicU32::new(0);
+
+unsafe extern "C" {
+    fn malloc(n: usize) -> *mut c_void;
+    fn free(p: *mut c_void);
+}
 
 fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -514,6 +532,15 @@ fn refresh(s: &mut State) {
     keys.sort_unstable();
     ANY_DRAW.store(!keys.is_empty(), Ordering::Release);
     *DRAW.write().unwrap_or_else(|e| e.into_inner()) = keys;
+    spv_flag(s);
+}
+
+fn spv_flag(s: &State) {
+    let rows = s.applied.iter().any(|&i| {
+        matches!(s.rows[i].row.effect, Effect::SpvReplace(_)) && s.rows[i].path.is_some()
+    });
+    let pairs = s.overrides.iter().any(Option::is_some);
+    ANY_SPV.store(rows || pairs, Ordering::Release);
 }
 
 /// The next line about `DM_COMPAT_SKIP`: a row it turns off (one that matches the device), or an id no row has.
@@ -625,7 +652,7 @@ pub unsafe extern "C" fn pn_compat_load(
             }
             let path = match (&row.effect, &dir) {
                 (Effect::SpvReplace(file), Some(d)) => {
-                    CString::new(format!("{}/{file}", d.trim_end_matches('/'))).ok()
+                    Some(format!("{}/{file}", d.trim_end_matches('/')))
                 }
                 _ => None,
             };
@@ -633,6 +660,7 @@ pub unsafe extern "C" fn pn_compat_load(
                 row,
                 from: from.clone(),
                 path,
+                data: None,
                 logged: false,
                 skip_said: false,
             });
@@ -781,33 +809,191 @@ pub unsafe extern "C" fn pn_compat_switch(name: *const c_char, out: *mut c_char,
     .unwrap_or(false)
 }
 
-/// The path (`dir/<file>` of the row's kit) of the SPIR-V to use in place of a module with shader key `shader` and
-/// original SPIR-V SHA-256 `sha256` (32 bytes, or null when not known: then only a row without `spv_hash` matches); null
-/// when no applied row of a kit loaded with a folder replaces it. Rows are never removed, so the path is valid for the
-/// process's life.
+/// `DM_VK_SPV_OVERRIDE`: `<original.spv>:<patched.spv>[,...]`, up to 4 pairs (null, empty or 2048 bytes and more: none).
+/// Both files are read now; from then on a module whose bytes are the original file's is replaced by the patched one
+/// (`pn_compat_spirv`). A second call replaces the pairs.
 ///
 /// # Safety
-/// `sha256` must be null or readable for 32 bytes.
+/// `spec` must be null or NUL-terminated.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pn_compat_spv_replace(shader: u64, sha256: *const u8) -> *const c_char {
+pub unsafe extern "C" fn pn_compat_overrides(spec: *const c_char) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: null or NUL-terminated per contract.
+        let spec = unsafe { cstr(spec) }
+            .filter(|s| s.len() < 2048)
+            .unwrap_or_default();
+        let mut pairs = Vec::new();
+        let tokens = spec.split(',').filter_map(|t| t.split_once(':'));
+        for (n, (orig, patched)) in tokens.take(4).enumerate() {
+            let read = |p: &str| std::fs::read(p).ok().filter(|b| !b.is_empty());
+            let (o, p) = (read(orig), read(patched));
+            let (no, np) = (
+                o.as_ref().map_or(0, Vec::len),
+                p.as_ref().map_or(0, Vec::len),
+            );
+            let pair = o.zip(p);
+            if pair.is_some() {
+                eprintln!("[dm] spv override {n}: on (original {no} bytes, patched {np} bytes)");
+            } else {
+                eprintln!(
+                    "[dm] [RED] spv override {n}: files not read (original {no} bytes, patched {np} bytes)"
+                );
+            }
+            pairs.push(pair);
+        }
+        let mut s = state();
+        s.overrides = pairs;
+        spv_flag(&s);
+    }));
+}
+
+/// The SPIR-V to use for a module the replay unpacked: `w` itself (`*nbytes` bytes, from `malloc`), or a new `malloc`
+/// buffer (`w` freed, `*nbytes` its size) with the patched file of a `DM_VK_SPV_OVERRIDE` pair whose original is these
+/// bytes, else with the file of an applied `spv_replace` row whose `spv_hash` is these bytes' SHA-256 (read from its kit
+/// once). Without pairs and such rows: one atomic load, no hashing.
+///
+/// # Safety
+/// `w` must be null or a `malloc` buffer of `*nbytes` bytes; `nbytes` null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_compat_spirv(w: *mut u32, nbytes: *mut usize) -> *mut u32 {
+    if !ANY_SPV.load(Ordering::Acquire) || w.is_null() || nbytes.is_null() {
+        return w;
+    }
     catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: null or 32 readable bytes per contract.
-        let hash: Option<[u8; 32]> =
-            (!sha256.is_null()).then(|| unsafe { *sha256.cast::<[u8; 32]>() });
+        // SAFETY: `w` holds `*nbytes` bytes per contract.
+        let bytes = unsafe { std::slice::from_raw_parts(w.cast::<u8>(), *nbytes) };
+        let Some(new) = replacement(bytes) else {
+            return w;
+        };
+        // SAFETY: plain allocation; on failure the module stays as it was.
+        let o = unsafe { malloc(new.len()) }.cast::<u8>();
+        if o.is_null() {
+            return w;
+        }
+        // SAFETY: `o` holds `new.len()` bytes; `w` is the caller's `malloc` buffer, not used after this.
+        unsafe {
+            std::ptr::copy_nonoverlapping(new.as_ptr(), o, new.len());
+            free(w.cast());
+            *nbytes = new.len();
+        }
+        o.cast()
+    }))
+    .unwrap_or(w)
+}
+
+/// The bytes to use in place of `bytes`, if any (see `pn_compat_spirv`).
+fn replacement(bytes: &[u8]) -> Option<Vec<u8>> {
+    let rows = {
         let s = state();
+        let pair = s.overrides.iter().enumerate().find_map(|(i, p)| {
+            p.as_ref()
+                .filter(|(o, _)| o.as_slice() == bytes)
+                .map(|(o, p)| (i, o.len(), p.clone()))
+        });
+        if let Some((i, no, p)) = pair {
+            if OVERRIDE_LOGS.fetch_add(1, Ordering::Relaxed) < 8 {
+                eprintln!(
+                    "[dm] spv override: a module replaced by patched file {i} ({no} -> {} bytes)",
+                    p.len()
+                );
+            }
+            return Some(p);
+        }
         s.applied
             .iter()
-            .map(|&i| &s.rows[i])
-            .filter(|e| {
-                matches!(e.row.effect, Effect::SpvReplace(_))
-                    && e.row.when.shader == Some(shader)
-                    && e.row.when.spv_hash.is_none_or(|h| hash == Some(h))
-            })
-            // The CString's buffer stays where it is when `rows` grows.
-            .find_map(|e| e.path.as_ref().map(|p| p.as_ptr()))
-            .unwrap_or(std::ptr::null())
+            .any(|&i| matches!(s.rows[i].row.effect, Effect::SpvReplace(_)))
+    };
+    if !rows {
+        return None;
+    }
+    // Hashed without the lock: modules are unpacked on several threads at once.
+    let hash: [u8; 32] = Sha256::digest(bytes).into();
+    let mut s = state();
+    let i = s.applied.iter().copied().find(|&i| {
+        let e = &s.rows[i];
+        matches!(e.row.effect, Effect::SpvReplace(_))
+            && e.path.is_some()
+            && e.row.when.spv_hash == Some(hash)
+    })?;
+    let e = &mut s.rows[i];
+    let path = e.path.clone().unwrap_or_default();
+    let data = e.data.get_or_insert_with(|| {
+        let d = std::fs::read(&path)
+            .ok()
+            .filter(|d| !d.is_empty() && d.len() % 4 == 0);
+        if d.is_none() {
+            eprintln!(
+                "[dm] [RED] compat {}: {path} not read or not SPIR-V words; the module is kept",
+                e.row.id
+            );
+        }
+        d
+    });
+    let new = data.clone()?;
+    if REPLACE_LOGS.fetch_add(1, Ordering::Relaxed) < 8 {
+        eprintln!(
+            "[dm] compat {}: a module replaced by {path} ({} -> {} bytes)",
+            e.row.id,
+            bytes.len(),
+            new.len()
+        );
+    }
+    Some(new)
+}
+
+/// rt-config's `pn_rt_env_get`: a switch's value, or null when it is not set.
+pub type PnCompatGetFn = Option<unsafe extern "C" fn(*const c_char) -> *const c_char>;
+/// rt-config's `pn_rt_env_set_override` (or a C function that calls it).
+pub type PnCompatSetFn = Option<unsafe extern "C" fn(*const c_char, *const c_char)>;
+
+/// Sets each switch an applied row sets (the first such row of a switch, in the order loaded) through `set` (rt-config's
+/// `pn_rt_env_set_override`), unless `get` (`pn_rt_env_get`) finds it set: the player's setting wins, with a log line.
+/// Returns the switches set; the config is then read again by the caller.
+///
+/// # Safety
+/// `get` and `set` must be null or take and return NUL-terminated strings (or null).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_compat_apply_switches(get: PnCompatGetFn, set: PnCompatSetFn) -> u32 {
+    let (Some(get), Some(set)) = (get, set) else {
+        return 0;
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut s = state();
+        let mut seen: Vec<String> = Vec::new();
+        let mut todo = Vec::new();
+        for &i in &s.applied {
+            if let Effect::Switch(k, v) = &s.rows[i].row.effect
+                && !seen.contains(k)
+            {
+                seen.push(k.clone());
+                todo.push((s.rows[i].row.id.clone(), k.clone(), v.clone()));
+            }
+        }
+        let mut n = 0;
+        for (id, k, v) in todo {
+            let (Ok(ck), Ok(cv)) = (CString::new(k.as_str()), CString::new(v)) else {
+                continue;
+            };
+            if s.decided.contains(&k) {
+                continue;
+            }
+            // SAFETY: NUL-terminated strings per contract of `get` and `set`.
+            // an empty value is unset for rt-config too
+            let held = unsafe { get(ck.as_ptr()) };
+            // SAFETY: a NUL-terminated string or null per contract of `get`.
+            if held.is_null() || unsafe { *held } == 0 {
+                // SAFETY: as above.
+                unsafe { set(ck.as_ptr(), cv.as_ptr()) };
+                n += 1;
+            } else {
+                s.pending
+                    .push_back(format!("compat {id}: {k} left as the player set it"));
+            }
+            s.decided.push(k);
+        }
+        n
     }))
-    .unwrap_or(std::ptr::null())
+    .unwrap_or(0)
 }
 
 /// Whether draws with the pixel shader key `key` are skipped. A load when no applied row skips draws, else a read lock.

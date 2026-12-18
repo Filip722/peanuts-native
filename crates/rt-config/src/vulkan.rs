@@ -254,6 +254,8 @@ pub struct PnVulkanDevConfig {
     /// `DM_VK_ROBUST_BUFFER`: `-1` = the HAL's per-backend default (`robust_buffer_access`), `0` = off,
     /// `1` = `robustBufferAccess` on where the device has it (a read past a buffer returns zero).
     pub robust_buffer: i32,
+    /// `DM_COMPAT`: the fix table of the signed kits applies (default `true`; `0` = no row applies).
+    pub compat: bool,
 }
 
 impl Default for PnVulkanDevConfig {
@@ -294,6 +296,7 @@ impl Default for PnVulkanDevConfig {
             adpf_pipeline: true,
             worker_enabled: true,
             robust_buffer: -1,
+            compat: true,
         }
     }
 }

@@ -6,7 +6,7 @@
 use rt_gpu_hal::compat::{
     COLUMNS, CompatRow, Effect, Facts, applicable, days_overdue, log_line, parse,
     pn_compat_draw_skip, pn_compat_enable, pn_compat_facts, pn_compat_line, pn_compat_load,
-    pn_compat_spv_replace, pn_compat_switch, today,
+    pn_compat_switch, today,
 };
 use std::ffi::{CStr, CString, c_char};
 
@@ -66,7 +66,8 @@ fn the_sample_table_reads_whole() {
             "qcom-title-skip",
             "arm-system-adapt",
             "arm-device-prewarm",
-            "every-device-chunk"
+            "every-device-chunk",
+            "qcom-hash-only"
         ]
     );
     let r = &rows[0];
@@ -90,6 +91,8 @@ fn the_sample_table_reads_whole() {
         Effect::Switch("DM_VK_PREWARM".into(), "1".into())
     );
     assert_eq!(rows[5].when, Default::default(), "an empty match");
+    assert_eq!(rows[6].when.shader, None, "the shader key is optional");
+    assert_eq!(rows[6].effect, Effect::SpvReplace("noise.spv".into()));
 }
 
 #[test]
@@ -183,12 +186,12 @@ fn each_bad_row_is_skipped_with_its_problem() {
             "switch DM_GPU_ACCURACY is not in compat_switches.txt",
         ),
         (
-            row("a", "shader=bff359bda0d159d1", "spv_replace", "../x.spv"),
+            row("a", &format!("spv_hash={s}"), "spv_replace", "../x.spv"),
             "spv_replace value '../x.spv' is not a .spv file name",
         ),
         (
-            row("a", &format!("spv_hash={s}"), "spv_replace", "x.spv"),
-            "spv_replace needs shader in match",
+            row("a", "shader=bff359bda0d159d1", "spv_replace", "x.spv"),
+            "spv_replace needs spv_hash in match",
         ),
         (
             row("a", "", "draw_skip", "0x14a8aaf3e0a9edbd"),
@@ -295,10 +298,15 @@ fn each_match_key_holds_or_not() {
     let (r, p) = parse(&format!(
         "{}\n{}\n",
         header(),
-        row("a", "shader=bff359bda0d159d1", "spv_replace", "a.spv")
+        row(
+            "a",
+            &format!("shader=bff359bda0d159d1;spv_hash={NOISE_SHA}"),
+            "spv_replace",
+            "a.spv"
+        )
     ));
     assert_eq!(p, Vec::<String>::new());
-    assert!(r[0].when.holds(&f), "shader keys hold device-wise");
+    assert!(r[0].when.holds(&f), "module keys hold device-wise");
 }
 
 #[test]
@@ -369,14 +377,6 @@ fn switch(name: &str, n: usize) -> Option<String> {
     })
 }
 
-fn spv(shader: u64, hash: Option<[u8; 32]>) -> Option<String> {
-    let p = hash.as_ref().map_or(std::ptr::null(), |h| h.as_ptr());
-    // SAFETY: null or 32 readable bytes.
-    let r = unsafe { pn_compat_spv_replace(shader, p) };
-    // SAFETY: a returned name is NUL-terminated and lives as long as the process.
-    (!r.is_null()).then(|| unsafe { CStr::from_ptr(r) }.to_string_lossy().into_owned())
-}
-
 fn line() -> Option<String> {
     let mut out = vec![0 as c_char; 256];
     // SAFETY: `out` writable for 256 bytes.
@@ -412,7 +412,7 @@ fn the_state_through_the_c_abi() {
     // SAFETY: null strings are allowed.
     let none = unsafe { pn_compat_load(std::ptr::null(), std::ptr::null(), std::ptr::null()) };
     assert_eq!(none, 0);
-    assert_eq!(load(SAMPLE.as_bytes(), "fixes", Some("/kits/fixes/")), 6);
+    assert_eq!(load(SAMPLE.as_bytes(), "fixes", Some("/kits/fixes/")), 7);
     assert_eq!(
         switch("DM_VK_CHUNK_PASS", 16),
         None,
@@ -429,7 +429,12 @@ fn the_state_through_the_c_abi() {
         "{}\n{}\n{}\nbad\tx\n{}\n{}\n",
         header(),
         row("skip-one", "", "draw_skip", "00000000000000aa"),
-        row("no-hash", "shader=00000000000000bb", "spv_replace", "b.spv"),
+        row(
+            "no-shader",
+            &format!("spv_hash={NOISE_SHA}"),
+            "spv_replace",
+            "b.spv"
+        ),
         row("pso-two", "", "switch", "DM_VK_PSO_SLOTS=2"),
         row("every-device-chunk", "", "switch", "DM_VK_SPV_RT=1"),
     );
@@ -440,7 +445,12 @@ fn the_state_through_the_c_abi() {
     let nodir = format!(
         "{}\n{}\n",
         header(),
-        row("no-dir", "shader=00000000000000dd", "spv_replace", "d.spv")
+        row(
+            "no-dir",
+            &format!("spv_hash={NOISE_SHA}"),
+            "spv_replace",
+            "d.spv"
+        )
     );
     assert_eq!(load(nodir.as_bytes(), "nodir", None), 1);
     // SAFETY: null tag = the system driver.
@@ -457,32 +467,6 @@ fn the_state_through_the_c_abi() {
     assert_eq!(switch("DM_VK_POOL_RELAY", 16), None);
     // SAFETY: a null name and a null out are allowed.
     assert!(!unsafe { pn_compat_switch(std::ptr::null(), std::ptr::null_mut(), 0) });
-
-    assert_eq!(
-        spv(NOISE, Some(sha(NOISE_SHA))).as_deref(),
-        Some("/kits/fixes/noise.spv")
-    );
-    assert_eq!(
-        spv(NOISE, None),
-        None,
-        "the row has a hash: an unknown one does not match"
-    );
-    assert_eq!(
-        spv(NOISE, Some([0; 32])),
-        None,
-        "another build of the shader"
-    );
-    assert_eq!(
-        spv(0xbb, None).as_deref(),
-        Some("/kits/game/b.spv"),
-        "no hash in the row"
-    );
-    assert_eq!(
-        spv(0xbb, Some([7; 32])).as_deref(),
-        Some("/kits/game/b.spv")
-    );
-    assert_eq!(spv(0xdd, None), None, "its kit has no folder");
-    assert_eq!(spv(0xcc, None), None);
 
     assert!(pn_compat_draw_skip(0xaa));
     assert!(!pn_compat_draw_skip(0xab));
@@ -514,7 +498,7 @@ fn the_state_through_the_c_abi() {
             "compat arm-device-prewarm matches",
             "compat every-device-chunk matches",
             "compat skip-one matches",
-            "compat no-hash matches",
+            "compat no-shader matches",
             "compat pso-two matches",
             "compat every-device-chunk matches",
             "compat no-dir matches",
@@ -545,7 +529,6 @@ fn the_state_through_the_c_abi() {
         None,
         "DM_COMPAT=0: nothing applies"
     );
-    assert_eq!(spv(0xbb, None), None);
     assert!(!pn_compat_draw_skip(0xaa));
 
     enable(true, None);

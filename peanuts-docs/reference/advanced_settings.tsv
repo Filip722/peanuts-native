@@ -49,6 +49,9 @@ DM_CHEATS_DEBUG	developer	Diagnostics			text			both
 DM_CHEATS_ON	developer	Packing			text			both						
 DM_CODEC_STATS	developer	Diagnostics			text			both						
 DM_CODEC_THREAD	developer	Performance			text			both						
+DM_COMPAT	developer	Graphics			text			both						
+DM_COMPAT_KITS	internal	Diagnostics			text			both						set by the launcher
+DM_COMPAT_SKIP	developer	Graphics			text			both						
 DM_CONF_SOAK_FRAMES	internal	Diagnostics			text			both						test harness
 DM_CONF_SOAK_SEC	internal	Diagnostics			text			both						test harness
 DM_COOP	developer	Game			text			both						

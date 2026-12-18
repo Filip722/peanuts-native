@@ -10,3 +10,4 @@ description = "Multi-GPU HAL classification, quirk bitflags, LSFG defaults, and 
 crate-type = ["rlib"]
 
 [dependencies]
+sha2.workspace = true

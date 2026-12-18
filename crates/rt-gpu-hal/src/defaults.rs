@@ -244,3 +244,15 @@ pub unsafe extern "C" fn pn_hal_driver_profile(
     };
     std::panic::catch_unwind(|| driver_profile(driver_id, &info) as u8).unwrap_or(0)
 }
+
+/// The red log line for a driver profile (`pn_hal_driver_profile`'s value): what reports from that driver say; null for
+/// none.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_hal_driver_profile_note(profile: u8) -> *const core::ffi::c_char {
+    match profile {
+        1 => c"driver profile MaliSX2 (a repackaged Arm driver, custom): reports of games on it say little about the stock driver",
+        2 => c"driver profile PanVK Mesa 27.0.0-devel: one build of it crashed in libvulkan_panfrost.so on a Mali-G57 where Mesa 26.3 and the stock driver ran",
+        _ => return std::ptr::null(),
+    }
+    .as_ptr()
+}

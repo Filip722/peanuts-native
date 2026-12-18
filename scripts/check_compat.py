@@ -107,8 +107,8 @@ def check_effect(effect: str, v: str, keys: set[str], allowed: set[str]) -> str 
     elif effect == "spv_replace":
         if not SPV.fullmatch(v):
             return f"spv_replace value '{v}' is not a .spv file name"
-        if "shader" not in keys:
-            return "spv_replace needs shader in match"
+        if "spv_hash" not in keys:
+            return "spv_replace needs spv_hash in match"
         return None
     elif effect == "draw_skip":
         if not KEY64.fullmatch(v):
@@ -191,13 +191,10 @@ def check_file(path: Path, allowed: set[str], today: datetime.date) -> tuple[lis
         if problem:
             problems.append(f"{path}: line {n}: {problem}")
             continue
-        rid, when, effect, value, _, _, review, _ = (c.strip() for c in cols)
+        rid, _, effect, value, _, _, review, _ = (c.strip() for c in cols)
         ids[rid] = n
-        if effect == "spv_replace":
-            if not (path.parent / value).is_file():
-                problems.append(f"{path}: line {n}: spv_replace file '{value}' is not next to compat.tsv")
-            if "spv_hash" not in check_match(when)[1]:
-                warnings.append(f"{path}: line {n}: spv_replace without spv_hash replaces every build of the shader")
+        if effect == "spv_replace" and not (path.parent / value).is_file():
+            problems.append(f"{path}: line {n}: spv_replace file '{value}' is not next to compat.tsv")
         late = (today - date(review)).days
         if late > GRACE_DAYS:
             warnings.append(f"{path}: line {n}: review overdue since {review}; no longer applied")

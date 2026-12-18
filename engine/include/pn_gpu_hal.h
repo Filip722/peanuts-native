@@ -369,6 +369,16 @@ typedef struct PnBcnFormatInfo {
 } PnBcnFormatInfo;
 
 /**
+ * rt-config's `pn_rt_env_get`: a switch's value, or null when it is not set.
+ */
+typedef const char *(*PnCompatGetFn)(const char*);
+
+/**
+ * rt-config's `pn_rt_env_set_override` (or a C function that calls it).
+ */
+typedef void (*PnCompatSetFn)(const char*, const char*);
+
+/**
  * What the defaults depend on besides the backend.
  */
 typedef struct PnBackendDefaultsInput {
@@ -790,16 +800,37 @@ bool pn_compat_switch(const char *name,
                       uintptr_t n);
 
 /**
- * The path (`dir/<file>` of the row's kit) of the SPIR-V to use in place of a module with shader key `shader` and
- * original SPIR-V SHA-256 `sha256` (32 bytes, or null when not known: then only a row without `spv_hash` matches); null
- * when no applied row of a kit loaded with a folder replaces it. Rows are never removed, so the path is valid for the
- * process's life.
+ * `DM_VK_SPV_OVERRIDE`: `<original.spv>:<patched.spv>[,...]`, up to 4 pairs (null, empty or 2048 bytes and more: none).
+ * Both files are read now; from then on a module whose bytes are the original file's is replaced by the patched one
+ * (`pn_compat_spirv`). A second call replaces the pairs.
  *
  * # Safety
- * `sha256` must be null or readable for 32 bytes.
+ * `spec` must be null or NUL-terminated.
  */
-const char *pn_compat_spv_replace(uint64_t shader,
-                                  const uint8_t *sha256);
+void pn_compat_overrides(const char *spec);
+
+/**
+ * The SPIR-V to use for a module the replay unpacked: `w` itself (`*nbytes` bytes, from `malloc`), or a new `malloc`
+ * buffer (`w` freed, `*nbytes` its size) with the patched file of a `DM_VK_SPV_OVERRIDE` pair whose original is these
+ * bytes, else with the file of an applied `spv_replace` row whose `spv_hash` is these bytes' SHA-256 (read from its kit
+ * once). Without pairs and such rows: one atomic load, no hashing.
+ *
+ * # Safety
+ * `w` must be null or a `malloc` buffer of `*nbytes` bytes; `nbytes` null or valid.
+ */
+uint32_t *pn_compat_spirv(uint32_t *w,
+                          uintptr_t *nbytes);
+
+/**
+ * Sets each switch an applied row sets (the first such row of a switch, in the order loaded) through `set` (rt-config's
+ * `pn_rt_env_set_override`), unless `get` (`pn_rt_env_get`) finds it set: the player's setting wins, with a log line.
+ * Returns the switches set; the config is then read again by the caller.
+ *
+ * # Safety
+ * `get` and `set` must be null or take and return NUL-terminated strings (or null).
+ */
+uint32_t pn_compat_apply_switches(PnCompatGetFn get,
+                                  PnCompatSetFn set);
 
 /**
  * Whether draws with the pixel shader key `key` are skipped. A load when no applied row skips draws, else a read lock.
@@ -833,6 +864,12 @@ bool pn_hal_backend_defaults(const struct PnBackendDefaultsInput *input,
  * `driver_info` must be null or a valid NUL-terminated string for the duration of the call.
  */
 uint8_t pn_hal_driver_profile(int32_t driver_id, const char *driver_info);
+
+/**
+ * The red log line for a driver profile (`pn_hal_driver_profile`'s value): what reports from that driver say; null for
+ * none.
+ */
+const char *pn_hal_driver_profile_note(uint8_t profile);
 
 /**
  * C ABI of [`queue_family`] over a `VkQueueFamilyProperties` array; [`PN_HAL_NO_QUEUE`] for none (also for null).

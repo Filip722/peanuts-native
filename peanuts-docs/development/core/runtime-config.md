@@ -10,7 +10,7 @@ Peanuts Native consolidates startup configuration parsing, typed subsystem polic
   | crates/rt-config  ->  engine/include/pn_engine_config.h                |
   | - PnEngineConfig (immutable snapshot + 8 Vulkan domain sub-structs)    |
   | - 15 typed subsystem policy enums + PnEngineFamily (0..13)             |
-  | - PnConfigStrTable (49 pre-cached startup/live string slots)           |
+  | - PnConfigStrTable (50 pre-cached startup/live string slots)           |
   | - PnEpochGateId (1..15 across Vulkan, Nvn, Host, Packer in [0 .. 4])   |
   +-------------------+---------------------------------+------------------+
                       |                                 |
@@ -149,7 +149,7 @@ Startup-immutable Vulkan replay switches live in eight C99 sub-structs inside `P
 1. **`PnVulkanDevConfig` (`vka_dev.c`, `vka_perf.c`, `vka_worker.c`)**:
    - Driver-probed sentinels (`-1` auto, `0` off, `1` on): `desc_lock`, `mesh`, `mesh_emu`, `vin_dyn`, `vin_scaled_cvt`, `tl_host`.
    - Counters, ring capacities, and masks: `event_wait` (`1`), `memlog_mb` (`512`), `auto_env_set_mask` (`u32`), `red_repeat` (`1`), `longframe_threads_ms` (`250`), `worker_frames` (`1`), `qs_trace` (`512`, max `65536`), `event_log` (`0`).
-   - Feature and simulation flags: `validate` (`false`), `guest_fpcr` (`false`), `compile_trace` (`false`), `device_fault` (`true`), `device_fault_env_set`, `xfb` (`true`), `fb_loop` (`true`), `ubwc_rawview` (`true`), `rc_gpu` (`false`), `tu_flushall` (`false`), `gpl` (`true`), `gate_event` (`true`), `gpu_floor_kgsl` (`true`), `force_shadow` (`false`), `force_bcn_fallback` (`false`), `force_no_null_desc` (`false`), `adpf_enabled` (`true`), `adpf_pipeline` (`true`), `worker_enabled` (`true`).
+   - Feature and simulation flags: `validate` (`false`), `guest_fpcr` (`false`), `compile_trace` (`false`), `device_fault` (`true`), `device_fault_env_set`, `xfb` (`true`), `fb_loop` (`true`), `ubwc_rawview` (`true`), `rc_gpu` (`false`), `tu_flushall` (`false`), `gpl` (`true`), `gate_event` (`true`), `gpu_floor_kgsl` (`true`), `force_shadow` (`false`), `force_bcn_fallback` (`false`), `force_no_null_desc` (`false`), `adpf_enabled` (`true`), `adpf_pipeline` (`true`), `worker_enabled` (`true`), `compat` (`DM_COMPAT`, `true`: the fix table of the signed kits applies once the device is known, `vka_rt_config_compat`).
    - `AUTO_ENV_KEYS` bit assignments (`0..21` in `auto_env_set_mask`): `DM_VK_MESH`, `DM_VK_VIN_DYN`, `DM_VK_PREWARM`, `DM_VK_DYN_FILTER`, `DM_VK_DEPTH_ONLY_BLEND`, `DM_VK_DESC_LOCK`, `DM_VK_PSO_SLOTS`, `DM_VK_PRESENT_GATE_WAIT`, `DM_VK_ZSHARE_MAX_MB`, `DM_VK_FSR3_WAVE`, `DM_VK_SUBGROUP_GS`, `DM_VK_SHUFFLE_LDS`, `DM_VK_QUAD_SHFL`, `DM_VK_CS_WARM`, `DM_VK_PUSH_DELTA`, `DM_VK_ONE_LANE`, `DM_VK_GS_FILL`, `DM_VK_IMG_DECL`, `DM_VK_VIN_SCALED_CVT`, `DM_VK_SUBGROUP_PIN`, `DM_VK_MESH_PREPASS_SKIP`, `DM_VK_PUSH_DESC`.
 2. **`PnPresentConfig` (`vka_present.c`)**:
    - `selftest_frames` (`0`), `swap_rb` (`-1` profile `DM_GAME_SWAP_RB` or `0`), `test_hang_mode` (`0` off, `1` next fence, `2` unreachable), `test_hang_at` (`600`), `dm_fps` (`30`, `60`, or `0`), `tl_no_prewait` (`false`).
@@ -168,12 +168,12 @@ Startup-immutable Vulkan replay switches live in eight C99 sub-structs inside `P
 8. **`PnShaderConfig` (`vka_shader.c`, `vka_spvpatch.c`)**:
    - `one_lane_keys[16]`, `one_lane_mode` (`0`), `one_lane_nkeys` (`0`), `subgroup_pin` (`-1`), `subgroup_gs` (`-1`), `shuffle_lds` (`-1`), `i64_addr_lower` (`-1`), `tex_dyn` (`-1`), `gs_fill` (`-1`), `quad_shfl` (`-1`), `img_decl` (`-1`), `one_lane_base` (`true`), `shlib_check` (`false`), `table_pool` (`true`), `cs_img_ubo` (`true`), `fout_comps` (`true`), `gs_claim` (`true`), `spv_rt` (`0`; `DM_VK_SPV_RT`: the C rewrites, their Rust twins compared, or the Rust twins), `pool_relay` (`0`; `DM_VK_POOL_RELAY`: a vertex module's pool reads relayed through the pixel stage on a device without vertex-pipeline stores).
 
-### 49-slot `PnConfigStrTable` (`PnConfigStrId`)
+### 50-slot `PnConfigStrTable` (`PnConfigStrId`)
 
-String environment values live in `crates/rt-config/src/strings.rs` behind `PnConfigStrId` (`CONFIG_STR_COUNT = 49`):
+String environment values live in `crates/rt-config/src/strings.rs` behind `PnConfigStrId` (`CONFIG_STR_COUNT = 50`):
 
-- **Immutable startup strings (`pn_rt_config_str` / `pn_rt_config_str_or`)**: stored as `CString` allocations in a process-lifetime `StringArena` and published through `STARTUP_PTRS` (`[AtomicPtr<c_char>; 49]`). Empty strings normalize to `NULL`, matching `getenv()` / `vka_env_str()` unset semantics without ever freeing pointers handed to C.
-- **Mutable live strings (`pn_rt_config_live_str` / `pn_rt_config_set_live_str`)**: protected by `LIVE_STRINGS` (`Mutex<[Option<String>; 49]>`) and copied into caller buffers for the **15 live-updatable string IDs** (`is_live() == true`):
+- **Immutable startup strings (`pn_rt_config_str` / `pn_rt_config_str_or`)**: stored as `CString` allocations in a process-lifetime `StringArena` and published through `STARTUP_PTRS` (`[AtomicPtr<c_char>; 50]`). Empty strings normalize to `NULL`, matching `getenv()` / `vka_env_str()` unset semantics without ever freeing pointers handed to C.
+- **Mutable live strings (`pn_rt_config_live_str` / `pn_rt_config_set_live_str`)**: protected by `LIVE_STRINGS` (`Mutex<[Option<String>; 50]>`) and copied into caller buffers for the **15 live-updatable string IDs** (`is_live() == true`):
 
 | ID | `PnConfigStrId` | Env key | Mode | ID | `PnConfigStrId` | Env key | Mode |
 |---:|---|---|---|---|---|---|---|
@@ -203,6 +203,7 @@ String environment values live in `crates/rt-config/src/strings.rs` behind `PnCo
 |  |  |  |  | 46 | `Ir3ShaderDebug` | `IR3_SHADER_DEBUG` | Startup |
 |  |  |  |  | 47 | `ResScale` | `DM_RES_SCALE` | Startup |
 |  |  |  |  | 48 | `ResScalePot` | `DM_RES_SCALE_POT` | Startup |
+|  |  |  |  | 49 | `CompatSkip` | `DM_COMPAT_SKIP` | Startup |
 
 ### Eight pre-init non-latching helpers
 

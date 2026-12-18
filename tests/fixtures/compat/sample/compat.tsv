@@ -7,3 +7,4 @@ qcom-title-skip	vendor=0x5143;title=0100000000010000	draw_skip	14a8aaf3e0a9edbd	
 arm-system-adapt	vendor=13b5;driver_tag=-	switch	DM_VK_ADAPT=1	20261217-152744-2126636-sample	2026-12-17	2099-12-31	Sample: a switch on the system driver only.
 arm-device-prewarm	vendor=0x13b5;device=0x1234	switch	DM_VK_PREWARM=1	20261217-152744-2126636-sample	2026-12-17	2099-12-31	Sample: a switch on one device.
 every-device-chunk		switch	DM_VK_CHUNK_PASS=100	20261217-152744-2126636-sample	2026-12-17	2099-12-31	Sample: a row for every device.
+qcom-hash-only	vendor=0x5143;spv_hash=9f61793541d3852e36c6056728b7b007d892989644911551488c1ed40b9154be	spv_replace	noise.spv	20261217-152744-2126636-sample	2026-12-18	2099-12-31	Sample: a module replaced by its hash alone (the shader key is optional).

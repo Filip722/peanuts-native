@@ -4,12 +4,13 @@
 // (engine/gfx/vk_android before the move into the HAL), for every backend and Qualcomm driver age.
 
 use rt_gpu_hal::{
-    backend_defaults, backend_from_u8, classify_backend, driver_profile, pn_hal_backend_defaults,
-    pn_hal_driver_profile, qcom_driver_before_512_800, PnBackendDefaults, PnBackendDefaultsInput,
-    PnDriverProfile, PnGpuBackend, PN_BACKEND_DEFAULTS_VERSION, VK_DRIVER_ID_ARM_PROPRIETARY,
-    VK_DRIVER_ID_IMAGINATION_PROPRIETARY, VK_DRIVER_ID_MESA_PANVK, VK_DRIVER_ID_MESA_RADV,
-    VK_DRIVER_ID_MESA_TURNIP, VK_DRIVER_ID_QUALCOMM_PROPRIETARY, VK_DRIVER_ID_SAMSUNG_PROPRIETARY,
-    VK_VENDOR_AMD, VK_VENDOR_ARM, VK_VENDOR_IMG, VK_VENDOR_QUALCOMM, VK_VENDOR_SAMSUNG,
+    PN_BACKEND_DEFAULTS_VERSION, PnBackendDefaults, PnBackendDefaultsInput, PnDriverProfile,
+    PnGpuBackend, VK_DRIVER_ID_ARM_PROPRIETARY, VK_DRIVER_ID_IMAGINATION_PROPRIETARY,
+    VK_DRIVER_ID_MESA_PANVK, VK_DRIVER_ID_MESA_RADV, VK_DRIVER_ID_MESA_TURNIP,
+    VK_DRIVER_ID_QUALCOMM_PROPRIETARY, VK_DRIVER_ID_SAMSUNG_PROPRIETARY, VK_VENDOR_AMD,
+    VK_VENDOR_ARM, VK_VENDOR_IMG, VK_VENDOR_QUALCOMM, VK_VENDOR_SAMSUNG, backend_defaults,
+    backend_from_u8, classify_backend, driver_profile, pn_hal_backend_defaults,
+    pn_hal_driver_profile, pn_hal_driver_profile_note, qcom_driver_before_512_800,
 };
 
 const QCOM_512_676: u32 = 0x802a_4000; // AYN Thor, Adreno 740
@@ -281,4 +282,25 @@ fn driver_profiles_by_driver_info() {
         PnDriverProfile::MaliSx2 as u8
     );
     assert_eq!(unsafe { pn_hal_driver_profile(arm, core::ptr::null()) }, 0);
+}
+
+#[test]
+fn driver_profile_notes() {
+    let note = |p: u8| {
+        let n = pn_hal_driver_profile_note(p);
+        // SAFETY: a returned note is a static NUL-terminated string.
+        (!n.is_null()).then(|| unsafe { std::ffi::CStr::from_ptr(n) }.to_str().unwrap())
+    };
+    assert_eq!(note(PnDriverProfile::None as u8), None);
+    assert!(
+        note(PnDriverProfile::MaliSx2 as u8)
+            .unwrap()
+            .starts_with("driver profile MaliSX2 (a repackaged Arm driver")
+    );
+    assert!(
+        note(PnDriverProfile::PanVkMesa27Devel as u8)
+            .unwrap()
+            .contains("crashed in libvulkan_panfrost.so on a Mali-G57")
+    );
+    assert_eq!(note(3), None);
 }

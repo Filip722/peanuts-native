@@ -62,9 +62,10 @@ pub enum PnConfigStrId {
     Ir3ShaderDebug = 46,
     ResScale = 47,
     ResScalePot = 48,
+    CompatSkip = 49,
 }
 
-pub const CONFIG_STR_COUNT: usize = 49;
+pub const CONFIG_STR_COUNT: usize = 50;
 
 impl PnConfigStrId {
     pub const ALL: [Self; CONFIG_STR_COUNT] = [
@@ -117,6 +118,7 @@ impl PnConfigStrId {
         Self::Ir3ShaderDebug,
         Self::ResScale,
         Self::ResScalePot,
+        Self::CompatSkip,
     ];
 
     /// Canonical environment variable name for this string ID.
@@ -172,6 +174,7 @@ impl PnConfigStrId {
             Self::Ir3ShaderDebug => "IR3_SHADER_DEBUG",
             Self::ResScale => "DM_RES_SCALE",
             Self::ResScalePot => "DM_RES_SCALE_POT",
+            Self::CompatSkip => "DM_COMPAT_SKIP",
         }
     }
 
