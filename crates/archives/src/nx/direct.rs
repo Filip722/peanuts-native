@@ -574,4 +574,67 @@ mod tests {
         );
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// Times on this machine, not a check: cargo test --release -p archives bench_direct -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn bench_direct() {
+        use std::time::Instant;
+        // NX_BENCH_KEEP=<dir>: the one-file dump stays there as game.nsp, to time the packer's reads of it
+        let keep = std::env::var_os("NX_BENCH_KEEP");
+        let dir = keep
+            .clone()
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                std::env::temp_dir().join(format!("nx_bench_{}", std::process::id()))
+            });
+        std::fs::create_dir_all(&dir).unwrap();
+        let tiny = [7u8; 16];
+        let names: Vec<String> = (0..60_000)
+            .map(|i| format!("one/f{i:06}"))
+            .chain((0..40_000).map(|i| format!("d{:03}/f{i:06}", i % 400)))
+            .collect();
+        let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &tiny[..])).collect();
+        let spec = game(&dir, &files, CRYPT_CTR);
+        let t = Instant::now();
+        let r = DirectRomfs::open(&spec, &testdump::keys()).unwrap();
+        println!(
+            "open, 100000 files (60000 in one directory): {:?}",
+            t.elapsed()
+        );
+        drop(r);
+        let big: Vec<u8> = (0..256u32 << 20).map(|i| (i % 251) as u8).collect();
+        let spec = game(&dir, &[("big.bin", &big)], CRYPT_CTR);
+        drop(big);
+        let t = Instant::now();
+        let r = DirectRomfs::open(&spec, &testdump::keys()).unwrap();
+        println!("open, one file: {:?}", t.elapsed());
+        let i = r.find(b"big.bin").unwrap();
+        let mut buf = vec![0u8; 1 << 20];
+        let t = Instant::now();
+        for k in 0..256u64 {
+            r.read(i, k << 20, &mut buf).unwrap();
+        }
+        let s = t.elapsed().as_secs_f64();
+        println!("sequential 1 MiB reads: {:.0} MiB/s", 256.0 / s);
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        let t = Instant::now();
+        for _ in 0..32_768 {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            r.read(i, x % ((256 << 20) - 8192), &mut buf[..8192])
+                .unwrap();
+        }
+        let s = t.elapsed().as_secs_f64();
+        println!(
+            "random 8 KiB reads: {:.0} reads/s, {:.0} MiB/s",
+            32_768.0 / s,
+            256.0 / s
+        );
+        drop(r);
+        if keep.is_none() {
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
 }
