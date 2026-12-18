@@ -108,19 +108,37 @@ fn bc7_blocks_with_other_indices_match_the_reference_decoder() {
 }
 
 #[test]
-fn bc6h_two_region_block_matches_the_reference_decoder() {
-    // unsigned mode 1 (two-bit mode 00), partition 28; R G B halves per texel, alpha 1.0
-    let block = hex("7842bdf22106f0847782f3f3cb4d764d");
-    let rgb = "405c 2dd5 1e36 40d8 2dd5 1f4d 40d8 2dd5 1f4d 4062 2ef7 1d2b 40d8 2dd5 1f4d 4037 2ec2 1d51 \
-               3fe8 2e62 1d97 40d8 2f87 1cc2 400f 2e92 1d74 3fe8 2e62 1d97 3fe8 2e62 1d97 4090 2dd5 1eac \
-               40d8 2f87 1cc2 407f 2dd5 1e84 4090 2dd5 1eac 407f 2dd5 1e84";
-    let want: Vec<u16> = rgb
-        .split_whitespace()
-        .map(|h| u16::from_str_radix(h, 16).unwrap())
-        .collect();
-    let got = decode_bc6h_block(&block.try_into().unwrap(), false);
-    for k in 0..16 {
-        assert_eq!(&got[k * 4..k * 4 + 3], &want[k * 3..k * 3 + 3], "texel {k}");
-        assert_eq!(got[k * 4 + 3], 0x3C00, "texel {k} alpha");
+fn bc6h_two_region_blocks_match_the_reference_decoder() {
+    // R G B halves per texel; alpha is always 1.0
+    let cases = [
+        (
+            "7842bdf22106f0847782f3f3cb4d764d", // unsigned, mode 1 (two-bit mode 00), partition 28
+            false,
+            "405c 2dd5 1e36 40d8 2dd5 1f4d 40d8 2dd5 1f4d 4062 2ef7 1d2b 40d8 2dd5 1f4d 4037 2ec2 1d51 \
+             3fe8 2e62 1d97 40d8 2f87 1cc2 400f 2e92 1d74 3fe8 2e62 1d97 3fe8 2e62 1d97 4090 2dd5 1eac \
+             40d8 2f87 1cc2 407f 2dd5 1e84 4090 2dd5 1eac 407f 2dd5 1e84",
+        ),
+        (
+            "11dbf70769ecfb8e52f1fba7267fb816", // signed, mode 2 (two-bit mode 01), partition 31, negative endpoints
+            true,
+            "c762 9078 1695 b548 1c18 3ef8 97dd 960a 02d8 97dd 960a 02d8 b93e 8b24 843d bc5d 0aa8 2f2a \
+             caed 9930 0eae da9e 803e 8b52 7158 c2d8 1ff8 b548 1c18 3ef8 caed 9930 0eae 0d36 a226 0ab7 \
+             97dd 960a 02d8 2e97 ad0c 11cd bc5d 0aa8 2f2a ce78 a1e8 06c8",
+        ),
+    ];
+    for (block, signed, rgb) in cases {
+        let want: Vec<u16> = rgb
+            .split_whitespace()
+            .map(|h| u16::from_str_radix(h, 16).unwrap())
+            .collect();
+        let got = decode_bc6h_block(&hex(block).try_into().unwrap(), signed);
+        for k in 0..16 {
+            assert_eq!(
+                &got[k * 4..k * 4 + 3],
+                &want[k * 3..k * 3 + 3],
+                "block {block} texel {k}"
+            );
+            assert_eq!(got[k * 4 + 3], 0x3C00, "block {block} texel {k} alpha");
+        }
     }
 }

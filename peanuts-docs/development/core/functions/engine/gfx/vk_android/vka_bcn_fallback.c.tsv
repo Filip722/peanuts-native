@@ -1,8 +1,8 @@
 kind	name	function	commit	fate	where	test	why
 function	vka_bcn_fallback_vkfmt		fa304891fb	moved	crates/rt-texture/src/format.rs::bcn_decoded	crates/rt-texture/tests/format_tests.rs::bcn_is_decoded_when_the_profile_or_the_device_says_so	
-function	bc6h_finish_unquantize			moved	crates/rt-gpu-hal/src/bcn.rs::bc6h_finish_unquantize	crates/rt-gpu-hal/tests/bcn_partition_tests.rs::bc6h_two_region_block_matches_the_reference_decoder	
+function	bc6h_finish_unquantize			moved	crates/rt-gpu-hal/src/bcn.rs::bc6h_finish_unquantize	crates/rt-gpu-hal/tests/bcn_partition_tests.rs::bc6h_two_region_blocks_match_the_reference_decoder	
 function	bc6h_parse_two_subset			gone			dead: never called, only named in a (void) cast in decode_bc6h_block
-function	bc6h_unquantize			moved	crates/rt-gpu-hal/src/bcn.rs::bc6h_unquantize	crates/rt-gpu-hal/tests/bcn_partition_tests.rs::bc6h_two_region_block_matches_the_reference_decoder	
+function	bc6h_unquantize			moved	crates/rt-gpu-hal/src/bcn.rs::bc6h_unquantize	crates/rt-gpu-hal/tests/bcn_partition_tests.rs::bc6h_two_region_blocks_match_the_reference_decoder	
 function	bc7_expand			moved	crates/rt-gpu-hal/src/bcn.rs::bc7_expand	crates/rt-gpu-hal/tests/bcn_partition_tests.rs::bc7_blocks_with_other_indices_match_the_reference_decoder	
 function	bc7_interp			moved	crates/rt-gpu-hal/src/bcn.rs::bc7_interp	crates/rt-gpu-hal/tests/bcn_partition_tests.rs::bc7_blocks_with_other_indices_match_the_reference_decoder	
 function	br_bits			moved	crates/rt-gpu-hal/src/bcn.rs::BitReader.bits	crates/rt-gpu-hal/tests/bcn_partition_tests.rs::every_bc7_two_subset_partition_decodes_to_its_texels	
@@ -12,7 +12,7 @@ function	decode_bc2_block			moved	crates/rt-gpu-hal/src/bcn.rs::decode_bc2_block
 function	decode_bc3_block			moved	crates/rt-gpu-hal/src/bcn.rs::decode_bc3_block	crates/rt-gpu-hal/tests/hal_tests.rs::bcn_decode_covers_bc1_to_bc7_and_ffi	
 function	decode_bc4_snorm			moved	crates/rt-gpu-hal/src/bcn.rs::decode_bc4_snorm_block	crates/rt-gpu-hal/tests/hal_tests.rs::bcn_decode_covers_bc1_to_bc7_and_ffi	
 function	decode_bc4_unorm			moved	crates/rt-gpu-hal/src/bcn.rs::decode_bc4_unorm_block	crates/rt-gpu-hal/tests/hal_tests.rs::bcn_decode_covers_bc1_to_bc7_and_ffi	
-function	decode_bc6h_block			moved	crates/rt-gpu-hal/src/bcn.rs::decode_bc6h_block	crates/rt-gpu-hal/tests/bcn_partition_tests.rs::bc6h_two_region_block_matches_the_reference_decoder	
+function	decode_bc6h_block			moved	crates/rt-gpu-hal/src/bcn.rs::decode_bc6h_block	crates/rt-gpu-hal/tests/bcn_partition_tests.rs::bc6h_two_region_blocks_match_the_reference_decoder	
 function	decode_bc7_block			moved	crates/rt-gpu-hal/src/bcn.rs::decode_bc7_block	crates/rt-gpu-hal/tests/bcn_partition_tests.rs::bc7_blocks_with_other_indices_match_the_reference_decoder	
 function	f16_to_f32			gone			dead: never called, only named in a (void) cast in vka_bcn_fallback_decode
 function	f32_to_f16			gone			dead: never called, only named in a (void) cast in vka_bcn_fallback_decode
