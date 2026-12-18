@@ -3326,6 +3326,20 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     // Images first used by this draw are made (cleared or uploaded) outside the render pass, then the pass opens over the bound targets
     PT(2);
     walk_all(d, sh);
+#ifdef NX_ARM32_PREPARED
+    if (vka_a32_sample) {
+        unsigned count = 0;
+        for (int st = 0; st < VKA_NSTAGE; ++st) for (int i = 0; i < g_wk.n[st]; ++i) {
+            const vka_res *r = &g_wk.r[st][i];
+            if (r->what != VKA_R_TEX && r->what != VKA_R_IMG) continue;
+            if (++count > 4) continue;
+            char desc[224];
+            vka_a32_texture(NULL, r->tid, desc, sizeof desc);
+            VLOG("[a32] stage=%d binding=%u id=%d source=%s", st, r->binding, r->tid, desc);
+        }
+        VLOG("[a32] texture/image bindings=%u", count);
+    }
+#endif
     {   // DM_VK_BIND_LOG: a draw whose vertex or pixel shader is one of those keys logs its stages' bindings too, as a dispatch does (the first 12 draws in all)
         // PEANUTS(upstream-candidate): the keys are parsed when a switch changes (vka_env_gen, as skip_fs), not read with getenv at every draw: that walk of the environment
         // was 5.6 % of the replay thread's CPU in Breath of the Wild (Thor, 2026-11-18, ~4,000 draws a frame) with the switch unset. At most 64 keys

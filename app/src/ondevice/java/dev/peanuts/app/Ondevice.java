@@ -557,6 +557,13 @@ final class Ondevice {
                 boolean any = anyBuild;
                 try {
                     String id = Pack.titleIdOf(dump);   // a .nup, a folder's base, or an update-only dump's newest update
+                    if (BuildConfig.NX_ARM32_PREPARED && !card && packOverride == null) {
+                        android.content.Intent experimental = Arm32PrepareActivity.offer(a, dump, id);
+                        if (experimental != null) {
+                            h.post(() -> { if (!a.isFinishing() && !a.isDestroyed()) a.startActivity(experimental); });
+                            return;
+                        }
+                    }
                     File jf = Job.fileOf(DumpCheck.workOf(dump, id));
                     if (jf.isFile()) {
                         f.existing = jf;

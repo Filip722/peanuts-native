@@ -121,6 +121,13 @@ int dm_game_imports(const char *prefix) {
 // Switch 2 SDKs name a variant first: "NintendoSdk_nnSdk-Generic_20_5_19", Donkey Kong Bananza).
 // Behaviour that follows the SDK version is decided by it (the NVN API version, the shared-font layout), not by the game profile. 0 = no sdk module or no version string
 int dm_sdk_major(void) {
+#ifdef NX_ARM32_PREPARED
+    // A prepared ARM32 guest owns a separate module list. Keep the regular
+    // loader cache independent of the active guest's SDK.
+    extern int a32_active_sdk_major(void);
+    int a32 = a32_active_sdk_major();
+    if (a32 >= 0) return a32;
+#endif
     static int major = -1;
     if (major >= 0) return major;
     major = 0;

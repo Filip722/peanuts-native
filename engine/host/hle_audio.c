@@ -784,6 +784,16 @@ void dm_pcmout_start(void *k) { au_start_at(k, NULL); }
 void dm_pcmout_close(void *k) { au_close(k, NULL); free(k); }   // stop, take it out of the registry (frees its AOMAX slot), free it and its key
 int dm_pcmout_append(void *k, void *b) { return (int)h_au_Append(k, b); }
 void *dm_pcmout_released(void *k) { return h_au_Released(k); }
+// Stop: every block not yet played is released (au_stop_at). Flush, when stopped: the blocks appended since are released too; 1 if it was stopped
+void dm_pcmout_stop(void *k) { au_stop_at(k, NULL); }
+int dm_pcmout_flush(void *k) {
+    aout *a = ao(k);
+    pthread_mutex_lock(&g_aos_lock);
+    int playing = atomic_load_explicit(&a->state, memory_order_acquire) == STATE_STARTED;
+    if (!playing) au_release_pending(a);
+    pthread_mutex_unlock(&g_aos_lock);
+    return !playing;
+}
 
 // Front-end lifecycle / audio session interruption: suspend real audio output, with the silent sink taking over real-time consumption meanwhile (pacing unbroken); switch back to the AudioUnit on resume.
 // The front end calls with 1 on going to background / interruption began, and with 0 on returning to foreground / interruption ended (shouldResume).

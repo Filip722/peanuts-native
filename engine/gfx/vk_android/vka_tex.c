@@ -5001,6 +5001,28 @@ void vka_tex_id_check(int id) {
     }
     pthread_mutex_unlock(&g_tmu); nvn_pool_use(0);
 }
+#ifdef NX_ARM32_PREPARED
+#include "../../host/arm32/diagnostics.h"
+// Snapshot image state under the registry lock. Release it before consulting
+// the sparse map, without reading texture bytes or following saved pool pointers.
+void vka_a32_texture(const tex_t *target, int id, char *out, size_t cap) {
+    pthread_mutex_lock(&g_tmu);
+    tex_t t = target ? *target : treg_lookup(id)->t;
+    smap_ent *e = t.serial ? map_get(t.serial) : NULL;
+    vka_img *im = e ? e->im : NULL;
+    uint64_t image = im ? im->serial : 0, written = im ? im->wr_last : 0;
+    int owned = im ? im->gpu_owned : -1;
+    pthread_mutex_unlock(&g_tmu);
+    if (!t.serial) { snprintf(out, cap, "unregistered"); return; }
+    uint64_t nvn_sparse_run(uint64_t addr, uint64_t len, uint64_t *physical);
+    uint64_t addr = (uintptr_t)t.mem, physical = 0, size = t.L.size;
+    uint64_t run = addr ? nvn_sparse_run(addr, size > (16u << 20) ? (16u << 20) : size, &physical) : 0;
+    snprintf(out, cap, "%llu/%ux%u/fmt%#x/storage=%08x/bytes=%llu/sparseRun=%llu/image=%llu/gpuOwned=%d/lastWrite=%llu",
+             (unsigned long long)t.serial, t.d.width, t.d.height, t.d.format,
+             a32_diag_id(run ? physical : addr), (unsigned long long)size, (unsigned long long)run,
+             (unsigned long long)image, owned, (unsigned long long)written);
+}
+#endif
 // What texture ID id is, for a report: its texture, the registration's view and the image (or why there is none)
 void vka_tex_id_desc(int id, char *b, size_t n) {
     pthread_mutex_lock(&g_tmu);

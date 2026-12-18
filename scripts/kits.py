@@ -177,6 +177,9 @@ def rules(repo):
         if m:
             includes += [('remote', 'apk', m[1]), ('bundled', 'apk', m[2])]
             continue
+        # the ARM32 experiment's files: development builds only (build.gradle refuses nxArm32Pack with nxRelease), so never in a released tools.zip or a kit
+        if re.fullmatch(r"if \(nxArm32(?:Pack|Prepared)\) include ('[^']+'(?:, '[^']+')*)", code):
+            continue
         m = re.fullmatch(r"(?:if \(nxKits ([!=])= 'remote'\) )?(include|exclude) ('[^']+'(?:, '[^']+')*)", code)
         if not m:
             raise Problem(f"build.gradle's nxPackTools has an include or exclude line kits.py cannot read: {code}")

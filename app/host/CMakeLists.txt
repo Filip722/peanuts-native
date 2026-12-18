@@ -208,8 +208,54 @@ function(nxhost_add_generic tgt)
   target_link_libraries(${tgt} PRIVATE vpx dav1d zstddec aaudio mediandk android log m dl z)
 endfunction()
 
+set(NX_ARM32_SOURCE "" CACHE PATH "Optional pinned nxnative source root for experimental generic host ARM32 support")
+set(NX_ARM32_LAUNCH_FIXTURE "" CACHE FILEPATH "Synthetic launcher test only: generated fixture.h")
+option(NX_ARM32_PREPARED "Experimental private ARM32 preparation and launch" OFF)
+if(NX_ARM32_PREPARED AND (NOT NX_ARM32_SOURCE OR NX_ARM32_LAUNCH_FIXTURE))
+  message(FATAL_ERROR "NX_ARM32_PREPARED requires NX_ARM32_SOURCE and no fixture route")
+endif()
+if(NX_ARM32_LAUNCH_FIXTURE AND NOT NX_ARM32_SOURCE)
+  message(FATAL_ERROR "NX_ARM32_LAUNCH_FIXTURE requires NX_ARM32_SOURCE")
+endif()
+if(NX_ARM32_SOURCE AND NOT NX_GENERIC_HOST)
+  message(FATAL_ERROR "NX_ARM32_SOURCE requires NX_GENERIC_HOST=ON")
+endif()
 if(NX_GENERIC_HOST)
   nxhost_add_generic(nxhost)
+  if(NX_ARM32_SOURCE)
+    set(A32 ${HOST}/arm32)
+    set(A32_GEN ${GEN}/arm32)
+    add_custom_command(OUTPUT ${A32_GEN}/arm32.h ${A32_GEN}/entry_elf.S
+      COMMAND ${Python3_EXECUTABLE} ${A32}/prepare_encoder.py ${NX_ARM32_SOURCE} ${A32_GEN}
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/macho_asm_to_elf.py
+              ${A32_GEN}/arm32_entry.S ${A32_GEN}/entry_elf.S
+      DEPENDS ${A32}/prepare_encoder.py ${CMAKE_CURRENT_SOURCE_DIR}/macho_asm_to_elf.py
+              ${NX_ARM32_SOURCE}/dm/host/arm32.h ${NX_ARM32_SOURCE}/dm/host/arm32_entry.S
+              ${NX_ARM32_SOURCE}/dm/tools/arm32_xlate.c
+      VERBATIM)
+    add_custom_target(nx_arm32_abi DEPENDS ${A32_GEN}/arm32.h ${A32_GEN}/entry_elf.S)
+    add_dependencies(nxhost nx_arm32_abi)
+    target_include_directories(nxhost PRIVATE ${A32_GEN})
+    if(NX_ARM32_PREPARED)
+      target_compile_definitions(nxhost PRIVATE NX_ARM32_PREPARED=1)
+      add_custom_command(OUTPUT ${A32_GEN}/a32_forced.inc ${A32_GEN}/a32_nvn.inc
+        COMMAND ${Python3_EXECUTABLE} ${A32}/gen_bridges.py ${A32_GEN}/a32_forced.inc
+        DEPENDS ${A32}/gen_bridges.py ${HOST}/hle_sdkinit.c ${HOST}/hle_oe.c ${HOST}/hle_fs.c
+                ${GFX}/hle_nv.c ${GFX}/nvn/hle_nvn.c ${GFX}/nvn/names.txt
+                ${GFX}/hle_vi.c ${HOST}/hle_sdk16.c
+        VERBATIM)
+      target_sources(nxhost PRIVATE ${A32}/prepared.c ${A32}/bridges.c ${A32}/graphics.c
+                       ${A32}/movie.c ${A32}/movie_codec_android.c
+                       ${A32_GEN}/a32_forced.inc ${A32_GEN}/a32_nvn.inc)
+    endif()
+    if(NX_ARM32_LAUNCH_FIXTURE)
+      configure_file("${NX_ARM32_LAUNCH_FIXTURE}" "${A32_GEN}/fixture.h" COPYONLY)
+      target_compile_definitions(nxhost PRIVATE NX_ARM32_LAUNCH_FIXTURE=1)
+      target_sources(nxhost PRIVATE ${A32}/tests/launch.c)
+      target_include_directories(nxhost PRIVATE ${A32})
+    endif()
+    target_sources(nxhost PRIVATE ${A32}/loader.c ${A32}/nso.c ${A32}/runtime.c ${A32}/memory.c ${A32}/clock.c ${A32}/entry_android.S)
+  endif()
 elseif(NX_GAMES)
   foreach(g ${NX_GAME_LIST})
     if(NOT g MATCHES "^[0-9A-F]+$" OR NOT EXISTS ${ROOT}/games/${g}/game.tsv)
