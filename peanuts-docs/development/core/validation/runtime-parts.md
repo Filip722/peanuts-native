@@ -1,4 +1,4 @@
-# Runtime parts in Rust: device and PC evidence (2026-12-16 to 2026-12-17)
+# Runtime parts in Rust: device and PC evidence (2026-12-16 to 2026-12-18)
 
 Each part of the runtime that moved from C to Rust was checked before its default moved: a shadow beside the C decision,
 compared, then A/B runs with one APK and only the switch changed. This page records those runs. Unless a row says otherwise,
@@ -9,9 +9,10 @@ MvDK). ABBA means the order A, B, B, A. A job ID is the queue job whose folder h
 is the commit the APK was built from; where that was a work branch, the row also names the commit that brought the change
 to the main line, when there is one.
 
-The AYN Thor (`QCS8550`, Adreno 740, Android 13) has results from one run of these parts so far, the audio update rule's shadow,
-and that run used a Turnip build (`PurpleVK 26.3.0-devel`, `git-62ac221a33`), not Qualcomm's system driver. Every other part
-whose switch-over needs evidence on Mali and on Adreno is still waiting on the Adreno side.
+The AYN Thor (`QCS8550`, Adreno 740, Android 13) has results from two of these parts so far, the audio update rule's shadow
+and the render graph's rule L2 over the frame corpus, and both used a Turnip build (`PurpleVK 26.3.0-devel`,
+`git-62ac221a33`), not Qualcomm's system driver. Every other part whose switch-over needs evidence on Mali and on Adreno is
+still waiting on the Adreno side.
 
 ## Shader module rewrites (`rt-pso`)
 
@@ -51,7 +52,25 @@ Counts are per 500 submissions (per 2,000 where stated), B runs.
 | `20261217-104922-2018516-passplanung-rgmdi` | `93c970ba85` | 13 uncertain, 10,144 / 10,148 matched, 1 or 2 with another end cause, 0 missed, 0 extra | 2,000: 6,607 / 6,639 matched, 0 missed, 0 extra | 934 matched, 0 missed, 0 extra |
 
 The shadow costs 0.7 to 1.3 ms of replay CPU a frame on SMBW (21.65 against 20.9 FPS in `rgmdi`); it is off by default.
-The first applied rule, L2 (clears folded into the pass begin, `DM_VK_RG_RULES=2`, `142133112d`), waits for its device run.
+The first applied rule, L2 (clears folded into the pass begin, `DM_VK_RG_RULES=2`, `142133112d`), was run over the frame corpus
+on both devices (`testlab.py corpus run --warm 3 --repeat 3`), old `DM_VK_RG_RULES=0` against new `DM_VK_RG_RULES=2`, both
+with the shadow on: three processes, each replaying the frame three times; a process's GPU time is the median of its replays
+after the first, the frame's the median over the processes. PASS: the new build exits 0 with the old build's digests; SAME:
+it exits as the old build does with no more pixels off; a PASS whose new GPU spread is above 3 % becomes UNSTABLE.
+
+| Job | Build | Frames | Result |
+|---|---|---|---|
+| `20261218-061553-2495446-messung-corpus-mali-r3` | `b8de2ca6dd` (main line `5f58ca1130`) | RG406V, 9 frames of MvDK and SMBW | every replay exits 0 and 3 of 3 processes match with 0 pixels off on every frame, under both rules. 2 PASS, 7 UNSTABLE on GPU spread (5.3 to 44.8 %); the old rule spreads as much (2.2 to 41.6 %), so the G57 does not hold 3 % with three processes and its times decide nothing here |
+| `20261218-061553-2495429-messung-corpus-thor-r3` | `2153a8977b` (main line `2aa454bdb7`), Turnip from the test app | Thor, 12 gameplay frames of SMO and *Mario Kart 8 Deluxe* (`0100152000022000`, MK8D) | **11 PASS, 1 SAME**; every frame 3 of 3 processes on one digest except `mk8d-b`; GPU medians 4.6 to 6.8 ms, new within 0.1 ms of old on every frame, new spread 0.2 to 1.2 % |
+
+`mk8d-b` (MK8D frame 5,820) draws two different frames over its replays under both rules, 8 pixels apart, so the judge skips
+its digest gate and gives SAME; it stays in the corpus, marked `nondeterministic` in `corpus-thor.tsv`. Earlier Thor runs with
+two processes (`20261218-050748-2475165-messung-corpus-thor-turnip` on 4 frames,
+`20261218-060038-2489454-messung-corpus-thor-turnip` on 12) gave the same digests. A run before them on Qualcomm's system
+driver (`20261218-045535-2471661-messung-corpus-thor`) matched no replay (0 of 8 fresh replays a rule): the replayer runs as
+the shell user, which cannot read the test app's driver folder, so it timed the system driver against Turnip captures. Since
+`028c0391bc` a corpus variant pushes every library beside `libnxhost.so` and is refused when it names a driver without what
+loads it; the Thor variant names a copy of the driver under `/data/local/tmp/testlab-drivers`.
 
 ## Where the replay's CPU time goes
 
@@ -67,7 +86,7 @@ descriptor updates and barriers, which the render graph and the pipeline parts t
 | Job | Build | Compared | Result |
 |---|---|---|---|
 | `20261217-163208-2150061-feldtests-sched-shadow` | `638ffb294c` | AB; B `DM_AUDREN_WAIT=0` (forced catch-up renders); the Rust update rule beside the C one | **0 different first steps** in every run (SMO 24,576 / 16,384 updates, SMBW 8,192 / 8,192, MvDK 32,768 / 32,768) |
-| `20261217-193958-2263817-feldtests-sched-shadow-thor` | `8cdc303263` | the same on the AYN Thor (Turnip, see above), ABAB, SMO and *Mario Kart 8 Deluxe* (`0100152000022000`, MK8D); the job hit its 40-minute limit before the third and fourth MK8D runs | **0 different first steps** in every run (SMO 8,192 / 16,384 / 106,496 updates, the first SMO run died at frame 0 and counted none; MK8D 8,192 / 16,384); 59.4 to 59.8 FPS |
+| `20261217-193958-2263817-feldtests-sched-shadow-thor` | `8cdc303263` | the same on the AYN Thor (Turnip, see above), ABAB, SMO and MK8D; the job hit its 40-minute limit before the third and fourth MK8D runs | **0 different first steps** in every run (SMO 8,192 / 16,384 / 106,496 updates, the first SMO run died at frame 0 and counted none; MK8D 8,192 / 16,384); 59.4 to 59.8 FPS |
 | `20261217-081630-1948570-feldtests-audio-boost` | `a3b634554a` (main line `65cc238272`) | ABBA SMBW with six busy loops on the cores; B `DM_AUDREN_BOOST=1` | 12.45 against 12.57 FPS; underruns per 6,000 callbacks A 14, B 14 and 16. SMBW has almost no catch-up renders, so this shows no harm, not the gain for *Dragon Quest XI S*; the switch stays off |
 
 Together the two devices compared **278,528 updates with 0 different first steps** (RG406V 122,880, Thor 155,648). The
