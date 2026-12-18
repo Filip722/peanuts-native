@@ -173,7 +173,7 @@ static void fill_tex(const uint8_t *d, size_t n) {
     }
     vcap_img_copy(cb, im, subs, ns, hb.b, 1);
     if (!vcap_cb_run(cb)) RFAIL("texture ser=%llu: the upload did not finish", (unsigned long long)h.t.serial);
-    im->track = 0; if (h.pad & 1) im->gpu_owned = 1;   // the captured pixels stay: no upload from the pools over them, also for an image that followed its storage live
+    im->track = 0; im->gpu_owned = 1;   // the captured pixels stay, CPU-written or not: no upload from the pools over them, and no eviction (made again it would hold the pools' bytes)
     vcap_hbuf_free(&hb); free(subs);
     g_fill_n++; g_fill_bytes += total;
 }

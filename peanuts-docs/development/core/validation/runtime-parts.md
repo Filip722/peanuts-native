@@ -129,8 +129,19 @@ Those two SMBW course frames (`wonder-course-a` and `-b`) are drawn wrong with t
 (`DM_VK_IMG_LIMIT_MB=48`) in `20261217-134957-2087834-speicher-corpus-prune`, by every variant including the old build the
 job compares against (labelled `core-b22f` in the job): 243,219 to 249,881 pixels differ from the reference, the replays
 differ from each other, and GPU time is 78 to 88 ms instead of 36 to 47 ms. Without the limit the same frames differ by 0 pixels in every variant. So this is an old fault
-under a small cache, not one the prune plan brought; whether the cache or the replay of these frames causes it is the next
-run (`20261217-203750-2296056-speicher-corpus-limit48`, not run yet).
+under a small cache, not one the prune plan brought. The replay causes it, not the cache: in
+`20261218-002010-2385056-speicher-corpus-limit48` (RG406V, four processes a frame) `core-638ffb294c` with the 48 MiB limit
+matched 0 of 4 times on `wonder-course-a`, `-b`, `-c` and `mvdk-level-b`, 241,945 to 244,969 and 121,922 pixels off, GPU 85 to
+86 ms against 43 to 45 ms without the limit (`mvdk-level-b` 83 against 35 ms). A work build that keeps every image the replay
+fills from the capture as the GPU's (`speicher-exp-fillpin`) matched all 9 frames 4 of 4 times with 0 pixels off, with the
+limit and without it, those four at their unlimited times. The replay had left the filled images whose content was not the
+GPU's to the cache, which evicted them under the limit (165 images, 154 MiB on `wonder-course-a`) and made them again from the
+pools' bytes, not the captured pixels; the replay now keeps every image it fills as the GPU's (`fill_tex` in `vka_replay.c`).
+That costs the replay three things the live run does with such images: a limit run no longer evicts them, a GPU write into
+their storage no longer uploads them again, and a buffer copy into them is no longer mirrored into their storage. No corpus
+frame takes the last two paths; a frame that does would differ from its live frame, and its replay should exit 1. Such images
+also count as GPU-written in the replay's memory lines. The live run is not affected: only the frame replayer fills images from
+a capture.
 
 ## Shader split and SPIR-V post-passes on the device
 
