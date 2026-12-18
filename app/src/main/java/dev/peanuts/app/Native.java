@@ -55,6 +55,9 @@ public final class Native {
     /** A launcher line in the host's log. */
     public static native void note(String line);
 
+    /** The player ends the game (ExitWatch.stopped): the host's prewarm guard lifts its mark before the kill, so the stop is not taken for a driver's crash. */
+    static native void stopping();
+
     /** PEANUTS: a Nextendo game token renewed during the run, for the host's next sign-in (engine/peanuts/net/pn_account.c); nothing in a host without online play. */
     static native void nextendoToken(String token);
 

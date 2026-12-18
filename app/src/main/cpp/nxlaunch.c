@@ -429,6 +429,13 @@ JNIEXPORT jint JNICALL Java_dev_peanuts_app_Native_start(JNIEnv *env, jclass cls
 JNIEXPORT void JNICALL Java_dev_peanuts_app_Native_note(JNIEnv *env, jclass cls, jstring line) {   // a launcher line into the same log
     (void)cls; char *s = jstr(env, line); fprintf(stderr, "[nxlaunch] %s\n", s); free(s);
 }
+#pragma weak pn_guard_stop
+void pn_guard_stop(void);
+// The player ends the game (ExitWatch.stopped): the kill that follows skips every cleanup, so the prewarm guard (crates/rt-gpu-hal guard.rs) lifts its mark first
+JNIEXPORT void JNICALL Java_dev_peanuts_app_Native_stopping(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    if (pn_guard_stop) pn_guard_stop();
+}
 // PEANUTS begin: a Nextendo game token renewed during the run (engine/peanuts/net/pn_account.c nxhost_nextendo_token; Android's host only). Never logged here
 #pragma weak nxhost_nextendo_token
 void nxhost_nextendo_token(const char *token);

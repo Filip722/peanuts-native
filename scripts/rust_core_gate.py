@@ -68,6 +68,7 @@ UNITTEST_MODULES = [
     "tests/test_testlab_corpus.py",
     "packer/tests/test_android_readiness.py",
     "packer/tests/test_android_recommend.py",
+    "packer/tests/test_android_stop_paths.py",
     "packer/tests/test_env_switches.py",
 ]
 

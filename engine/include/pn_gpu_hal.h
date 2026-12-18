@@ -934,6 +934,13 @@ uint32_t pn_guard_prewarm_threads(uint32_t hal);
 void pn_guard_hold(bool on);
 
 /**
+ * The app is about to end the process on the user's word (Stop, a restart for mods: the kill skips every cleanup):
+ * the open mark is lifted for good, so a stop inside the prewarm is not taken for the driver's death. A process that
+ * lives on after it (a program switch whose next activity fails to start) runs without the guard until it ends.
+ */
+void pn_guard_stop(void);
+
+/**
  * Marks `phase` as running (written before the phase starts; kept lifted while the app is in the background).
  */
 void pn_guard_enter(uint32_t phase);

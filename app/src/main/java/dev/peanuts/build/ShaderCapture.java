@@ -43,11 +43,13 @@ public final class ShaderCapture {
         // PEANUTS: use the host's single default account; a multi-user selector would wait for input during Build.
         env.removeIf(s -> s.startsWith("DM_KEYS=") || s.startsWith("DM_SAVE=") || s.startsWith("DM_GLSLC_CAPTURE=")
                 || s.startsWith("DM_AUDIO=") || s.startsWith("PN_COMPANION=")
-                || s.startsWith("DM_USERS=") || s.startsWith("DM_USER="));
+                || s.startsWith("DM_USERS=") || s.startsWith("DM_USER=") || s.startsWith("DM_VK_ADAPT="));
         env.add("DM_SAVE=" + a.getIntent().getStringExtra(SAVE));
         env.add("DM_GLSLC_CAPTURE=" + a.getIntent().getStringExtra(DIR));
         env.add("DM_AUDIO=0");
         env.add("PN_COMPANION=off");
+        // The build's process ends this boot from outside (RuntimeShaders.endGame), maybe inside the prewarm: no play for the prewarm guard to learn from
+        env.add("DM_VK_ADAPT=0");
         // The empty save can leave a game on a first-run screen that waits for a button (issue #111): the profile's presses get it past
         String keys = a.getIntent().getStringExtra(KEYS);
         if (keys != null && !keys.isEmpty()) env.add("DM_KEYS=" + keys);

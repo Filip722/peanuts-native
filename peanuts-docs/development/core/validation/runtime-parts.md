@@ -129,14 +129,16 @@ the 0.1.5 test build and later.
 | Other driver | `20261217-140924-2100617-feldtests-smo-panvk-ab` | on PanVK Mesa 27.0.0-devel no GPU hang in four runs; the loading frame takes 1.07 to 1.12 s of GPU time, one draw of this shader 7.2 ms; one run ended in a SIGABRT at frame 1,305 on a host thread, not a hang |
 
 The engine can now learn what a driver build cannot take (`1e2f4c104c`, `DM_VK_ADAPT`, off by default until measured): when
-on, it remembers a crash in prewarm or a draw that hung the GPU, per GPU and driver build, and steps around it at the next start.
+on, it remembers a crash in the startup prewarm, per GPU and driver build, and runs it a step lower at the next start (a stop
+by the user is no crash: `pn_guard_stop`). The GPU-hang budget behind the same switch (`budget.rs`) has no caller yet.
+Device runs: RG406V `20261217-185946-2250692-hal-guard` (a crash mark, one thread, three clean starts, back up), Thor
+`20261218-030837-2439572-hal-thor-guard` (the file is opened and written on Adreno).
 
 A pass of one pixel cannot outrun the watchdog by its work, and the hang does not shrink with the work per pass, while fewer
 loop passes do get through. So r40p0 most likely compiles this shader's loops into one that does not end; the probe points
 there by elimination only, since neither a disassembly nor a fault report is available. Cutting the draw into tiles does not
 help. The next step is to vary the loops' shape by hand to find what the driver gets wrong, then to rewrite that shape in
-`rt-pso` for the driver builds that hang. Neither that nor the device test of `DM_VK_ADAPT` has run yet, so the hang stays
-a known issue on r40p0.
+`rt-pso` for the driver builds that hang. That has not given an answer yet, so the hang stays a known issue on r40p0.
 
 ## Field reports from other devices
 

@@ -221,6 +221,8 @@ pub(crate) struct Live {
 
 pub(crate) static GUARD: Mutex<Option<Live>> = Mutex::new(None);
 static HELD: AtomicBool = AtomicBool::new(false);
+/// The user stopped the game ([`pn_guard_stop`]): no mark is set again until the process ends.
+static STOPPED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn save(path: &Path, s: &GuardState) {
     // A rename replaces the file whole: a death between the two calls leaves the old one.
@@ -349,11 +351,11 @@ pub extern "C" fn pn_guard_prewarm_threads(hal: u32) -> u32 {
 /// a backgrounded app is not a death; `off` sets it again. Cheap when nothing changes (called at every submission).
 #[unsafe(no_mangle)]
 pub extern "C" fn pn_guard_hold(on: bool) {
-    if HELD.load(Ordering::Relaxed) == on {
+    if HELD.load(Ordering::Relaxed) == on || STOPPED.load(Ordering::Relaxed) {
         return; // the fast path at every submission
     }
     let Ok(mut g) = GUARD.lock() else { return };
-    if HELD.swap(on, Ordering::Relaxed) == on {
+    if STOPPED.load(Ordering::Relaxed) || HELD.swap(on, Ordering::Relaxed) == on {
         return; // another thread got here first
     }
     let Some(l) = g.as_mut() else { return };
@@ -368,10 +370,28 @@ pub extern "C" fn pn_guard_hold(on: bool) {
     }
 }
 
+/// The app is about to end the process on the user's word (Stop, a restart for mods: the kill skips every cleanup):
+/// the open mark is lifted for good, so a stop inside the prewarm is not taken for the driver's death. A process that
+/// lives on after it (a program switch whose next activity fails to start) runs without the guard until it ends.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_guard_stop() {
+    let Ok(mut g) = GUARD.lock() else { return };
+    STOPPED.store(true, Ordering::Relaxed);
+    HELD.store(true, Ordering::Relaxed);
+    let Some(l) = g.as_mut() else { return };
+    l.held = None;
+    if l.state.open.take().is_some() {
+        save(&l.path, &l.state);
+    }
+}
+
 /// Marks `phase` as running (written before the phase starts; kept lifted while the app is in the background).
 #[unsafe(no_mangle)]
 pub extern "C" fn pn_guard_enter(phase: u32) {
     let Ok(mut g) = GUARD.lock() else { return };
+    if STOPPED.load(Ordering::Relaxed) {
+        return;
+    }
     let Some(l) = g.as_mut() else { return };
     if HELD.load(Ordering::Relaxed) {
         l.held = Some(phase);

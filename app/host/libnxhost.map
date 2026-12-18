@@ -9,6 +9,7 @@
     JNI_OnLoad;
     Java_*;
     peanuts_ovl_block;   /* PEANUTS: engine/peanuts/peanuts_graph.c, which libnxlaunch calls (nxlaunch.c overlaySet) */
+    pn_guard_stop;       /* crates/rt-gpu-hal guard.rs, which libnxlaunch calls before the player's stop kills the process (nxlaunch.c stopping) */
   local:
     *;
 };
