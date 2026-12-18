@@ -105,7 +105,7 @@ public final class MainActivity extends Activity {
         box.setPadding(pad, pad, pad, pad);
         screen.addView(box);
         setContentView(screen);
-        line(box, "A32 PROBE   /   15     •     " + Build.MODEL + "   /   ANDROID " + Build.VERSION.RELEASE,
+        line(box, "A32 PROBE   /   15   /   " + Build.MODEL + "   /   ANDROID " + Build.VERSION.RELEASE,
              13, 0xffa1b9cf);
         TextView title = line(box, "Testing the PN host…", 26, 0xfff7fafc);
         title.setTypeface(Typeface.DEFAULT_BOLD);

@@ -4,20 +4,20 @@
 // NVIDIA's stack (Pikmin 3 Deluxe's opening movie, after the difficulty choice).
 //
 // The protocol (hle_movie.c has the history of each rule):
-//   · the client registers 4 events {input available, output ready, format changed, error};
-//   · input: AcquireInputBufferIndex → GetInputBuffer → SendInputBufferForDecode(index, offset,
+//   - the client registers 4 events {input available, output ready, format changed, error};
+//   - input: AcquireInputBufferIndex → GetInputBuffer → SendInputBufferForDecode(index, offset,
 //     size, time µs, flags); no input after an end-of-stream packet until Flush / Stop;
-//   · output: AcquireOutputBufferIndex → GetOutputBufferFormat / GetOutputBuffer (one NV12
+//   - output: AcquireOutputBufferIndex → GetOutputBufferFormat / GetOutputBuffer (one NV12
 //     frame or PCM16 block into the client's Buffer) → ReleaseOutputBufferIndex.
 // Differences from hle_movie.c, for the ARM32 runtime:
-//   · Host code runs on host stacks here, so a packet is decoded inside the call that queued it
+//   - Host code runs on host stacks here, so a packet is decoded inside the call that queued it
 //     (or the release that freed an output), and events are signalled on that guest thread at
 //     once. There is no decoder thread and no deferred-signal thread.
-//   · Buffer / MediaData / SignalEvent are the SDK's own functions, called as guest code
+//   - Buffer / MediaData / SignalEvent are the SDK's own functions, called as guest code
 //     (A32MovieGuest.call); the host never relies on their layouts.
-//   · Input buffers are guest memory (the SDK's malloc); output frames are host memory, copied
+//   - Input buffers are guest memory (the SDK's malloc); output frames are host memory, copied
 //     into the client's buffer by GetOutputBuffer.
-//   · The decoder object (vptr, impl) gets a copy of the SDK vtable whose destructors are the
+//   - The decoder object (vptr, impl) gets a copy of the SDK vtable whose destructors are the
 //     bindings, so a virtual delete reaches the host destructor; impl is a token, never a
 //     host pointer.
 // Not served: Vorbis tracks, the native-texture mode (NVN textures), AV1. Such a decoder keeps

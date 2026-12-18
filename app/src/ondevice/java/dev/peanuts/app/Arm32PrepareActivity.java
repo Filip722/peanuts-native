@@ -22,7 +22,7 @@ public final class Arm32PrepareActivity extends Activity {
         super.onResume();
         if (graphics == null) return;
         GpuDriver.Info driver = GpuDriver.selected(this, titleId);
-        graphics.setText("Selected GPU driver · " + (driver == null ? "System" : driver.label()));
+        graphics.setText("Selected GPU driver: " + (driver == null ? "System" : driver.label()));
     }
 
     @Override protected void onCreate(Bundle saved) {
@@ -36,7 +36,7 @@ public final class Arm32PrepareActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         TextView heading = new TextView(this), status = new TextView(this);
         heading.setTextSize(22);
-        heading.setText(String.format(Locale.ROOT, "Experimental ARM32\n%016X · update %d", title, version));
+        heading.setText(String.format(Locale.ROOT, "Experimental ARM32\n%016X, update %d", title, version));
         status.setText("Checking previously prepared ARM32 code…");
         Button prepare = new Button(this), launch = new Button(this);
         prepare.setText("Prepare ARM32 code");

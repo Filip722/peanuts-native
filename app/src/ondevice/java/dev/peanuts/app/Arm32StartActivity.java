@@ -73,7 +73,7 @@ public final class Arm32StartActivity extends Activity
         }
     };
 
-    @SuppressWarnings("deprecation") // Set edge-to-edge explicitly on Android 12–14.
+    @SuppressWarnings("deprecation") // Set edge-to-edge explicitly on Android 12 to 14.
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         if (!BuildConfig.NX_ARM32_PREPARED) { finish(); return; }
