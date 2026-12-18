@@ -340,7 +340,8 @@ A freeze in which video and input stop while audio runs on left no `[RED]` line:
 A table of driver versions only knows the drivers someone has tested. These modules let the engine notice what a driver
 cannot take on the device it runs on, and step around it, per GPU and driver build, with no driver named in the code:
 
-- **`guard.rs` (`DM_VK_ADAPT`, default off until measured):** the startup pipeline prewarm is marked in
+- **`guard.rs` (`DM_VK_ADAPT`, default on, `0` turns it off; measured on the RG406V and the Thor, 2026-12-17/18):**
+  the startup pipeline prewarm is marked in
   `adapt-<vendor>-<device>-<driver version>[-<own driver>].txt` in the game's DM_TEMP folder while it runs. A start that
   finds the mark left behind runs the prewarm a step lower (the HAL's threads, one, off) and says so in a red log line;
   three clean runs (with it off, three starts) take it a step back up, and a step that failed twice on a driver build is

@@ -147,8 +147,8 @@ the 0.1.5 test build and later.
 | One-pixel passes | `20261217-173330-2195113-hal-tile-probe` | ABBA on a diagnostic build (`e48e2070af`, its tile switch not committed); in B every draw of this shader is drawn as 1,024 tiles of one pixel, each in its own pass: both tiled runs still hang, as do both untiled runs, always in the loading frame's submission of 1,309 draws; recording it took 12.1 to 12.5 s instead of 0.23 s. The device has no `VK_EXT_device_fault`, so the driver gives no fault report |
 | Other driver | `20261217-140924-2100617-feldtests-smo-panvk-ab` | on PanVK Mesa 27.0.0-devel no GPU hang in four runs; the loading frame takes 1.07 to 1.12 s of GPU time, one draw of this shader 7.2 ms; one run ended in a SIGABRT at frame 1,305 on a host thread, not a hang |
 
-The engine can now learn what a driver build cannot take (`1e2f4c104c`, `DM_VK_ADAPT`, off by default until measured): when
-on, it remembers a crash in the startup prewarm, per GPU and driver build, and runs it a step lower at the next start (a stop
+The engine can now learn what a driver build cannot take (`1e2f4c104c`, `DM_VK_ADAPT`, on by default since the runs below; `0` turns it off):
+it remembers a crash in the startup prewarm, per GPU and driver build, and runs it a step lower at the next start (a stop
 by the user is no crash: `pn_guard_stop`). The GPU-hang budget behind the same switch (`budget.rs`) has no caller yet.
 Device runs: RG406V `20261217-185946-2250692-hal-guard` (a crash mark, one thread, three clean starts, back up), Thor
 `20261218-030837-2439572-hal-thor-guard` (the file is opened and written on Adreno).

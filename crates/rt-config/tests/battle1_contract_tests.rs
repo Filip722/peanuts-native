@@ -587,7 +587,7 @@ fn startup_config_defaults_match_c_fallbacks_and_sentinels() {
     assert!(cfg.shader.gs_claim);
     assert_eq!(cfg.shader.spv_rt, 0);
     assert_eq!(cfg.shader.pool_relay, 0);
-    assert_eq!(cfg.pso.adapt, 0);
+    assert_eq!(cfg.pso.adapt, 1, "on by default");
 }
 
 #[test]
@@ -727,7 +727,7 @@ fn startup_env_parses_all_subsystem_overrides_and_sentinels() {
     env.insert("DM_VK_GS_CLAIM".into(), "0".into());
     env.insert("DM_VK_SPV_RT".into(), "7".into());
     env.insert("DM_VK_POOL_RELAY".into(), "3".into());
-    env.insert("DM_VK_ADAPT".into(), "5".into());
+    env.insert("DM_VK_ADAPT".into(), "-3".into());
     env.insert("DM_VK_GS_FILL".into(), "1".into());
     env.insert("DM_VK_QUAD_SHFL".into(), "0".into());
     env.insert("DM_VK_IMG_DECL".into(), "1".into());
@@ -922,7 +922,7 @@ fn startup_env_parses_all_subsystem_overrides_and_sentinels() {
     assert!(!cfg.shader.gs_claim);
     assert_eq!(cfg.shader.spv_rt, 2, "clamped to 0..=2");
     assert_eq!(cfg.shader.pool_relay, 1, "clamped to 0..=1");
-    assert_eq!(cfg.pso.adapt, 1, "clamped to 0..=1");
+    assert_eq!(cfg.pso.adapt, 0, "clamped to 0..=1: off");
     assert_eq!(cfg.shader.gs_fill, 1);
     assert_eq!(cfg.shader.quad_shfl, 0);
     assert_eq!(cfg.shader.img_decl, 1);

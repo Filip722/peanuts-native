@@ -2294,7 +2294,7 @@ typedef struct PnPsoConfig {
     bool glslc_capture;
     /**
      * `DM_VK_ADAPT`: the engine adapts to what the driver does on this device (`crates/rt-gpu-hal` `guard`: a start that
-     * follows a death inside the startup prewarm runs it a step lower): `0` = off (default), `1` = on.
+     * follows a death inside the startup prewarm runs it a step lower): `1` = on (default), `0` = off.
      */
     int32_t adapt;
 } PnPsoConfig;
