@@ -4,6 +4,7 @@
 #include "mii_romfs.h"
 #ifdef NX_ARM32_PREPARED
 #include "bridges.h"
+#include "writer_stats.h"
 #endif
 #include "../map_limit.h"
 #include "../audren_work.h"
@@ -48,6 +49,13 @@ typedef struct {
 
 typedef enum { NOT_WAITING, ON_MUTEX, ON_KEY, ON_ADDRESS } WaitKind;
 
+#ifdef NX_ARM32_PREPARED
+typedef struct {
+    uint64_t window_start;
+    WriterTotals slots[WR_PHASES][A32_NVN_LIMIT];
+} WriterLog;
+#endif
+
 // Each host thread owns its CPU, callback binding and escape target. Only
 // the caller manages pthread handles. No process-wide ARM64 scheduler state.
 typedef struct {
@@ -60,6 +68,10 @@ typedef struct {
 #ifdef NX_ARM32_PREPARED
     unsigned rd_slot;
     A32ThreadStats timing;
+    WriterLog *writer_log;
+    WriterSpan *writer_span;
+    int writer_unavailable;
+    uint32_t trace_n[256];   // DM_A32_TRACE: calls seen of each kind (hashed), this thread only
 #endif
     uint32_t entry, argument;
     int exited;
@@ -242,6 +254,10 @@ struct NxArm32 {
     // Lock order is always gfx_lock before lock.
     pthread_mutex_t gfx_wr_lock;
     GfxReader *gfx_rd_locks;
+    // Reader slots a writer locks: 1 + the highest slot of a thread created so far (gfx_slot_used). Changed and read
+    // only with gfx_wr_lock held; gfx_held is how many the current writer took, for its release.
+    unsigned gfx_slots, gfx_held;
+    int writer_stats;
 #endif
     pthread_cond_t changed;
     uint32_t serial;
@@ -402,6 +418,7 @@ static int gfx_init(NxArm32 *h) {
     if (posix_memalign(&mem, _Alignof(GfxReader), (WORKERS + 1) * sizeof(GfxReader))) return 0;
     if (pthread_mutex_init(&h->gfx_wr_lock, NULL)) { free(mem); return 0; }
     h->gfx_rd_locks = mem;
+    h->gfx_slots = 1;   // the main thread's slot; CreateThread adds the others as threads appear
     h->main_thread.rd_slot = 0;
     for (unsigned i = 0; i <= WORKERS; ++i) {
         if (pthread_mutex_init(&h->gfx_rd_locks[i].mu, NULL)) {
@@ -428,23 +445,33 @@ static void gfx_rdlock(NxArm32 *h, GuestThread *t) {
 static void gfx_rdunlock(NxArm32 *h, GuestThread *t) {
     pthread_mutex_unlock(&h->gfx_rd_locks[t ? t->rd_slot : 0].mu);
 }
+// A writer locks the slots of threads that exist, not all WORKERS + 1: a thread gets its slot in CreateThread, which
+// holds the write lock, so no thread can read in a slot the current writer did not take.
 static void gfx_wrlock(NxArm32 *h) {
     pthread_mutex_lock(&h->gfx_wr_lock);
-    for (unsigned i = 0; i <= WORKERS; ++i) pthread_mutex_lock(&h->gfx_rd_locks[i].mu);
+    unsigned n = h->gfx_slots;
+    for (unsigned i = 0; i < n; ++i) pthread_mutex_lock(&h->gfx_rd_locks[i].mu);
+    h->gfx_held = n;
 }
 static void gfx_release_writer(NxArm32 *h, unsigned n) {
     while (n) pthread_mutex_unlock(&h->gfx_rd_locks[--n].mu);
     pthread_mutex_unlock(&h->gfx_wr_lock);
 }
-static void gfx_wrunlock(NxArm32 *h) { gfx_release_writer(h, WORKERS + 1); }
+static void gfx_wrunlock(NxArm32 *h) { gfx_release_writer(h, h->gfx_held); }
+// A thread now uses this slot: later writers lock it too. Called with the write lock held (CreateThread's guard).
+static void gfx_slot_used(NxArm32 *h, unsigned slot) {
+    if (slot >= h->gfx_slots) h->gfx_slots = slot + 1;
+}
 
 static int __attribute__((unused)) gfx_trywrlock(NxArm32 *h) {
     int err = pthread_mutex_trylock(&h->gfx_wr_lock);
     if (err) return err;
-    for (unsigned i = 0; i <= WORKERS; ++i) {
+    unsigned n = h->gfx_slots;
+    for (unsigned i = 0; i < n; ++i) {
         err = pthread_mutex_trylock(&h->gfx_rd_locks[i].mu);
         if (err) { gfx_release_writer(h, i); return err; }
     }
+    h->gfx_held = n;
     return 0;
 }
 #endif
@@ -452,6 +479,8 @@ static int __attribute__((unused)) gfx_trywrlock(NxArm32 *h) {
 static int init_sync(NxArm32 *h) {
     if (pthread_mutex_init(&h->lock, NULL)) return 0;
 #ifdef NX_ARM32_PREPARED
+    const char *stats = getenv("DM_A32_WRITER_STATS");
+    h->writer_stats = stats && !strcmp(stats, "1");
     if (!gfx_init(h)) {
         pthread_mutex_destroy(&h->lock);
         return 0;
@@ -914,6 +943,57 @@ static _Thread_local arm32_ctx_t *active_cpu;
 static _Thread_local uint32_t active_cb_pc;
 static _Thread_local int gfx_lock_mode;
 
+static uint64_t monotonic_ns(void);
+
+static int writer_enabled(GuestThread *t, uint32_t slot) {
+    if (!t->host->writer_stats || slot - A32_NVN_FIRST >= A32_NVN_LIMIT || t->writer_unavailable)
+        return 0;
+    if (!t->writer_log) {
+        t->writer_log = calloc(1, sizeof *t->writer_log);
+        if (!t->writer_log) {
+            t->writer_unavailable = 1;
+            fprintf(stderr, "[a32-writer] thread=0x%x counters unavailable\n", t->handle);
+            return 0;
+        }
+        t->writer_log->window_start = monotonic_ns();
+    }
+    return 1;
+}
+
+static void writer_report(GuestThread *t, uint64_t now) {
+    static const char *const phase_names[] = {"direct", "retry", "completion"};
+    WriterLog *log = t->writer_log;
+    if (!log) return;
+#ifdef __ANDROID__
+    int tid = gettid();
+#else
+    int tid = 0;
+#endif
+    for (unsigned phase = 0; phase < WR_PHASES; ++phase) {
+        for (unsigned i = 0; i < A32_NVN_LIMIT; ++i) {
+            WriterTotals *v = &log->slots[phase][i];
+            if (!v->calls) continue;
+            fprintf(stderr,
+                    "[a32-writer] thread=0x%x tid=%d slot=0x%x phase=%s startNs=%llu endNs=%llu "
+                    "calls=%u acquisitions=%u waitNs=%llu holdNs=%llu maxHoldNs=%llu retiredNs=%llu\n",
+                    t->handle, tid, A32_NVN_FIRST + i, phase_names[phase],
+                    (unsigned long long)log->window_start, (unsigned long long)now,
+                    v->calls, v->acquisitions, (unsigned long long)v->wait_ns,
+                    (unsigned long long)v->hold_ns, (unsigned long long)v->max_hold_ns,
+                    (unsigned long long)v->retired_ns);
+            *v = (WriterTotals){0};
+        }
+    }
+    log->window_start = now;
+}
+
+static void writer_finish(GuestThread *t, uint32_t slot, WriterPhase phase,
+                          const WriterSpan *span, uint64_t retired_ns, uint64_t now) {
+    WriterLog *log = t->writer_log;
+    writer_record(&log->slots[phase][slot - A32_NVN_FIRST], span, retired_ns);
+    if (now - log->window_start >= 5000000000ull) writer_report(t, now);
+}
+
 // Re-enter ARM32 guest code for an NVN command-buffer memory callback while
 // releasing gfx_lock so the callback can invoke nvnCommandBufferAddCommandMemory.
 static void run_guest_callback(uint32_t pc, uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3) {
@@ -939,17 +1019,25 @@ static void run_guest_callback(uint32_t pc, uint32_t r0, uint32_t r1, uint32_t r
     active_cb_pc = pc;
     int saved_mode = gfx_lock_mode;
     gfx_lock_mode = 0;
+    WriterSpan *outer_writer = t->writer_span;
+    t->writer_span = NULL;
     if (saved_mode == 1) gfx_rdunlock(h, t);
-    else gfx_wrunlock(h);
+    else {
+        if (outer_writer) writer_pause(outer_writer, monotonic_ns());
+        gfx_wrunlock(h);
+    }
     arm32_enter(&nested, pc);
     if (saved_mode == 1) gfx_rdlock(h, t);
-    else gfx_wrlock(h);
+    else {
+        uint64_t requested = outer_writer ? monotonic_ns() : 0;
+        gfx_wrlock(h);
+        if (outer_writer) writer_acquired(outer_writer, requested, monotonic_ns());
+    }
+    t->writer_span = outer_writer;
     gfx_lock_mode = saved_mode;
     active_cb_pc = prev_cb;
     active_cpu = outer_cpu;
 }
-
-static uint64_t monotonic_ns(void);
 
 // The presenting thread alone pays for slot counting, during trace windows.
 static _Thread_local struct {
@@ -1017,7 +1105,40 @@ static void report_present(GuestThread *t, unsigned frame) {
 }
 #endif
 
+#ifdef NX_ARM32_PREPARED
+// DM_A32_TRACE=<n>: a diagnostic trace of the game's calls into PN, for a game that stops without an error (a waiting loop). Each guest thread logs
+// the first n calls of each service call and SVC, then every 1024th, with its arguments, return address and result. NVN calls are left out
+// (thousands a frame; the presenter's line counts them). Off by default; reads no guest memory beyond the registers.
+static int trace_level = -1;
+static int trace_on(void) {
+    if (trace_level < 0) { const char *e = getenv("DM_A32_TRACE"); trace_level = e ? atoi(e) : 0; if (trace_level < 0) trace_level = 0; }
+    return trace_level > 0;
+}
+static int trace_take(GuestThread *t, uint32_t key) {
+    if (!t || !trace_on()) return 0;
+    uint32_t n = ++t->trace_n[(key ^ key >> 8 ^ key >> 16) & 255];
+    return n <= (uint32_t)trace_level || !(n & 1023);
+}
+static void trace_line(const char *kind, const char *name, uint32_t id, const uint32_t *a, uint32_t lr, const arm32_ctx_t *c) {
+    fprintf(stderr, "[a32] trace thread 0x%x %s %s%s0x%x (0x%x, 0x%x, 0x%x, 0x%x) lr 0x%08x -> 0x%x 0x%x\n", active->handle, kind,
+            name ? name : "", name ? " " : "", id, a[0], a[1], a[2], a[3], lr, c->r[0], c->r[1]);
+}
+#endif
+
+static void hle_dispatch_body(uint32_t slot, arm32_ctx_t *c);
 void arm32_hle_dispatch(uint32_t slot, arm32_ctx_t *c) {
+#ifdef NX_ARM32_PREPARED
+    if (slot < A32_NVN_FIRST && trace_take(active, slot)) {   // below NVN: services (movie slots sit above it)
+        uint32_t a[4] = {c->r[0], c->r[1], c->r[2], c->r[3]}, lr = c->r[14];
+        hle_dispatch_body(slot, c);
+        trace_line("call", a32_forced_name(slot), slot, a, lr, c);
+        return;
+    }
+#endif
+    hle_dispatch_body(slot, c);
+}
+
+static void hle_dispatch_body(uint32_t slot, arm32_ctx_t *c) {
     if ((c->r[15] & 3) || slot >= ARM32_HLE_MAX_SLOTS) stop("bad ARM32 HLE address");
 #ifdef NX_ARM32_PREPARED
     NxArm32 *h = active->host;
@@ -1034,16 +1155,19 @@ void arm32_hle_dispatch(uint32_t slot, arm32_ctx_t *c) {
     int prev_mode = gfx_lock_mode;
     int rd = a32_slot_is_read_only(slot);
     int rc;
+    WriterPhase phase = WR_DIRECT;
     for (;;) {
-        uint64_t lock_start = start ? monotonic_ns() : 0;
+        WriterSpan span = {0};
+        int measured = !rd && writer_enabled(active, slot);
+        uint64_t lock_start = start || measured ? monotonic_ns() : 0;
         if (rd) gfx_rdlock(h, active);
         else gfx_wrlock(h);
         gfx_lock_mode = rd ? 1 : 2;
-        uint64_t wr_held = 0;
-        if (start) {
-            uint64_t acquired = monotonic_ns();
-            gfx_timed(s, slot, rd, lock_start);
-            if (!rd) wr_held = acquired;
+        uint64_t acquired = start || measured ? monotonic_ns() : 0;
+        if (start) gfx_timed(s, slot, rd, lock_start);
+        if (measured) {
+            writer_acquired(&span, lock_start, acquired);
+            active->writer_span = &span;
         }
         wait.read_only = rd;
         rc = a32_call_forced_wait(&h->bindings, slot, c->r, c->v, &wait);
@@ -1051,14 +1175,23 @@ void arm32_hle_dispatch(uint32_t slot, arm32_ctx_t *c) {
         if (rd) {
             gfx_rdunlock(h, active);
         } else {
+            uint64_t retired_start = 0;
+            if (measured) {
+                active->writer_span = NULL;
+                retired_start = monotonic_ns();
+                writer_pause(&span, retired_start);
+            }
             a32_drain_retired_cmds(&h->bindings);
-            if (wr_held) gfx_stats.wr_hold_ns += monotonic_ns() - wr_held;
+            uint64_t released = start || measured ? monotonic_ns() : 0;
+            if (start) gfx_stats.wr_hold_ns += released - acquired;
             gfx_wrunlock(h);
+            if (measured) writer_finish(active, slot, phase, &span, released - retired_start, released);
         }
         if (!rd || rc != A32_CALL_RETRY_WRLOCK) break;
         // No command was issued. Revalidate all guest objects after the gap.
         if (start) ++gfx_stats.retries;
         wait = (A32WaitOp){0};
+        phase = WR_RETRY;
         rd = 0;
     }
     if (start) {
@@ -1078,20 +1211,30 @@ void arm32_hle_dispatch(uint32_t slot, arm32_ctx_t *c) {
         int32_t out_idx = 0;
         uint64_t wait_start = start ? monotonic_ns() : 0;
         a32_exec_wait(&wait, &res, &out_idx);
-        uint64_t done = start ? monotonic_ns() : 0;
+        int measured = writer_enabled(active, slot);
+        WriterSpan span = {0};
+        uint64_t done = start || measured ? monotonic_ns() : 0;
         gfx_wrlock(h);
         gfx_lock_mode = 2;
-        uint64_t wr_held = 0;
-        if (start) {
-            uint64_t acquired = monotonic_ns();
-            gfx_timed(s, slot, 0, done);
-            wr_held = acquired;
+        uint64_t acquired = start || measured ? monotonic_ns() : 0;
+        if (start) gfx_timed(s, slot, 0, done);
+        if (measured) {
+            writer_acquired(&span, done, acquired);
+            active->writer_span = &span;
         }
         rc = a32_complete_wait(&h->bindings, &wait, c->r, res, out_idx);
+        uint64_t retired_start = 0;
+        if (measured) {
+            active->writer_span = NULL;
+            retired_start = monotonic_ns();
+            writer_pause(&span, retired_start);
+        }
         a32_drain_retired_cmds(&h->bindings);
-        if (wr_held) gfx_stats.wr_hold_ns += monotonic_ns() - wr_held;
+        uint64_t released = start || measured ? monotonic_ns() : 0;
+        if (start) gfx_stats.wr_hold_ns += released - acquired;
         gfx_lock_mode = prev_mode;
         gfx_wrunlock(h);
+        if (measured) writer_finish(active, slot, WR_COMPLETE, &span, released - retired_start, released);
         if (start) {
             s->wait += done - wait_start;
             s->hle += monotonic_ns() - wait_start;
@@ -1140,6 +1283,14 @@ static void enter_thread(GuestThread *t, uint32_t pc, const uint32_t args[4]) {
     cpu->r[14] = ARM32_RETURN_SENTINEL;
     active = t;
     if (setjmp(t->escape) == 0) arm32_enter(cpu, pc);
+#ifdef NX_ARM32_PREPARED
+    t->writer_span = NULL;
+    if (t->writer_log) {
+        writer_report(t, monotonic_ns());
+        free(t->writer_log);
+        t->writer_log = NULL;
+    }
+#endif
     active = NULL;
 }
 
@@ -1274,6 +1425,7 @@ static uint32_t create_worker(NxArm32 *h, const uint32_t *r, uint32_t *out) {
     t->host = h;
 #ifdef NX_ARM32_PREPARED
     t->rd_slot = n + 1;
+    gfx_slot_used(h, t->rd_slot);   // under CreateThread's write lock (svc gfx_guard)
 #endif
     t->entry = r[1];
     t->argument = r[2];
@@ -3271,7 +3423,20 @@ static int thread_service(uint32_t id, uint32_t *r) {
     return handled;
 }
 
+static void svc_dispatch_body(uint32_t id, arm32_ctx_t *c);
 void arm32_svc_dispatch(uint32_t id, arm32_ctx_t *c) {
+#ifdef NX_ARM32_PREPARED
+    if (id != 0x1e && trace_take(active, 0x10000u | id)) {   // not GetSystemTick: a register read, no wait
+        uint32_t a[4] = {c->r[0], c->r[1], c->r[2], c->r[3]}, lr = c->r[14];
+        svc_dispatch_body(id, c);
+        trace_line("svc", NULL, id, a, lr, c);
+        return;
+    }
+#endif
+    svc_dispatch_body(id, c);
+}
+
+static void svc_dispatch_body(uint32_t id, arm32_ctx_t *c) {
     // GetSystemTick returns the counter itself in r0 (low) and r1 (high).
     // Avoid the ARM64 dispatcher's legacy Result and hook-pack conventions.
     if (id == 0x1e) {

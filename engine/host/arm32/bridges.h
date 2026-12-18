@@ -46,6 +46,7 @@ typedef struct {
     struct A32Buffer *buffers;
     struct A32Buffer **buf_addr_buckets, **buf_tok_buckets;
     unsigned buffer_count, buffer_logs;
+    unsigned buf_tok_mask;   // graphics.c: buf_tok_buckets holds buf_tok_mask + 1 buckets, doubled as buffers grow (0: not made yet)
     unsigned buffer_sweep_at;   // graphics.c reclaim_dead_buffers: the count at which to sweep next (0: A32_BUF_SWEEP)
     struct A32Event *events;
     unsigned event_count;
@@ -120,6 +121,7 @@ int a32_slot_is_read_only_cmd(uint32_t slot);
 unsigned a32_hash_block(uint32_t block);
 int a32_slot_is_read_only(uint32_t slot);
 const char *a32_last_nvn_name(void);
+const char *a32_forced_name(uint32_t slot);
 // Return 1 on success, 0 for a missing slot, negative on invalid or unsupported calls.
 int a32_call_nvn_wait(A32Bindings *bindings, uint32_t slot, uint32_t *regs, uint8_t *vfp, A32WaitOp *wait);
 static inline int a32_call_nvn(A32Bindings *bindings, uint32_t slot, uint32_t *regs, uint8_t *vfp) {

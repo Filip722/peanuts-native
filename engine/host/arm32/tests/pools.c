@@ -1208,7 +1208,17 @@ static void *record_worker(void *arg) {
     active = NULL;
     return NULL;
 }
+// The two worker threads exist now: their slots join the writer's set, as CreateThread does
+static void use_two_workers(NxArm32 *h) {
+    assert(h->gfx_slots == 1 && !gfx_trywrlock(h) && h->gfx_held == 1);   // only the main thread's slot so far
+    for (unsigned i = 0; i < 2; ++i) gfx_slot_used(h, h->workers[i].thread.rd_slot);
+    assert(h->gfx_slots == 3 && h->gfx_held == 1);   // the writer releases what it took
+    gfx_wrunlock(h);
+    assert(!pthread_mutex_trylock(&h->gfx_rd_locks[0].mu));
+    pthread_mutex_unlock(&h->gfx_rd_locks[0].mu);
+}
 static void test_contention(NxArm32 *h, uint32_t q, uint32_t win, uint32_t tb) {
+    h->writer_stats = 1;
     race.queue = q;
     race.window = win;
     invoke("nvnTextureBuilderSetStorage", tb, POOL, 8192, 1);
@@ -1238,9 +1248,11 @@ static void test_contention(NxArm32 *h, uint32_t q, uint32_t win, uint32_t tb) {
     unsigned before = h->bindings.tex_remat_logs;
     pthread_t threads[2];
     virtual_builder = 1;
+    use_two_workers(h);
     for (unsigned i = 0; i < 2; ++i) {
         GuestThread *t = &h->workers[i].thread;
         t->host = h;
+        t->handle = 0x1002 + i;
         assert(t->rd_slot == i + 1);
         assert(!pthread_create(&threads[i], NULL, record_worker, t));
     }
@@ -1264,6 +1276,25 @@ static void test_contention(NxArm32 *h, uint32_t q, uint32_t win, uint32_t tb) {
     assert(race.targets == 2 * ROUNDS && race.retries >= 1 && race.retries <= 2);
     assert(h->bindings.tex_remat_logs == before + 1);
     assert(race.finished == 9 && race.spills == 2 && race.submitted == 2 * (ROUNDS - 1 + SPILL));
+    unsigned rt_retries = 0, submit_completions = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        GuestThread *t = &h->workers[i].thread;
+        assert(t->writer_log && !t->writer_span);
+        rt_retries += t->writer_log->slots[WR_RETRY][race.rt - A32_NVN_FIRST].calls;
+        submit_completions += t->writer_log->slots[WR_COMPLETE][race.submit - A32_NVN_FIRST].calls;
+        writer_report(t, monotonic_ns());
+        free(t->writer_log);
+        t->writer_log = NULL;
+    }
+    assert(rt_retries == race.retries && submit_completions == 2);
+    assert(active->writer_log && !active->writer_span);
+    unsigned finish = race.finish - A32_NVN_FIRST;
+    assert(active->writer_log->slots[WR_DIRECT][finish].calls == 9);
+    assert(active->writer_log->slots[WR_COMPLETE][finish].calls == 9);
+    writer_report(active, monotonic_ns());
+    free(active->writer_log);
+    active->writer_log = NULL;
+    puts("PASS writer diagnostics separate direct, retry and completion on three guest threads");
     assert(!gfx_trywrlock(h));
     gfx_wrunlock(h);
     active = NULL;
@@ -1362,6 +1393,7 @@ static void test_cmd_lifecycle_contention(NxArm32 *h) {
     SLOT(fini, MemoryPoolFinalize, 0);
 #undef SLOT
     pthread_t threads[2];
+    use_two_workers(h);
     for (unsigned i = 0; i < 2; ++i) {
         GuestThread *t = &h->workers[i].thread;
         t->host = h;
@@ -1569,6 +1601,23 @@ static void test_syncs(NxArm32 *h, int contention) {
     assert(invoke("nvnBufferGetSize", BUF, 0, 0, 1) == 8192);
     invoke("nvnBufferGetSize", BUF + 192, 0, 0, -1);
     invoke("nvnBufferFinalize", BUF + 128, 0, 0, 1);
+    {
+        // Many live buffers (Pikmin 3 Deluxe keeps 65,536 in play): the token table doubles past 8,192
+        // records, every buffer is still found through it, and finalizing them leaves the others intact.
+        enum { MANY = 10000, FIRST = HEAP + (1u << 20), STEP = 64 };
+        unsigned base = h->bindings.buffer_count, inits0 = buf_inits, finis0 = buf_finis;
+        assert(h->bindings.buf_tok_mask == 8191);
+        for (uint32_t i = 0; i < MANY; ++i) assert(invoke("nvnBufferInitialize", FIRST + i * STEP, BBCOPY, 0, 1));
+        assert(h->bindings.buffer_count == base + MANY && h->bindings.buf_tok_mask == 16383);
+        for (uint32_t i = 0; i < MANY; ++i) assert(invoke("nvnBufferGetSize", FIRST + i * STEP, 0, 0, 1) == 8192);
+        for (uint32_t i = 0; i < MANY; i += 2) invoke("nvnBufferFinalize", FIRST + i * STEP, 0, 0, 1);
+        for (uint32_t i = 1; i < MANY; i += 2) assert(invoke("nvnBufferGetSize", FIRST + i * STEP, 0, 0, 1) == 8192);
+        for (uint32_t i = 0; i < MANY; i += 2) invoke("nvnBufferGetSize", FIRST + i * STEP, 0, 0, -1);
+        for (uint32_t i = 1; i < MANY; i += 2) invoke("nvnBufferFinalize", FIRST + i * STEP, 0, 0, 1);
+        assert(h->bindings.buffer_count == base && invoke("nvnBufferGetSize", BUF, 0, 0, 1) == 8192);
+        assert(buf_inits == inits0 + MANY && buf_finis == finis0 + MANY);
+        buf_inits = inits0, buf_finis = finis0;   // the counts checked later cover the buffers around this block
+    }
     // A buffer over a texture the game dropped and whose memory it reused (Pikmin 3 Deluxe loading
     // day 3): the texture's address is detached and the buffer initializes. Over a texture that
     // still holds its stamp, the buffer is refused as before.
@@ -1807,10 +1856,45 @@ static void test_hash_buckets(void) {
     puts("PASS spatial hash neighbours never share a chain");
 }
 
+// DM_A32_TRACE: the first N calls of each kind on a thread, then every 1024th, so a waiting loop shows without flooding the log
+static void test_trace(void) {
+    GuestThread t = {0};
+    trace_level = 3;
+    for (unsigned i = 1; i <= 2048; ++i) assert(trace_take(&t, A32_FORCE_FIRST + 1) == (i <= 3 || i % 1024 == 0));
+    assert(trace_take(&t, A32_FORCE_FIRST + 2));   // another call counts apart
+    trace_level = 0;
+    assert(!trace_take(&t, A32_FORCE_FIRST + 3));
+    assert(a32_forced_name(A32_FORCE_FIRST) && !a32_forced_name(A32_NVN_FIRST) && !a32_forced_name(A32_FORCE_FIRST + A32_FORCE_LIMIT - 1));
+}
+
+static void test_writer_span(void) {
+    WriterSpan span = {0};
+    WriterTotals totals = {0};
+    writer_acquired(&span, 100, 110);
+    writer_pause(&span, 130);
+    // A callback runs from 130 to 510 while the writer is released.
+    writer_acquired(&span, 510, 517);
+    writer_pause(&span, 527);
+    writer_record(&totals, &span, 4);
+    assert(totals.calls == 1 && totals.acquisitions == 2);
+    assert(totals.wait_ns == 17 && totals.hold_ns == 30 && totals.max_hold_ns == 30);
+    assert(totals.retired_ns == 4);
+    span = (WriterSpan){0};
+    writer_acquired(&span, 600, 605);
+    writer_pause(&span, 611);
+    writer_record(&totals, &span, 2);
+    assert(totals.calls == 2 && totals.acquisitions == 3);
+    assert(totals.wait_ns == 22 && totals.hold_ns == 36 && totals.max_hold_ns == 30);
+    assert(totals.retired_ns == 6);
+    puts("PASS writer counts and hold time exclude callback gap and retired cleanup");
+}
+
 int main(int argc, char **argv) {
     if (argc < 2 || !strcmp(argv[1], "--cmds") || !strcmp(argv[1], "--pools")) test_hash_buckets();
+    if (argc < 2 || !strcmp(argv[1], "--pools")) test_trace();
     NxArm32 *h = test_host();
     if (argc == 2 && !strcmp(argv[1], "--cmds")) {
+        test_writer_span();
         test_cmds(h);
         test_syncs(test_host(), 1);
         test_cmd_lifecycle_contention(test_host());

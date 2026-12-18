@@ -6,6 +6,7 @@
 #include "arm32.h"
 #include "../../gfx/nvn/nvn_protos.h"
 #include "../../gfx/nvn/nvn_obj.h"
+#include "../../gfx/nvn/dirty_scan_stats.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -226,9 +227,11 @@ static inline unsigned addr_bucket(uint32_t addr) {
 
 unsigned a32_hash_block(uint32_t block) { return block_bucket(block); }
 
-static inline unsigned tok_bucket(uint64_t tok) {
-    return (unsigned)(tok ^ (tok >> 10)) & (A32_HASH_BUCKETS - 1);
-}
+static inline unsigned tok_hash(uint64_t tok) { return (unsigned)(tok ^ (tok >> 10)); }
+static inline unsigned tok_bucket(uint64_t tok) { return tok_hash(tok) & (A32_HASH_BUCKETS - 1); }
+// The buffer token table grows with the buffers (buf_tok_grow): a game can keep tens of thousands live
+// (Pikmin 3 Deluxe: 65,536 in play), and a fixed table makes every buffer call walk a long chain.
+static inline unsigned buf_tok_bucket(const A32Bindings *b, uint64_t tok) { return tok_hash(tok) & b->buf_tok_mask; }
 
 typedef struct A32Texture {
     struct A32Texture *next, *prev, *addr_next, *tok_next;
@@ -416,7 +419,7 @@ static A32Sync *find_sync(A32Bindings *b, uint32_t addr) {
 static A32Buffer *find_buffer_by_token(A32Bindings *b, uint64_t tok) {
     if (!tok) return NULL;
     if (b->buf_tok_buckets) {
-        for (A32Buffer *buf = b->buf_tok_buckets[tok_bucket(tok)]; buf; buf = buf->tok_next)
+        for (A32Buffer *buf = b->buf_tok_buckets[buf_tok_bucket(b, tok)]; buf; buf = buf->tok_next)
             if (buf->token == tok) return buf;
         return NULL;
     }
@@ -601,6 +604,25 @@ static void buf_detach_addr(A32Bindings *b, A32Buffer *buf) {
     buf->addr = 0;
 }
 
+// Up to one buffer record a bucket: at more, the table doubles (to at most A32_BUF_TOK_MAX buckets) and every
+// record moves to its new bucket. A table that cannot grow stays as it is: lookups are slower, not wrong.
+enum { A32_BUF_TOK_MAX = 1u << 20 };
+static void buf_tok_grow(A32Bindings *b) {
+    unsigned n = b->buf_tok_mask + 1;
+    if (b->buffer_count < n || n >= A32_BUF_TOK_MAX) return;
+    A32Buffer **t = calloc((size_t)n * 2, sizeof *t);
+    if (!t) return;
+    b->buf_tok_mask = n * 2 - 1;
+    for (A32Buffer *x = b->buffers; x; x = x->next) {
+        if (!x->token) continue;
+        unsigned bk = buf_tok_bucket(b, x->token);
+        x->tok_next = t[bk];
+        t[bk] = x;
+    }
+    free(b->buf_tok_buckets);
+    b->buf_tok_buckets = t;
+}
+
 static int buf_insert(A32Bindings *b, A32Buffer *buf) {
     if (!b->buf_addr_buckets) {
         b->buf_addr_buckets = calloc(A32_HASH_BUCKETS, sizeof *b->buf_addr_buckets);
@@ -609,7 +631,9 @@ static int buf_insert(A32Bindings *b, A32Buffer *buf) {
     if (!b->buf_tok_buckets) {
         b->buf_tok_buckets = calloc(A32_HASH_BUCKETS, sizeof *b->buf_tok_buckets);
         if (!b->buf_tok_buckets) return 0;
+        b->buf_tok_mask = A32_HASH_BUCKETS - 1;
     }
+    buf_tok_grow(b);   // before buf joins the list: the move covers the records already there
     buf->prev = NULL;
     buf->next = b->buffers;
     if (b->buffers) b->buffers->prev = buf;
@@ -620,7 +644,7 @@ static int buf_insert(A32Bindings *b, A32Buffer *buf) {
         b->buf_addr_buckets[bk] = buf;
     }
     if (buf->token) {
-        unsigned bk = tok_bucket(buf->token);
+        unsigned bk = buf_tok_bucket(b, buf->token);
         buf->tok_next = b->buf_tok_buckets[bk];
         b->buf_tok_buckets[bk] = buf;
     }
@@ -655,7 +679,7 @@ static void release_buffer_ptr(A32Bindings *b, A32Buffer *buf) {
     if (buf->next) buf->next->prev = buf->prev;
     buf_detach_addr(b, buf);
     if (buf->token && b->buf_tok_buckets) {
-        A32Buffer **h = &b->buf_tok_buckets[tok_bucket(buf->token)];
+        A32Buffer **h = &b->buf_tok_buckets[buf_tok_bucket(b, buf->token)];
         while (*h && *h != buf) h = &(*h)->tok_next;
         if (*h) *h = buf->tok_next;
     }
@@ -904,56 +928,100 @@ static uint32_t texture_guest_bytes(const A32Bindings *b) {
     return b->sdk_major && b->sdk_major <= 10 ? 0xC0 : 0x80;
 }
 
-static int object_overlaps_non_cmd(const A32Bindings *b, uint32_t addr, uint32_t size,
-                                   const void *skip) {
-    for (const A32Device *d = b->devices; d; d = d->next)
+static int scan_non_cmd_objects(const A32Bindings *b, uint32_t addr, uint32_t size,
+                                   const void *skip, unsigned *visits) {
+    for (const A32Device *d = b->devices; d; d = d->next) {
+        if (visits) ++*visits;
         if (overlaps(d->addr, sizeof d->native, addr, size)) return 1;
+    }
     uint32_t base = addr >> 8;
     if (b->pool_buckets && size <= 256) {
         for (int d = -1; d <= 1; ++d)
-            for (const A32Pool *p = b->pool_buckets[block_bucket(base + (uint32_t)d)]; p; p = p->hash_next)
+            for (const A32Pool *p = b->pool_buckets[block_bucket(base + (uint32_t)d)]; p; p = p->hash_next) {
+                if (visits) ++*visits;
                 if ((const void *)p != skip && overlaps(p->addr, sizeof p->native, addr, size)) return 1;
+            }
     } else {
-        for (const A32Pool *p = b->pools; p; p = p->next)
+        for (const A32Pool *p = b->pools; p; p = p->next) {
+            if (visits) ++*visits;
             if ((const void *)p != skip && overlaps(p->addr, sizeof p->native, addr, size)) return 1;
+        }
     }
-    for (const A32Descriptor *d = b->descriptors; d; d = d->next)
+    for (const A32Descriptor *d = b->descriptors; d; d = d->next) {
+        if (visits) ++*visits;
         if (overlaps(d->addr, d->sampler ? sizeof(NVNsamplerPool) : sizeof(NVNtexturePool),
                      addr, size)) return 1;
-    for (const A32Queue *q = b->queues; q; q = q->next)
+    }
+    for (const A32Queue *q = b->queues; q; q = q->next) {
+        if (visits) ++*visits;
         if (overlaps(q->addr, sizeof q->native, addr, size)) return 1;
+    }
     uint32_t tsz = texture_guest_bytes(b);
     if (b->tex_addr_buckets && size <= 256) {
         for (int d = -1; d <= 1; ++d)
-            for (const A32Texture *t = b->tex_addr_buckets[block_bucket(base + (uint32_t)d)]; t; t = t->addr_next)
+            for (const A32Texture *t = b->tex_addr_buckets[block_bucket(base + (uint32_t)d)]; t; t = t->addr_next) {
+                if (visits) ++*visits;
                 if ((const void *)t != skip && overlaps(t->addr, tsz, addr, size)) return 1;
+            }
     } else {
-        for (const A32Texture *t = b->textures; t; t = t->next)
+        for (const A32Texture *t = b->textures; t; t = t->next) {
+            if (visits) ++*visits;
             if (t->addr && (const void *)t != skip && overlaps(t->addr, tsz, addr, size)) return 1;
+        }
     }
-    for (const A32Window *w = b->windows; w; w = w->next)
+    for (const A32Window *w = b->windows; w; w = w->next) {
+        if (visits) ++*visits;
         if (overlaps(w->addr, sizeof w->native, addr, size)) return 1;
-    for (const A32Sync *s = b->syncs; s; s = s->next)
+    }
+    for (const A32Sync *s = b->syncs; s; s = s->next) {
+        if (visits) ++*visits;
         if (s->addr && (const void *)s != skip && overlaps(s->addr, sizeof s->native, addr, size)) return 1;
+    }
     if (b->buf_addr_buckets && size <= 256) {
         for (int d = -1; d <= 1; ++d)
-            for (const A32Buffer *buf = b->buf_addr_buckets[block_bucket(base + (uint32_t)d)]; buf; buf = buf->addr_next)
+            for (const A32Buffer *buf = b->buf_addr_buckets[block_bucket(base + (uint32_t)d)]; buf; buf = buf->addr_next) {
+                if (visits) ++*visits;
                 if ((const void *)buf != skip && overlaps(buf->addr, sizeof buf->native, addr, size)) return 1;
+            }
     } else {
-        for (const A32Buffer *buf = b->buffers; buf; buf = buf->next)
+        for (const A32Buffer *buf = b->buffers; buf; buf = buf->next) {
+            if (visits) ++*visits;
             if (buf->addr && (const void *)buf != skip && overlaps(buf->addr, sizeof buf->native, addr, size)) return 1;
+        }
     }
-    for (const A32Event *ev = b->events; ev; ev = ev->next)
+    for (const A32Event *ev = b->events; ev; ev = ev->next) {
+        if (visits) ++*visits;
         if ((const void *)ev != skip && overlaps(ev->addr, sizeof ev->native, addr, size)) return 1;
+    }
     if (b->program_buckets && size <= 256) {
         for (int d = -1; d <= 1; ++d)
-            for (const A32Program *prog = b->program_buckets[block_bucket(base + (uint32_t)d)]; prog; prog = prog->hash_next)
+            for (const A32Program *prog = b->program_buckets[block_bucket(base + (uint32_t)d)]; prog; prog = prog->hash_next) {
+                if (visits) ++*visits;
                 if ((const void *)prog != skip && overlaps(prog->addr, sizeof(prog_t), addr, size)) return 1;
+            }
     } else {
-        for (const A32Program *prog = b->programs; prog; prog = prog->next)
+        for (const A32Program *prog = b->programs; prog; prog = prog->next) {
+            if (visits) ++*visits;
             if (prog->addr && (const void *)prog != skip && overlaps(prog->addr, sizeof(prog_t), addr, size)) return 1;
+        }
     }
     return 0;
+}
+
+static pthread_once_t g_scan_once = PTHREAD_ONCE_INIT;
+static uint64_t g_scan_interval;
+static DirtyScanStats g_scan_stats = { .lock = PTHREAD_MUTEX_INITIALIZER };
+
+static void init_scan_stats(void) { g_scan_interval = dirty_scan_interval(); }
+
+static int object_overlaps_non_cmd(const A32Bindings *b, uint32_t addr, uint32_t size,
+                                   const void *skip) {
+    pthread_once(&g_scan_once, init_scan_stats);
+    unsigned visited = 0;
+    int hit = scan_non_cmd_objects(b, addr, size, skip, g_scan_interval ? &visited : NULL);
+    if (g_scan_interval)
+        dirty_scan_record(&g_scan_stats, g_scan_interval, "arm32_overlap", 1, visited, 0, 0);
+    return hit;
 }
 
 // Diagnostic (6W.0): the first host object a refused nvnBufferInitialize's object overlaps,
@@ -1117,6 +1185,7 @@ void a32_close_pools(A32Bindings *b) {
     free(b->buf_addr_buckets);
     free(b->buf_tok_buckets);
     b->buf_addr_buckets = b->buf_tok_buckets = NULL;
+    b->buf_tok_mask = 0;
     while (b->descriptors) release_descriptor(b, &b->descriptors);
     while (b->textures) release_texture(b, &b->textures);
     free(b->tex_addr_buckets);
@@ -3795,6 +3864,9 @@ static int cmd_call(A32Bindings *b, unsigned id, void *fn, uint32_t *r, const ui
     case SLOT_nvnCommandBufferGetMemoryCallback: r[0] = cmd->cb_guest; break;
     case SLOT_nvnCommandBufferGetMemoryCallbackData: r[0] = cmd->cb_data_guest; break;
     case SLOT_nvnCommandBufferAddCommandMemory: {
+        pthread_once(&g_scan_once, init_scan_stats);
+        if (g_scan_interval)
+            dirty_scan_record(&g_scan_stats, g_scan_interval, "arm32_overlap", 0, 0, 0, 0);
         const NVNmemoryPool *native_pool = NULL;
         ptrdiff_t off = 0;
         if (r[1]) {

@@ -181,6 +181,12 @@ int a32_slot_is_read_only(uint32_t slot) {
 
 static int call_service(A32Bindings *bindings, uint32_t slot, uint32_t *regs, uint8_t *vfp);
 
+// The name of a forced (service) slot, for DM_A32_TRACE; NULL for an NVN slot or one past the table
+const char *a32_forced_name(uint32_t slot) {
+    unsigned i = slot - A32_FORCE_FIRST;
+    return slot >= A32_FORCE_FIRST && i < COUNT ? table[i].name : NULL;
+}
+
 int a32_call_forced_wait(A32Bindings *bindings, uint32_t slot, uint32_t *regs, uint8_t *vfp, A32WaitOp *wait) {
     if (slot >= A32_NVN_FIRST) return a32_call_nvn_wait(bindings, slot, regs, vfp, wait);
     // Native services may share state with each other. Keep their old

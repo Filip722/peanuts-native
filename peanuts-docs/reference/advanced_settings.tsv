@@ -20,6 +20,8 @@ DMSH_VK_ZSTD_LEVEL	developer	Packing			text			both
 DM_A32_ALBUM	internal	Game			text			both						ARM32 development builds only; the app never reads it
 DM_A32_AOUT_RATE	internal	Audio			text			both						ARM32 development builds only; the app never reads it
 DM_A32_MOVIE	internal	Game			text			both						ARM32 development builds only; the app never reads it
+DM_A32_TRACE	internal	Diagnostics			text			both						ARM32 development builds only; the app never reads it
+DM_A32_WRITER_STATS	internal	Diagnostics			text			both						ARM32 development builds only; the app never reads it
 DM_ALIAS_SIZE	internal	Diagnostics			text			both						any platform (an iPhone: the profile's size at most)
 DM_ALIAS_WINDOWS	developer	Diagnostics			text			both						
 DM_ALLOC_BIG_ALIGN	developer	Memory			text			both						
@@ -85,6 +87,7 @@ DM_DIRTY_BLOCK_AT	developer	Game			text			both
 DM_DIRTY_BLOCK_KB	developer	Game			text			both						
 DM_DIRTY_FAULT_RUN_KB	developer	Game			text			both						
 DM_DIRTY_FAULT_SITES	developer	Diagnostics			text			both						
+DM_DIRTY_STATS	internal	Diagnostics			text			both						ARM32 development builds only; the app never reads it
 DM_DRS	developer	Graphics			text			both						
 DM_DRS_FLOOR_ROWS	developer	Graphics			text			both						
 DM_DYNAMIC_RESOLUTION	developer	Game			text			both						
