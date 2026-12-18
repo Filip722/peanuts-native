@@ -110,7 +110,7 @@ typedef struct PnHalProfile {
 
 | Struct | Key Fields | Ownership / Purpose |
 |---|---|---|
-| `PnHalProbeInput` | `driver_id`, `vendor_id`, `device_id`, `api_version`, `has_placed`, `has_fd_alias`, `has_bcn_native`, `has_null_descriptor`, `force_shadow`, `force_bcn_fallback`, `force_no_null_desc`, `bcn_native_mask`, `bcn_mask_probed`, `scaled_vertex_missing`, `scaled_vertex_probed`, `has_d24_s8`, `has_sampler_minmax`, `has_sparse_binding`, `max_push_constants_size`, `subgroup_size`, `ram_total_mb`, `ram_available_mb` | Constructed once in `vka_hal_init_caps()` from Vulkan device probe and `/proc/meminfo` |
+| `PnHalProbeInput` | `driver_id`, `vendor_id`, `device_id`, `api_version`, `has_placed`, `has_fd_alias`, `has_bcn_native`, `has_null_descriptor`, `force_shadow`, `force_bcn_fallback`, `force_no_null_desc`, `bcn_native_mask`, `bcn_mask_probed`, `scaled_vertex_missing`, `scaled_vertex_probed`, `has_d24_s8`, `has_sampler_minmax`, `has_sparse_binding`, `max_push_constants_size`, `subgroup_size`, `ram_total_mb`, `ram_available_mb`, `has_occlusion_query_precise`, `caps_off` | Constructed once in `vka_hal_init_caps()` from Vulkan device probe and `/proc/meminfo` |
 | `PnHalProfile` | `backend`, `mem_strategy`, `quirks`, `bcn_native`, `bcn_fallback`, `lsfg_defaults`, `bcn_native_mask`, `device_tier`, `tex_cache_budget_mb`, `staging_budget_mb`, `packer_recommended_workers`, `packer_mem_budget_mb` | Computed by `pn_hal_evaluate()` (`hal.rs`) and published atomically by `vka_hal.c` |
 | `PnLsfgDefaults` | `recommended_flow_pct`, `recommended_mult`, `use_dummy_descriptor`, `prefer_async_compute`, `prefer_slab_aliasing`, `prefer_afbc_readonly_layouts` | `recommended_flow_pct` is read by `vka_framegen.c` and `vka_ctl.c` (`vka_hal_recommended_flow_pct`); the other fields have no reader yet (reserved, see below) |
 
@@ -142,6 +142,19 @@ hal: backend=XclipseRadv memory=ShadowBufferPool bcn=partial (mask=0x7) tier=1 a
 **Driver profiles** (`PnDriverProfile`, `pn_hal_driver_profile`): `vka_dev.c` names a driver build the HAL knows from `driverInfo` in a red log line: `MaliSx2` (driver ID 9, `driverInfo` names `malisx2`: Arm's driver repackaged, loaded as a custom driver) and `PanVkMesa27Devel` (driver ID 20, `Mesa 27.0.0-devel`: one build, git-58f2c55, crashed in `libvulkan_panfrost.so` on the RG406V's Mali-G57 on a Super Mario Bros. Wonder route where Mesa 26.3 and the stock driver ran). No behaviour depends on a profile yet.
 
 A bit is set only where code outside the HAL acts on it (principle: driver decisions only in the HAL). Bits without a reader yet are in `PN_QUIRK_RESERVED_MASK` and `evaluate_hal` clears them; the bits that only report a probed capability (`NO_D24_S8`, `SMALL_PUSH_CONSTANTS`, `NO_SPARSE_BINDING`, `NO_SAMPLER_MINMAX`, `SCALED_VERTEX_CVT`, `NO_OCCLUSION_PRECISE`) are in `PN_QUIRK_FACT_MASK`: they appear in the `hal:` log line and in conformance, and the code that depends on the capability reads its own probe. `scripts/check_driver_branches.py` fails when a set bit has no reader or a reserved bit gains one; the LSFG profile flags `use_dummy_descriptor`, `prefer_async_compute`, `prefer_slab_aliasing`, `prefer_afbc_readonly_layouts` and `recommended_mult` have no reader yet and are listed as reserved there.
+
+**Capabilities counted as missing** (`DM_VK_CAPS_OFF`, `caps_off.rs`): to tell a driver's fault from the replay's own
+stand-in path, a device that has a capability can take the path of one that lacks it. `vka_hal_init_caps()` passes the
+switch's names to `pn_hal_caps_off`, which clears the device's `null_desc`, `divisor`, `dual_src` and `logic_op` flags
+it names and returns `PN_CAP_OFF_*` bits; `evaluate_hal` takes them as `caps_off`, counts `nullDescriptor` as missing and
+adds `PN_QUIRK_NO_IMAGE_ALIASING` for `image_alias`. The backend stays the device's own. It is read once, at start, and
+the log names what it turned off (the `draw path` line before it still shows the device's own flags). The RG406V's Mali
+system driver lacks all five (its `draw path` line in job `20261218-094917-2566039-hal-mvdk-bcn2`: null descriptors,
+instance divisors, logic op and dual source no; image aliasing is a `MaliStock` quirk), so `DM_VK_CAPS_OFF=all` on the
+Thor replays a capture with its stand-ins (`tools/android_replay.py --env DM_VK_CAPS_OFF=all`). What it does not
+reproduce: the device still enables those features at `vkCreateDevice`, pipelines from the prewarm and hot lists keep
+their recorded keys, the other quirks and defaults of `MaliStock` stay off, and Mali also lacks push descriptors and
+vertex input dynamic state, which the switch does not cover.
 
 ### Atomic snapshot and lock-free hot-path queries (`vka_hal.c`)
 

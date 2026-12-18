@@ -587,6 +587,8 @@ thermal_cap_30fps = true
         assert!(!cfg.dev.compat);
         assert_eq!(PnConfigStrId::CompatSkip.env_key(), "DM_COMPAT_SKIP");
         assert!(!PnConfigStrId::CompatSkip.is_live());
+        assert_eq!(PnConfigStrId::CapsOff.env_key(), "DM_VK_CAPS_OFF");
+        assert!(!PnConfigStrId::CapsOff.is_live());
     }
 
     #[test]

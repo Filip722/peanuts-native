@@ -20,6 +20,31 @@
 #define PN_BUDGET_MAX_TILES 1024
 
 /**
+ * `null_desc`: no `nullDescriptor`; unbound slots get the replay's stand-in descriptors.
+ */
+#define PN_CAP_OFF_NULL_DESC (1 << 0)
+
+/**
+ * `image_alias`: images are not aliased over one another (`PN_QUIRK_NO_IMAGE_ALIASING`).
+ */
+#define PN_CAP_OFF_IMAGE_ALIAS (1 << 1)
+
+/**
+ * `inst_div`: no `vertexAttributeInstanceRateDivisor`; instance divisors above 1 are drawn as 1.
+ */
+#define PN_CAP_OFF_INST_DIV (1 << 2)
+
+/**
+ * `dual_src`: no `dualSrcBlend`.
+ */
+#define PN_CAP_OFF_DUAL_SRC (1 << 3)
+
+/**
+ * `logic_op`: no `logicOp`.
+ */
+#define PN_CAP_OFF_LOGIC_OP (1 << 4)
+
+/**
  * Days a row past its review date is still applied.
  */
 #define PN_COMPAT_GRACE_DAYS 90
@@ -599,6 +624,10 @@ typedef struct PnHalProbeInput {
     uint32_t ram_total_mb;
     uint32_t ram_available_mb;
     bool has_occlusion_query_precise;
+    /**
+     * `PN_CAP_OFF_*` bits from `pn_hal_caps_off` (`DM_VK_CAPS_OFF`): capabilities counted as missing.
+     */
+    uint32_t caps_off;
 } PnHalProbeInput;
 
 typedef struct PnHalProfile {
@@ -721,6 +750,20 @@ bool pn_budget_hang(uint32_t last_done);
  * Tiles to cut a draw with this pixel shader into: 0 = draw it whole.
  */
 uint32_t pn_budget_tiles(uint64_t ps_key);
+
+/**
+ * Reads `list` (the value of `DM_VK_CAPS_OFF`, NULL when unset), sets each of the device's flags it names to 0 (any
+ * pointer may be NULL), logs what it turned off and any name it does not know, and returns the bits; pass them to
+ * `pn_hal_evaluate` as `caps_off`.
+ *
+ * # Safety
+ * `list` is NULL or a NUL-terminated string; each flag pointer is NULL or valid for writes.
+ */
+uint32_t pn_hal_caps_off(const char *list,
+                         int32_t *null_desc,
+                         int32_t *inst_div,
+                         int32_t *dual_src,
+                         int32_t *logic_op);
 
 /**
  * C ABI for the `gfx.clear.readback` scenario.
@@ -967,6 +1010,8 @@ bool pn_hal_evaluate(const struct PnHalProbeInput *input, struct PnHalProfile *o
 const char *pn_hal_backend_name(PnGpuBackend backend);
 
 const char *pn_hal_mem_strategy_name(PnMemStrategy strategy);
+
+const char *pn_hal_bcn_mode_name(bool forced, uint8_t native_mask);
 
 uint8_t pn_hal_bcn_nvn_bit(int32_t nvn_format);
 

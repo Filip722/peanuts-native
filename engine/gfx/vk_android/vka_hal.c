@@ -13,6 +13,7 @@
 
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "../../include/pn_engine_config.h"
 #include <pthread.h>
 #else
 #ifndef VK_DRIVER_ID_MESA_RADV
@@ -62,6 +63,7 @@ static vka_hal_caps_in_t g_init_caps = {
     .ram_total_mb = 8192u,
 };
 static uint32_t g_init_ram_avail_mb = 0u;
+static uint32_t g_caps_off = 0u;   // PN_CAP_OFF_* bits of DM_VK_CAPS_OFF, read once at init
 static atomic_int g_live_adapt_inited = 0;
 static vka_adapt_state_t g_live_adapt_state;
 static atomic_uint g_live_lsfg_flow = 0u;
@@ -152,6 +154,7 @@ static void evaluate_and_store(const vka_hal_caps_in_t *caps, int force_shadow, 
         .ram_total_mb = caps->ram_total_mb,
         .ram_available_mb = g_init_ram_avail_mb,
         .has_occlusion_query_precise = caps->has_occlusion_precise != 0,
+        .caps_off = g_caps_off,
     };
     struct PnHalProfile prof = {0};
     // pn_hal_evaluate only rejects null pointers. Both arguments are local addresses.
@@ -200,6 +203,7 @@ void vka_hal_init_caps(const vka_hal_caps_in_t *caps) {
     int force_bcn_fb = 0;
 #if defined(__ANDROID__)
     vka_rt_hal_force_flags(&force_shadow, &force_bcn_fb);
+    g_caps_off = pn_hal_caps_off(vka_rt_str(PnConfigStrId_CapsOff), &V.null_desc, &V.divisor, &V.dual_src, &V.logic_op);   // DM_VK_CAPS_OFF (a diagnosis)
 #endif
 
     evaluate_and_store(&g_init_caps, force_shadow, force_bcn_fb);
@@ -212,9 +216,7 @@ void vka_hal_init_caps(const vka_hal_caps_in_t *caps) {
     VLOG("hal: backend=%s memory=%s bcn=%s (mask=%#x) tier=%u avail=%uMB budgets=%u/%u/%uMB workers=%u quirks=%#x flow=%u%%",
          vka_hal_backend_name(),
          vka_hal_mem_name(),
-         force_bcn_fb ? "software-forced"
-                      : (g_hal_info.bcn_native_mask == 0u ? "software"
-                         : g_hal_info.bcn_native_mask == VKA_BCN_MASK_ALL ? "native" : "partial"),
+         pn_hal_bcn_mode_name(force_bcn_fb != 0, g_hal_info.bcn_native_mask),
          (unsigned)g_hal_info.bcn_native_mask,
          (unsigned)g_hal_info.device_tier,
          g_init_ram_avail_mb,
@@ -262,9 +264,7 @@ void vka_hal_reapply_overrides(int force_shadow, int force_bcn_fallback) {
     vka_shadow_init();
     VLOG("hal: overrides memory=%s bcn=%s (mask=%#x) quirks=%#x",
          vka_hal_mem_name(),
-         force_bcn_fallback ? "software-forced"
-                            : (g_hal_info.bcn_native_mask == 0u ? "software"
-                               : g_hal_info.bcn_native_mask == VKA_BCN_MASK_ALL ? "native" : "partial"),
+         pn_hal_bcn_mode_name(force_bcn_fallback != 0, g_hal_info.bcn_native_mask),
          (unsigned)g_hal_info.bcn_native_mask,
          vka_hal_quirks());
 #endif

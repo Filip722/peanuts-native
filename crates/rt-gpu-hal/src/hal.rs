@@ -134,6 +134,8 @@ pub struct PnHalProbeInput {
     pub ram_total_mb: u32,
     pub ram_available_mb: u32,
     pub has_occlusion_query_precise: bool,
+    /// `PN_CAP_OFF_*` bits from `pn_hal_caps_off` (`DM_VK_CAPS_OFF`): capabilities counted as missing.
+    pub caps_off: u32,
 }
 
 impl Default for PnHalProbeInput {
@@ -162,6 +164,7 @@ impl Default for PnHalProbeInput {
             ram_total_mb: 8192,
             ram_available_mb: 0,
             has_occlusion_query_precise: true,
+            caps_off: 0,
         }
     }
 }
@@ -352,14 +355,16 @@ pub fn evaluate_hal(input: &PnHalProbeInput) -> PnHalProfile {
     let bcn_native = effective_bcn_mask != 0;
     let bcn_fallback = effective_bcn_mask != PN_BCN_MASK_ALL;
 
-    let lsfg_defaults = lsfg_defaults_for_backend(
-        backend,
-        input.has_null_descriptor,
-        input.force_no_null_desc,
-    );
+    let has_null_descriptor =
+        input.has_null_descriptor && input.caps_off & crate::caps_off::PN_CAP_OFF_NULL_DESC == 0;
+    let lsfg_defaults =
+        lsfg_defaults_for_backend(backend, has_null_descriptor, input.force_no_null_desc);
 
     let mut quirks = PN_QUIRK_NONE;
-    if !input.has_null_descriptor || input.force_no_null_desc {
+    if input.caps_off & crate::caps_off::PN_CAP_OFF_IMAGE_ALIAS != 0 {
+        quirks |= PN_QUIRK_NO_IMAGE_ALIASING;
+    }
+    if !has_null_descriptor || input.force_no_null_desc {
         quirks |= PN_QUIRK_NO_NULL_DESCRIPTOR;
     }
     if effective_bcn_mask != PN_BCN_MASK_ALL {
@@ -555,6 +560,22 @@ pub extern "C" fn pn_hal_backend_name(backend: PnGpuBackend) -> *const c_char {
 #[unsafe(no_mangle)]
 pub extern "C" fn pn_hal_mem_strategy_name(strategy: PnMemStrategy) -> *const c_char {
     mem_strategy_name(strategy).as_ptr()
+}
+
+/// How BCn textures are sampled, for the log: `software-forced` (`DM_VK_FORCE_BCN_FALLBACK`), `software` (no format
+/// native), `native` (every one) or `partial`.
+pub fn bcn_mode_name(forced: bool, native_mask: u8) -> &'static CStr {
+    match (forced, native_mask & PN_BCN_MASK_ALL) {
+        (true, _) => c"software-forced",
+        (false, PN_BCN_MASK_NONE) => c"software",
+        (false, PN_BCN_MASK_ALL) => c"native",
+        _ => c"partial",
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_hal_bcn_mode_name(forced: bool, native_mask: u8) -> *const c_char {
+    bcn_mode_name(forced, native_mask).as_ptr()
 }
 
 #[unsafe(no_mangle)]

@@ -26,7 +26,7 @@
  */
 #define PN_EPOCH_CURRENT 4
 
-#define CONFIG_STR_COUNT 50
+#define CONFIG_STR_COUNT 51
 
 #define PN_DBG_BOOT_PROF 1
 
@@ -785,6 +785,7 @@ enum PnConfigStrId
     PnConfigStrId_ResScale = 47,
     PnConfigStrId_ResScalePot = 48,
     PnConfigStrId_CompatSkip = 49,
+    PnConfigStrId_CapsOff = 50,
 };
 #ifndef __cplusplus
 #if __STDC_VERSION__ >= 202311L
@@ -2712,7 +2713,7 @@ typedef struct PnLaunchSession {
     bool companion_requested;
 } PnLaunchSession;
 
-#define PnConfigStrId_ALL { PnConfigStrId_Temp, PnConfigStrId_Home, PnConfigStrId_TuDebug, PnConfigStrId_GlslcCapture, PnConfigStrId_ProfilePairs, PnConfigStrId_ProfilePrograms, PnConfigStrId_ProfileManifest, PnConfigStrId_Pcache, PnConfigStrId_PrewarmFile, PnConfigStrId_PeekDump, PnConfigStrId_DrawSkipKey, PnConfigStrId_BindLog, PnConfigStrId_DispatchSkipKey, PnConfigStrId_TexStatsTable, PnConfigStrId_SbPeek, PnConfigStrId_UbPeek, PnConfigStrId_TexPeek, PnConfigStrId_RangeWatch, PnConfigStrId_DispObj, PnConfigStrId_Bisect, PnConfigStrId_SkipFs, PnConfigStrId_DispatchSkip, PnConfigStrId_NanscanDump, PnConfigStrId_RtLog, PnConfigStrId_PictureAspect, PnConfigStrId_NdsrInput, PnConfigStrId_GpuFloorVia, PnConfigStrId_Prewarm, PnConfigStrId_Driver, PnConfigStrId_Ctl, PnConfigStrId_NvnGpuTs, PnConfigStrId_PlaceJoinMb, PnConfigStrId_MemFilebackKinds, PnConfigStrId_TmpDir, PnConfigStrId_ShlibMods, PnConfigStrId_Shlib, PnConfigStrId_ShlibCheck, PnConfigStrId_NvnShdump, PnConfigStrId_SpvOverride, PnConfigStrId_NvnCapture, PnConfigStrId_BuildCommit, PnConfigStrId_TexStats, PnConfigStrId_LsfgDll, PnConfigStrId_Fsr3Out, PnConfigStrId_GuestVulkan, PnConfigStrId_OneLane, PnConfigStrId_Ir3ShaderDebug, PnConfigStrId_ResScale, PnConfigStrId_ResScalePot, PnConfigStrId_CompatSkip, }
+#define PnConfigStrId_ALL { PnConfigStrId_Temp, PnConfigStrId_Home, PnConfigStrId_TuDebug, PnConfigStrId_GlslcCapture, PnConfigStrId_ProfilePairs, PnConfigStrId_ProfilePrograms, PnConfigStrId_ProfileManifest, PnConfigStrId_Pcache, PnConfigStrId_PrewarmFile, PnConfigStrId_PeekDump, PnConfigStrId_DrawSkipKey, PnConfigStrId_BindLog, PnConfigStrId_DispatchSkipKey, PnConfigStrId_TexStatsTable, PnConfigStrId_SbPeek, PnConfigStrId_UbPeek, PnConfigStrId_TexPeek, PnConfigStrId_RangeWatch, PnConfigStrId_DispObj, PnConfigStrId_Bisect, PnConfigStrId_SkipFs, PnConfigStrId_DispatchSkip, PnConfigStrId_NanscanDump, PnConfigStrId_RtLog, PnConfigStrId_PictureAspect, PnConfigStrId_NdsrInput, PnConfigStrId_GpuFloorVia, PnConfigStrId_Prewarm, PnConfigStrId_Driver, PnConfigStrId_Ctl, PnConfigStrId_NvnGpuTs, PnConfigStrId_PlaceJoinMb, PnConfigStrId_MemFilebackKinds, PnConfigStrId_TmpDir, PnConfigStrId_ShlibMods, PnConfigStrId_Shlib, PnConfigStrId_ShlibCheck, PnConfigStrId_NvnShdump, PnConfigStrId_SpvOverride, PnConfigStrId_NvnCapture, PnConfigStrId_BuildCommit, PnConfigStrId_TexStats, PnConfigStrId_LsfgDll, PnConfigStrId_Fsr3Out, PnConfigStrId_GuestVulkan, PnConfigStrId_OneLane, PnConfigStrId_Ir3ShaderDebug, PnConfigStrId_ResScale, PnConfigStrId_ResScalePot, PnConfigStrId_CompatSkip, PnConfigStrId_CapsOff, }
 
 #ifdef __cplusplus
 extern "C" {

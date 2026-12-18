@@ -10,7 +10,7 @@ Peanuts Native consolidates startup configuration parsing, typed subsystem polic
   | crates/rt-config  ->  engine/include/pn_engine_config.h                |
   | - PnEngineConfig (immutable snapshot + 8 Vulkan domain sub-structs)    |
   | - 15 typed subsystem policy enums + PnEngineFamily (0..13)             |
-  | - PnConfigStrTable (50 pre-cached startup/live string slots)           |
+  | - PnConfigStrTable (51 pre-cached startup/live string slots)           |
   | - PnEpochGateId (1..15 across Vulkan, Nvn, Host, Packer in [0 .. 4])   |
   +-------------------+---------------------------------+------------------+
                       |                                 |
@@ -168,12 +168,12 @@ Startup-immutable Vulkan replay switches live in eight C99 sub-structs inside `P
 8. **`PnShaderConfig` (`vka_shader.c`, `vka_spvpatch.c`)**:
    - `one_lane_keys[16]`, `one_lane_mode` (`0`), `one_lane_nkeys` (`0`), `subgroup_pin` (`-1`), `subgroup_gs` (`-1`), `shuffle_lds` (`-1`), `i64_addr_lower` (`-1`), `tex_dyn` (`-1`), `gs_fill` (`-1`), `quad_shfl` (`-1`), `img_decl` (`-1`), `one_lane_base` (`true`), `shlib_check` (`false`), `table_pool` (`true`), `cs_img_ubo` (`true`), `fout_comps` (`true`), `gs_claim` (`true`), `spv_rt` (`0`; `DM_VK_SPV_RT`: the C rewrites, their Rust twins compared, or the Rust twins), `pool_relay` (`0`; `DM_VK_POOL_RELAY`: a vertex module's pool reads relayed through the pixel stage on a device without vertex-pipeline stores).
 
-### 50-slot `PnConfigStrTable` (`PnConfigStrId`)
+### 51-slot `PnConfigStrTable` (`PnConfigStrId`)
 
-String environment values live in `crates/rt-config/src/strings.rs` behind `PnConfigStrId` (`CONFIG_STR_COUNT = 50`):
+String environment values live in `crates/rt-config/src/strings.rs` behind `PnConfigStrId` (`CONFIG_STR_COUNT = 51`):
 
-- **Startup strings (`pn_rt_config_str` / `pn_rt_config_str_or`)**, read again only at the environment handoff (`pn_rt_env_refresh`): stored as `CString` allocations in a process-lifetime `StringArena` and published through `STARTUP_PTRS` (`[AtomicPtr<c_char>; 50]`). Empty strings normalize to `NULL`, matching `getenv()` / `vka_env_str()` unset semantics without ever freeing pointers handed to C.
-- **Mutable live strings (`pn_rt_config_live_str` / `pn_rt_config_set_live_str`)**: protected by `LIVE_STRINGS` (`Mutex<[Option<String>; 50]>`) and copied into caller buffers for the **15 live-updatable string IDs** (`is_live() == true`):
+- **Startup strings (`pn_rt_config_str` / `pn_rt_config_str_or`)**, read again only at the environment handoff (`pn_rt_env_refresh`): stored as `CString` allocations in a process-lifetime `StringArena` and published through `STARTUP_PTRS` (`[AtomicPtr<c_char>; 51]`). Empty strings normalize to `NULL`, matching `getenv()` / `vka_env_str()` unset semantics without ever freeing pointers handed to C.
+- **Mutable live strings (`pn_rt_config_live_str` / `pn_rt_config_set_live_str`)**: protected by `LIVE_STRINGS` (`Mutex<[Option<String>; 51]>`) and copied into caller buffers for the **15 live-updatable string IDs** (`is_live() == true`):
 
 | ID | `PnConfigStrId` | Env key | Mode | ID | `PnConfigStrId` | Env key | Mode |
 |---:|---|---|---|---|---|---|---|
@@ -204,6 +204,7 @@ String environment values live in `crates/rt-config/src/strings.rs` behind `PnCo
 |  |  |  |  | 47 | `ResScale` | `DM_RES_SCALE` | Startup |
 |  |  |  |  | 48 | `ResScalePot` | `DM_RES_SCALE_POT` | Startup |
 |  |  |  |  | 49 | `CompatSkip` | `DM_COMPAT_SKIP` | Startup |
+|  |  |  |  | 50 | `CapsOff` | `DM_VK_CAPS_OFF` | Startup |
 
 ### Eight pre-init non-latching helpers
 
