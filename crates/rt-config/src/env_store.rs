@@ -136,6 +136,8 @@ pub extern "C" fn pn_rt_env_refresh() {
     } else {
         let _ = global_store();
     }
+    // A string table read before the launcher's environment (DM_TEMP and its writable folder included) follows it.
+    let _ = std::panic::catch_unwind(crate::strings::refresh_strings_if_read);
 }
 
 /// Returns a NUL-terminated pointer to the snapshot value for `key`, or `NULL` if unset.

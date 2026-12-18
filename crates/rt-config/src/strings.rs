@@ -280,6 +280,14 @@ pub fn refresh_strings_from_env() {
     refresh_strings_with(crate::env_store::get_var);
 }
 
+/// Re-reads the startup string table from `env_store` when something has read it already (else its first reader
+/// does): called when the environment snapshot is refreshed.
+pub(crate) fn refresh_strings_if_read() {
+    if STARTUP_INIT.load(Ordering::Acquire) {
+        refresh_strings_from_env();
+    }
+}
+
 fn ensure_strings_initialized() {
     if !STARTUP_INIT.load(Ordering::Acquire) {
         refresh_strings_from_env();

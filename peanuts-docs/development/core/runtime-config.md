@@ -68,7 +68,7 @@ Under `engine/gfx/` and `engine/host/` no env read is left outside the four allo
 
 At initialization, `vka_rt_config_init(uint32_t baseline, uint64_t holds_mask)` executes once under `g_rt_mu`:
 
-1. Calls `pn_engine_config_from_env(baseline, holds_mask)`, which populates the immutable startup string table (`refresh_strings_from_env()`), resolves Epoch Gate defaults for `(baseline, holds_mask)`, and parses startup environment overrides (`PnEngineConfig::from_env`).
+1. Calls `pn_engine_config_from_env(baseline, holds_mask)`, which populates the startup string table (`refresh_strings_from_env()`; `pn_rt_env_refresh`, at the launcher's environment handoff `nxhost_env_changed`, reads it again when something read it before, `DM_TEMP`'s writable folder included), resolves Epoch Gate defaults for `(baseline, holds_mask)`, and parses startup environment overrides (`PnEngineConfig::from_env`).
 2. Initializes `g_pn_live` via `pn_live_controls_init(&g_pn_live)` and synchronizes initial live values via `pn_live_controls_sync_env(&g_pn_live)`.
 3. Publishes `g_rt_init = 1` with `__ATOMIC_RELEASE` so hot readers access `vka_rt_cfg()`, `vka_rt_live()`, `vka_rt_epoch_active(gate_id)`, `vka_rt_str(id)`, `vka_rt_str_or(id, fallback)`, `vka_rt_live_str(id, out, cap)`, `vka_rt_auto_key_set(key)`, and `vka_rt_debug_flags()` lock-free using `__ATOMIC_ACQUIRE`.
 
@@ -172,7 +172,7 @@ Startup-immutable Vulkan replay switches live in eight C99 sub-structs inside `P
 
 String environment values live in `crates/rt-config/src/strings.rs` behind `PnConfigStrId` (`CONFIG_STR_COUNT = 50`):
 
-- **Immutable startup strings (`pn_rt_config_str` / `pn_rt_config_str_or`)**: stored as `CString` allocations in a process-lifetime `StringArena` and published through `STARTUP_PTRS` (`[AtomicPtr<c_char>; 50]`). Empty strings normalize to `NULL`, matching `getenv()` / `vka_env_str()` unset semantics without ever freeing pointers handed to C.
+- **Startup strings (`pn_rt_config_str` / `pn_rt_config_str_or`)**, read again only at the environment handoff (`pn_rt_env_refresh`): stored as `CString` allocations in a process-lifetime `StringArena` and published through `STARTUP_PTRS` (`[AtomicPtr<c_char>; 50]`). Empty strings normalize to `NULL`, matching `getenv()` / `vka_env_str()` unset semantics without ever freeing pointers handed to C.
 - **Mutable live strings (`pn_rt_config_live_str` / `pn_rt_config_set_live_str`)**: protected by `LIVE_STRINGS` (`Mutex<[Option<String>; 50]>`) and copied into caller buffers for the **15 live-updatable string IDs** (`is_live() == true`):
 
 | ID | `PnConfigStrId` | Env key | Mode | ID | `PnConfigStrId` | Env key | Mode |
