@@ -756,6 +756,11 @@ fn bcn_decode_covers_bc1_to_bc7_and_ffi() {
     assert!(decode_surface(0x49, 4, 4, 1, &bc4, 8, &mut r8, 4));
     assert_eq!(r8[0], 200);
     assert_eq!(r8[1], 60);
+    // SNORM: -128 reads as -127; red0 <= red1 gives four steps between them, then -127 and 127 (texels: indices 0, 1, 2, 7).
+    let bc4s = [0x80u8, 0x40, 0x88, 0x0E, 0, 0, 0, 0];
+    let mut s8 = [0u8; 16];
+    assert!(decode_surface(0x4A, 4, 4, 1, &bc4s, 8, &mut s8, 4));
+    assert_eq!(s8[..4].iter().map(|&b| b as i8).collect::<Vec<_>>(), [-127, 64, -89, 127]);
 
     // 6. BC5 UNORM R+G.
     let bc5 = [

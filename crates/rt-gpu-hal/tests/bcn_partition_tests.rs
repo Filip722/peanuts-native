@@ -1,7 +1,7 @@
 //! BC7 two-subset partitions, checked by decoding real mode 1 blocks.
 //! BC6H's two-region modes read the first 32 of the same table.
 
-use rt_gpu_hal::decode_bc7_block;
+use rt_gpu_hal::{decode_bc6h_block, decode_bc7_block};
 
 // The D3D11 BC7 two-subset partition table, bit k = texel k (row-major) in subset 1.
 #[rustfmt::skip]
@@ -76,5 +76,51 @@ fn every_bc7_two_subset_partition_decodes_to_its_texels() {
             }
         }
         assert_eq!(got, mask, "partition {p}: got {got:#06X}, want {mask:#06X}");
+    }
+}
+
+fn hex(s: &str) -> Vec<u8> {
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+// Blocks with indices other than 0 in partitions the old table had wrong; the expected texels follow bcdec's decoder.
+#[test]
+fn bc7_blocks_with_other_indices_match_the_reference_decoder() {
+    let cases = [
+        (
+            "7220823cfde6f1c26b30f90ec7dd01e4", // mode 1, partition 28
+            "68d03dff226ebfff3d958cff2cab22ff83f70aff3cf130ff207818ff3cf130ff\
+             289a1fff2cab22ff3cf130ff83f70aff207818ff83f70aff75e423ff226ebfff",
+        ),
+        (
+            "80282bb8569d806c1251dcc9bee38912", // mode 7, partition 40
+            "52bb89b1ae044524bc3279aab51b5e652cd76dc765ae96a6b51b5e65ae044524\
+             bc3279aab51b5e6565ae96a63fca7abcb51b5e65c34992ebbc3279aa65ae96a6",
+        ),
+    ];
+    for (block, want) in cases {
+        let got = decode_bc7_block(&hex(block).try_into().unwrap());
+        assert_eq!(got.to_vec(), hex(want), "block {block}");
+    }
+}
+
+#[test]
+fn bc6h_two_region_block_matches_the_reference_decoder() {
+    // unsigned mode 1 (two-bit mode 00), partition 28; R G B halves per texel, alpha 1.0
+    let block = hex("7842bdf22106f0847782f3f3cb4d764d");
+    let rgb = "405c 2dd5 1e36 40d8 2dd5 1f4d 40d8 2dd5 1f4d 4062 2ef7 1d2b 40d8 2dd5 1f4d 4037 2ec2 1d51 \
+               3fe8 2e62 1d97 40d8 2f87 1cc2 400f 2e92 1d74 3fe8 2e62 1d97 3fe8 2e62 1d97 4090 2dd5 1eac \
+               40d8 2f87 1cc2 407f 2dd5 1e84 4090 2dd5 1eac 407f 2dd5 1e84";
+    let want: Vec<u16> = rgb
+        .split_whitespace()
+        .map(|h| u16::from_str_radix(h, 16).unwrap())
+        .collect();
+    let got = decode_bc6h_block(&block.try_into().unwrap(), false);
+    for k in 0..16 {
+        assert_eq!(&got[k * 4..k * 4 + 3], &want[k * 3..k * 3 + 3], "texel {k}");
+        assert_eq!(got[k * 4 + 3], 0x3C00, "texel {k} alpha");
     }
 }

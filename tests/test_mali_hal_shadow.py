@@ -233,6 +233,7 @@ class TestMaliHalShadow(unittest.TestCase):
                 "-std=gnu11",
                 "-D__ANDROID__",
                 "-D_GNU_SOURCE",
+                "-DPN_HAS_RT_GPU_HAL=1",
                 f"-I{inc_dir}",
                 f"-I{ROOT / 'engine' / 'peanuts' / 'profile'}",
                 f"-I{ROOT / 'engine' / 'include'}",
@@ -428,7 +429,7 @@ int main(void) {
             test_c = tmp_dir / "host_test.c"
             exe = tmp_dir / ("host_test.exe" if os.name == "nt" else "host_test")
             test_c.write_text(c_test, encoding="utf-8")
-            # vka_hal.c has no C classification of its own: link the host build of the Rust core (rt-gpu-hal in rt-host)
+            # vka_hal.c has no C classification and vka_bcn_fallback.c no decoder of their own: link the host build of the Rust core (rt-gpu-hal in rt-host)
             hal_lib = _host_rt_gpu_hal_lib()
             cmd = [
                 HOST_CC,
@@ -437,6 +438,7 @@ int main(void) {
                 "-Wextra",
                 "-DVKA_HAL_HOST_TEST",
                 "-DVKA_BCN_HOST_TEST",
+                "-DPN_HAS_RT_GPU_HAL=1",
                 f"-I{VKA_DIR}",
                 str(VKA_DIR / "vka_hal.c"),
                 str(VKA_DIR / "vka_bcn_fallback.c"),

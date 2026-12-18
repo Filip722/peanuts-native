@@ -11,9 +11,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_mali_hal_shadow import _host_rt_gpu_hal_lib   # noqa: E402  (the decode is the Rust core's)
 
 ROOT = Path(__file__).resolve().parents[1]
 VKA_DIR = ROOT / "engine" / "gfx" / "vk_android"
@@ -199,8 +203,8 @@ int main(void) {
             test_c = tmp_dir / "bcn_copy_test.c"
             exe = tmp_dir / ("bcn_copy_test.exe" if os.name == "nt" else "bcn_copy_test")
             test_c.write_text(c_test, encoding="utf-8")
-            cmd = [HOST_CC, "-O2", "-Wall", "-Wextra", "-Werror", "-DVKA_BCN_HOST_TEST", f"-I{VKA_DIR}",
-                   str(VKA_DIR / "vka_bcn_fallback.c"), str(test_c), "-o", str(exe)]
+            cmd = [HOST_CC, "-O2", "-Wall", "-Wextra", "-Werror", "-DVKA_BCN_HOST_TEST", "-DPN_HAS_RT_GPU_HAL=1", f"-I{VKA_DIR}",
+                   str(VKA_DIR / "vka_bcn_fallback.c"), str(test_c), str(_host_rt_gpu_hal_lib()), "-lpthread", "-ldl", "-lm", "-o", str(exe)]
             comp = subprocess.run(cmd, capture_output=True, text=True, check=False)
             self.assertEqual(comp.returncode, 0, f"host C test compile failed:\n{comp.stdout}\n{comp.stderr}")
             run = subprocess.run([str(exe)], capture_output=True, text=True, check=False)
