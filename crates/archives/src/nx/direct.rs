@@ -235,9 +235,10 @@ fn flatten(root: &Node) -> Result<(Vec<RomfsEnt>, Vec<u64>, Vec<u8>)> {
     Ok((e, offs, pool))
 }
 
-fn crypt_supported(n: &Nca, s: usize, role: &str) -> Result<()> {
+fn crypt_supported(n: &Nca, s: usize, patch_ok: bool, role: &str) -> Result<()> {
     match n.sections[s].as_ref().map_or(0, |x| x.crypt_type) {
         CRYPT_NONE | CRYPT_CTR => Ok(()),
+        CRYPT_BKTR if patch_ok => Ok(()),
         t => Err(NxError(format!(
             "the {role}'s RomFS section uses encryption type {t} ({}), which cannot be read directly",
             match t {
@@ -330,7 +331,9 @@ impl DirectRomfs {
             let s = n
                 .find_section(FS_ROMFS)
                 .ok_or_else(|| NxError(format!("add-on {:016x} has no RomFS", t.title_id)))?;
-            crypt_supported(&n, s, "add-on")?;
+            crypt_supported(&n, s, false, "add-on")?;
+            let mut n = n;
+            n.prepare(s)?;
             (n, s)
         } else {
             let all = || cs.iter().flat_map(|(c, ts)| ts.iter().map(move |t| (c, t)));
@@ -351,28 +354,39 @@ impl DirectRomfs {
             let u = upd
                 .map(|(c, t)| open_nca(c, keys, &t.program, "update program"))
                 .transpose()?;
-            match (b, u) {
-                (_, Some(u)) if u.find_section(FS_ROMFS).is_some() => {
-                    let s = u.find_section(FS_ROMFS).unwrap();
-                    if u.sections[s].as_ref().unwrap().crypt_type == CRYPT_BKTR {
-                        return Err(NxError(format!(
-                            "the update v{} patches the base game's RomFS, which this reader does not read yet",
-                            upd.unwrap().1.version
-                        )));
+            let brom = b.as_ref().and_then(|b| b.find_section(FS_ROMFS));
+            let urom = u.as_ref().and_then(|u| u.find_section(FS_ROMFS));
+            let (mut top, sec, role) = match (b, u, urom) {
+                (b, Some(mut u), Some(us)) => {
+                    if u.sections[us].as_ref().unwrap().crypt_type == CRYPT_BKTR {
+                        let version = upd.unwrap().1.version;
+                        let Some(b) = b else {
+                            return Err(NxError(format!(
+                                "the update v{version} patches the base game's RomFS: the base dump must be among the files"
+                            )));
+                        };
+                        let Some(bs) = brom else {
+                            return Err(NxError(format!(
+                                "the update v{version} patches the base game's RomFS, which the base dump lacks"
+                            )));
+                        };
+                        crypt_supported(&b, bs, false, "base")?;
+                        u.set_base(us, b, bs)?;
                     }
-                    crypt_supported(&u, s, "update")?;
-                    (u, s)
+                    (u, us, "update")
                 }
-                (Some(b), _) if b.find_section(FS_ROMFS).is_some() => {
-                    let s = b.find_section(FS_ROMFS).unwrap();
-                    if b.sections[s].as_ref().unwrap().sparse {
+                (Some(b), _, _) if brom.is_some() => {
+                    let bs = brom.unwrap();
+                    if b.sections[bs].as_ref().unwrap().sparse.is_some() {
                         return Err(NxError("the base dump's RomFS is sparse: the update dump must be among the files".into()));
                     }
-                    crypt_supported(&b, s, "base")?;
-                    (b, s)
+                    (b, bs, "base")
                 }
                 _ => return Err(NxError("the game has no RomFS".into())),
-            }
+            };
+            crypt_supported(&top, sec, true, role)?;
+            top.prepare(sec)?;
+            (top, sec)
         };
         let tree = romfs_tree(&nca, sec)?;
         let (entries, offs, names) = flatten(&tree)?;
