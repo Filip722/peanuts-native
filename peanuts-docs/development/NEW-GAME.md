@@ -153,16 +153,17 @@ A few games ship 32-bit ARM code (Pikmin 3 Deluxe). The native rewriter takes on
 ARM32 path that only development apps carry. The release refuses it, and Home there shows such a game as Not supported yet.
 
 - In `game.tsv`, add the row `arch 32` (a tab between the two) (`games/README.md`, Keys). Everything else in the profile is as for any game: `build`, `modules`,
-  `mem_*`, the shader tables. `games/0100F4C009322000` is an example.
+  `mem_*`, the shader tables.
 - Add the title ID to `nxGames` in `app/gradle.properties` (or pass it in `-PnxGames`), and build the test app with the ARM32 switches. They
   need the on-device packer and the ARM32 runtime's source, which is not in this repository yet:
 
   ```sh
   ./gradlew assembleDebug -PnxApp=peanuts -PnxAppId=arm32ag -PnxLabel="PN ARM32 AG" -PnxGames=<TITLE ID> -PnxGenericHost=true \
-      -PnxArm32Pack=true -PnxArm32Source=<ARM32 runtime source> -PnxPackStage=<stage> -PnxKits=remote
+      -PnxArm32Pack=true -PnxArm32Source=<ARM32 runtime source> -PnxPackStage=<stage> -PnxKits=bundled
   ```
 
   `nxArm32Source` is allowed only with `-PnxAppId=arm32test` or `arm32ag`, so the app installs beside the release and keeps its saves apart.
+  The kits stay bundled: an ARM32 game has no build kit, so Gradle refuses `-PnxArm32Pack` with `-PnxKits=remote`.
 - On the phone, the game is then like any other: Home shows Build needed with the ARM32 (experimental) label, Build makes the `.nup` (or
   reads the NSP/XCI directly, as Settings says), converts the code and makes the shader library on the phone, and the game page, Game
   settings and Play are the usual ones. The build goes into the app's own storage (`no_backup/arm32-v1/<TITLE ID>-<version>`), not a pack
