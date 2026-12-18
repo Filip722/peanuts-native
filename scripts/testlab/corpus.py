@@ -7,8 +7,10 @@
 
 corpus.tsv (a local work folder, never a repository: captures are game data) has the columns
   id, title_id, build, scene, capture_path, frame, device_class, tags      (tags comma separated; # starts a comment)
-capture_path is the capture on the device. A variant is a folder with nxreplay and libnxhost.so built for the device, and
-optional KEY=VAL settings for the replay (the poison variant: the build with the poison switch on; give it --expect-fail).
+capture_path is the capture on the device. A variant is a folder with nxreplay and libnxhost.so built for the device (any other
+.so there goes beside them: DM_VK_DRIVER=<driver on the device> needs libnxadreno.so of the same build, and libhook_impl.so and
+libmain_hook.so unless DM_VK_HOOKDIR names their folder), and optional KEY=VAL settings for the replay (the poison variant: the build
+with the poison switch on; give it --expect-fail).
 A <title_id>.profile.bin in the variant's folder is that build's game profile (engine/peanuts/profile/gen_runtime_profile.py
 profile <title_id> <file>, from the same tree): needed when the test app's own profile has another layout than the build's.
 Paths and values in --variant cannot hold commas. The device's work folder (/data/local/tmp/testlab-corpus) is removed after a run.
@@ -41,6 +43,7 @@ from .errors import EnvironmentProblem, InputError
 
 COLUMNS = ("id", "title_id", "build", "scene", "capture_path", "frame", "device_class", "tags")
 REMOTE = "/data/local/tmp/testlab-corpus"
+HOOK_LIBS = ("libhook_impl.so", "libmain_hook.so")   # vka_driver.c: a named driver needs libnxadreno.so by name (LD_LIBRARY_PATH) and these from libnxhost.so's folder
 TITLE_RE = re.compile(r"^[0-9A-Fa-f]{16}$")
 ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 PROFILE_MAGIC = b"RPNP"   # DM_PROFILE_MAGIC (engine/peanuts/profile/profile_rt.h) as stored, little endian
@@ -238,13 +241,21 @@ def _profile(serial: str, package: str, title_id: str, out: Path) -> str:
     return remote
 
 
+def _check_variant(v: Variant) -> None:
+    """Refuses a variant that lacks its files, or, naming a driver, what loads it (else its replays would quietly time the system driver)"""
+    need = ["nxreplay", "libnxhost.so"]
+    if v.env.get("DM_VK_DRIVER", "") not in ("", "system"):
+        need += ["libnxadreno.so"] + ([] if v.env.get("DM_VK_HOOKDIR") else list(HOOK_LIBS))
+    for f in need:
+        if not (v.path / f).is_file():
+            raise InputError(f"variant {v.name}: {v.path / f} missing")
+
+
 def run(frames: list[Frame], variants: list[Variant], serial: str, package: str, warm: int, repeat: int, out: Path) -> list[Result]:
     """Replays every frame with every variant; the device's work folder is removed afterwards (it holds profiles and builds)"""
     out.mkdir(parents=True, exist_ok=True)
     for v in variants:
-        for f in ("nxreplay", "libnxhost.so"):
-            if not (v.path / f).is_file():
-                raise InputError(f"variant {v.name}: {v.path / f} missing")
+        _check_variant(v)
         for own in v.path.glob("*.profile.bin"):   # its own game profiles: checked before any replay
             if not own.read_bytes().startswith(PROFILE_MAGIC):
                 raise InputError(f"variant {v.name}: {own} is not a game profile")
@@ -257,7 +268,9 @@ def run(frames: list[Frame], variants: list[Variant], serial: str, package: str,
         for v in variants:
             rd = f"{REMOTE}/{v.name}"
             _adb_ok(serial, "shell", f"mkdir -p {rd}")
-            for name in ("libnxhost.so", "nxreplay"):
+            # what libnxhost.so loads from its folder (a named driver: libnxadreno.so and the hooks)
+            libs = sorted(x.name for x in v.path.glob("*.so") if x.is_file() and x.name != "libnxhost.so")
+            for name in ("libnxhost.so", "nxreplay", *libs):
                 _push_checked(serial, v.path / name, f"{rd}/{name}")
             _adb_ok(serial, "shell", f"chmod 755 {rd}/nxreplay")
             own = {t: v.path / f"{t}.profile.bin" for t in titles if (v.path / f"{t}.profile.bin").is_file()}   # the variant's own profiles win
@@ -317,9 +330,7 @@ def cmd_corpus(args: argparse.Namespace) -> int:
         if name not in {v.name for v in variants} or name == args.baseline:
             raise InputError(f"--expect-fail {name}: not a variant other than the baseline")
     for v in variants:
-        for f in ("nxreplay", "libnxhost.so"):
-            if not (v.path / f).is_file():
-                raise InputError(f"variant {v.name}: {v.path / f} missing")
+        _check_variant(v)
     if args.corpus_cmd == "job":
         argv = [sys.executable, str(Path(__file__).resolve().parents[1] / "testlab.py"), "corpus", "run", "--corpus", str(Path(args.corpus).resolve()),
                 "--warm", str(args.warm), "--repeat", str(args.repeat), "--baseline", args.baseline, "--max-spread", str(args.max_spread), "--package", args.package]

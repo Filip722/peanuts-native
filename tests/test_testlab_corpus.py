@@ -280,11 +280,24 @@ class Device(unittest.TestCase):
             for f in ("nxreplay", "libnxhost.so"):
                 (v / f).write_bytes(b"x")
             (v / "0100000000000001.profile.bin").write_bytes(corpus.PROFILE_MAGIC + b"\0" * 8)
+            (v / "libnxadreno.so").write_bytes(b"y")   # pushed beside libnxhost.so (DM_VK_DRIVER loads it by name)
             frame = corpus.Frame("a", "0100000000000001", "v", "s", "/sdcard/a.nvncap", "1", "m", [])
             with mock.patch.object(corpus, "_adb", side_effect=fake), self.assertRaises(EnvironmentProblem) as e:
                 corpus.run([frame], [corpus.Variant("new", v)], "s", "p", 1, 1, Path(d) / "out")
             self.assertIn(f"DM_PROFILE_PATH={corpus.REMOTE}/new/0100000000000001.profile.bin", str(e.exception))
             self.assertFalse(any("run-as" in a for a in calls))
+            self.assertEqual(files[f"{corpus.REMOTE}/new/libnxadreno.so"], hashlib.md5(b"y").hexdigest())
+            self.assertEqual(sum(a[0] == "push" for a in calls), 4)   # libnxhost.so, nxreplay, libnxadreno.so, the profile: each once
+            calls.clear()   # a driver variant without the hooks: refused before any adb call
+            with mock.patch.object(corpus, "_adb", side_effect=fake), self.assertRaises(InputError) as e:
+                corpus.run([frame], [corpus.Variant("new", v, {"DM_VK_DRIVER": "/data/local/tmp/d"})], "s", "p", 1, 1, Path(d) / "out")
+            self.assertIn("libhook_impl.so", str(e.exception))
+            self.assertEqual(calls, [])
+            for env in ({"DM_VK_DRIVER": "system"}, {"DM_VK_DRIVER": "/data/local/tmp/d", "DM_VK_HOOKDIR": "/data/local/tmp/h"}):   # no hooks needed here
+                corpus._check_variant(corpus.Variant("new", v, env))
+            (v / "libnxadreno.so").unlink()   # a hook folder elsewhere still needs libnxadreno.so beside libnxhost.so
+            with self.assertRaises(InputError):
+                corpus._check_variant(corpus.Variant("new", v, {"DM_VK_DRIVER": "/data/local/tmp/d", "DM_VK_HOOKDIR": "/data/local/tmp/h"}))
             (v / "0100000000000002.profile.bin").write_bytes(b"not a profile")   # refused before any adb call
             calls.clear()
             with mock.patch.object(corpus, "_adb", side_effect=fake), self.assertRaises(InputError):
