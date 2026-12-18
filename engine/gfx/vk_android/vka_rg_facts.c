@@ -17,8 +17,8 @@
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
 #include "../../include/pn_engine_config.h"
 #define RG_LIVE_ON() ({ struct PnLiveControls *l_ = vka_rt_live(); l_ && atomic_load_explicit(&l_->rg_shadow, memory_order_relaxed); })
-// DM_VK_RG_RULES: the rules applied, of those with an apply side (L2); -1, the GPU profile's rules: none yet
-#define RG_RULES() ({ struct PnLiveControls *l_ = vka_rt_live(); int32_t r_ = l_ ? atomic_load_explicit(&l_->rg_rules, memory_order_relaxed) : 0; r_ > 0 ? (uint32_t)r_ & PN_RG_RULE_L2_CLEAR : 0u; })
+// DM_VK_RG_RULES: the rules applied, of those with an apply side in the plan (L2, B3); -1, the GPU profile's rules: none yet
+#define RG_RULES() ({ struct PnLiveControls *l_ = vka_rt_live(); int32_t r_ = l_ ? atomic_load_explicit(&l_->rg_rules, memory_order_relaxed) : 0; r_ > 0 ? (uint32_t)r_ & (PN_RG_RULE_L2_CLEAR | PN_RG_RULE_B3_END_NARROW) : 0u; })
 #else
 #define RG_LIVE_ON() 0
 #define RG_RULES() 0u
@@ -85,13 +85,6 @@ static void targets_cb(void *ctx, const void *rec, PnRgTargets *out) {
     }
     if (w != UINT32_MAX) { out->width = w; out->height = h; out->layers = layers; }   // (no attachment: 0, the render graph takes the viewport's)
 }
-// The shader writes memory as vka_draw.c draw_writes counts a binding: storage or atomic access, raw global stores (their write log), or a binding of a kind the
-// library could not tell (the resource walk refuses it, and a draw whose walk failed counts as writing)
-static int sh_writes(const vka_shader *s) {
-    for (uint32_t j = 0; j < s->e->bind_count; j++)
-        if ((s->b[j].flags & (DMSH_VK_BF_RW | DMSH_VK_BF_ATOMIC)) || s->b[j].kind == DMSH_VK_KIND_GMEM_LOG || s->b[j].kind == DMSH_VK_KIND_UNKNOWN) return 1;
-    return 0;
-}
 // A BindProgram for NVN stages: the stages it binds as vka_draw.c vka_state_op does, and the program's facts when its shaders were resolved before
 static uint32_t bind_cb(void *ctx, uint64_t prog, uint32_t stages, PnRgProgramFacts *out) {
     (void)ctx;
@@ -108,9 +101,12 @@ static uint32_t bind_cb(void *ctx, uint64_t prog, uint32_t stages, PnRgProgramFa
     const vka_shader *fs = ps.sh[1];   // the pixel shader's facts (crates/rt-pso, scanned when its base module was made) and its colour output locations
     PnPsoFsFacts ff;
     if (fs && fs->e && pn_pso_facts_get(fs->key, &ff)) pn_rg_fs_facts(out, ff.discard, ff.sample_mask, ff.depth_write, ff.unbounded_reads, fs->e->fout_mask, fs->fcomp);
+    out->pre_frag_quiet = true;   // B3: no shader before the pixel shader reads an image or memory or writes memory
     for (int st = 0; st < VKA_NSTAGE; st++) {
         const vka_shader *s = ps.sh[st];
-        if (s && ((st == 2 && s->gs_fx > 0) || sh_writes(s))) out->writing_stages |= 1u << st;
+        uint32_t use = s ? pn_rg_shader_use((const uint8_t *)s->b, offsetof(dmsh_vk_bind, kind), offsetof(dmsh_vk_bind, flags), sizeof *s->b, s->e->bind_count) : 0;
+        if (s && ((st == 2 && s->gs_fx > 0) || (use & PN_RG_USE_WRITES))) out->writing_stages |= 1u << st;
+        if (st != 1 && (use || (out->writing_stages >> st & 1))) out->pre_frag_quiet = false;
     }
     out->tf_capture = ps.sh[0] && !ps.sh[2] && !ps.sh[3] && !ps.sh[4] && vka_tf_noted(ps.sh[0]);
     return m;
@@ -145,6 +141,7 @@ void vka_rg_leave(int parked) {
 void vka_rg_log_summary(void) { char b[1024]; if (g_rg && RG_LIVE_ON() && pn_rg_shadow_summary(g_rg, b, sizeof b)) VLOG("render graph comparison: %s", b); }   // also at a replay's end (vka_replay.c)
 void vka_rg_end(uint32_t bits) { if (vka_rg_n) pn_rg_shadow_end(g_rg, g_sub, vka_rg_at, bits); }
 void vka_rg_cond(uint32_t outcome) { if (vka_rg_n) pn_rg_shadow_cond(g_rg, g_sub, outcome); }
+int vka_rg_quiet(void) { return vka_rg_n && (g_rules & PN_RG_RULE_B3_END_NARROW) && pn_rg_plan_quiet(g_rg, g_sub, vka_rg_at); }   // B3: a pass begun at the record replayed may overlap the passes before it (vka_gbar.c)
 // L2: the queued clears to fold into the pass beginning at the record being replayed (bit k: c[k]), -1: the replay decides (pn_rg_plan_fold)
 int vka_rg_fold(const vka_pclear *c, int n, uint32_t w, uint32_t h) {
     PnRgQueuedClear q[16];
@@ -161,6 +158,7 @@ void vka_rg_leave(int parked) { (void)parked; }
 void vka_rg_log_summary(void) {}
 void vka_rg_end(uint32_t bits) { (void)bits; }
 void vka_rg_cond(uint32_t outcome) { (void)outcome; }
+int vka_rg_quiet(void) { return 0; }
 int vka_rg_fold(const vka_pclear *c, int n, uint32_t w, uint32_t h) { (void)c; (void)n; (void)w; (void)h; return -1; }
 void vka_rg_flush_wait(VkCommandBuffer cb) { (void)cb; }
 #endif

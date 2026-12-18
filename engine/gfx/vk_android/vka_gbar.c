@@ -7,6 +7,8 @@
 // and clears inside a pass (a pass begins with a work command, which settles anything pending), are not wrapped. Commands into any other command buffer, or from any other
 // thread, pass straight through.
 // DM_VK_BAR_NARROW=0 (live) records every game barrier as a full barrier at once, as before.
+// Rule B3 (DM_VK_RG_RULES) leaves a pass's end barrier pending the same way (vka_gbar_pass_end): a pass begin the plan sees as quiet gets it for the pixel stages only.
+
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "../../include/pn_rendergraph.h"   // the choice of barrier: crates/rt-rendergraph gbar.rs
@@ -17,7 +19,6 @@
 #else
 #define GBAR_LIVE_BOOL(field, def) ((int)(def))
 #endif
-#include <stdio.h>
 
 static _Atomic(VkCommandBuffer) g_tcb;   // the replay's command buffer being recorded (vka_gbar_cb); the state below is the replay thread's
 static PnRgGbar G;           // the rule's state for the command buffer being recorded
@@ -29,21 +30,16 @@ static PnRgGbarStats GS0;   // its counters at the last statistics line
 #define GB_DECL(f) PFN_##f f;
 static struct { GB_FNS(GB_DECL) } N;   // the next layer (the encoder's entries, or the driver's)
 
-static void rec(VkCommandBuffer cb, int b, int ind) {
-    VkPipelineStageFlags src = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, dst;
-    VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT};
-    if (b == PN_RG_GBAR_B_NARROW) {   // compute writes to the next dispatches' reads and writes (and their indirect group counts)
-        dst = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | (ind ? VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT : 0);
-        mb.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_UNIFORM_READ_BIT | (ind ? VK_ACCESS_INDIRECT_COMMAND_READ_BIT : 0);
-    } else if (b == PN_RG_GBAR_B_INDIRECT) { dst = VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT; mb.dstAccessMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT; }
-    else { dst = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT; mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT; }   // PN_RG_GBAR_B_SETTLE
-    N.vkCmdPipelineBarrier(cb, src, dst, 0, 1, &mb, 0, NULL, 0, NULL);
+static void rec(VkCommandBuffer cb) {   // the barrier the rule chose (gbar.rs: the game's, or a pass end's left pending)
+    VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = G.out.src_access, .dstAccessMask = G.out.dst_access};
+    N.vkCmdPipelineBarrier(cb, G.out.src_stage, G.out.dst_stage, 0, 1, &mb, 0, NULL, 0, NULL);
 }
 static inline void pre(VkCommandBuffer cb, int kind) {
     if (!cb || cb != atomic_load_explicit(&g_tcb, memory_order_relaxed)) return;
-    bool ind;
-    uint32_t b = pn_rg_gbar_cmd(&G, (uint32_t)kind, &ind);
-    if (b) rec(cb, (int)b, ind);
+    if (kind == PN_RG_GBAR_C_BEGIN && vka_rg_quiet()) kind = PN_RG_GBAR_C_BEGIN_QUIET;   // (the plan, asked on the replay's thread only)
+    uint32_t b = pn_rg_gbar_cmd(&G, (uint32_t)kind, NULL);
+    if (b)
+        rec(cb);
 }
 #define W(f, kind, params, ...) static void VKAPI_CALL g_##f params { pre(cb, kind); N.f(cb, __VA_ARGS__); }
 W(vkCmdCopyBuffer, PN_RG_GBAR_C_WORK, (VkCommandBuffer cb, VkBuffer s, VkBuffer d, uint32_t n, const VkBufferCopy *r), s, d, n, r)
@@ -56,8 +52,8 @@ W(vkCmdBlitImage, PN_RG_GBAR_C_WORK, (VkCommandBuffer cb, VkImage s, VkImageLayo
 W(vkCmdResolveImage, PN_RG_GBAR_C_WORK, (VkCommandBuffer cb, VkImage s, VkImageLayout sl, VkImage d, VkImageLayout dl, uint32_t n, const VkImageResolve *r), s, sl, d, dl, n, r)
 W(vkCmdClearColorImage, PN_RG_GBAR_C_WORK, (VkCommandBuffer cb, VkImage im, VkImageLayout l, const VkClearColorValue *v, uint32_t n, const VkImageSubresourceRange *r), im, l, v, n, r)
 W(vkCmdClearDepthStencilImage, PN_RG_GBAR_C_WORK, (VkCommandBuffer cb, VkImage im, VkImageLayout l, const VkClearDepthStencilValue *v, uint32_t n, const VkImageSubresourceRange *r), im, l, v, n, r)
-W(vkCmdBeginRendering, PN_RG_GBAR_C_WORK, (VkCommandBuffer cb, const VkRenderingInfo *ri), ri)
-W(vkCmdBeginRenderPass, PN_RG_GBAR_C_WORK, (VkCommandBuffer cb, const VkRenderPassBeginInfo *rb, VkSubpassContents sc), rb, sc)
+W(vkCmdBeginRendering, PN_RG_GBAR_C_BEGIN, (VkCommandBuffer cb, const VkRenderingInfo *ri), ri)
+W(vkCmdBeginRenderPass, PN_RG_GBAR_C_BEGIN, (VkCommandBuffer cb, const VkRenderPassBeginInfo *rb, VkSubpassContents sc), rb, sc)
 W(vkCmdDispatch, PN_RG_GBAR_C_DISPATCH, (VkCommandBuffer cb, uint32_t x, uint32_t y, uint32_t z), x, y, z)
 W(vkCmdDispatchIndirect, PN_RG_GBAR_C_DISPATCH_IND, (VkCommandBuffer cb, VkBuffer b, VkDeviceSize o), b, o)
 W(vkCmdDispatchBase, PN_RG_GBAR_C_DISPATCH, (VkCommandBuffer cb, uint32_t bx, uint32_t by, uint32_t bz, uint32_t x, uint32_t y, uint32_t z), bx, by, bz, x, y, z)
@@ -72,7 +68,7 @@ static void VKAPI_CALL g_vkCmdPipelineBarrier(VkCommandBuffer cb, VkPipelineStag
         uint32_t h = pn_rg_gbar_host(s, d, m[k].srcAccessMask, m[k].dstAccessMask, nb || ni, scoped);
         if (h == PN_RG_GBAR_H_FULL) full = 1; else if (h == PN_RG_GBAR_H_SINCE_NONE) dst_all = 1;
     }
-    pre(cb, full ? PN_RG_GBAR_C_FULL : PN_RG_GBAR_C_WORK);
+    pre(cb, full ? PN_RG_GBAR_C_FULL : PN_RG_GBAR_C_BARRIER);
     N.vkCmdPipelineBarrier(cb, s, d, f, nm, m, nb, b, ni, i);
     if (dst_all && cb && cb == atomic_load_explicit(&g_tcb, memory_order_relaxed)) pn_rg_gbar_since_nothing(&G);
     // PEANUTS end
@@ -94,12 +90,13 @@ int vka_gbar_game(VkCommandBuffer cb, uint32_t bits) {
     { extern uint64_t vka_disp_cleared; VkCommandBuffer p = cb; if (atomic_compare_exchange_strong(&vka_disp_pend, &p, VK_NULL_HANDLE)) vka_disp_cleared++; }
     return 1;
 }
-// The replay statistics line (vka_exec.c, every 300 frames)
-void vka_gbar_stats(char *b, size_t n, double frames) {
-    PnRgGbarStats g = G.stats, d = {g.full - GS0.full, g.narrow - GS0.narrow, g.merged - GS0.merged, g.settled - GS0.settled, g.owed - GS0.owed, g.indirect - GS0.indirect};
-    GS0 = g;
-    if (frames <= 0 || !(d.full + d.narrow + d.merged)) { if (n) b[0] = 0; return; }
-    snprintf(b, n, "game barriers outside a draw pass per frame: %.1f full, %.1f compute-to-compute, %.1f merged; barriers before other work after them %.1f pending, %.1f owed, %.1f for indirect reads (DM_VK_BAR_NARROW)",
-             d.full / frames, d.narrow / frames, d.merged / frames, d.settled / frames, d.owed / frames, d.indirect / frames);
+// A pass's end barrier (vka_draw.c rp_end): rule B3 (DM_VK_RG_RULES) leaves it pending, and the command recorded next decides it (gbar.rs pass_end)
+void vka_gbar_pass_end(VkCommandBuffer cb, uint32_t src, uint32_t src_acc, uint32_t dst, uint32_t dst_acc, int rules) {
+    PnRgBarrier eb = {src, src_acc, dst, dst_acc, true};
+    int ours = cb && cb == atomic_load_explicit(&g_tcb, memory_order_relaxed);
+    if (!ours || pn_rg_gbar_pass_end(&G, &eb, rules, vka_bar_scoped()))
+        vka_barrier_stages(cb, eb.src_stage, eb.src_access, eb.dst_stage, eb.dst_access);
 }
+// The replay statistics line (vka_exec.c, every 300 frames)
+void vka_gbar_stats(char *b, size_t n, double frames) { pn_rg_gbar_stats_line(&G, &GS0, frames, b, n); }
 #endif

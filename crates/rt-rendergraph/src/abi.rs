@@ -16,10 +16,11 @@ use crate::shadow::PnRgProgramFacts;
 use crate::vk_bits::*;
 
 pub const PN_RG_ABI_MAJOR: u32 = 1;
-pub const PN_RG_ABI_MINOR: u32 = 3;
+pub const PN_RG_ABI_MINOR: u32 = 4;
 
-/// Rule bits for `PnRgConfig::rule_mask`. Only L1 and L2 have planner code (`pn_rg_plan_*`, ABI
-/// 1.2); with any other bit, and with no bit set, every load and store stays conservative.
+/// Rule bits for `PnRgConfig::rule_mask`. Only L1 and L2 have planner code for load and store ops
+/// (`pn_rg_plan_*`, ABI 1.2), B3 for the pass end's barrier (`pn_rg_plan_quiet`, ABI 1.4); with
+/// any other bit, and with no bit set, every load and store stays conservative.
 pub const PN_RG_RULE_L1_DISCARD: u32 = 1 << 0;
 pub const PN_RG_RULE_L2_CLEAR: u32 = 1 << 1;
 pub const PN_RG_RULE_L3_CROSS_FRAME: u32 = 1 << 2;
@@ -36,6 +37,19 @@ pub const PN_RG_RULE_B1_UB_BARRIER: u32 = 1 << 7;
 /// a draw whose vertex, index, indirect or storage ranges, buffer textures or raw global memory
 /// read them, and at a part's or the submission's end (`pn_rg_rule_on`).
 pub const PN_RG_RULE_B2_UB_KEEP: u32 = 1 << 8;
+/// ABI 1.4: a pass's end barrier is left pending (vka_gbar.c, `pn_rg_gbar_pass_end`) and the
+/// command recorded next decides it: a pass begin from which on the plan sees only draws that
+/// read nothing before their pixel shader a pass before them may have written
+/// (`pn_rg_plan_quiet`) waits only with its pixel stages, so a tiler bins its vertex work while
+/// the passes before it finish; the rest is owed to the next pass's end barrier. Anything else
+/// gets the barrier as before.
+pub const PN_RG_RULE_B3_END_NARROW: u32 = 1 << 9;
+
+/// What a shader's bindings use (`pn_rg_shader_use`): it writes memory (the replay's
+/// `draw_writes`).
+pub const PN_RG_USE_WRITES: u32 = 1 << 0;
+/// ... it reads an image or memory: any binding but a uniform buffer or a sampler.
+pub const PN_RG_USE_READS: u32 = 1 << 1;
 
 /// Flags for `PnRgConfig::flags`.
 pub const PN_RG_FLAG_POISON: u32 = 1 << 0;
@@ -1179,6 +1193,72 @@ pub unsafe extern "C" fn pn_rg_plan_pass_at(
         .unwrap_or(-1)
 }
 
+/// ABI 1.4: rule B3, whether a pass the replay begins at record `op_seq` of `sub` may overlap the
+/// passes before it up to its pixel shaders (`SkeletonPlan::quiet_at`); false without rule B3
+/// among the rules or without a certain plan.
+///
+/// # Safety
+/// `rg` from `pn_rg_create` or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_plan_quiet(rg: *mut PnRenderGraph, sub: u64, op_seq: u32) -> bool {
+    let Some(inner) = (unsafe { rg.as_ref() }).and_then(|h| unsafe { h.enter() }) else {
+        return false;
+    };
+    inner
+        .guarded(|g| {
+            g.config.rule_mask & PN_RG_RULE_B3_END_NARROW != 0
+                && g.shadow.plan_of(sub).is_some_and(|p| p.quiet_at(op_seq))
+        })
+        .unwrap_or(false)
+}
+
+/// The replay's binding kinds (`DMSH_VK_KIND_*`, dmsh_abi_vk.h) that read neither images nor
+/// memory a pass may write: uniform buffers (cbuf, c1, the driver's and the support buffer) and
+/// samplers (by slot, texture slot, ID, uniform, c2 array, pool, the fallback array).
+const KINDS_QUIET: [u8; 11] = [1, 2, 3, 4, 11, 12, 13, 15, 17, 19, 24];
+/// Kinds that write: the raw-memory write log, and a binding not placed (`DMSH_VK_KIND_GMEM_LOG`,
+/// `DMSH_VK_KIND_UNKNOWN`); flags that write: `DMSH_VK_BF_RW`, `DMSH_VK_BF_ATOMIC`.
+const KINDS_WRITE: [u8; 2] = [21, 255];
+const FLAGS_WRITE: u8 = 1 | 2;
+
+/// ABI 1.4: what a shader's `n` binding records use (`PN_RG_USE_*`): the replay's
+/// `dmsh_vk_bind` records, `stride` bytes apart, each with its kind at byte `kind_at` and its
+/// flags at byte `flags_at`.
+///
+/// # Safety
+/// `binds` readable for `n` records of `stride` bytes (or null with `n` 0); `kind_at` and
+/// `flags_at` below `stride`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_shader_use(
+    binds: *const u8,
+    kind_at: usize,
+    flags_at: usize,
+    stride: usize,
+    n: u32,
+) -> u32 {
+    if binds.is_null() || kind_at >= stride || flags_at >= stride {
+        return if n == 0 {
+            0
+        } else {
+            PN_RG_USE_WRITES | PN_RG_USE_READS
+        };
+    }
+    (0..n as usize).fold(0, |u, j| {
+        // SAFETY: within the `n` records per this function's contract.
+        let (kind, flags) = unsafe {
+            let r = binds.add(j * stride);
+            (*r.add(kind_at), *r.add(flags_at))
+        };
+        let w = flags & FLAGS_WRITE != 0 || KINDS_WRITE.contains(&kind);
+        u | if w { PN_RG_USE_WRITES } else { 0 }
+            | if KINDS_QUIET.contains(&kind) {
+                0
+            } else {
+                PN_RG_USE_READS
+            }
+    })
+}
+
 /// Returns `true` if the plan for `sub` schedules a command buffer part split before `op_seq`.
 ///
 /// # Safety
@@ -2026,6 +2106,33 @@ mod tests {
         assert_eq!(fold_mask(0b11, &[c(1, 10), c(1, 10)], 10, 10), 0b11);
         // the plan's fold of a clear not of the area is not taken, nor its image's others
         assert_eq!(fold_mask(0b11, &[c(1, 9), c(1, 10)], 10, 10), 0);
+    }
+
+    #[test]
+    fn a_shaders_bindings_tell_whether_it_reads_or_writes() {
+        // records of 4 bytes, the kind at byte 0 and the flags at byte 2
+        let rec = |k: u8, f: u8| [k, 0, f, 0];
+        let call =
+            |r: &[[u8; 4]]| unsafe { pn_rg_shader_use(r.as_ptr().cast(), 0, 2, 4, r.len() as u32) };
+        // uniform buffers and samplers only
+        assert_eq!(call(&[rec(1, 0), rec(4, 0), rec(11, 0), rec(24, 0)]), 0);
+        // a texture, a texture pool, a storage buffer read
+        for k in [8, 18, 5] {
+            assert_eq!(call(&[rec(1, 0), rec(k, 0)]), PN_RG_USE_READS, "kind {k}");
+        }
+        // written: by flag, the write log, a binding not placed
+        let rw = PN_RG_USE_READS | PN_RG_USE_WRITES;
+        assert_eq!(call(&[rec(5, 1)]), rw);
+        assert_eq!(call(&[rec(10, 2)]), rw);
+        assert_eq!(call(&[rec(21, 0)]), rw);
+        assert_eq!(call(&[rec(255, 0)]), rw);
+        // nothing to read, or records it cannot read
+        assert_eq!(unsafe { pn_rg_shader_use(std::ptr::null(), 0, 2, 4, 0) }, 0);
+        assert_eq!(
+            unsafe { pn_rg_shader_use(std::ptr::null(), 0, 2, 4, 1) },
+            rw
+        );
+        assert_eq!(call(&[]), 0);
     }
 
     #[test]

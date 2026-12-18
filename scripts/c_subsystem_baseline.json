@@ -79,8 +79,8 @@
     "engine/gfx/vk_android/lsfg/lsfg_pacer.c": 147,
     "engine/gfx/vk_android/vk_android.h": 59,
     "engine/gfx/vk_android/vka.h": {
-      "ceiling": 903,
-      "exception": "declarations on lines of their own: vka_rg_log_summary, vka_rg_fold and vka_ub_flush_before (rule B2), no logic"
+      "ceiling": 905,
+      "exception": "declarations on lines of their own: vka_rg_log_summary, vka_rg_fold and vka_ub_flush_before (rule B2), vka_rg_quiet and vka_gbar_pass_end (rule B3), no logic"
     },
     "engine/gfx/vk_android/vka_abi_compat.h": 49,
     "engine/gfx/vk_android/vka_acqwait.h": 18,
@@ -110,7 +110,7 @@
     "engine/gfx/vk_android/vka_driver.c": 122,
     "engine/gfx/vk_android/vka_dynsrc.h": 346,
     "engine/gfx/vk_android/vka_enc.c": {"ceiling": 584, "exception": "platform guard: the #if lines of the wait_change()/enc_cnt()/cntfrq aarch64 guards count; their x86_64 branches are platform lines", "platform_lines": 12, "platform_exception": "x86_64 desktop replay (testlab level 2): wait_change() without WFE, enc_cnt() and the counter frequency without the ARM64 counter"},
-    "engine/gfx/vk_android/vka_exec.c": 2485,
+    "engine/gfx/vk_android/vka_exec.c": {"ceiling": 2486, "exception": "one call on a line of its own: vka_gbar_settle at the submission's end (rule B3), no logic"},
     "engine/gfx/vk_android/vka_extents.h": 60,
     "engine/gfx/vk_android/vka_fd_alias.h": 149,
     "engine/gfx/vk_android/vka_fg_pace.h": 63,
@@ -120,7 +120,7 @@
     "engine/gfx/vk_android/vka_fps.c": 63,
     "engine/gfx/vk_android/vka_framegen.c": 452,
     "engine/gfx/vk_android/vka_fsr3.c": 430,
-    "engine/gfx/vk_android/vka_gbar.c": 105,
+    "engine/gfx/vk_android/vka_gbar.c": 102,
     "engine/gfx/vk_android/vka_gkey.h": 20,
     "engine/gfx/vk_android/vka_gl.c": 608,
     "engine/gfx/vk_android/vka_glattr.h": 66,
@@ -190,7 +190,7 @@
     "engine/gfx/vk_android/vka_replay.c": 516,
     "engine/gfx/vk_android/vka_resscale.h": 124,
     "engine/gfx/vk_android/vka_resscale.inc": 202,
-    "engine/gfx/vk_android/vka_rg_facts.c": 167,
+    "engine/gfx/vk_android/vka_rg_facts.c": 165,
     "engine/gfx/vk_android/vka_rt_config.c": 163,
     "engine/gfx/vk_android/vka_sampfilter.h": 20,
     "engine/gfx/vk_android/vka_selftest.c": 250,

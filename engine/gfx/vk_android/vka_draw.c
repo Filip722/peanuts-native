@@ -694,7 +694,7 @@ static void rp_end(void) {
     int ub_keep = draw_end && pn_rg_rule_on(DRAW_LIVE_I32(rg_rules, -1), PN_RG_RULE_B2_UB_KEEP);   // B2: past a draw's pass end the deferred updates stay, nothing is copied here
     int ub_bar = UB.q.n && !ub_keep && pn_rg_ubtrk_reset_skips(&g_ub_trk, vka_bar_scoped(), (const PnRgUbEntry *)UB.q.e, (uint32_t)UB.q.n, UB.q.lo, UB.q.hi);   // ub_flush's barrier, which this one can take
     PnRgBarrier eb = pn_rg_end_barrier(R.df || R.sf, R.swrite, ub_bar, DRAW_LIVE_I32(rg_rules, -1));
-    vka_barrier_stages(g_cb, eb.src_stage, eb.src_access, eb.dst_stage, eb.dst_access);
+    vka_gbar_pass_end(g_cb, eb.src_stage, eb.src_access, eb.dst_stage, eb.dst_access, DRAW_LIVE_I32(rg_rules, -1));   // (B3: left pending, the command recorded next decides it: vka_gbar.c)
     if (eb.src_stage == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT) ub_trk_reset_local();
     vka_wd_pass_done(g_cb, vka_n_rp);   // the watchdog's breadcrumb (vka_dev.c, DM_VK_WATCHDOG): the GPU finished this pass
     vka_xp_ts(g_cb, 1);

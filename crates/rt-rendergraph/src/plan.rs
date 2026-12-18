@@ -410,6 +410,22 @@ pub struct SkeletonPlan {
     pub ub_hazards_hoistable: u32,
     /// `OP_TILED_CACHE` records (task 1.9: where a tiler may split).
     pub tiled_cache: u32,
+    /// Rule B3 (`quiet_at`): op indices of the draws whose shaders before the pixel shader read
+    /// images or memory or write memory (true), and of the ops that end any pass (false), in
+    /// order.
+    pub quiet_breaks: Vec<(u32, bool)>,
+}
+
+impl SkeletonPlan {
+    /// Rule B3: from op `at` on, until the next op that ends any pass (work, a transform
+    /// feedback end) or the submission's end, no draw reads anything before its pixel shader
+    /// that a pass before it may have written, nor writes memory there: a pass begun at `at` may
+    /// then overlap the passes before it up to its pixel shaders, whichever way the replay's
+    /// passes split that stretch.
+    pub fn quiet_at(&self, at: u32) -> bool {
+        let i = self.quiet_breaks.partition_point(|&(x, _)| x < at);
+        self.quiet_breaks.get(i).is_none_or(|&(_, loud)| !loud)
+    }
 }
 
 /// Switches the skeleton depends on, with today's defaults.

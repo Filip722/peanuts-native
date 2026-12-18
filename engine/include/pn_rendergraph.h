@@ -9,11 +9,12 @@
 
 #define PN_RG_ABI_MAJOR 1
 
-#define PN_RG_ABI_MINOR 3
+#define PN_RG_ABI_MINOR 4
 
 /**
- * Rule bits for `PnRgConfig::rule_mask`. Only L1 and L2 have planner code (`pn_rg_plan_*`, ABI
- * 1.2); with any other bit, and with no bit set, every load and store stays conservative.
+ * Rule bits for `PnRgConfig::rule_mask`. Only L1 and L2 have planner code for load and store ops
+ * (`pn_rg_plan_*`, ABI 1.2), B3 for the pass end's barrier (`pn_rg_plan_quiet`, ABI 1.4); with
+ * any other bit, and with no bit set, every load and store stays conservative.
  */
 #define PN_RG_RULE_L1_DISCARD (1 << 0)
 
@@ -43,6 +44,27 @@
  * read them, and at a part's or the submission's end (`pn_rg_rule_on`).
  */
 #define PN_RG_RULE_B2_UB_KEEP (1 << 8)
+
+/**
+ * ABI 1.4: a pass's end barrier is left pending (vka_gbar.c, `pn_rg_gbar_pass_end`) and the
+ * command recorded next decides it: a pass begin from which on the plan sees only draws that
+ * read nothing before their pixel shader a pass before them may have written
+ * (`pn_rg_plan_quiet`) waits only with its pixel stages, so a tiler bins its vertex work while
+ * the passes before it finish; the rest is owed to the next pass's end barrier. Anything else
+ * gets the barrier as before.
+ */
+#define PN_RG_RULE_B3_END_NARROW (1 << 9)
+
+/**
+ * What a shader's bindings use (`pn_rg_shader_use`): it writes memory (the replay's
+ * `draw_writes`).
+ */
+#define PN_RG_USE_WRITES (1 << 0)
+
+/**
+ * ... it reads an image or memory: any binding but a uniform buffer or a sampler.
+ */
+#define PN_RG_USE_READS (1 << 1)
 
 /**
  * Flags for `PnRgConfig::flags`.
@@ -213,6 +235,18 @@
 #define PN_RG_GBAR_C_FULL 4
 
 /**
+ * A pass's begin, and one rule B3 may let overlap the passes before it (`Cmd::Begin`).
+ */
+#define PN_RG_GBAR_C_BEGIN 5
+
+#define PN_RG_GBAR_C_BEGIN_QUIET 6
+
+/**
+ * A host barrier that is not full (`Cmd::OtherBarrier`).
+ */
+#define PN_RG_GBAR_C_BARRIER 7
+
+/**
  * The barrier to record before it (`Barrier`): none, compute to compute (with indirect reads
  * when `pn_rg_gbar_cmd` says so), compute to indirect reads, compute to every later command.
  */
@@ -223,6 +257,11 @@
 #define PN_RG_GBAR_B_INDIRECT 2
 
 #define PN_RG_GBAR_B_SETTLE 3
+
+/**
+ * A pass end barrier (rule B3), alone or with the game's: `PnRgGbar::out` says which.
+ */
+#define PN_RG_GBAR_B_PASS_END 4
 
 /**
  * A host barrier's kind (`HostBarrier`).
@@ -606,6 +645,12 @@ typedef struct PnRgProgramFacts {
      * The output locations it stores all four components of (rule L6 needs those).
      */
     uint8_t fs_full_outputs;
+    /**
+     * ABI 1.4: no shader of it before the pixel shader reads an image or memory or writes
+     * memory (`pn_rg_shader_use` of each), so its draws may begin before the passes before them
+     * end (rule B3). false when not told.
+     */
+    bool pre_frag_quiet;
 } PnRgProgramFacts;
 
 /**
@@ -618,6 +663,8 @@ typedef struct PnRgGbarStats {
     uint64_t settled;
     uint64_t owed;
     uint64_t indirect;
+    uint64_t pass_narrow;
+    uint64_t pass_full;
 } PnRgGbarStats;
 
 /**
@@ -633,6 +680,16 @@ typedef struct PnRgGbar {
     bool owed;
     bool owed_indirect;
     uint32_t bits;
+    /**
+     * Rule B3: a pass end barrier left pending (`end`), and what is owed of one.
+     */
+    bool end_pending;
+    struct PnRgBarrier end;
+    struct PnRgBarrier owed_end;
+    /**
+     * The barrier `pn_rg_gbar_cmd` chose last: the replay records this one.
+     */
+    struct PnRgBarrier out;
     struct PnRgGbarStats stats;
 } PnRgGbar;
 
@@ -1032,6 +1089,31 @@ int32_t pn_rg_plan_pass_at(struct PnRenderGraph *rg,
                            struct PnRgPlanPass *out);
 
 /**
+ * ABI 1.4: rule B3, whether a pass the replay begins at record `op_seq` of `sub` may overlap the
+ * passes before it up to its pixel shaders (`SkeletonPlan::quiet_at`); false without rule B3
+ * among the rules or without a certain plan.
+ *
+ * # Safety
+ * `rg` from `pn_rg_create` or null.
+ */
+bool pn_rg_plan_quiet(struct PnRenderGraph *rg, uint64_t sub, uint32_t op_seq);
+
+/**
+ * ABI 1.4: what a shader's `n` binding records use (`PN_RG_USE_*`): the replay's
+ * `dmsh_vk_bind` records, `stride` bytes apart, each with its kind at byte `kind_at` and its
+ * flags at byte `flags_at`.
+ *
+ * # Safety
+ * `binds` readable for `n` records of `stride` bytes (or null with `n` 0); `kind_at` and
+ * `flags_at` below `stride`.
+ */
+uint32_t pn_rg_shader_use(const uint8_t *binds,
+                          size_t kind_at,
+                          size_t flags_at,
+                          size_t stride,
+                          uint32_t n);
+
+/**
  * Returns `true` if the plan for `sub` schedules a command buffer part split before `op_seq`.
  *
  * # Safety
@@ -1058,12 +1140,38 @@ bool pn_rg_gbar_game(struct PnRgGbar *g, uint32_t bits, bool narrow);
 
 /**
  * A command of kind `PN_RG_GBAR_C_*` about to be recorded: the `PN_RG_GBAR_B_*` barrier to
- * record before it; `*indirect` (when not null): a narrow one also covers indirect reads.
+ * record before it, whose stages and accesses `g->out` holds (when not `PN_RG_GBAR_B_NONE`);
+ * `*indirect` (when not null): a narrow one also covers indirect reads.
  *
  * # Safety
  * As `pn_rg_gbar_reset`; `indirect` null or writable.
  */
 uint32_t pn_rg_gbar_cmd(struct PnRgGbar *g, uint32_t kind, bool *indirect);
+
+/**
+ * A pass's end barrier `*e` (the replay's `rp_end`): true when the replay records it now, with
+ * what is owed added (`GameBarriers::pass_end`); false when rule B3 (`rules`,
+ * `DM_VK_RG_RULES`) left it pending, which needs the scoped barriers (`scoped`,
+ * `DM_VK_BAR_SCOPED`).
+ *
+ * # Safety
+ * As `pn_rg_gbar_reset`; `e` a valid, writable `PnRgBarrier`.
+ */
+bool pn_rg_gbar_pass_end(struct PnRgGbar *g, struct PnRgBarrier *e, int32_t rules, bool scoped);
+
+/**
+ * The replay's statistics line of these counters since `*prev` (which it becomes), over
+ * `frames` frames, into `buf` (`n` bytes with its NUL; empty when nothing was counted).
+ *
+ * # Safety
+ * `g` null or a valid `PnRgGbar`; `prev` null or a valid, writable `PnRgGbarStats`; `buf` null
+ * or writable for `n` bytes.
+ */
+void pn_rg_gbar_stats_line(const struct PnRgGbar *g,
+                           struct PnRgGbarStats *prev,
+                           double frames,
+                           char *buf,
+                           size_t n);
 
 /**
  * After a host barrier classified `PN_RG_GBAR_H_SINCE_NONE` was recorded.

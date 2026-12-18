@@ -98,6 +98,10 @@ pub struct PnRgProgramFacts {
     pub facts_known: bool,
     /// The output locations it stores all four components of (rule L6 needs those).
     pub fs_full_outputs: u8,
+    /// ABI 1.4: no shader of it before the pixel shader reads an image or memory or writes
+    /// memory (`pn_rg_shader_use` of each), so its draws may begin before the passes before them
+    /// end (rule B3). false when not told.
+    pub pre_frag_quiet: bool,
 }
 
 /// Callbacks into the replay, used only during `pn_rg_shadow_submit`. All three are required.
@@ -354,6 +358,7 @@ impl Facts for HookFacts<'_> {
             writing_stages: out.writing_stages,
             tf_capture: out.tf_capture,
             known: out.known,
+            pre_frag_quiet: out.pre_frag_quiet,
             fs: out.facts_known.then_some(FsFacts {
                 outputs: out.fs_outputs,
                 full_outputs: out.fs_full_outputs,

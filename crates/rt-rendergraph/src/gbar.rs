@@ -18,10 +18,19 @@
 // of the same stretch (settle once), and to an indirect dispatch whose indirect reads the narrow
 // barrier did not cover (`Barrier::Indirect`, once). A game barrier with nothing recorded since
 // the last barrier is merged.
+//
+// Rule B3 leaves a pass's end barrier pending the same way (`GameBarriers::pass_end`), and the
+// command recorded next decides it (`GameBarriers::next`): a pass begin whose draws read nothing
+// before their pixel shader that a pass before them may have written (the plan's
+// `SkeletonPlan::quiet_at`) gets it with only the pixel stages waiting, so its vertex work may
+// run while the passes before it finish; what that barrier left out is owed to the next pass's
+// end barrier. Any other command gets the barrier as before, with what is owed.
 
+use crate::graph::PnRgBarrier;
 use crate::vk_bits::{
-    PN_RG_ACC_MEM_READ, PN_RG_ACC_MEM_WRITE, PN_RG_ACC_SHADER_WRITE, PN_RG_STAGE_ALL_COMMANDS,
-    PN_RG_STAGE_COMPUTE_SHADER,
+    PN_RG_ACC_INDIRECT_READ, PN_RG_ACC_MEM_READ, PN_RG_ACC_MEM_WRITE, PN_RG_ACC_SHADER_READ,
+    PN_RG_ACC_SHADER_WRITE, PN_RG_ACC_UNIFORM_READ, PN_RG_STAGE_3D_ONLY, PN_RG_STAGE_ALL_COMMANDS,
+    PN_RG_STAGE_ALL_GRAPHICS, PN_RG_STAGE_COMPUTE_SHADER, PN_RG_STAGE_DRAW_INDIRECT,
 };
 
 /// NVN_BARRIER_ORDER_INDIRECT_DATA_BIT.
@@ -48,6 +57,13 @@ pub enum Cmd {
     Work,
     /// A full barrier.
     Full,
+    /// A pass's begin (work); `quiet`: its draws need nothing of the passes before them before
+    /// their pixel shaders (rule B3, `SkeletonPlan::quiet_at`).
+    Begin {
+        quiet: bool,
+    },
+    /// A host barrier that is not full (work); it may be recorded inside a pass.
+    OtherBarrier,
 }
 
 /// The barrier to record before a command.
@@ -85,6 +101,10 @@ pub struct GameBarrierStats {
     pub settled: u64,
     pub owed: u64,
     pub indirect: u64,
+    /// Rule B3: pass end barriers left pending, then recorded with the pixel stages waiting.
+    pub pass_narrow: u64,
+    /// ... or recorded as before (with what was owed).
+    pub pass_full: u64,
 }
 
 /// The state of one command buffer. Invariant: something is pending or owed only while every
@@ -99,6 +119,11 @@ pub struct GameBarriers {
     owed_indirect: bool,
     /// The pending barriers' NVN bits, or-ed.
     bits: u32,
+    /// Rule B3: a pass's end barrier left pending.
+    end: Option<PnRgBarrier>,
+    /// Rule B3: the sources a narrow pass end barrier left out of its later stages, owed to the
+    /// next pass end barrier (none: stage 0).
+    owed_end: PnRgBarrier,
     pub stats: GameBarrierStats,
 }
 
@@ -111,6 +136,8 @@ impl Default for GameBarriers {
             owed: false,
             owed_indirect: false,
             bits: 0,
+            end: None,
+            owed_end: PnRgBarrier::none(),
             stats: GameBarrierStats::default(),
         }
     }
@@ -129,6 +156,12 @@ impl GameBarriers {
     /// (`DM_VK_BAR_NARROW`). true: taken, nothing to record now; false: the caller records a
     /// full barrier now (and then `cmd(Cmd::Full)`).
     pub fn game(&mut self, bits: u32, narrow: bool) -> bool {
+        // right after a pass end left pending (rule B3), as right after the one the replay
+        // recorded: nothing since it
+        if narrow && self.end.is_some() {
+            self.stats.merged += 1;
+            return true;
+        }
         if !narrow || self.since == Since::Other {
             self.stats.full += 1;
             return false;
@@ -179,7 +212,7 @@ impl GameBarriers {
                 }
                 r
             }
-            Cmd::Work => {
+            Cmd::Work | Cmd::Begin { .. } | Cmd::OtherBarrier => {
                 let mut r = Barrier::None;
                 if self.pending || self.owed {
                     r = Barrier::Settle;
@@ -203,6 +236,142 @@ impl GameBarriers {
     pub fn since_nothing(&mut self) {
         self.since = Since::Nothing;
     }
+
+    /// A pass's end barrier `e`, with what is owed added to its sources: `None` when it is left
+    /// pending (`defer`, rule B3), else the barrier to record now. Not left pending: a barrier
+    /// from every stage (the inline update copy after it needs it: `pn_rg_end_barrier`), or from
+    /// every graphics stage (the pass's shaders wrote memory, which a later pass may read as
+    /// vertices, indices, indirect arguments or uniforms before its pixel shader).
+    pub fn pass_end(&mut self, mut e: PnRgBarrier, defer: bool) -> Option<PnRgBarrier> {
+        e.src_stage |= self.owed_end.src_stage;
+        e.src_access |= self.owed_end.src_access;
+        self.owed_end = PnRgBarrier::none();
+        if let Some(p) = self.end.take() {
+            e = union(e, p);
+        }
+        if defer && e.src_stage & (STAGE_ALL | PN_RG_STAGE_ALL_GRAPHICS) == 0 {
+            self.end = Some(e);
+            None
+        } else {
+            Some(e)
+        }
+    }
+
+    /// A command about to be recorded: the one barrier to record before it, for the pass end
+    /// left pending or owed (rule B3) and the game's barriers (`cmd`).
+    pub fn next(&mut self, cmd: Cmd) -> Option<PnRgBarrier> {
+        let owed = self.owed_end.src_stage != 0;
+        let full_of = |e: PnRgBarrier| PnRgBarrier {
+            dst_stage: STAGE_ALL,
+            dst_access: ACC_MEM_READ | ACC_MEM_WRITE,
+            ..e
+        };
+        let mut out = None;
+        match cmd {
+            Cmd::State => {}
+            // shortcut: a full barrier is taken to cover the pass end's sources; the only one the
+            // hook calls full without ALL_COMMANDS sources (compute writes to everything, the
+            // dispatch settle) never meets a pass end left pending, which any dispatch settles
+            Cmd::Full => {
+                self.end = None;
+                self.owed_end = PnRgBarrier::none();
+            }
+            Cmd::Begin { quiet: true } => {
+                if let Some(e) = self.end.take() {
+                    self.owed_end.src_stage |= e.src_stage;
+                    self.owed_end.src_access |= e.src_access;
+                    self.stats.pass_narrow += 1;
+                    out = Some(PnRgBarrier {
+                        dst_stage: PN_RG_STAGE_3D_ONLY,
+                        ..e
+                    });
+                }
+            }
+            // inside a pass nothing owed may be recorded; a pending end is never inside one
+            Cmd::OtherBarrier => {
+                if let Some(e) = self.end.take() {
+                    self.stats.pass_full += 1;
+                    out = Some(full_of(e));
+                }
+            }
+            Cmd::Begin { quiet: false } | Cmd::Work | Cmd::Dispatch | Cmd::DispatchIndirect => {
+                let mut e = self.end.take();
+                if e.is_some() {
+                    self.stats.pass_full += 1;
+                }
+                if owed {
+                    e = Some(union(e.unwrap_or(self.owed_end), self.owed_end));
+                    self.owed_end = PnRgBarrier::none();
+                }
+                out = e.map(full_of);
+            }
+        }
+        // the barrier as the hook would have taken it had the replay recorded it, then the command
+        let mut game = Barrier::None;
+        if let Some(o) = out {
+            let k = HostBarrier::classify(
+                o.src_stage,
+                o.dst_stage,
+                o.src_access,
+                o.dst_access,
+                false,
+                true,
+            );
+            game = self.cmd(if k == HostBarrier::Full {
+                Cmd::Full
+            } else {
+                Cmd::Work
+            });
+            if k == HostBarrier::SinceNone {
+                self.since_nothing();
+            }
+        }
+        let after = self.cmd(match cmd {
+            Cmd::Begin { .. } | Cmd::OtherBarrier => Cmd::Work,
+            c => c,
+        });
+        match (out, game, after) {
+            (None, _, b) => masks(b),
+            (Some(o), Barrier::None, Barrier::None) => Some(o),
+            // the game's barrier too (never met: nothing is pending of the game's after a pass)
+            (Some(o), _, _) => Some(union(full_of(o), masks(Barrier::Settle).unwrap_or(o))),
+        }
+    }
+}
+
+/// Both barriers' stages and accesses.
+fn union(a: PnRgBarrier, b: PnRgBarrier) -> PnRgBarrier {
+    PnRgBarrier {
+        src_stage: a.src_stage | b.src_stage,
+        src_access: a.src_access | b.src_access,
+        dst_stage: a.dst_stage | b.dst_stage,
+        dst_access: a.dst_access | b.dst_access,
+        emit: true,
+    }
+}
+
+/// A game barrier's stages and accesses (the replay recorded them as vka_gbar.c `rec`).
+fn masks(b: Barrier) -> Option<PnRgBarrier> {
+    let ind_stage = PN_RG_STAGE_DRAW_INDIRECT;
+    let (dst_stage, dst_access) = match b {
+        Barrier::None => return None,
+        Barrier::Narrow { indirect } => (
+            STAGE_COMPUTE | if indirect { ind_stage } else { 0 },
+            PN_RG_ACC_SHADER_READ
+                | ACC_SHADER_WRITE
+                | PN_RG_ACC_UNIFORM_READ
+                | if indirect { PN_RG_ACC_INDIRECT_READ } else { 0 },
+        ),
+        Barrier::Indirect => (ind_stage, PN_RG_ACC_INDIRECT_READ),
+        Barrier::Settle => (STAGE_ALL, ACC_MEM_READ | ACC_MEM_WRITE),
+    };
+    Some(PnRgBarrier {
+        src_stage: STAGE_COMPUTE,
+        src_access: ACC_SHADER_WRITE,
+        dst_stage,
+        dst_access,
+        emit: true,
+    })
 }
 
 const STAGE_COMPUTE: u32 = PN_RG_STAGE_COMPUTE_SHADER;
@@ -259,12 +428,19 @@ pub const PN_RG_GBAR_C_DISPATCH: u32 = 1;
 pub const PN_RG_GBAR_C_DISPATCH_IND: u32 = 2;
 pub const PN_RG_GBAR_C_WORK: u32 = 3;
 pub const PN_RG_GBAR_C_FULL: u32 = 4;
+/// A pass's begin, and one rule B3 may let overlap the passes before it (`Cmd::Begin`).
+pub const PN_RG_GBAR_C_BEGIN: u32 = 5;
+pub const PN_RG_GBAR_C_BEGIN_QUIET: u32 = 6;
+/// A host barrier that is not full (`Cmd::OtherBarrier`).
+pub const PN_RG_GBAR_C_BARRIER: u32 = 7;
 /// The barrier to record before it (`Barrier`): none, compute to compute (with indirect reads
 /// when `pn_rg_gbar_cmd` says so), compute to indirect reads, compute to every later command.
 pub const PN_RG_GBAR_B_NONE: u32 = 0;
 pub const PN_RG_GBAR_B_NARROW: u32 = 1;
 pub const PN_RG_GBAR_B_INDIRECT: u32 = 2;
 pub const PN_RG_GBAR_B_SETTLE: u32 = 3;
+/// A pass end barrier (rule B3), alone or with the game's: `PnRgGbar::out` says which.
+pub const PN_RG_GBAR_B_PASS_END: u32 = 4;
 /// A host barrier's kind (`HostBarrier`).
 pub const PN_RG_GBAR_H_WORK: u32 = 0;
 pub const PN_RG_GBAR_H_FULL: u32 = 1;
@@ -280,6 +456,8 @@ pub struct PnRgGbarStats {
     pub settled: u64,
     pub owed: u64,
     pub indirect: u64,
+    pub pass_narrow: u64,
+    pub pass_full: u64,
 }
 
 /// `GameBarriers` as the replay keeps it (one, for the command buffer it records). All zero is
@@ -293,6 +471,12 @@ pub struct PnRgGbar {
     pub owed: bool,
     pub owed_indirect: bool,
     pub bits: u32,
+    /// Rule B3: a pass end barrier left pending (`end`), and what is owed of one.
+    pub end_pending: bool,
+    pub end: PnRgBarrier,
+    pub owed_end: PnRgBarrier,
+    /// The barrier `pn_rg_gbar_cmd` chose last: the replay records this one.
+    pub out: PnRgBarrier,
     pub stats: PnRgGbarStats,
 }
 
@@ -309,6 +493,8 @@ impl From<&PnRgGbar> for GameBarriers {
             owed: g.owed,
             owed_indirect: g.owed_indirect,
             bits: g.bits,
+            end: g.end_pending.then_some(g.end),
+            owed_end: g.owed_end,
             stats: GameBarrierStats {
                 full: s.full,
                 narrow: s.narrow,
@@ -316,6 +502,8 @@ impl From<&PnRgGbar> for GameBarriers {
                 settled: s.settled,
                 owed: s.owed,
                 indirect: s.indirect,
+                pass_narrow: s.pass_narrow,
+                pass_full: s.pass_full,
             },
         }
     }
@@ -334,6 +522,10 @@ impl From<&GameBarriers> for PnRgGbar {
             owed: g.owed,
             owed_indirect: g.owed_indirect,
             bits: g.bits,
+            end_pending: g.end.is_some(),
+            end: g.end.unwrap_or_default(),
+            owed_end: g.owed_end,
+            out: PnRgBarrier::default(),
             stats: PnRgGbarStats {
                 full: s.full,
                 narrow: s.narrow,
@@ -341,6 +533,8 @@ impl From<&GameBarriers> for PnRgGbar {
                 settled: s.settled,
                 owed: s.owed,
                 indirect: s.indirect,
+                pass_narrow: s.pass_narrow,
+                pass_full: s.pass_full,
             },
         }
     }
@@ -354,7 +548,9 @@ fn with_gbar<R: Default>(g: *mut PnRgGbar, f: impl FnOnce(&mut GameBarriers) -> 
     };
     let mut s = GameBarriers::from(&*g);
     let r = f(&mut s);
+    let out = g.out;
     *g = PnRgGbar::from(&s);
+    g.out = out;
     r
 }
 
@@ -378,7 +574,8 @@ pub unsafe extern "C" fn pn_rg_gbar_game(g: *mut PnRgGbar, bits: u32, narrow: bo
 }
 
 /// A command of kind `PN_RG_GBAR_C_*` about to be recorded: the `PN_RG_GBAR_B_*` barrier to
-/// record before it; `*indirect` (when not null): a narrow one also covers indirect reads.
+/// record before it, whose stages and accesses `g->out` holds (when not `PN_RG_GBAR_B_NONE`);
+/// `*indirect` (when not null): a narrow one also covers indirect reads.
 ///
 /// # Safety
 /// As `pn_rg_gbar_reset`; `indirect` null or writable.
@@ -389,19 +586,122 @@ pub unsafe extern "C" fn pn_rg_gbar_cmd(g: *mut PnRgGbar, kind: u32, indirect: *
         PN_RG_GBAR_C_DISPATCH => Cmd::Dispatch,
         PN_RG_GBAR_C_DISPATCH_IND => Cmd::DispatchIndirect,
         PN_RG_GBAR_C_FULL => Cmd::Full,
+        PN_RG_GBAR_C_BEGIN => Cmd::Begin { quiet: false },
+        PN_RG_GBAR_C_BEGIN_QUIET => Cmd::Begin { quiet: true },
+        PN_RG_GBAR_C_BARRIER => Cmd::OtherBarrier,
         _ => Cmd::Work,
     };
-    let (b, ind) = with_gbar(g, |s| match s.cmd(cmd) {
-        Barrier::None => (PN_RG_GBAR_B_NONE, false),
-        Barrier::Narrow { indirect } => (PN_RG_GBAR_B_NARROW, indirect),
-        Barrier::Indirect => (PN_RG_GBAR_B_INDIRECT, true),
-        Barrier::Settle => (PN_RG_GBAR_B_SETTLE, false),
+    let (out, pass) = with_gbar(g, |s| {
+        let pending = s.end.is_some() || s.owed_end.src_stage != 0;
+        (s.next(cmd), pending)
     });
+    let code = match out {
+        None => PN_RG_GBAR_B_NONE,
+        Some(_) if pass => PN_RG_GBAR_B_PASS_END,
+        Some(o) if o.dst_stage == STAGE_ALL => PN_RG_GBAR_B_SETTLE,
+        Some(o) if o.dst_stage & STAGE_COMPUTE != 0 => PN_RG_GBAR_B_NARROW,
+        Some(_) => PN_RG_GBAR_B_INDIRECT,
+    };
+    // SAFETY: as this function's contract.
+    if let (Some(o), Some(g)) = (out, unsafe { g.as_mut() }) {
+        g.out = o;
+    }
     // SAFETY: null or writable per this function's contract.
     if let Some(i) = unsafe { indirect.as_mut() } {
-        *i = ind;
+        *i = out.is_some_and(|o| o.dst_access & PN_RG_ACC_INDIRECT_READ != 0);
     }
-    b
+    code
+}
+
+/// A pass's end barrier `*e` (the replay's `rp_end`): true when the replay records it now, with
+/// what is owed added (`GameBarriers::pass_end`); false when rule B3 (`rules`,
+/// `DM_VK_RG_RULES`) left it pending, which needs the scoped barriers (`scoped`,
+/// `DM_VK_BAR_SCOPED`).
+///
+/// # Safety
+/// As `pn_rg_gbar_reset`; `e` a valid, writable `PnRgBarrier`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_gbar_pass_end(
+    g: *mut PnRgGbar,
+    e: *mut PnRgBarrier,
+    rules: i32,
+    scoped: bool,
+) -> bool {
+    // SAFETY: as this function's contract.
+    let Some(e) = (unsafe { e.as_mut() }) else {
+        return false;
+    };
+    if g.is_null() {
+        return true;
+    }
+    let defer = scoped && crate::abi::pn_rg_rule_on(rules, crate::abi::PN_RG_RULE_B3_END_NARROW);
+    match with_gbar(g, |s| s.pass_end(*e, defer)) {
+        Some(now) => {
+            *e = now;
+            true
+        }
+        None => false,
+    }
+}
+
+/// The replay's statistics line of these counters since `*prev` (which it becomes), over
+/// `frames` frames, into `buf` (`n` bytes with its NUL; empty when nothing was counted).
+///
+/// # Safety
+/// `g` null or a valid `PnRgGbar`; `prev` null or a valid, writable `PnRgGbarStats`; `buf` null
+/// or writable for `n` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_rg_gbar_stats_line(
+    g: *const PnRgGbar,
+    prev: *mut PnRgGbarStats,
+    frames: f64,
+    buf: *mut std::ffi::c_char,
+    n: usize,
+) {
+    // SAFETY: as this function's contract.
+    let (Some(g), Some(p)) = (unsafe { g.as_ref() }, unsafe { prev.as_mut() }) else {
+        return;
+    };
+    let (c, o) = (g.stats, *p);
+    *p = c;
+    let line = stats_line(&c, &o, frames);
+    if buf.is_null() || n == 0 {
+        return;
+    }
+    let k = line.len().min(n - 1);
+    // SAFETY: `buf` writable for `n` bytes; `k + 1 <= n`.
+    unsafe {
+        std::ptr::copy_nonoverlapping(line.as_ptr(), buf.cast(), k);
+        *buf.add(k) = 0;
+    }
+}
+
+/// The statistics line of `c` since `o`: per frame, the game's barriers and, when rule B3 left
+/// pass ends pending, those.
+fn stats_line(c: &PnRgGbarStats, o: &PnRgGbarStats, frames: f64) -> String {
+    let d = |a: u64, b: u64| a.wrapping_sub(b) as f64 / frames;
+    let game = c.full - o.full + c.narrow - o.narrow + c.merged - o.merged;
+    let pass = c.pass_narrow - o.pass_narrow + c.pass_full - o.pass_full;
+    if frames <= 0.0 || game + pass == 0 {
+        return String::new();
+    }
+    let mut s = format!(
+        "game barriers outside a draw pass per frame: {:.1} full, {:.1} compute-to-compute, {:.1} merged; barriers before other work after them {:.1} pending, {:.1} owed, {:.1} for indirect reads (DM_VK_BAR_NARROW)",
+        d(c.full, o.full),
+        d(c.narrow, o.narrow),
+        d(c.merged, o.merged),
+        d(c.settled, o.settled),
+        d(c.owed, o.owed),
+        d(c.indirect, o.indirect)
+    );
+    if pass != 0 {
+        s += &format!(
+            "; pass ends left pending {:.1}, recorded for the pixel stages {:.1} (DM_VK_RG_RULES B3)",
+            pass as f64 / frames,
+            d(c.pass_narrow, o.pass_narrow)
+        );
+    }
+    s
 }
 
 /// After a host barrier classified `PN_RG_GBAR_H_SINCE_NONE` was recorded.
@@ -812,6 +1112,305 @@ mod tests {
                 true
             ),
             PN_RG_GBAR_H_FULL
+        );
+    }
+
+    use crate::vk_bits::{
+        PN_RG_ACC_COLOR_WRITE, PN_RG_ACC_DS_WRITE, PN_RG_STAGE_COLOR_ATT_OUTPUT, PN_RG_STAGE_DS,
+    };
+
+    /// A pass end barrier as `pn_rg_end_barrier` makes it (no shader writes, no copy after it).
+    fn end_of(depth: bool) -> PnRgBarrier {
+        end_with(depth, false)
+    }
+
+    /// ... and with the pass's shader writes.
+    fn end_with(depth: bool, writes: bool) -> PnRgBarrier {
+        PnRgBarrier {
+            src_stage: PN_RG_STAGE_COLOR_ATT_OUTPUT
+                | if depth { PN_RG_STAGE_DS } else { 0 }
+                | if writes { PN_RG_STAGE_ALL_GRAPHICS } else { 0 },
+            src_access: PN_RG_ACC_COLOR_WRITE
+                | if depth { PN_RG_ACC_DS_WRITE } else { 0 }
+                | if writes { ACC_SHADER_WRITE } else { 0 },
+            dst_stage: STAGE_ALL,
+            dst_access: ACC_MEM_READ | ACC_MEM_WRITE,
+            emit: true,
+        }
+    }
+
+    #[test]
+    fn a_pass_end_is_left_pending_only_with_the_rule_and_not_before_a_copy() {
+        let mut g = fresh();
+        assert_eq!(g.pass_end(end_of(true), false), Some(end_of(true)));
+        assert_eq!(g.pass_end(end_of(true), true), None);
+        assert_eq!(g.next(Cmd::State), None);
+        // the next work gets it as before
+        assert_eq!(g.next(Cmd::Work), Some(end_of(true)));
+        assert_eq!(g.stats.pass_full, 1);
+        // a barrier from every stage (rule B1: the inline update copy follows) is recorded now
+        let mut b1 = end_of(false);
+        b1.src_stage = STAGE_ALL;
+        assert_eq!(g.pass_end(b1, true), Some(b1));
+        // and so is one after shader writes (a later pass may read them before its pixel shader)
+        assert_eq!(
+            g.pass_end(end_with(true, true), true),
+            Some(end_with(true, true))
+        );
+    }
+
+    #[test]
+    fn a_game_barrier_right_after_a_pending_pass_end_merges_as_before() {
+        // before: rp_end's barrier recorded (a SinceNone one), then the game's barrier merged
+        let mut a = fresh();
+        a.cmd(Cmd::Work);
+        a.cmd(Cmd::OtherBarrier);
+        a.since_nothing();
+        assert!(a.game(0, true));
+        // now: the end left pending, the game's barrier merged, the end still narrows
+        let mut b = fresh();
+        b.cmd(Cmd::Work);
+        b.pass_end(end_of(false), true);
+        assert!(b.game(0, true));
+        assert_eq!(a.stats.merged, b.stats.merged);
+        assert_eq!(
+            b.next(Cmd::Begin { quiet: true }).map(|o| o.dst_stage),
+            Some(PN_RG_STAGE_3D_ONLY)
+        );
+        // with the narrow path off it is full, as before
+        let mut c = fresh();
+        c.cmd(Cmd::Work);
+        c.pass_end(end_of(false), true);
+        assert!(!c.game(0, false));
+    }
+
+    #[test]
+    fn a_quiet_begin_waits_with_its_pixel_stages_and_owes_the_rest() {
+        let mut g = fresh();
+        g.pass_end(end_of(true), true);
+        let n = g.next(Cmd::Begin { quiet: true }).unwrap();
+        assert_eq!(n.dst_stage, PN_RG_STAGE_3D_ONLY);
+        assert_eq!(n.src_stage, end_of(true).src_stage);
+        assert_eq!(g.stats.pass_narrow, 1);
+        // a barrier inside the pass leaves what is owed
+        assert_eq!(g.next(Cmd::OtherBarrier), None);
+        // the next pass end waits for the depth the first one wrote too
+        let e = g.pass_end(end_of(false), false).unwrap();
+        assert_eq!(e.src_stage, end_of(true).src_stage);
+        assert_eq!(e.src_access, end_of(true).src_access);
+        // a full barrier covers what is pending
+        let mut g = fresh();
+        g.pass_end(end_of(false), true);
+        assert_eq!(g.next(Cmd::Full), None);
+        assert_eq!(g.next(Cmd::Work), None);
+    }
+
+    #[test]
+    fn the_game_rule_sees_a_settled_pass_end_as_it_saw_the_replays() {
+        // before: rp_end's barrier (a SinceNone one), a dispatch, the game's barrier taken narrow
+        let mut a = fresh();
+        a.cmd(Cmd::Work);
+        a.since_nothing();
+        a.cmd(Cmd::Dispatch);
+        // now: left pending and settled at the dispatch
+        let mut b = fresh();
+        b.cmd(Cmd::Work);
+        b.pass_end(end_of(false), true);
+        assert!(b.next(Cmd::Dispatch).is_some());
+        assert_eq!(a.since, b.since);
+        assert_eq!(a.game(0, true), b.game(0, true));
+        assert_eq!(a.cmd(Cmd::Dispatch), NARROW);
+        assert_eq!(b.next(Cmd::Dispatch), masks(NARROW));
+    }
+
+    #[derive(Copy, Clone, Debug)]
+    enum PassEv {
+        /// The replay's pass end (depth, shader writes).
+        End(bool, bool),
+        Begin(bool),
+        /// A pass of the replay's own, begun quiet, ended without `pass_end` (vka_exec.c clears
+        /// drawn outside a pass, the depth copy).
+        Own,
+        Work,
+        Barrier,
+        Full,
+        /// A game barrier outside a pass (the narrow path on).
+        Game,
+    }
+
+    /// Every sequence of pass ends (with and without depth or shader writes), begins (quiet or
+    /// not), passes of the replay's own, other work, barriers, full barriers and game barriers up
+    /// to `len`, from inside a pass, then the submission's end (`vka_gbar_settle`): each pass's
+    /// writes reach every later command that reads them, through a barrier recorded after the pass
+    /// that waits for its stages: the pixel stages of a quiet begin, every stage of anything else.
+    /// Returns the narrow ones met.
+    fn check_pass_ends(len: usize) -> u64 {
+        fn go(seq: &mut Vec<PassEv>, len: usize, narrow: &mut u64) {
+            run(seq, narrow);
+            if seq.len() == len {
+                return;
+            }
+            for e in [
+                PassEv::End(false, false),
+                PassEv::End(true, false),
+                PassEv::End(true, true),
+                PassEv::Begin(false),
+                PassEv::Begin(true),
+                PassEv::Own,
+                PassEv::Work,
+                PassEv::Barrier,
+                PassEv::Full,
+                PassEv::Game,
+            ] {
+                seq.push(e);
+                go(seq, len, narrow);
+                seq.pop();
+            }
+        }
+        fn run(seq: &[PassEv], narrow: &mut u64) {
+            let mut g = fresh();
+            let mut open = true;
+            // (barriers recorded before it, sources, shader writes)
+            let mut ends: Vec<(usize, u32, bool)> = Vec::new();
+            let mut bars: Vec<PnRgBarrier> = Vec::new();
+            // shader writes may be read before the pixel shader, by any reader
+            let covered = |bars: &[PnRgBarrier], ends: &[(usize, u32, bool)], dst: u32| {
+                ends.iter().all(|&(at, src, writes)| {
+                    let dst = if writes { STAGE_ALL } else { dst };
+                    bars[at..].iter().any(|b| {
+                        (b.src_stage & STAGE_ALL != 0 || b.src_stage & src == src)
+                            && (b.dst_stage & STAGE_ALL != 0 || b.dst_stage & dst == dst)
+                    })
+                })
+            };
+            for &e in seq {
+                match e {
+                    PassEv::End(depth, writes) => {
+                        if !open {
+                            return;
+                        }
+                        open = false;
+                        let e = end_with(depth, writes);
+                        ends.push((bars.len(), e.src_stage, writes));
+                        bars.extend(g.pass_end(e, true));
+                    }
+                    PassEv::Own => {
+                        if open {
+                            return;
+                        }
+                        bars.extend(g.next(Cmd::Begin { quiet: true }));
+                        assert!(covered(&bars, &ends, PN_RG_STAGE_3D_ONLY), "{seq:?}");
+                    }
+                    PassEv::Game => {
+                        if open {
+                            return;
+                        }
+                        if !g.game(0, true) {
+                            g.next(Cmd::Full);
+                            bars.push(PnRgBarrier {
+                                src_stage: STAGE_ALL,
+                                dst_stage: STAGE_ALL,
+                                ..PnRgBarrier::default()
+                            });
+                        }
+                    }
+                    PassEv::Begin(quiet) => {
+                        if open {
+                            return;
+                        }
+                        open = true;
+                        bars.extend(g.next(Cmd::Begin { quiet }));
+                        let need = if quiet {
+                            PN_RG_STAGE_3D_ONLY
+                        } else {
+                            STAGE_ALL
+                        };
+                        assert!(covered(&bars, &ends, need), "{seq:?}");
+                    }
+                    PassEv::Work => {
+                        if open {
+                            return;
+                        }
+                        bars.extend(g.next(Cmd::Work));
+                        assert!(covered(&bars, &ends, STAGE_ALL), "{seq:?}");
+                    }
+                    PassEv::Barrier => bars.extend(g.next(Cmd::OtherBarrier)),
+                    // (never inside a pass: its scope would be the subpass)
+                    PassEv::Full => {
+                        if open {
+                            return;
+                        }
+                        g.next(Cmd::Full);
+                        bars.push(PnRgBarrier {
+                            src_stage: STAGE_ALL,
+                            dst_stage: STAGE_ALL,
+                            ..PnRgBarrier::default()
+                        });
+                    }
+                }
+            }
+            if !open {
+                // the command buffer's end settles what is left (vka_gbar_settle)
+                bars.extend(g.next(Cmd::Work));
+                assert!(covered(&bars, &ends, STAGE_ALL), "{seq:?} at the end");
+            }
+            *narrow += g.stats.pass_narrow;
+        }
+        let mut narrow = 0;
+        go(&mut Vec::new(), len, &mut narrow);
+        narrow
+    }
+
+    #[test]
+    fn every_short_sequence_of_passes_orders_each_pass_before_its_readers() {
+        assert!(check_pass_ends(6) > 0);
+    }
+
+    #[test]
+    fn the_replays_entry_points_leave_a_pass_end_pending_and_record_it() {
+        let mut g = PnRgGbar::default();
+        unsafe { pn_rg_gbar_reset(&mut g) };
+        unsafe { pn_rg_gbar_cmd(&mut g, PN_RG_GBAR_C_FULL, std::ptr::null_mut()) };
+        let mut e = end_of(true);
+        let b3 = crate::abi::PN_RG_RULE_B3_END_NARROW as i32;
+        // without the rule, or without scoped barriers: recorded now
+        assert!(unsafe { pn_rg_gbar_pass_end(&mut g, &mut e, 0, true) });
+        assert!(unsafe { pn_rg_gbar_pass_end(&mut g, &mut e, b3, false) });
+        assert!(!unsafe { pn_rg_gbar_pass_end(&mut g, &mut e, b3, true) });
+        let k = unsafe { pn_rg_gbar_cmd(&mut g, PN_RG_GBAR_C_BEGIN_QUIET, std::ptr::null_mut()) };
+        assert_eq!(k, PN_RG_GBAR_B_PASS_END);
+        assert_eq!(g.out.dst_stage, PN_RG_STAGE_3D_ONLY);
+        assert_eq!(g.owed_end.src_stage, end_of(true).src_stage);
+        // a non-full barrier (inside the pass) records nothing
+        let k = unsafe { pn_rg_gbar_cmd(&mut g, PN_RG_GBAR_C_BARRIER, std::ptr::null_mut()) };
+        assert_eq!(k, PN_RG_GBAR_B_NONE);
+        let mut line = [0 as std::ffi::c_char; 512];
+        let mut prev = PnRgGbarStats::default();
+        unsafe { pn_rg_gbar_stats_line(&g, &mut prev, 1.0, line.as_mut_ptr(), line.len()) };
+        let s = unsafe { std::ffi::CStr::from_ptr(line.as_ptr()) }
+            .to_str()
+            .unwrap();
+        assert!(
+            s.ends_with("recorded for the pixel stages 1.0 (DM_VK_RG_RULES B3)"),
+            "{s}"
+        );
+        assert_eq!(prev, g.stats);
+        unsafe { pn_rg_gbar_stats_line(&g, &mut prev, 1.0, line.as_mut_ptr(), line.len()) };
+        assert_eq!(line[0], 0);
+    }
+
+    #[test]
+    fn the_statistics_line_reads_as_before_without_the_rule() {
+        let o = PnRgGbarStats::default();
+        let c = PnRgGbarStats {
+            full: 3,
+            narrow: 6,
+            settled: 3,
+            ..o
+        };
+        assert_eq!(
+            stats_line(&c, &o, 3.0),
+            "game barriers outside a draw pass per frame: 1.0 full, 2.0 compute-to-compute, 0.0 merged; barriers before other work after them 1.0 pending, 0.0 owed, 0.0 for indirect reads (DM_VK_BAR_NARROW)"
         );
     }
 }

@@ -53,6 +53,9 @@ pub struct ProgramFacts {
     /// The replay could tell the facts without side effects (its shaders were resolved before);
     /// a draw with an unknown program makes the comparison uncertain.
     pub known: bool,
+    /// No shader of it before the pixel shader reads an image or memory or writes memory
+    /// (rule B3: its draws need nothing of the passes before them before their pixel shaders).
+    pub pre_frag_quiet: bool,
     /// The pixel shader's facts, when its module was scanned.
     pub fs: Option<FsFacts>,
 }
@@ -329,6 +332,16 @@ impl QueueState {
         self.bufs.unsure_other = true;
     }
 
+    /// Rule B3: the draw's shaders before the pixel shader read no image or memory and write no
+    /// memory, as far as the replay could tell (an unknown program is not quiet).
+    /// shortcut: vertex fetch, index and indirect reads from memory that also holds a render target
+    /// are not seen; render targets would need their memory ranges in `RtSet` to tell.
+    fn draw_quiet(&self) -> bool {
+        self.programs.iter().enumerate().all(|(st, p)| {
+            st as u32 == STAGE_FRAGMENT || p.is_none_or(|p| p.known && p.pre_frag_quiet)
+        })
+    }
+
     fn draw_writes(&self) -> bool {
         self.programs.iter().enumerate().any(|(st, p)| {
             let st = st as u32;
@@ -362,6 +375,9 @@ pub struct Lowered {
     pub reads: Vec<BufRead>,
     /// A draw that runs for sure took every binding (later draws take the changes only).
     told_all: bool,
+    /// Draws that are not quiet before their pixel shader (`QueueState::draw_quiet`), by op
+    /// index in order.
+    pub loud: Vec<u32>,
 }
 
 /// `OP_BIND_STATE` kind of the colour write mask (vka_draw.c `vka_state_op` case 2).
@@ -435,19 +451,34 @@ impl Lowered {
 
     /// The pass skeleton of this submission.
     pub fn plan(&self, cfg: SkeletonConfig) -> SkeletonPlan {
-        plan_with_reads(&self.ops, &self.targets, &self.reads, self.initial, cfg)
+        let mut p = plan_with_reads(&self.ops, &self.targets, &self.reads, self.initial, cfg);
+        p.quiet_breaks = self.quiet_breaks();
+        p
+    }
+
+    /// Rule B3's marks (`SkeletonPlan::quiet_at`): the loud draws, and the ops that end any pass
+    /// (work and transform feedback ends), in op order.
+    fn quiet_breaks(&self) -> Vec<(u32, bool)> {
+        let stops = self.ops.iter().enumerate().filter_map(|(i, op)| {
+            matches!(op, PlanOp::Work | PlanOp::TfEnd).then_some((i as u32, false))
+        });
+        let mut b: Vec<(u32, bool)> = self.loud.iter().map(|&i| (i, true)).chain(stops).collect();
+        b.sort_unstable();
+        b
     }
 
     /// The pass skeleton, knowing where the replay ended passes (`plan_flushed`).
     pub fn plan_flushed(&self, cfg: SkeletonConfig, flushes: &[(u32, u32)]) -> SkeletonPlan {
-        plan_flushed(
+        let mut p = plan_flushed(
             &self.ops,
             &self.targets,
             &self.reads,
             self.initial,
             flushes,
             cfg,
-        )
+        );
+        p.quiet_breaks = self.quiet_breaks();
+        p
     }
 
     /// A draw's reads: the bindings changed since the draw before (every binding at the first
@@ -908,6 +939,9 @@ fn lower_one(
                             _ => false,
                         };
                         let (own, mesh) = own_reads(d.as_ref(), di.as_ref(), gpu_mdi);
+                        if !q.draw_quiet() {
+                            out.loud.push(out.ops.len() as u32);
+                        }
                         // a draw the render condition may skip was just listed
                         let maybe = out
                             .cond_ops
@@ -1008,6 +1042,8 @@ mod tests {
     const UNKNOWN_PROG: u64 = 0x8000;
     const ONE_OUTPUT_PROG: u64 = 0x9000;
     const DISCARD_PROG: u64 = 0xa000;
+    /// Its shaders before the pixel shader read no image or memory (rule B3).
+    const QUIET_PROG: u64 = 0xb000;
 
     struct Mock;
 
@@ -1058,6 +1094,7 @@ mod tests {
                 writing_stages,
                 tf_capture: prog == TF_PROG,
                 known: prog != UNKNOWN_PROG,
+                pre_frag_quiet: prog == QUIET_PROG,
                 fs: (prog == ONE_OUTPUT_PROG || prog == DISCARD_PROG).then_some(FsFacts {
                     outputs: 0b1,
                     full_outputs: 0b1,
@@ -1248,6 +1285,39 @@ mod tests {
         ];
         let p = lower_seg(&ops, &mut q).unwrap().plan(turnip());
         assert_eq!(p.passes.len(), 1);
+    }
+
+    #[test]
+    fn a_pass_begins_quiet_where_no_draw_reads_before_its_pixel_shader_up_to_the_next_work() {
+        let mut q = QueueState::default();
+        let ops = [
+            set_rt(7, 0),
+            bind(QUIET_PROG, 0x1f),
+            draw(),
+            simple(OP_DISPATCH),
+            set_rt(8, 0),
+            draw(),
+            bind(ONE_OUTPUT_PROG, 0x1f),
+            draw(),
+            simple(OP_DISPATCH),
+            bind(QUIET_PROG, 0x1f),
+            draw(),
+        ];
+        let l = lower_seg(&ops, &mut q).unwrap();
+        assert_eq!(l.loud, vec![7]);
+        let p = l.plan(turnip());
+        // the quiet draw, then work: whatever the replay's passes, nothing loud before the work
+        assert!(p.quiet_at(0) && p.quiet_at(2));
+        // the stretch after the first dispatch meets a program that reads before its pixel shader
+        assert!(!p.quiet_at(4) && !p.quiet_at(5) && !p.quiet_at(7));
+        // after the second dispatch, quiet to the submission's end
+        assert!(p.quiet_at(8) && p.quiet_at(10));
+        // flushed plans keep the marks
+        assert_eq!(l.plan_flushed(turnip(), &[]).quiet_breaks, p.quiet_breaks);
+        // an unknown program is loud whatever it was told
+        let mut q = QueueState::default();
+        let ops = [set_rt(7, 0), bind(UNKNOWN_PROG, 0x1f), draw()];
+        assert!(!lower_seg(&ops, &mut q).unwrap().plan(turnip()).quiet_at(0));
     }
 
     #[test]

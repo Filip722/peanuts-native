@@ -95,27 +95,27 @@ line	ref	note	disposition	proof	phase	function
 724	PEANUTS	PEANUTS(upstream-candidate): nvnCommandBufferSetPatchSize (OP_PATCH_SIZE); NVN's default 3	open			
 725	PEANUTS	PEANUTS: the transform feedback buffers bound (OP_TF_BIND), for vka_tf.c's captures	open			
 747	PEANUTS	PEANUTS begin: DM_VK_RG_SHADOW (vka_rg_facts.c): the render graph plans each submission's passes next to the replay, and the passes the replay ends are compared	open			
-761	PEANUTS	OP_UPDATE_UB while a pass is open (PEANUTS: or outside with DM_VK_UB_DEFER_OUTSIDE): 1 = kept for the pass's UBOs and flushed at vka_rp_end / vka_ub_flush	open			
-762	PEANUTS	PEANUTS: flush deferred inline uniform updates when no pass is open	open			
-767	PEANUTS	1 = this indirect-count draw can issue all n records as one native multi-draw // PEANUTS: bounded draw ranges	open			
-774	PEANUTS	PEANUTS: depth feedback splits (vka_dloop.h vka_dfeed_split), with the replay statistics	open			
-791	PEANUTS	PEANUTS: DM_VK_DESC_LOCK (vka_dev.c desc_lock_install)	open			
-804	PEANUTS	PEANUTS: render conditions the GPU decides (DM_VK_RC_GPU, vka_exec.c): vka_rcg_begin just before a draw's or a dispatch's own vkCmd* (vka_draw.c), vka_rcg_close after it and before a pass ends (the conditional rendering begun inside a pass ends inside it)	open			
-832	PEANUTS	PEANUTS: an opaque write made by stores through a storage texel buffer (vka_tbuf.h)	open			
-833	PEANUTS	PEANUTS: how many writes besides inline updates g_gw has taken (uniform buffer shadows are reused only while it holds)	open			
-834	PEANUTS	PEANUTS: lock-free check whether any pending GPU writes are tracked	open			
-835	PEANUTS	PEANUTS: the newest GPU write's sequence number	open			
-836	PEANUTS	PEANUTS: a GPU write recorded after seq overlaps the range	open			
-837	PEANUTS	PEANUTS: 1 = such a write over [addr, addr + n) is not done yet: the CPU does not have its bytes	open			
-838	PEANUTS	PEANUTS: apply pending gw_t writes over guest bytes already read into out (vka_tex.c)	open			
-842	PEANUTS	PEANUTS(upstream-candidate): a part of the submission goes to the queue: the GPU writes recorded so far are on it (vka_tex.c gw_src_overwritten)	open			
-852	PEANUTS	PEANUTS: compute storage image alias copy	open			
-853	PEANUTS	PEANUTS: compute storage image alias copy	open			
-859	PEANUTS	PEANUTS: the next vka_oq_draw begins a query (DM_VK_OQ_SYSMEM, vka_oqsys.h)	open			
-860	PEANUTS	PEANUTS: a pass was announced as a feedback loop for its query (counted with the occlusion query statistics)	open			
-865	PEANUTS	PEANUTS: the presented window's origin (vka_exec.c)	open			
-872	PEANUTS	PEANUTS(upstream-candidate): Frame generation (vka_framegen.c; LSFG in lsfg/, GPL-3.0-or-later): for the game frame about to be presented (its window texture, crop, period, timeline value, NVN format, and the previous game frame's display-acquire and game-wait durations in seconds), the images to present before it (gen, at most VKA_FG_MAX, the present takes its own references), how long each image of this frame should stay (hold, seconds; 0 = the game's period) and the output period for the window's frame rate (0 = frame generation off). Present thread only	open			
-878	PEANUTS	PEANUTS(upstream-candidate): acq_s, game_wait_s	open			
-900	PEANUTS	PEANUTS: NVN transform feedback (vka_tf.c)	open			
+762	PEANUTS	OP_UPDATE_UB while a pass is open (PEANUTS: or outside with DM_VK_UB_DEFER_OUTSIDE): 1 = kept for the pass's UBOs and flushed at vka_rp_end / vka_ub_flush	open			
+763	PEANUTS	PEANUTS: flush deferred inline uniform updates when no pass is open	open			
+769	PEANUTS	1 = this indirect-count draw can issue all n records as one native multi-draw // PEANUTS: bounded draw ranges	open			
+776	PEANUTS	PEANUTS: depth feedback splits (vka_dloop.h vka_dfeed_split), with the replay statistics	open			
+795	PEANUTS	PEANUTS: DM_VK_DESC_LOCK (vka_dev.c desc_lock_install)	open			
+809	PEANUTS	PEANUTS: render conditions the GPU decides (DM_VK_RC_GPU, vka_exec.c): vka_rcg_begin just before a draw's or a dispatch's own vkCmd* (vka_draw.c), vka_rcg_close after it and before a pass ends (the conditional rendering begun inside a pass ends inside it)	open			
+837	PEANUTS	PEANUTS: an opaque write made by stores through a storage texel buffer (vka_tbuf.h)	open			
+838	PEANUTS	PEANUTS: how many writes besides inline updates g_gw has taken (uniform buffer shadows are reused only while it holds)	open			
+839	PEANUTS	PEANUTS: lock-free check whether any pending GPU writes are tracked	open			
+840	PEANUTS	PEANUTS: the newest GPU write's sequence number	open			
+841	PEANUTS	PEANUTS: a GPU write recorded after seq overlaps the range	open			
+842	PEANUTS	PEANUTS: 1 = such a write over [addr, addr + n) is not done yet: the CPU does not have its bytes	open			
+843	PEANUTS	PEANUTS: apply pending gw_t writes over guest bytes already read into out (vka_tex.c)	open			
+847	PEANUTS	PEANUTS(upstream-candidate): a part of the submission goes to the queue: the GPU writes recorded so far are on it (vka_tex.c gw_src_overwritten)	open			
+857	PEANUTS	PEANUTS: compute storage image alias copy	open			
+858	PEANUTS	PEANUTS: compute storage image alias copy	open			
+864	PEANUTS	PEANUTS: the next vka_oq_draw begins a query (DM_VK_OQ_SYSMEM, vka_oqsys.h)	open			
+865	PEANUTS	PEANUTS: a pass was announced as a feedback loop for its query (counted with the occlusion query statistics)	open			
+870	PEANUTS	PEANUTS: the presented window's origin (vka_exec.c)	open			
+877	PEANUTS	PEANUTS(upstream-candidate): Frame generation (vka_framegen.c; LSFG in lsfg/, GPL-3.0-or-later): for the game frame about to be presented (its window texture, crop, period, timeline value, NVN format, and the previous game frame's display-acquire and game-wait durations in seconds), the images to present before it (gen, at most VKA_FG_MAX, the present takes its own references), how long each image of this frame should stay (hold, seconds; 0 = the game's period) and the output period for the window's frame rate (0 = frame generation off). Present thread only	open			
+883	PEANUTS	PEANUTS(upstream-candidate): acq_s, game_wait_s	open			
+905	PEANUTS	PEANUTS: NVN transform feedback (vka_tf.c)	open			
 -	driver	The driver (VkPhysicalDeviceDriverProperties.driverID: VK_DRIVER_ID_QUALCOMM_PROPRIETARY, VK_DRIVER_ID_MESA_TURNIP, ...). A per-driver default keys on this and on feature queries, never on the driver's name; each such default keeps its DM_VK_* switch (app/README.md "Custom GPU drivers")	obsolete	Reworded at vka.h driver_id without a driver name: per-driver defaults are the HAL's (vka_hal_defaults); the note row with the new text carries it.		
 -	driver	Qualcomm's own driver before 512.800 (512.676 on the Adreno 740): per-driver defaults key on it (vka_dev.c DM_VK_VIN_DYN, vka_pso.c DM_VK_PREWARM)	quirk	crates/rt-gpu-hal/src/defaults.rs qcom_driver_before_512_800 (PnBackendDefaults.qcom_old); crates/rt-gpu-hal/tests/defaults_tests.rs qcom_driver_age_boundaries		
