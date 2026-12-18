@@ -22,6 +22,7 @@ members = [
     "rt-pso",
     "rt-host",
     "desktop-host",
+    "nx-romfs",
 ]
 
 [workspace.package]
@@ -31,6 +32,8 @@ license = "GPL-3.0-only"
 version = "0.3.0-alpha.1"
 
 [workspace.dependencies]
+aes = "0.8"   # AES-128 of Nintendo Switch content (archives::nx): hardware AES where the CPU has it (cpufeatures), constant time
+ctr = "0.9"
 base64 = "0.22"
 capstone = { version = "0.14", default-features = false, features = ["full", "arch_arm64"] }
 crc32fast = "1.5"

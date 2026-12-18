@@ -105,6 +105,7 @@ Every crate, C bridge, Java module, and pull request must uphold six engineering
 | `spv-passes` | `crates/spv-passes` | All 39 SPIR-V post-passes (`P_STRIP_UNUSED_CAPS = 1` .. `P_IO_LOCATIONS = 39`), cycle guards, `spvn_*` C ABI (`catch_unwind`) | Replaced `spvn.c` (removed); `packer/vk_android_spv.py` stays as the fallback |
 | `rewriter` | `crates/rewriter` | Parallel Rayon ARM64 NSO/NRO rewriter (`rewrite_module`), `apply_patch_ops` with `ExpectMismatch`, `FrameStepProgram` | Replaces `packer/patch_nso.py` + `rwspin.c` |
 | `golden` | `crates/golden` | Byte-for-byte SHA-256 parity and microbenchmark suite comparing Rust crates against reference Python tools | Hard parity gate before retiring Python code |
+| `nx-romfs` | `crates/nx-romfs` | A game's RomFS read straight from its NSP or XCI (`archives::nx`: containers, NCA headers and keys, sections decrypted as they are read, the flat index) behind libnximport's `nximport_romfs_*` C ABI, so `engine/peanuts/nsp_romfs.py` loads it unchanged (`DM_NXIMPORT_LIB`) | Not the default yet: compressed (LZ4) and patch (BKTR) sections come next; equal to libnximport on the plain, XCI and add-on fixtures of `direct_test` (index and every file's SHA-256) |
 | `peanuts-pack` | `crates/peanuts-pack` | Native host CLI (`split-shaders`, `extract-archive`, `rewrite-nso`, `probe-kit`, `compile-profile`, `diff-kit`, `spv-pass`, `inspect-uepak`, `inspect-unityfs`) | Desktop & CI native packer entry point |
 | `android-pack-jni` | `crates/android-pack-jni` | `cdylib` (`libpeanuts_pack.so`) exporting `PnkNative` (`nativeProbeKit`, `nativeInstallKit`, `nativeCompileProfile`, `nativeDiffKitImpact`, `nativeRewriteNso`, `nativeSplitShaders`, etc.) | Bridges `PackService` (`RustPackCutover`) & `PnkImporter` |
 | `rt-config` | `crates/rt-config` | `PnEngineConfig`, 14 `PnEngineFamily` presets, 15 typed policy enums, `PnLiveControls` (224 keys), `PnConfigStrTable` (50 slots), `PnLaunchSession`, `PnEpochGateId` (`1..15`) | Eliminates hot-path `getenv()` & `ctl.txt` polling |
@@ -128,7 +129,7 @@ One topic per crate, and dependencies point one way (`scripts/check_crate_layers
 | runtime | `rt-memory`, `rt-rendergraph`, `rt-scheduler`, `rt-pso`, `rt-texture`, `rt-framegen`, `rt-companion` | base crates only, never another runtime crate |
 | backend | `rt-vk-backend` (the Vulkan output), `rt-nvn` (the NVN front end) | base and runtime crates, never each other |
 | link | `rt-host` (the one static library a host binary links, `librt_host.a`) | base, runtime and backend crates |
-| build | `archives`, `shader-split`, `spv-passes`, `rewriter`, `android-pack-jni`, `peanuts-pack`, `golden` | build crates and `rt-config` |
+| build | `archives`, `shader-split`, `spv-passes`, `rewriter`, `android-pack-jni`, `peanuts-pack`, `golden`, `nx-romfs` | build crates and `rt-config` |
 | tool | `nvn-ir-gen`, `conformance` | base crates only |
 | testhost | `desktop-host` (the replay's conformance run on an x86_64 Linux desktop, testlab level 2) | base, runtime, backend and tool crates; no crate depends on it |
 

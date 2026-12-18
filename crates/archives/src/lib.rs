@@ -13,6 +13,7 @@ pub mod lz4_block;
 pub mod lzma_raw;
 pub mod nso;
 pub mod nup;
+pub mod nx;
 pub mod pfs0;
 pub mod romfs;
 pub mod sarc;

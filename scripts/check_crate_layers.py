@@ -6,7 +6,7 @@
   base     rt-config (switches), rt-gpu-hal (backend facts and defaults), rt-ir (the command format): no crate of the workspace below them
   runtime  rt-memory, rt-rendergraph, rt-scheduler, rt-pso, rt-texture, rt-framegen, rt-companion: base only, never another runtime crate
   backend  rt-vk-backend, rt-nvn (the Vulkan output and the NVN front end, which put the runtime parts together): base and runtime
-  build    the build engine (archives, shader-split, spv-passes, rewriter, android-pack-jni, peanuts-pack, golden): build crates and rt-config
+  build    the build engine (archives, shader-split, spv-passes, rewriter, android-pack-jni, peanuts-pack, golden, nx-romfs): build crates and rt-config
   tool     generators and test runners (nvn-ir-gen, conformance): base only
   link     rt-host (the one static library a host binary links): base, runtime and backend crates
   testhost desktop-host (a test binary that runs the replay on a desktop): base, runtime, backend and tool crates; no crate depends on it
@@ -33,7 +33,7 @@ LAYERS = {
     "rt-framegen": "runtime", "rt-companion": "runtime",
     "rt-vk-backend": "backend", "rt-nvn": "backend",
     "archives": "build", "shader-split": "build", "spv-passes": "build", "rewriter": "build", "android-pack-jni": "build",
-    "peanuts-pack": "build", "golden": "build",
+    "peanuts-pack": "build", "golden": "build", "nx-romfs": "build",
     "nvn-ir-gen": "tool", "conformance": "tool",
     "rt-host": "link",
     "desktop-host": "testhost",
