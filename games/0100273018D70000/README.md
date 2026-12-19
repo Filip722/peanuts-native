@@ -1,4 +1,5 @@
 # PAW Patrol World
+<!-- games table row: sdk=15.3.0 | engine=Unreal Engine 4, FMOD -->
 
 ## Status
 
