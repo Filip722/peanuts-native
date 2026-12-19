@@ -187,8 +187,20 @@ static void t_fetch_bindings(void) {
     m.w[3] = 400; vkrs_spv_scan(m.w, m.n, 130, &fb); CHECK(fb.all && fb.n == VKRS_FB_MAX, "more bindings than the list holds: every texture counts (n %u)", fb.n);
 }
 
+static void t_mixed_slots(void) {
+    // Fragment bindings 257, 259, 262, 263. A buffer at 258 takes no slot, an ordinary sampler at 259 does.
+    vkrs_fb fb = {.b = {257, 262, 263}, .n = 3};
+    uint64_t textures = 0xca;
+    CHECK(vkrs_mixed_slots(&fb, textures, 0x42, 3) == 5, "scale samplers 0 and 2, leave 1 and 3 native");
+    CHECK(vkrs_mixed_slots(&fb, textures, 0x80, 3) == 8, "a different mix with the same factor");
+    CHECK(!vkrs_mixed_slots(&fb, textures, 0x40, 2), "missing fetched image");
+    CHECK(!vkrs_mixed_slots(&fb, 0, 0x40, 3), "unmapped layout");
+    fb.all = 1;
+    CHECK(!vkrs_mixed_slots(&fb, textures, 0x40, 3), "unresolved fetch");
+}
+
 int main(void) {
-    t_parse(); t_dim(); t_px(); t_tile(); t_region(); t_deny(); t_scan(); t_fetch_bindings();   // #734
+    t_parse(); t_dim(); t_px(); t_tile(); t_region(); t_deny(); t_scan(); t_fetch_bindings(); t_mixed_slots();   // #734
     if (fails) { printf("t_android_resscale: %d FAILED\n", fails); return 1; }
     printf("t_android_resscale: ok\n");
     return 0;

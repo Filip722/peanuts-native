@@ -1064,8 +1064,26 @@ int vka_shader_fout_retyped(vka_shader *s, uint32_t umask, uint32_t smask) {
     VkShaderModule m = vka_shader_fout_module(s, umask, smask);
     return m && m != vka_shader_module(s, DMSH_VK_MOD_BASE);
 }
+// ResourceManager.GetDescriptors lists non-array textures in creation order. CreateTextureBinding in dmsh_xlate
+// assigns increasing bindings, and vk_android_build.place preserves their order within the stage. Count every sampler,
+// including normalized-only reads. Leave arrays, pools, separate images and other layouts on the single-factor path.
+static uint64_t rs_textures(const vka_shader *s) {
+    if (s->e->stage != DMSH_VK_STAGE_FS && s->e->stage != DMSH_VK_STAGE_CS) return 0;
+    _Static_assert(DMSH_VK_STAGE_BINDINGS == 64, "one bit per stage binding");
+    uint32_t base = s->e->stage == DMSH_VK_STAGE_FS ? DMSH_VK_STAGE_FS * DMSH_VK_STAGE_BINDINGS : 0;
+    uint64_t textures = 0;
+    for (uint32_t k = 0; k < s->e->bind_count; k++) {
+        const dmsh_vk_bind *b = &s->b[k];
+        if (b->set != DMSH_VK_SET_DRAW || b->binding - base >= DMSH_VK_STAGE_BINDINGS) return 0;
+        if (b->desc == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER || b->desc == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) continue;
+        if (b->desc != VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER || b->count != 1) return 0;
+        textures |= UINT64_C(1) << (b->binding - base);
+    }
+    return textures;
+}
+
 // resolution scale (DM_RES_SCALE, vka_tex.c vka_resscale.inc): what a shader made while it is on does with the translator's scale code: rs_fetch
-// (it reads render_scale[1 + i]: vka_draw.c rs_fetch_fix brings its 2D textures to one scale), and the counts of the `res scale:` statistics line. A shader that
+// (it reads render_scale[1 + i]: vka_draw.c rs_fetch_fix selects the texture scales), and the counts of the `res scale:` statistics line. A shader that
 // fetches or sizes an image by pixel through no helper at all (texture arrays, pool reads, other shapes) reads a scaled image at the wrong texels: the first 16 are named
 static void rs_scan(vka_shader *s, const vka_shlib *L, const dmsh_vk_entry *e, const dmsh_vk_module *m) {
     size_t nb = 0; char err[96]; uint32_t *w = vka_shlib_spirv(L, m, &nb, err, sizeof err);
@@ -1075,6 +1093,7 @@ static void rs_scan(vka_shader *s, const vka_shlib *L, const dmsh_vk_entry *e, c
     unsigned fl = vkrs_spv_scan(w, nb / 4, bind, &s->rs_fb);
     free(w);
     s->rs_fetch = (fl & VKRS_SPV_TEX) != 0;
+    if (s->rs_fetch && !s->rs_fb.all && s->rs_fb.n > 1) s->rs_textures = rs_textures(s);
     atomic_fetch_add(&vka_rs_sh[0], 1);
     if (fl & VKRS_SPV_TEX) atomic_fetch_add(&vka_rs_sh[1], 1);
     if ((fl & VKRS_SPV_PIXEL) && !(fl & VKRS_SPV_TEX) && atomic_fetch_add(&vka_rs_sh[2], 1) < 16)
