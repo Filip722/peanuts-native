@@ -158,6 +158,13 @@
 
 ## Launcher metadata
 
+### What's new shows only older build kits after an app update (Android)
+
+- **Symptom:** the cover offers a newer build kit but What's new ends at the version in use.
+- **Cause:** the manifest belongs to the current app version. A cached history from before the app update could still replace the entire history in the APK.
+- **Fix:** `Kits.historyText` compares the newest version with readable notes for this game in each history. The download wins a tie so corrections and known issues can still arrive without a kit version change.
+- **Found on:** [#3388](https://github.com/igawa6/peanuts-native/issues/3388), Breath of the Wild and Castlevania: Belmont's Curse. Replayed on the JVM with the 0.2.1 history cached and the 0.2.2.1 APK's history.
+
 ### A Mac front end's default settings change Metal execution paths
 
 - **Symptom:** starting a Mac app through a front end with unchanged settings enables the encode thread, and can disable Metal 4 pipelines and the pipeline archive; starting the same app from Finder keeps the host's defaults.
