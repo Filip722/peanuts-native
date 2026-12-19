@@ -16,6 +16,7 @@ public final class BuildConfig {
     public static final String NX_PROFILES = "040074A01BF12000\\tDonkey Kong Bananza\\t22852\\tabcdef012345\\t458752 main=aa\\t\\t\\t0ld000000001=500\\t"
             + "57a000000001:%s:%s\\t\\n0400C3F00006E000\\tMario Kart World\\t0\\tunknown\\t"
             + "\\n010090C022978001\\tGuest\\t0\\tspirv:abcd:1:2:1e0bbd6c686ba050b8eb03ffeedc64fdc9d80947fce821abbe5d6dc8d252c5ac\\t0 main=abcd"
+            + "\\n0100000000001000\\tGuestHagi\\t0\\tvulkan:abcd:hagi\\t0 main=abcd"
             + "\\n0100535012974000\\tGuestRomfs\\t0\\tvulkan:abcd\\t0 main=abcd";   // PEANUTS: guest_vulkan (Hades) // PEANUTS: synthetic bank "bc"
     public static final String NX_DMSH_VK_CHAIN = "c0ffee000001", NX_DMSH_VK_ABI = "abc123abc123", NX_DMSH_VK_ABI_COMPAT = "";
 }
