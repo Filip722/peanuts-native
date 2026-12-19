@@ -1,0 +1,8 @@
+# Start the copied offline hero, skip the intro, and move in Squid Coast.
+# Frame steps halved by peanuts/scripts/smoke_halve.py: written on a phone against the doubled frame count before GitHub issue #2462 was fixed.
+android_save	camp
+android_keys	f450:A*26/90,f2850:LUp~2,f2970:LRight~2,f3090:LDown~2,f3210:LLeft~3,f3350:A
+android_secs	132
+android_reach	3600@128
+android_window	112	14
+android_shots	115,127
