@@ -48,6 +48,9 @@ public final class ShaderUpgradeUi {
     private static final Set<String> failed = new HashSet<>();
     private static boolean running;
 
+    /** Whether an upgrade runs now: before() drops a second request without its then */
+    public static boolean running() { return running; }
+
     /**
      * Before titleId's game starts with packDir (play: true) or the game page's Update shaders goes on (false): true when an upgrade was started (then runs on
      * the main thread once it has ended, however it ended), or one runs already (this request is dropped: a second Play under the dialog must not start the

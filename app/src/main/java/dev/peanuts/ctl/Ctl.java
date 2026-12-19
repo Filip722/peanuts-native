@@ -639,11 +639,15 @@ public final class Ctl {
     private static Request.Bad refusal(String[] d) { return new Request.Bad("refused", (d[0].isEmpty() ? "" : d[0] + ": ") + d[1]); }
 
     private static boolean driverNotice;   // only while play's Up.launch runs (main thread), for a play with -e driver_notice accept
+    private static boolean controlPlay;   // only while play's Up.launch runs (main thread), so automated runs skip advisory launch prompts
 
     /** Whether the start under way is a control command's Play with -e driver_notice accept: MainActivity.start then skips the driver notices (Turnip recommended,
      *  a known bad driver build), so a test can run a game on the system driver on purpose. Only a start Play makes at once: one that waits for the shader update
      *  (Then the game starts) shows them, as a player's Play always does. */
     public static boolean driverNoticeAccepted() { return driverNotice; }
+
+    /** Whether the start under way is a control command's Play (Ctl.play): MainActivity then skips advisory launch prompts such as the low-memory RAM saver offer. */
+    public static boolean inControlPlay() { return controlPlay; }
 
     /** Home's Play: the font check of a cover's tap, then MainActivity.launch with its pack choice (mods) and its checks. A dialog it shows is the refusal */
     private static void play(Activity a, Request r, Result res) throws Request.Bad, ReflectiveOperationException {
@@ -664,10 +668,12 @@ public final class Ctl {
         watch();
         String[] d;
         driverNotice = "accept".equalsIgnoreCase(r.str("driver_notice"));
+        controlPlay = true;
         try {
             Up.launch(a, g.raw);
         } finally {
             driverNotice = false;
+            controlPlay = false;
             d = watched();
         }
         Launch l = launched;

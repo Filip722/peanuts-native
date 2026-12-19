@@ -567,7 +567,12 @@ public final class MainActivity extends Activity {
         if (!addWithPack(dir, id, pack)) return;
         String save = i.getStringExtra("save");
         if (save != null) Prefs.folder(this, "save_" + id, new File(save).getPath());
-        if (i.getBooleanExtra("run", false)) for (Game g : games) if (GameList.samePath(g.gameDir, dir.getPath())) { launch(g); break; }
+        if (i.getBooleanExtra("run", false)) for (Game g : games) if (GameList.samePath(g.gameDir, dir.getPath())) {
+            boolean prevAuto = intentAutoLaunch;
+            intentAutoLaunch = true;
+            try { launch(g); } finally { intentAutoLaunch = prevAuto; }
+            break;
+        }
     }
 
     /** The intent without its adb control extras (AdbControl) while Prefs.adbControl refuses them: MainActivity is exported, so any app may send them (a toast and a
@@ -1483,6 +1488,7 @@ public final class MainActivity extends Activity {
     }
 
     public void launch(Game card) {
+        final boolean automated = dev.peanuts.ctl.Ctl.inControlPlay() || intentAutoLaunch;
         final Game asked = card;   // PEANUTS: the card as asked for, before its edition switch: what Play without mods starts again (modsNotReady)
         dev.peanuts.play.PlayMode.launching(this, card.titleId);   // PEANUTS: the device's player ID for Peanuts Local, made in the launcher before any start, and a fresh Nextendo game token (PlayMode)
         if (needAccess(new File(card.gameDir))) return;
@@ -1569,13 +1575,17 @@ public final class MainActivity extends Activity {
         }
         // an older app version's shaders that this version's tools upgrade in place (seconds, no game files: dev.peanuts.build.ShaderUpgradeUi)
         // are upgraded first, behind a short wait; then, or when there is nothing to upgrade or the upgrade cannot be made, the launch goes on as before
+        if (!dev.peanuts.build.ShaderUpgradeUi.running()) shaderUpgradeAutomated = automated;
         if (dev.peanuts.build.ShaderUpgradeUi.before(this, g.titleId, new File(g.packDir), shaderInputs(g.titleId), true, () -> launchModShaders(g, gd, dump, pickPack))) return;
         launchModShaders(g, gd, dump, pickPack);
     }
 
     /** the shaders the game's files mods bring, translated first where a mod has none for this app version yet (dev.peanuts.build.ModShadersUi); then launch's end */
     private void launchModShaders(Game g, File gd, boolean dump, Runnable pickPack) {
+        boolean automated = shaderUpgradeAutomated;
+        shaderUpgradeAutomated = false;
         if (isFinishing() || isDestroyed()) return;
+        if (!dev.peanuts.build.ModShadersUi.running()) modShadersAutomated = automated;
         if (dev.peanuts.build.ModShadersUi.before(this, g.titleId, new File(g.packDir), dev.peanuts.build.NspDirect.gameHome(gd), true, () -> launchShaders(g, gd, dump, pickPack))) return;   // the mods' home (beside direct/ for a direct NSP/XCI game)
         launchShaders(g, gd, dump, pickPack);
     }
@@ -1585,20 +1595,21 @@ public final class MainActivity extends Activity {
 
     /** launch's end, from its shader check on (split off so that it can run after an in-place shader upgrade, ShaderUpgradeUi) */
     private void launchShaders(Game g, File gd, boolean dump, Runnable pickPack) {
+        boolean automated = modShadersAutomated;
+        modShadersAutomated = false;
         if (isFinishing() || isDestroyed()) return;   // the launcher went while the shaders were upgraded
-
         // The host loads <pack>/shaders/v-<its DMSH_VK_CHAIN>/dmsh_vk.lib: without it the game runs but draws nothing. Say so, and offer to prepare the shaders
         // (a dump) or another pack folder
         String lp = Pack.libraryProblem(new File(g.packDir), g.titleId);
         if (lp != null && Pack.playableLibrary(new File(g.packDir), g.titleId) != null) {   // the older library plays while the update makes this version's (vka_shader.c lib_load)
             if (dump) Ondevice.autoUpdate(this, gd, new File(g.packDir), g.titleId);
-            start(g);
+            startMaybeAutomated(g, automated);
             return;
         }
         if (lp != null && Pack.legacyLibrary(new File(g.packDir), g.titleId) != null) {   // made before versioned updates: never blocks Play, says so (the host warns in its log too)
             if (dump) Ondevice.autoUpdate(this, gd, new File(g.packDir), g.titleId);
             dev.peanuts.ui.Toasts.makeText(this, ShaderLibs.LEGACY_WARNING, Toast.LENGTH_LONG).show();
-            start(g);
+            startMaybeAutomated(g, automated);
             return;
         }
         if (lp != null) {
@@ -1611,7 +1622,17 @@ public final class MainActivity extends Activity {
             b.show();
             return;
         }
-        start(g);
+        startMaybeAutomated(g, automated);
+    }
+
+    private boolean intentAutoLaunch;   // fromIntent --es game ... --ez run true: automated launch
+    private boolean lowRamBypass;       // automated launch passing through start() into checkLowRamAndStart()
+    private boolean shaderUpgradeAutomated, modShadersAutomated;   // single-flight per-stage automated flags across async ShaderUpgradeUi / ModShadersUi continuations
+
+    private void startMaybeAutomated(Game g, boolean automated) {
+        boolean prev = lowRamBypass;
+        lowRamBypass = automated;
+        try { start(g); } finally { lowRamBypass = prev; }
     }
 
     /** The games Play anyway was chosen for in this process (an untested game version): asked once per launcher start, not at every Play */
@@ -1693,7 +1714,53 @@ public final class MainActivity extends Activity {
     }
 
     private void startWithDriver(Game g) {   // the existing launch continues after the driver choice
+        checkLowRamAndStart(g);
+    }
+
+    /** Offer RAM saver before launch when available memory is under LowRamNotice.THRESHOLD_MB. */
+    private void checkLowRamAndStart(Game g) {
+        boolean automated = lowRamBypass || dev.peanuts.ctl.Ctl.inControlPlay();
+        boolean ramSaverOn = Prefs.ramSaver(this, g.titleId);
+        boolean dismissed = Prefs.ramSaverPromptDismissed(this, g.titleId);
+        if (!automated && !ramSaverOn && !dismissed) {
+            String meminfo = dev.peanuts.build.BuildMemory.readMeminfo();
+            long availMb = LowRamNotice.availableMb(meminfo, 0L);
+            if (availMb <= 0L) {
+                android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+                if (am != null) {
+                    android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+                    am.getMemoryInfo(mi);
+                    availMb = LowRamNotice.availableMb(meminfo, mi.availMem);
+                }
+            }
+            if (availMb > 0L && availMb < LowRamNotice.THRESHOLD_MB) {
+                File files = getExternalFilesDir(null);
+                String envTxt = files == null ? "" : readQuietText(new File(files, "env.txt"));
+                String envGameTxt = files == null ? "" : readQuietText(new File(files, "env-" + g.titleId + ".txt"));
+                if (LowRamNotice.shouldOffer(availMb, ramSaverOn, dismissed, automated, envTxt, Prefs.gameEnv(this, g.titleId), envGameTxt)) {
+                    new dev.peanuts.ui.Sheet(this).setTitle(LowRamNotice.TITLE)
+                            .setMessage(LowRamNotice.message(g.name, availMb))
+                            .setPositiveButton("Turn on RAM saver", (d, w) -> {
+                                Prefs.ramSaver(this, g.titleId, true);
+                                gameSettingsAgainFor(g.titleId);
+                                startWithDriver(g, null);
+                            })
+                            .setNeutralButton("Play without it", (d, w) -> {
+                                Prefs.ramSaverPromptDismissed(this, g.titleId, true);
+                                startWithDriver(g, null);
+                            })
+                            .setNegativeButton("Cancel", null).show();
+                    return;
+                }
+            }
+        }
         startWithDriver(g, null);
+    }
+
+    private static String readQuietText(File f) {
+        if (f == null || !f.isFile()) return "";
+        try { return new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8); }
+        catch (IOException | SecurityException e) { return ""; }
     }
 
     /** switched: the start of oe::ExecuteProgram's next program (ProgramSwitchActivity.take), with its launch parameter, its user and the display of the program before */
