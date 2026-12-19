@@ -38,6 +38,7 @@ typedef struct { int sType; const VkPresentTimesInfoGOOGLE *pNext; unsigned wait
 static struct { int q, qmu, display_timing; } V = {1, 1, 1};
 static struct { int fence; } g_fr[1];
 static int g_sdone[1], g_swap, g_fg_on;
+static uint32_t ticket = 7;
 static uint64_t g_refresh_ns = 8437500, g_last_desired;
 static vkpanel g_panel;
 static vkgrid g_grid;
@@ -59,14 +60,14 @@ static VkResult submit(int q, int n, const void *si, int fence) {
 static VkResult present(int q, const VkPresentInfoKHR *pi) {
     (void)q; assert(submitted && !unlocked && pi->pNext);
     const VkPresentTimeGOOGLE *pt = pi->pNext->pTimes;
-    assert(pt->presentID == 7); deadline = pt->desiredPresentTime;
+    assert(pt->presentID == ticket); deadline = pt->desiredPresentTime;
     assert(deadline >= test_now); presented++; return 0;
 }
 static struct { VkResult (*vkQueueSubmit)(int, int, const void *, int);
     VkResult (*vkQueuePresentKHR)(int, const VkPresentInfoKHR *); } vk = {submit, present};
 typedef struct { double period, hold; uint64_t ticket; } item;
 static void exercise(void) {
-    item value = {1. / 120, 0, 7}; const item *it = &value;
+    item value = {1. / 120, g_fg_on ? 1. / 60 : 0, ticket}; const item *it = &value;
     uint32_t idx = 0; unsigned k = 0; int si = 0; VkResult r;
 '''
         body = early + '\n    test_now += wait_delay;\n' + tail + '\n    (void)pr;\n}\n'
@@ -97,6 +98,19 @@ int main(void) {
     // PEANUTS: the API timestamp is still future, but Android's 11.333 ms queue deadline has elapsed for the old target.
     reset(); g_presentation_deadline = 11333333; test_now = 1000000000 + 27000000; exercise();
     assert(g_grid_late == 1 && g_grid.last >= test_now + g_presentation_deadline);
+    // A generated image and its game frame arrive together after the old chain fell behind.
+    reset(); g_fg_on = 1; ticket = 0; g_last_desired = test_now - 33000000;
+    exercise();
+    assert(g_last_desired == g_panel.last + 2 * g_refresh_ns);
+    assert(deadline == g_last_desired - g_refresh_ns / 2);
+    uint64_t generated = deadline;
+    unlocked = 0; ticket = 7; test_now += 500000;
+    exercise();
+    assert(deadline == generated + 16666666);
+    // With no measured phase yet the display lead alone still applies.
+    reset(); g_panel.period = 0; exercise();
+    assert(g_last_desired == test_now + g_presentation_deadline);
+    g_fg_on = 0;
     g_presentation_deadline = 0;
     reset(); submit_error = -1; exercise();
     assert(submitted == 1 && !presented && unlocked == 1 && !g_grid_presents);

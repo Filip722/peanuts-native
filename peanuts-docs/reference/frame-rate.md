@@ -715,6 +715,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Found on:** [Pokémon Brilliant Diamond](../../games/0100000011D90000/README.md) 1.3.0 with frame generation 2x at 120 Hz on an AYN Thor (Turnip), Peanuts Native 0.1.11 logs of 2026-12-07. With frame generation's grid on (`DM_VK_FG_GRID=1`, PR #961) on the same Thor, 1 %: 13 such lines in about four minutes and 210 of 13,500 game frames off the grid (SurfaceFlinger showed 116.9 of 118 fps); 3 %: none, 9,300 of 9,300 on the grid, 117.9 fps shown (TurnipZ v0.5.0; the system driver alike). First reported by Ureta93 in PR #961 (Pokémon: Let's Go, Pikachu! and Pokémon Legends: Arceus on a Thor at 118.40 Hz: up to 19 resets a session, none with a 2 % bound).
 - **Check:** `make -C engine/host/tests GAME=<title ID> android-panel`: a 117.95 Hz panel seeded at 120.00 Hz keeps its estimate through 20 alternations of the driver's figure; 118.40, 117.92 and 121.80 Hz are the same mode as 120 Hz both ways, and 90 / 120, 60 / 120, 120 / 144 and 50 / 48 Hz are not; a change to 90 Hz still starts over. The alternation and same-mode checks fail with the old 1 % bound. Frames held four refreshes on a nominal seed form the estimate (more than 2,400 of 3,000 frames; none when the seed is kept).
 
+### Generated frames discarded despite a doubled present count (Android)
+
+- **Symptom:** with fixed 2x frame generation the game reports 30 to 60 fps, but Android may still show only 30 images a second.
+- **Cause:** after a late frame the generated image started the present chain at the submission time. Subtracting half a refresh put its request in the past. The following game frame could replace it before the compositor latched it.
+- **Fix:** when frame generation is active, restart on the first measured refresh that meets the display's queue deadline. Keep later targets one output period apart. A missing deadline retains the old fallback.
+- **Found on:** [Kirby and the Forgotten Land](../../games/01004D300C5AE000/README.md) 1.1.0, AYN Thor in 120 Hz mode, Turnip. In one sample Android displayed 0 of 454 generated images before the change and 463 generated and 462 game frames in a similar window afterward. Some intervals still varied by one refresh.
+
 ### Desired present times chosen before GPU and queue waits (Android)
 
 - **Symptom:** (Android) the log counts a present as on time, but its desired display time has passed before `vkQueuePresentKHR` receives it; three/five-refresh pairs around a four-refresh target can persist with no shader work.
