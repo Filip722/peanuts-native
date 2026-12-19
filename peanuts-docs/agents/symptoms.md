@@ -1087,6 +1087,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - (Android) `[RED] vk: depth resolve is not on Vulkan yet` once per run; 3D geometry occludes inconsistently or disappears behind backgrounds when a game resolves an MSAA depth buffer (`DM_COPY_RESOLVE` with `samples > 1` on a depth aspect). → [Multisample depth resolves skipped on Vulkan (Android)](../reference/rendering.md#multisample-depth-resolves-skipped-on-vulkan-android)
 - (Android) rectangular dark-box dropouts aligned to `32x32` screen tiles across lit floors and pillars in clustered-lighting passes, shifting with camera pitch; no Vulkan validation or shader errors. → [Multi-target GlobalToStorage bounds checks on non-c0 uniform pointers return zero (Android)](../reference/rendering.md#multi-target-globaltostorage-bounds-checks-on-non-c0-uniform-pointers-return-zero-android)
 - Gameplay freezes after loading or moving while the Android menu stays responsive. The game waits for an end timestamp that was recorded but never replayed. → [NVN command tails reused across disjoint guest grants](../reference/rendering.md#nvn-command-tails-reused-across-disjoint-guest-grants)
+- the first Episode IV corridor is nearly white with bright patches of color. The log shows `65536 workgroups, limit 65535` on two BC6H uploads. → [Large texture uploads leave the scene lit in rainbow colors on Android](../reference/rendering.md#large-texture-uploads-leave-the-scene-lit-in-rainbow-colors-on-android)
 
 ## Shaders
 

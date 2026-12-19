@@ -2413,3 +2413,10 @@ On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns
 - **Cause:** A recording can switch guest blocks with AddCommandMemory. Its handle stays in the first block. Treating all bytes from that handle through the last jump as one range makes an unrelated grant in the gap release the live host segment. Two command lists then jump to the same segment and the later one overwrites the first list's tail.
 - **Fix:** In hostseg_take limit the origin to the current recording within the latest guest grant. The byte count resets on a guest grant. Chained host segments inherit the original range. The t_nvn regression checks that a grant in the gap preserves the report and a grant covering the actual jump releases the tail.
 - **Found on:** Borderlands 3 Ultimate Edition 1.0.3, AYN Odin3, Android 15, Turnip Gen8 V41. The Spendopticon reproduced this on a 0.2.0 build.
+
+### Large texture uploads leave the scene lit in rainbow colors on Android
+
+- **Symptom:** the first Episode IV corridor is nearly white with bright patches of color. The log shows `65536 workgroups, limit 65535` on two BC6H uploads.
+- **Cause:** the Vulkan replay copies the image but skips the copy into block-linear guest storage when the compute dispatch exceeds the X limit. Later buffer copies can read stale bytes.
+- **Fix:** with `DM_VK_B2T_GRID=1`, spread the mirror over multiple rows within both device limits. The shader counts words across the rows and ignores padding at the end.
+- **Found on:** LEGO Star Wars: The Skywalker Saga 1.10.0, AYN Thor, Turnip 27.0.0-R2.
