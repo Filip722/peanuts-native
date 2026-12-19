@@ -21,6 +21,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'packer'))
 _had = os.environ.get('DM_GAME'); os.environ['DM_GAME'] = '0100620012D6E000'   # shader_split loads a profile at import (any existing one: the module image is synthetic); other tests expect no default game
 import shader_split as ss
+import ssr_renderdragon
 import ssr_telltale
 if _had is None: del os.environ['DM_GAME']
 else: os.environ['DM_GAME'] = _had
@@ -80,6 +81,28 @@ class RawShaders(unittest.TestCase):
         log = io.StringIO()
         with contextlib.redirect_stdout(log): out = ss.raw_shaders(d, 'main')
         return out, log.getvalue()
+
+    def material(self, fragment_hash=b'hash', code_size=NRAW):
+        material = bytearray(ssr_renderdragon.RENDERDRAGON_MATERIAL)
+        for tag, stage, io in ((b'VSH', SPH_VS, b'hash'), (b'FSH', 5 << 10, fragment_hash)):
+            source = unaligned_image(sph=stage)
+            code = source[UCTL - NRAW:UCTL]
+            control = source[UCTL:UCTL + NCTL]
+            entry = tag + b'\x05' + io + bytes(10) + struct.pack('<II', len(control), code_size) + control + code
+            material.extend(struct.pack('<I', len(entry)) + entry)
+        return bytes(material)
+
+    def test_renderdragon_preserves_shader_pair(self):
+        found = ssr_renderdragon.renderdragon_nvn_material(ss, self.material(), 'material')
+        self.assertEqual([(where, stage) for where, stage, _, _ in found], [('material#var0', 'vs'), ('material#var0', 'ps')])
+
+    def test_renderdragon_rejects_mismatched_hash(self):
+        with self.assertRaisesRegex(SystemExit, 'inconsistent RenderDragon shader pair'):
+            ssr_renderdragon.renderdragon_nvn_material(ss, self.material(fragment_hash=b'else'), 'material')
+
+    def test_renderdragon_rejects_trailing_data(self):
+        with self.assertRaisesRegex(SystemExit, 'bgfx entry size does not match'):
+            ssr_renderdragon.renderdragon_nvn_material(ss, self.material(code_size=NRAW - 4), 'material')
 
     # the Telltale shader record gives both lengths, including the packed control length.
     def test_telltale_uses_length_prefixed_shader_records(self):
@@ -214,10 +237,12 @@ class RawShaders(unittest.TestCase):
 
     def test_flush_area_never_replaces_a_neighbour_that_passes(self):
         # the code area before passes the checks: it is taken as before, the flush one is not looked at
-        out, log = self.shaders(self.flush_image(CTL, before=True))
-        self.assertEqual(len(out), 1)
-        self.assertEqual(struct.unpack_from('<I', out[0][3], 0x34)[0], 0x55555555)
-        self.assertNotIn('[RED]', log)
+        for at in (CTL, UCTL):
+            with self.subTest(at=at):
+                out, log = self.shaders(self.flush_image(at, before=True))
+                self.assertEqual(len(out), 1)
+                self.assertEqual(struct.unpack_from('<I', out[0][3], 0x34)[0], 0x55555555)
+                self.assertNotIn('[RED]', log)
 
 
 if __name__ == '__main__':
