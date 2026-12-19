@@ -1230,6 +1230,31 @@ static VkImageAspectFlags copy_aspect(const vka_img *im, const char *what) {
     VRED_ONCE("%s of a packed depth-stencil texture (format %#x) is not on Vulkan yet: NVN's buffer layout interleaves what Vulkan copies by aspect", what, im->d.format);
     return 0;
 }
+// The placed parts of an upload can still be separate when this submission starts. Keep the copy in queue order by gathering their bytes on the GPU.
+static int b2t_source(uint64_t addr, uint64_t bytes, VkDeviceSize align, VkBuffer *buf, VkDeviceSize *off) {
+    if (vka_gpu_addr(addr, bytes, buf, off)) return 1;
+    for (uint64_t at = 0; at < bytes;) {
+        uint64_t n = vka_gpu_addr_run(addr + at, bytes - at, buf, off);
+        if (!n) return 0;
+        at += n;
+    }
+    vka_span scratch;
+    if (!vka_scratch(bytes, align, &scratch)) return 0;
+    vka_barrier(g_cb);
+    for (uint64_t at = 0; at < bytes;) {
+        uint64_t n = vka_gpu_addr_run(addr + at, bytes - at, buf, off);
+        if (!n) return 0;
+        VkBufferCopy copy = {*off, scratch.off + at, n};
+        vk.vkCmdCopyBuffer(g_cb, *buf, scratch.buf, 1, &copy);
+        at += n;
+    }
+    vka_barrier(g_cb);
+    *buf = scratch.buf; *off = scratch.off;
+    static _Atomic unsigned reports;
+    if (atomic_fetch_add(&reports, 1) < 8)
+        VLOG("buffer -> texture copy source %#llx (%llu bytes): gathered across placed parts", (unsigned long long)addr, (unsigned long long)bytes);
+    return 1;
+}
 // Buffer ↔ texture: c->src is the buffer's guest address. Rows are SetCopyRowStride bytes apart (tightly packed without it), layers / slices SetCopyImageStride
 static void copy_bt(const p_copy_b2t *c, int to_tex) {
     if (!c->tex) return;
@@ -1245,17 +1270,17 @@ static void copy_bt(const p_copy_b2t *c, int to_tex) {
     vka_tex_soft_copy(im, to_tex ? (int)lv : -1, g_cb);   // (a soft texture copied from, or into at level 0: made whole first)
     unsigned lv_game = lv;   // the game's level, for the storage mirror below (vka_img_lv maps it to the image's own)
     if (!vka_img_lv(im, &lv) || c->r.width <= 0 || c->r.height <= 0) return;
-    size_t row = S.copy_stride ? (size_t)S.copy_stride : (size_t)((c->r.width + f->bw - 1) / f->bw) * f->bpb, rows = (size_t)(c->r.height + f->bh - 1) / f->bh;
-    size_t img = S.copy_img_stride ? (size_t)S.copy_img_stride : row * rows;
+    size_t wb = (size_t)((c->r.width + f->bw - 1) / f->bw) * f->bpb, rows = (size_t)(c->r.height + f->bh - 1) / f->bh;
+    size_t row = S.copy_stride ? (size_t)S.copy_stride : wb, img = S.copy_img_stride ? (size_t)S.copy_img_stride : row * rows;
     int is3d = im->depth > 1 || c->tex->d.target == NVN_TEXTURE_TARGET_3D, nz = c->r.depth > 0 ? c->r.depth : 1;
     if (row % f->bpb) { VRED_ONCE("buffer copy row stride %zu is not a whole number of %u-byte blocks", row, f->bpb); return; }
-    uint64_t span = img * (size_t)(nz - 1) + row * (rows - 1) + (size_t)((c->r.width + f->bw - 1) / f->bw) * f->bpb;
-    VkBuffer b; VkDeviceSize o;
-    if (!vka_gpu_addr(c->src, span, &b, &o)) { static _Atomic int nr; if (atomic_fetch_add(&nr, 1) < 8) VRED("%s at %#llx (%llu bytes) is not in placed guest RAM", to_tex ? "buffer → texture copy source" : "texture → buffer copy destination", (unsigned long long)c->src, (unsigned long long)span); return; }   // resolve virtual pool buffers
+    uint64_t span = img * (size_t)(nz - 1) + row * (rows - 1) + wb;
     vka_span s = {0}; VkDeviceSize al = asp == VK_IMAGE_ASPECT_COLOR_BIT ? (f->bpb % 4 == 0 ? f->bpb : f->bpb % 2 == 0 ? 2 * f->bpb : 4 * f->bpb) : 4;   // a whole block and a multiple of 4
+    VkBuffer b; VkDeviceSize o;
+    int placed = to_tex ? b2t_source(c->src, span, al * 16, &b, &o) : vka_gpu_addr(c->src, span, &b, &o);
+    if (!placed) { static _Atomic int nr; if (atomic_fetch_add(&nr, 1) < 8) VRED("%s at %#llx (%llu bytes) is not in placed guest RAM", to_tex ? "buffer → texture copy source" : "texture → buffer copy destination", (unsigned long long)c->src, (unsigned long long)span); return; }   // resolve virtual pool buffers
     int bounce = o % al != 0 || (img % row) != 0;   // Vulkan wants block-aligned offsets and layers a whole number of rows apart
     if (bounce) {
-        size_t wb = (size_t)((c->r.width + f->bw - 1) / f->bw) * f->bpb;
         if (!vka_scratch(wb * rows * (size_t)nz, al * 16, &s)) return;
         if (to_tex) for (int z = 0; z < nz; z++) for (size_t y = 0; y < rows; y++) { VkBufferCopy bc = {o + z * img + y * row, s.off + (z * rows + y) * wb, wb}; vk.vkCmdCopyBuffer(g_cb, b, s.buf, 1, &bc); }
         if (to_tex) vka_barrier(g_cb);
@@ -1267,7 +1292,7 @@ static void copy_bt(const p_copy_b2t *c, int to_tex) {
             {asp, lv, is3d ? 0 : l0 + (uint32_t)c->r.zoffset + (uint32_t)z, 1}, {c->r.xoffset, c->r.yoffset, is3d ? c->r.zoffset : 0}, {(uint32_t)c->r.width, (uint32_t)c->r.height, is3d ? (uint32_t)nz : 1}};
     if (to_tex) { vk.vkCmdCopyBufferToImage(g_cb, bounce ? s.buf : b, im->img, VK_IMAGE_LAYOUT_GENERAL, (uint32_t)n, rg); vka_img_written(im);
         // LEGO CITY UNDERCOVER moves texture storage with GPU buffer copies and the copy's result was only in the VkImage: the same bytes into the block-linear storage, in queue order
-        if (!is3d) for (int z = 0; z < nz; z++) if (!vka_tex_b2t_mirror(g_cb, im, c->tex, lv_game, l0 + (unsigned)(c->r.zoffset + z), &c->r, bounce ? s.buf : b, (bounce ? s.off : o) + (VkDeviceSize)z * img, row, row * rows)) break;
+        if (!is3d) for (int z = 0; z < nz; z++) if (!vka_tex_b2t_mirror(g_cb, im, c->tex, lv_game, l0 + (unsigned)(c->r.zoffset + z), &c->r, bounce ? s.buf : b, (bounce ? s.off : o) + (VkDeviceSize)z * img, row, row * (rows - 1) + wb)) break;
     }
     else {
         vka_tex_gw_opaque(c->src, span);

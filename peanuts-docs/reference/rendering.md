@@ -272,6 +272,13 @@ The replay on Metal (`engine/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layer
 - **Found on:** [Orbitals](../../games/040032B023CA4000/README.md): the title screen's background plane (vertex shader `995c2e803134d795` reads buffer texture ID 558, 8 RGBA texels, as a 2D image).
 - **Check:** a replay of the title-screen capture (`nxreplay …`, with every pool placed at Initialize, as the replay then did) binds 3 buffer textures as texel buffers and 3 as row images with no `[RED]` line, and the plane draws where the live frame was black.
 
+### A texture upload crosses a placed buffer boundary (Android)
+
+- **Symptom:** the replay logs `buffer → texture copy source ... is not in placed guest RAM` and skips the upload even though the entire source is present.
+- **Cause:** the start and end of the source belong to separate Vulkan buffers when the replay needs them. A pending join can only help later submissions.
+- **Fix:** `vka_exec.c` `b2t_source` checks each run after a single lookup fails. If the range is complete, GPU buffer copies gather it in order into aligned scratch space before the image upload. A hole still rejects the copy.
+- **Found on:** LEGO The Incredibles 1.0.2 on AYN Thor with Turnip 27.0.0-R2. The replay gathered a 2 MiB source during startup.
+
 <!-- buffer → texture copies written into the texture's storage too (Android) -->
 ### A buffer → texture copy's texels in the texture's storage (Android)
 
