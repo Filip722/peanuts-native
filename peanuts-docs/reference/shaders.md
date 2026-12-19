@@ -67,6 +67,13 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 - **Fix:** two budgets, each 16 times the file. The first counts each member by what it takes up in its archive, so it still stops members that overlap. The second counts what Yaz0 members expand to, charged from the Yaz0 header before the member is decoded. Each bound stays what it was, so the work is still within a small multiple of 16 times the file. Charging only the stored size, with no second budget, would have let the work grow by the Yaz0 ratio (about 90 at most) as well. `test_split_nesting.py` covers the layout archive's shape, the fan-out corpus input, a compressed fan-out (stopped after 19 scans; 8^6 without the bounds) and a Yaz0 member that expands 87 times, stopped before it is decoded.
 - **Found on:** [Mario Kart 8 Deluxe](../../games/0100152000022000/README.md) (GitHub issue #640): its race and result layout archives (`UI/<lang>/race.sarc`, `tv.sarc`, `UI/cmn/tv_result.sarc`), 14 files in 4.0.0 and 28 with 4.0.1.
 
+### Read RenderDragon NVN material pairs
+
+- **Symptom:** Minecraft Legends prepares only 11 shaders from main and misses the materials required for gameplay.
+- **Cause:** RenderDragon stores paired NVN programs inside size-prefixed bgfx material entries.
+- **Fix:** Read the vertex and fragment entries together. Check the section lengths, stages and shared I/O hash before taking a pair. This follows seedds/nxnative@125321d87c.
+- **Found on:** Minecraft Legends 1.18.19068.0. The material reader adds 1,940 shaders to the 11 from main.
+
 ### BNSH in NintendoWare archives and in main
 
 - BNSH (`BNSH\0\0\0\0` + `grsc` block at +0x60) is found inside `bfsha`, particle effects (`esetb`, VFXB), UI layouts (`blarc`), and `main` itself.
