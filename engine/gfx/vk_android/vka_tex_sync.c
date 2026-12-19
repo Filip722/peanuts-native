@@ -1,5 +1,6 @@
 // Guest storage and images both ways: CPU region writes, linear and block-linear write-back, mirrored mips, CPU-written and flushed textures, texture readback, ReadTexels
 #include "vka_tex_int.h"
+#include "vka_mirror_grid.h"
 #include "vka_block_linear_spv.h"   // the block-linear write-back shader (block_linear.comp)
 
 // Linear textures the GPU wrote in this submission. Metal makes a linear texture on the pool buffer, so what the GPU renders there is in guest memory for the CPU to read
@@ -197,7 +198,14 @@ int vka_tex_b2t_mirror(VkCommandBuffer cb, const vka_img *im, const tex_t *t, un
     if (!gobs) B2T_SKIP("no GOBs");
     if (row % 4 || row < row_bytes || row_bytes % 4 || soff % 4) B2T_SKIP("source: row %zu (level row %u), source offset %#llx", row, row_bytes, (unsigned long long)soff);
     if (base + bytes > t->L.size) B2T_SKIP("level storage %#llx + %#llx beyond the texture's %#llx", (unsigned long long)base, (unsigned long long)bytes, (unsigned long long)t->L.size);
-    if (groups > V.props.limits.maxComputeWorkGroupCount[0]) B2T_SKIP("%llu workgroups, limit %u", (unsigned long long)groups, V.props.limits.maxComputeWorkGroupCount[0]);
+    // A 16 MiB level takes 65536 groups, one more than some devices allow along X.
+    uint32_t max_x = V.props.limits.maxComputeWorkGroupCount[0];
+    uint32_t gx = (uint32_t)groups, gy = 1;
+    if (groups > max_x) {
+        if (!VKA_ENV("DM_VK_B2T_GRID", 0)) B2T_SKIP("%llu workgroups, limit %u", (unsigned long long)groups, max_x);
+        if (!vka_mirror_grid(groups, max_x, V.props.limits.maxComputeWorkGroupCount[1], &gx, &gy))
+            B2T_SKIP("%llu workgroups exceed the dispatch grid", (unsigned long long)groups);
+    }
     if (!tiled_wb_pipeline()) B2T_SKIP("the block-linear pipeline was not made");
     VkDeviceSize align = V.props.limits.minStorageBufferOffsetAlignment, dst_off = 0, so = soff; VkBuffer dst;
     if (!vka_addr((uintptr_t)t->mem + base, bytes, &dst, &dst_off, NULL)) B2T_SKIP("the level storage %p + %#llx (%#llx bytes) is not in placed guest RAM", (void *)t->mem, (unsigned long long)base, (unsigned long long)bytes);   // the level alone, not all of the texture: what a lazily placed pool has placed in one piece
@@ -214,7 +222,7 @@ int vka_tex_b2t_mirror(VkCommandBuffer cb, const vka_img *im, const tex_t *t, un
     vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_tiled_wb_pipe);
     vk.vkCmdPushDescriptorSetKHR(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_tiled_wb_layout, 0, 2, writes);
     vk.vkCmdPushConstants(cb, g_tiled_wb_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof g, g);
-    vk.vkCmdDispatch(cb, (uint32_t)groups, 1, 1);
+    vk.vkCmdDispatch(cb, gx, gy, 1);
     // recorded between the game's dispatches (copy_bt), so their last compute push is no longer what is bound (another layout disturbs set 0): the next
     // dispatch pushes again (vka_draw.c push_same), as after nf_pass and the NaN scan. Without it a dispatch with the same descriptors as the one before the copy
     // ran with this pass's two storage buffers bound
