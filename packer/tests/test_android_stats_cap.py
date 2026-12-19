@@ -90,6 +90,7 @@ OWNED_BEFORE = {
     '0100C9302832C000',   # K-Pop Rising 1.0.6962: Game owned and 60 fps verified on Thor.
     '010029200B6AA000',   # The Walking Dead: The Complete First Season: 30, 60 and 120 fps verified at normal 1x speed on OnePlus Pad 2 and AYN Thor; starts at 60
     '0100E8B028B54000',   # Trails in the Sky 2nd Chapter (Asia) (#1899): caps up to 60 with per-cap frame times on the contributor's runs; starts at 60
+    '01008CD0172D6000',   # DREDGE 1.5.3: Game owned at 30 and display pacing at 60 on AYN Thor.
 }
 
 

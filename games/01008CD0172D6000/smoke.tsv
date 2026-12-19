@@ -1,0 +1,7 @@
+# Fresh slot, skip the opening movie, meet the Mayor and sail out of Greater Marrow at the 60 fps cap.
+android_save	new
+android_keys	f1560:A~1.3,f2180:A~.5,f2530:B~3,f3250:A,f3295:A,f3340:A,f3385:A,f3430:A,f3475:A,f3520:A,f3565:A,f3610:A,f3655:A,f3700:A,f3745:A,f3790:A,f3835:A,f3880:A,f3925:A,f3970:A,f4015:A,f4060:A,f4105:A,f4400:LUp~8
+android_secs	105
+android_reach	4959@101
+android_window	75	16
+android_shots	70,94
