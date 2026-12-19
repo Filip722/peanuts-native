@@ -78,6 +78,19 @@ static inline int vkrs_fb_has(const vkrs_fb *f, uint32_t binding) {
     for (uint32_t i = 0; i < f->n; i++) if (f->b[i] == binding) return 1;
     return 0;
 }
+// render_scale[1 + i] uses the texture ordinal, not the binding number. Bit i selects that slot. Zero leaves
+// rs_fetch_fix on its single-factor path when the layout or the set of fetched images is incomplete.
+static inline uint64_t vkrs_mixed_slots(const vkrs_fb *fb, uint64_t textures, uint64_t scaled, unsigned resolved) {
+    if (fb->all || resolved != fb->n) return 0;
+    uint64_t slots = 0;
+    if (scaled & ~textures) return 0;
+    for (; scaled; scaled &= scaled - 1) {
+        uint64_t bit = scaled & -scaled;
+        slots |= UINT64_C(1) << __builtin_popcountll(textures & (bit - 1));
+    }
+    return slots;
+}
+
 enum { VKRS_SPV_RT = 1, VKRS_SPV_TEX = 2, VKRS_SPV_PIXEL = 4, VKRS_RENDER_SCALE_MEMBER = 5 };
 static inline unsigned vkrs_spv_scan(const uint32_t *w, size_t nw, uint32_t binding, vkrs_fb *fb) {   // #734
     if (nw < 5 || w[0] != 0x07230203u) return 0;
