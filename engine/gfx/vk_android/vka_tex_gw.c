@@ -14,14 +14,21 @@ gw_t *g_gw; int g_ngw, g_gwcap; uint64_t g_gwseq = 1, g_gw_over, g_gw_late;
 static _Atomic uint64_t g_gwseq_atom = 1; _Atomic int g_ngw_atom;   // lock-free mirrors of g_gwseq and g_ngw (updated under g_tmu)
 // lock-free 64-KiB chunk bloom filter + 16-entry wide-range table for g_gw (g_gwf) and storage-texel-buffer writes (g_gwtbf)
 gw_filt g_gwf, g_gwtbf;
+// An unaligned GW_WIDE_BYTES range spans 65 chunks but only two bitmap words. Mask the ends before wrapping the word index.
+static inline uint64_t gwf_mask(uint64_t w, uint64_t c0, uint64_t c1) {
+    uint64_t mask = UINT64_MAX;
+    if (w == (c0 >> 6)) mask <<= c0 & 63;
+    if (w == (c1 >> 6)) mask &= UINT64_MAX >> (63 - (c1 & 63));
+    return mask;
+}
 void gwf_add(gw_filt *f, uint64_t lo, uint64_t hi) {   // caller holds g_tmu
     if (hi <= lo) return;
     if (hi - lo <= GW_WIDE_BYTES) {
         uint64_t c0 = lo >> 16, c1 = (hi - 1) >> 16;
-        for (uint64_t c = c0; c <= c1; c++) {
-            unsigned b = (unsigned)(c & (GW_BM_BITS - 1));
-            uint64_t w = atomic_load_explicit(&f->bm[b >> 6], memory_order_relaxed) | (1ull << (b & 63));
-            atomic_store_explicit(&f->bm[b >> 6], w, memory_order_release);
+        for (uint64_t w = c0 >> 6; w <= (c1 >> 6); w++) {
+            unsigned i = (unsigned)(w & (GW_BM_WORDS - 1));
+            uint64_t bits = atomic_load_explicit(&f->bm[i], memory_order_relaxed) | gwf_mask(w, c0, c1);
+            atomic_store_explicit(&f->bm[i], bits, memory_order_release);
         }
     } else {
         int nw = atomic_load_explicit(&f->nwide, memory_order_relaxed);
@@ -41,9 +48,8 @@ static int gwf_may_hit(const gw_filt *f, uint64_t addr, uint64_t n) {
     uint64_t end = addr + n;
     for (int i = 0; i < nw; i++) if (f->wlo[i] < end && addr < f->whi[i]) return 1;
     uint64_t c0 = addr >> 16, c1 = (end - 1) >> 16;
-    for (uint64_t c = c0; c <= c1; c++) {
-        unsigned b = (unsigned)(c & (GW_BM_BITS - 1));
-        if (atomic_load_explicit(&f->bm[b >> 6], memory_order_acquire) & (1ull << (b & 63))) return 1;
+    for (uint64_t w = c0 >> 6; w <= (c1 >> 6); w++) {
+        if (atomic_load_explicit(&f->bm[w & (GW_BM_WORDS - 1)], memory_order_acquire) & gwf_mask(w, c0, c1)) return 1;
     }
     return 0;
 }
@@ -298,7 +304,9 @@ static void gw_put(const gw_t *w, uint8_t *c, uint64_t a, uint64_t lo, uint64_t 
 // The storage [mem, mem + n) as the GPU sees it after the writes recorded so far: NULL = memory as it is (no pending write over it), else a malloc'd copy with the pending writes
 // applied in order. *seen = the newest write the content includes with every older one (the writes not done and not applied, opaque ones, cap it). Caller holds g_tmu
 uint8_t *gw_content(const uint8_t *mem, uint64_t n, uint64_t *seen) {
-    uint64_t a = (uint64_t)(uintptr_t)mem, b = a + n, done = vka_done(), cap = g_gwseq - 1; uint8_t *c = NULL;
+    uint64_t a = (uint64_t)(uintptr_t)mem, cap = g_gwseq - 1;
+    if (!g_ngw || !gwf_may_hit(&g_gwf, a, n)) { *seen = cap; return NULL; }
+    uint64_t b = a + n, done = vka_done(); uint8_t *c = NULL;
     const uint64_t *cand = gwix_query(GWIX_ALL, 0, a, b);   // (gwix)
     for (int i = vksx_next(cand, g_ngw, 0); i >= 0; i = vksx_next(cand, g_ngw, i + 1)) {
         gw_t *w = &g_gw[i];

@@ -337,6 +337,60 @@ int main(void) {
 
 
 class WriteRegionCoalesce(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('cc'), 'needs a C compiler')
+    def test_pending_writes_on_upload(self):
+        source = SOURCE.with_name('vka_tex_gw.c').read_text(encoding='utf-8')
+        header = SOURCE.with_name('vka_tex_int.h').read_text(encoding='utf-8')
+        writes = header[header.index('enum { GW_COPY,'):header.index('enum { GML_N')]
+        writes += source[source.index('gw_t *g_gw;'):source.index('// stores through a storage texel buffer')]
+        later = source[source.index('static int gw_src_overwritten('):source.index('void vka_tex_gw_commit(')]
+        content = source[source.index('static void gw_put('):source.index('int vka_tex_gw_overlay(')]
+        code = r'''
+#include <assert.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include "vka_spanix.h"
+static pthread_mutex_t g_tmu = PTHREAD_MUTEX_INITIALIZER;
+static int checks;
+static uint64_t vka_done(void) { checks++; return 0; }
+#define vka_tbuf_wrote(a, n) ((void)0)
+#define vka_cpu_read_gpu(addr, n, out) 0
+#define dm_guest_read_mapped(dst, src, n) memcpy(dst, (const void *)(src), n)
+''' + writes + later + content + r'''
+int main(void) {
+    uint8_t mem[8] = {0};
+    uint64_t a = (uintptr_t)mem, seen = 99;
+    assert(!gw_content(mem, sizeof mem, &seen) && !seen && !checks);
+    vka_tex_gw_fill(a + 65536, 4, 0);
+    assert(!gw_content(mem, sizeof mem, &seen) && seen == 1 && !checks);
+    vka_tex_gw_fill(a + 2, 4, 0xabababab);
+    vka_tex_gw_opaque(a + 6, 2);
+    uint8_t *p = gw_content(mem, sizeof mem, &seen);
+    assert(p && !p[1] && p[2] == 0xab && p[5] == 0xab && !p[6] && seen == 2);
+    free(p);
+    free(g_gw);
+    // Both ends of a maximal unaligned query, including the bitmap wrap.
+    uint64_t edge = (uint64_t)GW_BM_BITS << 16;
+    gwf_clear(&g_gwf);
+    gwf_add(&g_gwf, edge, edge + 1);
+    assert(!gwf_may_hit(&g_gwf, edge - GW_WIDE_BYTES, GW_WIDE_BYTES));
+    assert(gwf_may_hit(&g_gwf, edge - GW_WIDE_BYTES + 1, GW_WIDE_BYTES));
+    assert(gwf_may_hit(&g_gwf, edge + 1, GW_WIDE_BYTES));
+    assert(!gwf_may_hit(&g_gwf, edge + 65536, 1));
+    gwf_clear(&g_gwf);
+    gwf_add(&g_gwf, edge - 1, edge + 1);
+    assert(gwf_may_hit(&g_gwf, edge - 1, 1) && gwf_may_hit(&g_gwf, edge, 1));
+    assert(!gwf_may_hit(&g_gwf, edge - 65537, 1));
+}
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / 'upload'
+            subprocess.run(['cc', '-std=c11', '-pthread', '-fsanitize=address,undefined', '-I', str(SOURCE.parent), '-x', 'c', '-', '-o', str(exe)], input=code, encoding='utf-8', check=True)
+            subprocess.run([str(exe)], check=True)
+
     def test_region_write_coalescing_and_refcounts(self) -> None:
         cc = shutil.which('cc')
         if not cc:

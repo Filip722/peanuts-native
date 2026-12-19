@@ -288,6 +288,8 @@ The replay on Metal (`engine/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layer
 - **Fix:** writes handed to the queue in a part are marked queued (`vka_tex_gw_part`). A pending copy whose source a later queued or submitted write overlaps is not made again from memory: the upload takes memory as it is and counts only the writes before that copy, so the texture is uploaded again once the copy is done (`gw_src_overwritten`, also in `vka_tex_gw_read`). It holds for every game; the content may be wrong for the frames until the copy's fence is seen.
 - **Found on:** [LEGO CITY UNDERCOVER](../../games/010085500130A000/README.md#resolved): its texture heap defragmenter moves runs of menu textures up in 16 KiB copies at load; the Options and Select Slot boxes (512×128 BC3) were cut short by 128 pixels.
 
+During upload, `gw_content` first checks the destination filter for pending writes. On a miss it records the latest write sequence and uses guest memory directly. Recording or querying a range up to 4 MiB touches at most two bitmap words. A possible overlap, a larger query or an overflow of the wide-range table still takes the ordered walk above.
+
 ### Automatic block height truncates
 
 - **Symptom:** torn digits and a background in blue steps (Rhythm Heaven Groove's latency calibration).
