@@ -33,6 +33,8 @@ void thr_svc_leave(void) {}
 void dm_spin_wait(uint64_t r, uint64_t a) { (void)r; (void)a; }
 uint64_t svc_dispatch(int n, uint64_t *r, uint64_t a) { (void)n; (void)r; (void)a; return 0; }
 int dm_host_has_pac(void) { return 1; }
+static int vk_entry;
+void *vka_guest_lookup(const char *name) { return !strcmp(name, "vkCreateInstance") ? &vk_entry : NULL; }
 void *vka_guest_import(const char *name) { (void)name; return NULL; }
 const void *plat_table(const char *name, unsigned long *size) { (void)name; *size = 0; return NULL; }
 void plat_slots_init(void) {}
@@ -77,6 +79,8 @@ static int case_default(void) {
     CHECK(h_ro_LookupModuleSymbol(&p, &eh, "EOS_Platform_Create") == 0 && p, "LookupModuleSymbol EOS_Platform_Create: a stub");
     uint64_t plat_create = p;
     CHECK(h_ro_LookupModuleSymbol(&p, &eh, "EOS_NotAnExport") != 0, "LookupModuleSymbol of an EOS_* name the SDK does not export fails, as on Horizon");
+    CHECK(h_ro_LookupSymbol(&p, "vkCreateInstance") == 0 && p == (uintptr_t)&vk_entry, "LookupSymbol falls back to the guest Vulkan driver");
+    CHECK(h_ro_LookupSymbol(&p, "vkNotAnExport") != 0, "an unknown Vulkan name stays unresolved");
     CHECK(h_ro_LookupSymbol(&p, "EOS_NotAnExport") != 0, "so does LookupSymbol");
     CHECK(h_ro_LookupModuleSymbol(&p, &eh, "nnMain") != 0, "a name that is not EOS_* fails");
     CHECK(h_ro_LookupSymbol(&p, "EOS_Initialize") == 0 && p, "LookupSymbol of an export: a stub");
