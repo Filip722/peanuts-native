@@ -441,6 +441,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Found on:** [Super Mario Odyssey](../../games/0100000000010000/README.md) v1.4.1 (and reported across games in [issue #492](https://github.com/igawa6/peanuts-native/issues/492)).
 - **Check:** `engine/host/tests/t_android_fgpace.c` simulates FIFO swapchain + `desiredPresentTime` across 60/90/120 Hz, 59.94/119.88 Hz, x2/x3/x4, target-FPS, jitter, live cap changes, uncapped display-interval mode, drained-queue bursts, 15→60 fps, decoupled 35/50/30 fps, and host-capped 30 fps.
 
+### Pill and Table hide the selected battery temperature (Android)
+
+- **Symptom:** with Battery on, the percentage appears alone at ordinary temperatures. With Battery off, a rising temperature can go unnoticed.
+- **Cause:** both layouts formatted the temperature only for a warning. Turning off Battery also stopped refreshing the reading.
+- **Fix:** `Overlay.tick` reads the style once and keeps the battery reading current for Pill and Table. Both use `FrameStats.batteryText` for the selected values and the temperature-only warning. Classic keeps its own formatting.
+- **Found on:** [#2588](https://github.com/igawa6/peanuts-native/issues/2588). The JVM test covers a selected 36 °C reading and a 44 °C warning with Battery off.
+
 ### The overlay as Android views over the game's SurfaceView
 
 - **Symptom:** (Android) the game holds its frame rate better with the launcher's overlay off: "almost stable 30" with it off on an AYN Thor (Snapdragon 8 Gen 2, Turnip), drops with it on (GitHub issue moceure/BananaNative #34, no log). The overlay's own CPU work is small (a few sysfs and system-service reads twice a second, the memory on a thread of its own).
