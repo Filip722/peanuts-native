@@ -148,5 +148,14 @@ int main(void) {
     other->sleeping = 0;
     for (int f = 0; f < 10; f++) { clk += 2000000; uint64_t dl = end + T, e = wait_until(dl); assert(e - dl <= 5000); end = e; }
     puts("PASS: pacing holds with a busy peer too (sleeps only after 2 ms)");
+
+    // A peer sampled its clock before this thread published its report.
+    uint64_t last = atomic_load(&g_y_rep);
+    assert(last > 0);
+    yield_report(last - 1);
+    assert(atomic_load(&g_y_rep) == last);
+    yield_report(last + 30000000000ull);
+    assert(atomic_load(&g_y_rep) == last + 30000000000ull);
+    puts("PASS: an older sample cannot move the 30 s yield report backwards");
     return 0;
 }

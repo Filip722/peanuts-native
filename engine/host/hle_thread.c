@@ -1468,7 +1468,8 @@ static void yield_wait(thr_t *me, uint64_t sig, uint64_t now) {
 static void yield_report(uint64_t now) {
     uint64_t last = atomic_load_explicit(&g_y_rep, memory_order_relaxed);
     if (!last) { atomic_compare_exchange_strong(&g_y_rep, &last, now); return; }
-    if (now - last < 30000000000ull || !atomic_compare_exchange_strong(&g_y_rep, &last, now)) return;
+    // Another yielding thread can publish a later sample between this thread's clock read and the load above.
+    if (now < last || now - last < 30000000000ull || !atomic_compare_exchange_strong(&g_y_rep, &last, now)) return;
     static uint64_t pn, pbo, pe, pp, pcpu; struct timespec ts; uint64_t cpu = 0;
     if (!clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts)) cpu = (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
     uint64_t n = atomic_load(&g_y_n), bo = atomic_load(&g_y_bo), e = atomic_load(&g_y_early), p = atomic_load(&g_y_paced), per = atomic_load(&g_y_per);

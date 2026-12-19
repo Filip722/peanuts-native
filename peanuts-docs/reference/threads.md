@@ -243,6 +243,13 @@ Guest threads, their synchronization and how the host schedules them. Each entry
 
 The yield back-off (`DM_SPIN=backoff=`), yield pacing (`DM_SPIN=pace=0`) and the rewriter's spin waits (`patch_nso.py` "Spin waits", `dm_spin_wait` in `hle_thread.c`), with their measurements, are in [development.md](../development/development.md#power) ("Yield loops", "Spin loops").
 
+### Yield reports with an impossibly long interval
+
+- **Symptom:** the log says `yields last 18446744074 s` just after a report.
+- **Cause:** one thread samples the clock, then another publishes a later report before the first reads its timestamp. Subtracting the newer time from the older one wraps the unsigned interval.
+- **Fix:** `yield_report` in `hle_thread.c` ignores samples older than the published time. The wait policy stays the same.
+- **Found on:** the Linux yield pacing test (`t_peanuts_yieldpace.c`) with a sample one nanosecond behind the last report.
+
 ### Timer slack in guest sleeps (`sleep_precise`)
 
 - **Symptom:** a 30 Hz game thread runs at 27 Hz, and whatever it paces comes out slow (cutscenes at 36 ms per frame instead of 33.3; gameplay was fine at 60).
