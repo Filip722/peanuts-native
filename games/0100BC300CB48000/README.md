@@ -1,4 +1,5 @@
 # FINAL FANTASY X/X-2 HD Remaster (`0100BC300CB48000`)
+<!-- games table row: sdk=5.4.0 | engine=PhyreEngine (Virtuos) -->
 
 Base game 1.0.0 (`v0`), SDK 5.4.0, with the supplied DLC indices 1 and 2. Square Enix / Virtuos PhyreEngine, FMOD, NVN. Initial modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`; the collection launcher, FFX, X-2, Last Mission and effect code live in 1,432 NROs registered by separate NRR files.
 

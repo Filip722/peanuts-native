@@ -1,4 +1,5 @@
 # Paper Mario: The Origami King (`0100A3900C3E2000`)
+<!-- games table row: sdk=8.3.1 | engine=Intelligent Systems' engine on NintendoWare -->
 
 Update 1.0.1 (v65536), SDK 8.3.1. Intelligent Systems' engine on NintendoWare (G3d, Vfx, Atk) on NVN, as [Paper Mario: The Thousand-Year Door](../0100ECD018EBE000/README.md) later. Modules `main`, `subsdk0` (the SDK's movie library) and `sdk`. No host rule is added. On the Mac (Apple M6): the title, a new game, the opening drive into Toad Town and up to Peach's castle, with Mario under control and walking there, at 30 fps (as on the Switch) with sound and no red line beyond the known unbound-slot one. A short check only; the battles (the ring puzzle), the first world, saves and the iPhone are not tested.
 

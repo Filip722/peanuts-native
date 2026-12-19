@@ -9,7 +9,7 @@ public final class ProfileOptionsJvmTest {
     private static void check(boolean c, String what) { if (!c) throw new AssertionError(what); }
 
     public static void main(String[] args) throws Exception {
-        // PEANUTS begin: exact device and build matching, including older profile tables.
+        // exact device and build matching, including older profile tables.
         String prefix = "0100000000000000\tTest game";
         String build = "0123456789abcdef0123456789abcdef";
         Profile baseline = Profile.parse(prefix + "\t0\t\t").get(0);
@@ -19,11 +19,11 @@ public final class ProfileOptionsJvmTest {
         check(!tuned.threadTuningMatches("TestModel Plus", build), "model must match exactly");
         check(!tuned.threadTuningMatches("TestModel", "another-build"), "build must match exactly");
         check(!tuned.threadTuningMatches("TestModel", null), "unidentified pack has no tuning");
-        // PEANUTS: ue_malloc rows (column 49) as build.gradle ueMallocOf writes them, passed unchanged as DM_UE_MALLOC; an older table has none
+        // ue_malloc rows (column 49) as build.gradle ueMallocOf writes them, passed unchanged as DM_UE_MALLOC; an older table has none
         String ue = build + ",UE3,0x51818c0,0x329a408,0x192ec14,0x140004a4";
         check(baseline.ueMalloc.isEmpty() && tuned.ueMalloc.isEmpty(), "a table without column 49 has no ue_malloc rows");
         check(Profile.parse(prefix + "\t".repeat(48) + ue).get(0).ueMalloc.equals(ue), "column 49 is the ue_malloc rows");
-        // PEANUTS end
+
         check(Profile.parseOptions(null).isEmpty(), "null -> empty");
         check(Profile.parseOptions("").isEmpty(), "empty -> empty");
         check(Profile.parseOptions("   ").isEmpty(), "whitespace -> empty");
@@ -93,7 +93,7 @@ public final class ProfileOptionsJvmTest {
         check(p.options.size() == 3, "options count: " + p.options.size());
         check(p.optionsEnv(enabled::contains).equals(env), "optionsEnv");
 
-        // PEANUTS begin: option groups (group=<name> as a <key>=<value> token from the 8th field on, option_group rows as column 44 after thermal_cap): one member at most, shared words allowed
+        // option groups (group=<name> as a <key>=<value> token from the 8th field on, option_group rows as column 44 after thermal_cap): one member at most, shared words allowed
         String w = "c55f6b8aefa54324c8e3debe0912c57c,m0x100,11111111,";
         String grouped = "DM_PACE|Pacing|Even frames|restart;"
                 + "DM_DD_HIGH|High|Like PS4|restart|||" + w + "22222222|group=draw;"
@@ -123,7 +123,7 @@ public final class ProfileOptionsJvmTest {
         check(p44.optionGroups.isEmpty() && p44.thermalCap, "no option groups column");
         cols[43] = "";
         check(!Profile.parse(String.join("\t", cols)).get(0).thermalCap, "option groups without thermal_cap");
-        // PEANUTS end
+
 
         // Profile.parse without option column
         String oldLine = "0400486024DEC000\tThe Legend of Zelda: Ocarina of Time\t22852\tabcdef012345\t131072 main=aa\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t1";
@@ -137,7 +137,7 @@ public final class ProfileOptionsJvmTest {
         highRate[15] = "30"; highRate[31] = "120";
         highRate[33] = "a6bd61cfb142e663f59f4d92b4ed0474,r0x100,33008052,f303002a";
         check(Profile.parse(String.join("\t", highRate)).get(0).fpsLockerPlan.equals(highRate[33]), "reviewed code plan survives profile parsing");
-        // PEANUTS: alternate game updates can use stock timing without the other build's code plan.
+        // alternate game updates can use stock timing without the other build's code plan.
         Profile reviewed = Profile.parse(String.join("\t", highRate)).get(0);
         check(reviewed.fpsLockerPlanMatches("a6bd61cfb142e663f59f4d92b4ed0474"), "reviewed main build gets its FPSLocker code plan");
         check(!reviewed.fpsLockerPlanMatches("8e9978d50bdd20b4c8395a106c27ffde"), "another main build uses game timing");
@@ -146,7 +146,7 @@ public final class ProfileOptionsJvmTest {
         check(Profile.parse(String.join("\t", highRate)).get(0).fpsLocker.equals(highRate[32]), "reviewed Warehouse rows survive profile parsing");
         check(Profile.parse(String.join("\t", highRate)).get(0).fpsLimitMax == 120, "profile opts in to 120");
         check(Profile.parse(String.join("\t", highRate)).get(0).fpsLimitMin == 20, "default lower cap remains 20");
-        // PEANUTS: Present-only rate opt-in and legacy profile parsing.
+        // Present-only rate opt-in and legacy profile parsing.
         Profile present = new Profile("010051F0207B2000", "Tomodachi Life", 0, "", "", "", "");
         present.fpsLimitMax = 120;
         check(!present.optInPresentRate(), "high cap alone does not change the presentation mode");
@@ -181,7 +181,7 @@ public final class ProfileOptionsJvmTest {
         List<String> highEnv = la.fpsModeEnv(120);
         check(highEnv.contains("DM_FPSLOCKER_PLAN=" + highRate[36]) && highEnv.contains("DM_FPSLOCKER=" + highRate[32]), "120 applies code and typed governor");
         for (String e : new String[] {"DM_FPS_TARGET=0", "DM_FPS_LIMIT=120", "DM_VSYNC_HZ=120", "DM_PRESENT_HZ=120", "DM_FPSLOCKER_INTERVAL=1"}) check(highEnv.contains(e), "120 launch environment " + e);
-        // PEANUTS: explicit native modes set the engine target even after the static 120 fps plan is removed.
+        // explicit native modes set the engine target even after the static 120 fps plan is removed.
         check(la.usesFpsModeTarget(), "static 120 mode retains its engine target policy");
         highRate[36] = "";
         Profile dynamic = Profile.parse(String.join("\t", highRate)).get(0);
@@ -228,7 +228,7 @@ public final class ProfileOptionsJvmTest {
             tmpDir.delete();
         }
 
-        // PEANUTS: Display › Fill for the pack's own main build (issue #362: Breath of the Wild's aspect_plan rows are 1.6.0's; on 1.9.0 Fill started at 16:9)
+        // Display › Fill for the pack's own main build (issue #362: Breath of the Wild's aspect_plan rows are 1.6.0's; on 1.9.0 Fill started at 16:9)
         String v160 = "8e9978d50bdd20b4c8395a106c27ffde", v190 = "cd57b23fa4bbad65803d9788c01821ee";
         Profile fill = Profile.parse(oldLine).get(0);
         check(!fill.fillable(v160) && !fill.fillable(null), "no aspect rows: no Fill");
@@ -250,7 +250,7 @@ public final class ProfileOptionsJvmTest {
         check(Profile.noFill(none, v160) == null && Profile.noFill(none, null) == null, "rows for the pack's build, or its build not known: no line");
         check(noVersion.equals(Profile.noFill(none, v190)), "rows for another build only: not for this version");
 
-        // PEANUTS: two cards of one title on two builds (#701 review): a 1.6.0 folder and a 1.9.0 .nup, Fill stored for the title. Each card's dialog, checked item and
+        // two cards of one title on two builds (#701 review): a 1.6.0 folder and a 1.9.0 .nup, Fill stored for the title. Each card's dialog, checked item and
         // row value follow its own pack's build, not the card played last
         Profile two = Profile.parse(oldLine).get(0);
         two.aspectPlan = v160 + ",ratio_fmov,m0xe0ad68,0018211e";

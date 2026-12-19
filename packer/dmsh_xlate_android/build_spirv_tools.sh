@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds SPIRV-Tools' validator for the phone (android/ONDEVICE.md): libSPIRV-Tools-shared.so for arm64-v8a with the Android NDK, the library vk_android_build.py calls through ctypes
+# Builds SPIRV-Tools' validator for the phone (app/README.md, "Build the APK"): libSPIRV-Tools-shared.so for arm64-v8a with the Android NDK, the library vk_android_build.py calls through ctypes
 # (SPIRV_VAL=<.so>: spvValidateWithOptions, Vulkan 1.3 environment) where the Mac runs spirv-val. The version is the Mac's: Homebrew's spirv-tools 1.4.363.0 (spirv-val v2026.4),
 # the Vulkan SDK tag vulkan-sdk-1.4.363.0 of SPIRV-Tools and SPIRV-Headers, so the phone and the Mac accept the same modules. The NDK build makes no executables (SPIRV-Tools
 # skips them for Android); spv_val_run.c (build.sh run) is the adb shell test runner.

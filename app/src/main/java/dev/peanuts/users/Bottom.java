@@ -115,7 +115,7 @@ public final class Bottom implements DisplayManager.DisplayListener {
         Map<Integer, Display> all = new LinkedHashMap<>();
         for (Display d : dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)) all.put(d.getDisplayId(), d);
         for (Display d : dm.getDisplays()) all.put(d.getDisplayId(), d);
-        for (Display d : all.values()) if (d.getDisplayId() != own && d.isValid() && dev.peanuts.Screens.ownScreen(a, d)) return d;
+        for (Display d : all.values()) if (d.getDisplayId() != own && d.isValid() && dev.peanuts.screens.Screens.ownScreen(a, d)) return d;
         return null;
     }
 

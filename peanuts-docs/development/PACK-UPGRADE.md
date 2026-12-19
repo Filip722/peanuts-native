@@ -26,7 +26,7 @@ The rewriter has written the file since 2026-11-14 (`packer/patch_nso.py`). A pa
 
 ### What the app does
 
-At a game's start (`dev.peanuts.pack.PackUpgrade`, called from `dev.peanuts.Companion.start`, before the host
+At a game's start (`dev.peanuts.pack.PackUpgrade`, called from `dev.peanuts.companion.Companion.start`, before the host
 starts), when the pack has no `main.orig.bin`:
 
 1. It makes `main.orig.bin.part`, empty, at once. While that file is there and less than a minute old, the

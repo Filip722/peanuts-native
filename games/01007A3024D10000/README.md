@@ -1,11 +1,12 @@
-<!-- PEANUTS: a Peanuts Native profile (Banana Native has none for this title) -->
+<!-- a Peanuts Native profile (Banana Native has none for this title) -->
 # THE HOUSE OF THE DEAD 2: Remake (`01007A3024D10000`)
+<!-- games table row: build=1.0.2 | sdk=19.3.5 | engine=Unity 2022.3.55f1 IL2CPP, FMOD | comment=PEANUTS: Peanuts-only profile -->
 
 Update 1.0.2 (`v131072`) over the base game (`v0`, 1.0.0). SDK 19.3.5, Unity 2022.3.55f1 IL2CPP with FMOD and Addressables on NVN. Modules `main`, `subsdk0` (`NintendoSDK_movie`) and `sdk`.
 
 ## Status
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 Plays on Samsung Galaxy Tab S8+ (`SM-X800`, Snapdragon 8 Gen 1 / Adreno 730) with Mesa Turnip T30 (`driver=18`) at 55.4 FPS median (59.7 FPS median with low-end graphics patches; 1080p, FMOD audio, 0 missing shaders, 0 crashes).
 

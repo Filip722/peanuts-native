@@ -1,4 +1,5 @@
 # Pokémon Violet (`01008F6008C5E000`)
+<!-- games table row: build=1.0.0, 4.0.0 | sdk=13.3.5, 13.3.13 | engine=Game Freak's Trinity engine | comment=PEANUTS: Android bring-up on 4.0.0 -->
 
 Base game 1.0.0 (v0), SDK 13.3.5, Game Freak's Trinity engine on NVN.
 Pokémon Scarlet's twin ([0100A3D008C5C000](../0100A3D008C5C000/README.md)):
@@ -12,11 +13,10 @@ Playable on the Mac: language, look and name selection, the academy settings,
 the opening, the Paldea flyover, getting up in the bedroom, walking, camera
 control, the main menu and autosave, and reloading that save. iPhone testing
 is pending; no IPA has been built yet.
-<!-- PEANUTS: retain the verified Mac route and record the Android update. -->
+<!-- retain the verified Mac route and record the Android update. -->
 Select the tested Mac 1.0.0 route with
 `scripts/build_ipa_from_nsp.py <dump folder> --platform mac -p v0`.
 
-<!-- PEANUTS begin -->
 ## Peanuts Native on Android
 
 - 4.0.0 (`v786432`), main `709bfd66115298640155fcc4979dba15`, SDK 13.3.13,
@@ -34,7 +34,6 @@ Select the tested Mac 1.0.0 route with
 - The timing plan leaves `main+0xb83d1c`, `main+0xd96428` and `main+0x27b49b8` on the game's own period
   table, as [Scarlet's](../0100A3D008C5C000/README.md) does (the same code at the same offsets). Not yet
   checked on a device for Violet.
-<!-- PEANUTS end -->
 
 ## What it needs
 
@@ -109,9 +108,9 @@ No `patches.py`.
   been built. Build its iOS shaders with Scarlet's iOS libraries as prefill
   (`DMSH_PREFILL=<Scarlet Mac root>=<Scarlet iOS root>`) when they are on
   disk.
-- <!-- PEANUTS --> On-device timing, cold shader preparation and gameplay on 4.0.0 still need verification.
+- On-device timing, cold shader preparation and gameplay on 4.0.0 still need verification.
 - Outdoor exploration and battles have not been validated, as on Scarlet.
-- <!-- PEANUTS --> [The freeze in Trinity's rendezvous](../../peanuts-docs/reference/threads.md#trinitys-rendezvous-loses-its-release-on-apple-cores)
+- [The freeze in Trinity's rendezvous](../../peanuts-docs/reference/threads.md#trinitys-rendezvous-loses-its-release-on-apple-cores)
   was reported here too, based on return addresses. The match between Violet's
   completer and the rewriter's barrier rule remains unchecked on affected builds.
 - [Conservative rasterization](../../peanuts-docs/reference/rendering.md#conservative-rasterization-remains-unimplemented)

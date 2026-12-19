@@ -16,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
+import dev.peanuts.companion.Companion;
+import dev.peanuts.screens.Screens;
 
 /**
  * Opening the app from its icon while a game runs goes back to the game, not to Home.
@@ -42,7 +44,7 @@ public final class GameReturn {
     }
 
     /** The game's screen was started on this display (Screens.startGame: Swap screens), Display.INVALID_DISPLAY: on the launcher's own. Kept for {@link #back} */
-    static void startedOn(Context c, int display) {
+    public static void startedOn(Context c, int display) {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putInt("display", display).apply();
     }
 

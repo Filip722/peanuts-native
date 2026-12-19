@@ -1,4 +1,4 @@
-"""PEANUTS(upstream-candidate): the offline shaders shader_split.raw_shaders takes from a main when the code builds no address to
+"""the offline shaders shader_split.raw_shaders takes from a main when the code builds no address to
 their code area. FINAL FANTASY XII THE ZODIAC AGE's main (0100EB100AB42000) has 7 control sections whose
 code area lies right before them, with no relocation slot pointing at either and no adrp + add building an
 address near them, so the built-address rule that picks between the two neighbours has nothing to choose
@@ -81,7 +81,7 @@ class RawShaders(unittest.TestCase):
         with contextlib.redirect_stdout(log): out = ss.raw_shaders(d, 'main')
         return out, log.getvalue()
 
-    # PEANUTS begin: the Telltale shader record gives both lengths, including the packed control length.
+    # the Telltale shader record gives both lengths, including the packed control length.
     def test_telltale_uses_length_prefixed_shader_records(self):
         name = b'shaders.t3fxpack\0'
         source = unaligned_image()
@@ -96,7 +96,6 @@ class RawShaders(unittest.TestCase):
         found = []
         ssr_telltale.telltale_shaders(ss, archive, 'Shaders_mem.ttarch2', found)
         self.assertEqual(found, [('Shaders_mem.ttarch2#T3FX@0x4', 'vs', bytes(control), bytes(code))])
-    # PEANUTS end
 
     def test_code_area_before_the_control_section(self):
         # the case the built-address rule cannot reach: the code area right before, the one after no shader
@@ -187,7 +186,7 @@ class RawShaders(unittest.TestCase):
         self.assertIn('left out', log)
         self.assertNotIn(f'@{UCTL:#x}', log)
 
-    # PEANUTS(upstream-candidate): The Elder Scrolls V: Skyrim packs {control section, code area} back to back in main, the code area starting exactly at the
+    # The Elder Scrolls V: Skyrim packs {control section, code area} back to back in main, the code area starting exactly at the
     # control section's end; with a control length that is no multiple of 16 the aligned neighbour lies past the code's first bytes (flush_code)
     def flush_image(self, at, nctl=0x841, before=False):
         d = bytearray(0x3000)

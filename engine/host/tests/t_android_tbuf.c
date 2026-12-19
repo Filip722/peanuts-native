@@ -1,4 +1,4 @@
-// PEANUTS: how a texel buffer is read (engine/gfx/vk_android/vka_tbuf.h; vka_draw.c tbuf_view): the choice between a view in place, the CPU's copy and a copy the GPU makes,
+// how a texel buffer is read (engine/gfx/vk_android/vka_tbuf.h; vka_draw.c tbuf_view): the choice between a view in place, the CPU's copy and a copy the GPU makes,
 // for every combination of its inputs against the rules written out here; without a pending GPU write (or with DM_VK_TBUF_GW=0) it is the choice the replay made
 // before; then which writes count as pending, over a small model of the tracker (vka_tex.c g_gw): the sequence of Final Fantasy Resonance's first frame of a scene
 // (a clear and a count through storage texel buffers, then the read of the counts in the same submission), the frames after it, and the writes that must not count;
@@ -119,14 +119,14 @@ int main(void) {
     #undef ASK
     (void)nc;
 
-    // PEANUTS: The copy kept for the submission (vka_tbuf_copy_live): Hogwarts Legacy's frame, three submissions whose fences the worker reserved before the first is recorded, so
+    // The copy kept for the submission (vka_tbuf_copy_live): Hogwarts Legacy's frame, three submissions whose fences the worker reserved before the first is recorded, so
     // vka_fence_last() + 1 is the same in all three (the key the copy was matched by before): a copy made in the first is not bound in the second or third
     { uint64_t fence_last = 7581, sub = 100, made_key_old = fence_last + 1, made_sub = sub;
       CHECK(vka_tbuf_copy_live(made_sub, sub), "a copy is bound again in the submission that made it");
       for (int k = 1; k < 3; k++) { sub++;
           CHECK(made_key_old == fence_last + 1, "the old key cannot tell submission %d of the frame from the first", k + 1);
           CHECK(!vka_tbuf_copy_live(made_sub, sub), "a copy of the frame's first submission is not bound in submission %d", k + 1); } }
-    // PEANUTS: a storage buffer's stores (vka_draw.c bind_sets, DM_VK_SB_GW): kept as a storage texel buffer's when the binding has a size of its own (vka_tbuf_sb_tb).
+    // a storage buffer's stores (vka_draw.c bind_sets, DM_VK_SB_GW): kept as a storage texel buffer's when the binding has a size of its own (vka_tbuf_sb_tb).
     // Hyrule Warriors: Age of Calamity's clustered lighting: a dispatch stores the light list (a buffer texture of 4,038,272 bytes) through a sized storage buffer, and the
     // lit draws of the same submission read it through an image binding; read as the row image of the CPU's bytes, it held leftover memory in the save menu's first
     // frame, its per-cluster light counts ran up to 65,535 and the GPU timed out (AYN Thor, Turnip, 60 fps)

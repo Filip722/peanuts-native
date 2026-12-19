@@ -1,4 +1,5 @@
 # Atelier Ryza 2: Lost Legends & the Secret Fairy DX (Asia) (01005E9023A14000)
+<!-- games table row: name=Atelier Ryza 2: Lost Legends & the Secret Fairy DX, Asian release | sdk=18.3.2 | engine=Gust's engine on Koei Tecmo's KTGL -->
 
 ## Status
 

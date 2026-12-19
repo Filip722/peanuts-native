@@ -14,9 +14,9 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO / 'packer'), str(REPO / 'scripts')]
 import nsp
-import nsp_extract   # pyright: ignore[reportMissingImports]  # PEANUTS(upstream-candidate): scripts/ is added to sys.path above.
+import nsp_extract   # pyright: ignore[reportMissingImports]  # scripts/ is added to sys.path above.
 import nup
-import pack_dump   # pyright: ignore[reportMissingImports]  # PEANUTS(upstream-candidate): scripts/ is added to sys.path above.
+import pack_dump   # pyright: ignore[reportMissingImports]  # scripts/ is added to sys.path above.
 import romfs as romfs_tool
 
 TID = 0x0400AAAA00002000
@@ -132,7 +132,7 @@ def build(kind, tid, version, game=None, extra=None, patch=False, wrong_id=False
         d = hashlib.sha256(blob).digest()
         ents.append((d[:16].hex() + '.nca', blob)); recs.append((d, blob, t))
     if kind == 'game':
-        # PEANUTS: distinct NSO IDs identify each snapshot.
+        # distinct NSO IDs identify each snapshot.
         ex = {'main': b'NSO0' + bytes(60) + version.to_bytes(4, 'big') + bytes(28), 'main.npdm': npdm(tid)}
         add(nca([section(1, pfs0(sorted(ex.items()))), section(0, romfs(game))], tid, 0), 1)
         add(nca([section(0, romfs({'control.nacp': bytes(0x4000), 'icon_AmericanEnglish.dat': b'\xff\xd8jpg'}))], tid, 2), 3)
@@ -303,13 +303,20 @@ class InPlace(Base):
         with self.assertRaises(nup.Error): nup.open_nup(self.write('bad.nsp', bytes(raw)))
 
 
-@unittest.skipUnless(shutil.which('clang') and shutil.which('make'), 'no C compiler')
+def clang_targets_the_host():
+    """engine/host builds only for Android arm64 (plat/plat.h stops any other target), so t_nup_dump builds only with a clang that targets it"""
+    if not (shutil.which('clang') and shutil.which('make')): return False
+    r = subprocess.run(['clang', '-dM', '-E', '-x', 'c', '-'], input='', capture_output=True, text=True)
+    return r.returncode == 0 and '#define __ANDROID__ ' in r.stdout and '#define __aarch64__ ' in r.stdout
+
+
+@unittest.skipUnless(clang_targets_the_host(), 'the C host builds only for Android arm64 (engine/host/plat/plat.h), and clang here targets another platform')
 class Host(Base):
     """The C host's reader (engine/host/nsp_toc.h through nup_image.h) mounts an NSP's RomFS as the folder nsp_extract.py unpacks it to: engine/host/tests t_nup_dump reads every
     file through hle_fs.c and compares it with the folder's (a second reader of the NSP, written separately)"""
     def test_every_file_equal(self):
         tests = REPO / 'engine/host/tests'
-        subprocess.run(['make', '-C', str(tests), 'GAME=040074A01BF12000', 'build/t_nup_dump'], check=True, capture_output=True, text=True)
+        subprocess.run(['make', '-C', str(tests), 'GAME=01007BB017812000', 'build/t_nup_dump'], check=True, capture_output=True, text=True)
         big = dict(GAME1, **{'big.bin': bytes(range(251)) * 9000, 'sub/more/e.bin': b'e' * 33})
         g = self.write('game.nsp', build('game', TID, 131072, big))
         out = self.dir / 'dump'

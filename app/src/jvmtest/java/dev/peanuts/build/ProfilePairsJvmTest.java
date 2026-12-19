@@ -1,4 +1,4 @@
-// PEANUTS: ProfilePairs on the JVM: build.gradle's rule for the .pairs bytes (comments, malformed rows, each pair once, the two tables' order), and the
+// ProfilePairs on the JVM: build.gradle's rule for the .pairs bytes (comments, malformed rows, each pair once, the two tables' order), and the
 // same bytes from a tools.zip read in place inside a larger file (as in the APK), from one read from its start, deflated or stored, with or without a comment.
 // With arguments (<file> <offset> <length> <out dir> <title ID>...) it writes each game's pairs from the zip at that range: tests/test_profile_pairs.py
 // compiles and runs it both ways

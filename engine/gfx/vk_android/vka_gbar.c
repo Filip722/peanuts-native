@@ -7,13 +7,12 @@
 // and clears inside a pass (a pass begins with a work command, which settles anything pending), are not wrapped. Commands into any other command buffer, or from any other
 // thread, pass straight through.
 // DM_VK_BAR_NARROW=0 (live) records every game barrier as a full barrier at once, as before.
-#if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_gbar.h"
 #include <stdio.h>
 
 _Static_assert(VKGB_STAGE_COMPUTE == VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT && VKGB_STAGE_ALL == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT && VKGB_ACC_SHADER_WRITE == VK_ACCESS_SHADER_WRITE_BIT
-               && VKGB_ACC_MEM_READ == VK_ACCESS_MEMORY_READ_BIT && VKGB_ACC_MEM_WRITE == VK_ACCESS_MEMORY_WRITE_BIT, "vkgb_host_bar's bits");   // PEANUTS
+               && VKGB_ACC_MEM_READ == VK_ACCESS_MEMORY_READ_BIT && VKGB_ACC_MEM_WRITE == VK_ACCESS_MEMORY_WRITE_BIT, "vkgb_host_bar's bits");
 static _Atomic(VkCommandBuffer) g_tcb;   // the replay's command buffer being recorded (vka_gbar_cb); the state below is the replay thread's
 static vkgb G; static vkgb_stats GS, GS0;
 
@@ -58,7 +57,7 @@ W(vkCmdDispatchBase, VKGB_C_DISPATCH, (VkCommandBuffer cb, uint32_t bx, uint32_t
 // toward the host) is work of its own: what is pending is recorded before it
 static void VKAPI_CALL g_vkCmdPipelineBarrier(VkCommandBuffer cb, VkPipelineStageFlags s, VkPipelineStageFlags d, VkDependencyFlags f, uint32_t nm, const VkMemoryBarrier *m,
                                               uint32_t nb, const VkBufferMemoryBarrier *b, uint32_t ni, const VkImageMemoryBarrier *i) {
-    // PEANUTS begin: treat COMPUTE->ALL as VKGB_C_FULL (avoids duplicate settle) and reset since=VKGB_NONE after non-compute scoped barriers to ALL_COMMANDS
+    // treat COMPUTE->ALL as VKGB_C_FULL (avoids duplicate settle) and reset since=VKGB_NONE after non-compute scoped barriers to ALL_COMMANDS
     // (vkgb_host_bar); DM_VK_BAR_SCOPED=0 (live) keeps the rule from before them
     int full = 0, dst_all = 0, scoped = vka_bar_scoped();
     for (uint32_t k = 0; k < nm && !full; k++) {
@@ -68,7 +67,7 @@ static void VKAPI_CALL g_vkCmdPipelineBarrier(VkCommandBuffer cb, VkPipelineStag
     pre(cb, full ? VKGB_C_FULL : VKGB_C_WORK);
     N.vkCmdPipelineBarrier(cb, s, d, f, nm, m, nb, b, ni, i);
     if (dst_all && cb && cb == atomic_load_explicit(&g_tcb, memory_order_relaxed)) G.since = VKGB_NONE;
-    // PEANUTS end
+
 }
 #define GB_HOOK(f) N.f = vk.f; if (N.f) vk.f = g_##f;
 void vka_gbar_install(void) {   // vka_dev.c, after vka_enc_install
@@ -95,4 +94,3 @@ void vka_gbar_stats(char *b, size_t n, double frames) {
     snprintf(b, n, "game barriers outside a draw pass per frame: %.1f full, %.1f compute-to-compute, %.1f merged; barriers before other work after them %.1f pending, %.1f owed, %.1f for indirect reads (DM_VK_BAR_NARROW)",
              d.full / frames, d.narrow / frames, d.merged / frames, d.settled / frames, d.owed / frames, d.indirect / frames);
 }
-#endif

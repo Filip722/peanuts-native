@@ -1,18 +1,18 @@
 # Pokémon Scarlet (`0100A3D008C5C000`)
+<!-- games table row: build=1.0.0, 4.0.0 | sdk=13.3.5, 13.3.13 | engine=Game Freak's Trinity engine | comment=PEANUTS: Android bring-up on 4.0.0 -->
 
 Base game 1.0.0 (v0), SDK 13.3.5, Game Freak's Trinity engine on NVN.
 Playable on the Mac: language and character selection, the academy opening,
 the native Bink movie, getting up in the bedroom, walking downstairs and
 through the living room and kitchen, camera control, dialogue and save/reload.
 The unsigned 1.0.0 IPA is built (~7.0 GB); iPhone testing is pending.
-<!-- PEANUTS: preserve the Mac route and record the new Android build separately. -->
+<!-- preserve the Mac route and record the new Android build separately. -->
 The Mac route below was tested on 1.0.0. Select it with
 `scripts/build_ipa_from_nsp.py <dump folder> --platform mac -p v0`.
 Peanuts for Android uses 4.0.0 from a later, verified input.
 [Pokémon Violet](../01008F6008C5E000/README.md) is its twin: the same `sdk`
 and `subsdk0` builds and the same shader tables, with a `main` of its own.
 
-<!-- PEANUTS begin -->
 ## Peanuts Native on Android
 
 - 4.0.0 (`v786432`), main `421c5411b487eb4d049dd065fec95477`, SDK 13.3.13,
@@ -46,7 +46,6 @@ and `subsdk0` builds and the same shader tables, with a `main` of its own.
   second (the timer 33.3 ms × 30 or 16.7 ms × 60, `main+0xd96428` 33.3 ms at both caps).
 - The captured 270-key seed finished in 5.5 s before guest entry. The next
   launch reused 6.6 MB of driver cache and skipped blocking preparation.
-<!-- PEANUTS end -->
 
 ## Memory
 
@@ -98,7 +97,7 @@ game's own Oodle decoder extract them. Chain `157e1b96c8da`, profile inputs
 bindings. The complete build supplies the stamped `c1_full.tsv` and
 `cb_extent.tsv`; no shader override is needed.
 
-<!-- PEANUTS: the historical failure concerns the earlier input. -->
+<!-- the historical failure concerns the earlier input. -->
 The earlier, damaged 4.0.0 input described [below](#files-and-builds) failed
 on 195 malformed Trinity packs. Its partial Mac startup used the base shader
 libraries and reported missing update keys.
@@ -270,7 +269,7 @@ existing [per-depth-mode entry-point mechanism](../../peanuts-docs/reference/sha
   `main+0x28f872c` sets the flag (+0x14) and reads the state word (+0x28). The
   rewriter now puts a barrier between those two
   ([the mechanism](../../peanuts-docs/reference/threads.md#trinitys-rendezvous-loses-its-release-on-apple-cores)).
-  <!-- PEANUTS --> The barrier was checked by disassembly and a standalone test.
+  The barrier was checked by disassembly and a standalone test.
   Long gameplay runs on an affected build are still needed.
 
 ## Open
@@ -289,7 +288,7 @@ existing [per-depth-mode entry-point mechanism](../../peanuts-docs/reference/sha
 - [StandardAllocators over 12 to 62 GB of address space](../../peanuts-docs/reference/memory.md#standardallocators-over-12-to-62-gb-of-address-space).
 - [1 GB alignment of regions of 1 GB and more](../../peanuts-docs/reference/memory.md#1-gb-alignment-of-regions-of-1-gb-and-more).
 - [Maps past the application pool fail as on Horizon](../../peanuts-docs/reference/memory.md#maps-past-the-application-pool-fail-as-on-horizon).
-- [exlaunch hook modules need the whole address space, an rtld and writable views of code](../../peanuts-docs/reference/memory.md#exlaunch-hook-modules-need-the-whole-address-space-an-rtld-and-writable-views-of-code): Pokémon Compass v2.1.1.1 on 4.0.0. <!-- PEANUTS -->
+- [exlaunch hook modules need the whole address space, an rtld and writable views of code](../../peanuts-docs/reference/memory.md#exlaunch-hook-modules-need-the-whole-address-space-an-rtld-and-writable-views-of-code): Pokémon Compass v2.1.1.1 on 4.0.0.
 - [Unmapped guest memory stays resident](../../peanuts-docs/reference/memory.md#unmapped-guest-memory-stays-resident).
 - [A replay's own objects take serials above a capture's](../../peanuts-docs/reference/nvn-objects.md#a-replays-own-objects-take-serials-above-a-captures).
 - [A captured texture ID whose memory pool was finalized](../../peanuts-docs/reference/nvn-objects.md#a-captured-texture-id-whose-memory-pool-was-finalized).

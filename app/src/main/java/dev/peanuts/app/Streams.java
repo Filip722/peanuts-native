@@ -5,7 +5,7 @@ import java.io.IOException;
 import java.io.InputStream;
 
 /**
- * PEANUTS: Android 12 support (upstream v0.3.41's Streams, kept public for dev.peanuts and with the platform call kept on Android 13 and newer).
+ * Android 12 support (upstream v0.3.41's Streams, kept public for dev.peanuts and with the platform call kept on Android 13 and newer).
  * InputStream.readAllBytes / readNBytes are API 33 on Android (Java 9 methods the platform got with Android 13): from API 33 each helper makes
  * exactly that call; on Android 12 (API 31/32) it reads the same bytes in a loop. Plain Java (no android.* import) so the JVM tests compile it.
  */

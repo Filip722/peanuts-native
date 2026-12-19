@@ -181,7 +181,7 @@ int gesture_fill(void *out, int n, uint64_t now_ns) {
     return k;
 }
 
-// PEANUTS begin: GetTouchScreenStates (hle_hid.c touch_states) fills every entry the game asks for (at most 16), newest first, as hid's ring does on a console once it has run for a moment.
+// GetTouchScreenStates (hle_hid.c touch_states) fills every entry the game asks for (at most 16), newest first, as hid's ring does on a console once it has run for a moment.
 // It used to fill entry 0 and return 1. Brotato (Godot 3.6.1, main+0x1ed38) reads all 16 entries whatever the count returned, takes those whose sampling number is newer
 // than the last it handled, and walks each one's touch count: entries 1-15 were the game's stale stack, a count in the hundreds of thousands, and the main thread spun
 // in that loop for minutes after the logos (black screen, sound on). Entry i is the read i reads ago (the touch points it held then); entries older than the kept reads
@@ -206,4 +206,4 @@ int touch_history(void *s, int N, int n, void (*read)(void *, int)) {   // read(
     pthread_mutex_unlock(&g_th_mu);
     return n;
 }
-// PEANUTS end
+

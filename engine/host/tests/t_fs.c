@@ -10,23 +10,23 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <pthread.h>   // PEANUTS: concurrent image read/size/close test
+#include <pthread.h>   // concurrent image read/size/close test
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <signal.h>
 #include <sys/clonefile.h>                // declared before the define, so only hle_fs.c's calls go to the fake
 static ssize_t fake_pwrite(int fd, const void *buf, size_t n, off_t off);
-static ssize_t fake_pread(int fd, void *buf, size_t n, off_t off);   // PEANUTS: #1444 ReadFile EFAULT retry tests
+static ssize_t fake_pread(int fd, void *buf, size_t n, off_t off);   // #1444 ReadFile EFAULT retry tests
 static int fake_clonefile(const char *src, const char *dst, uint32_t flags);
 #define pwrite fake_pwrite
-#define pread fake_pread   // PEANUTS: #1444
+#define pread fake_pread   // #1444
 #define clonefile fake_clonefile
 #include "../hle_fs.c"
 #undef pwrite
-#undef pread   // PEANUTS: #1444
+#undef pread   // #1444
 #undef clonefile
 ssize_t pwrite(int, const void *, size_t, off_t);
-ssize_t pread(int, void *, size_t, off_t);   // PEANUTS: #1444
+ssize_t pread(int, void *, size_t, off_t);   // #1444
 static int g_clone_enotsup;                   // 1: clonefile fails as on HFS+ and exFAT (ENOTSUP), checked on disk images of both
 static int fake_clonefile(const char *src, const char *dst, uint32_t flags) {
     if (g_clone_enotsup) { errno = ENOTSUP; return -1; }
@@ -34,8 +34,8 @@ static int fake_clonefile(const char *src, const char *dst, uint32_t flags) {
 }
 
 struct dm_flags g_flag; uint64_t g_t0_ns; uint64_t now_ns(void) { return 0; }   // stubs for log timestamps and the read path (not used by the write path)
-static int g_rmode, g_rcalls, g_rprep, g_rfaults, g_rstep_armed;   // PEANUTS: #1444 pread EFAULT fault-injection state
-void dm_guest_write_prepare(void *a, size_t n) { (void)a; (void)n; g_rprep++; g_rstep_armed = 0; }   // PEANUTS: #1444
+static int g_rmode, g_rcalls, g_rprep, g_rfaults, g_rstep_armed;   // #1444 pread EFAULT fault-injection state
+void dm_guest_write_prepare(void *a, size_t n) { (void)a; (void)n; g_rprep++; g_rstep_armed = 0; }   // #1444
 extern int g_nfail, g_lasterr;                                        // front-end notification count (the strong implementation in t_fs_stub.c replaces the weak one in hle_fs.c)
 static int g_mode, g_calls;                   // 0 write normally; 1 always return 0; 2 write only 3 bytes the first time
 static ssize_t fake_pwrite(int fd, const void *buf, size_t n, off_t off) {
@@ -44,7 +44,7 @@ static ssize_t fake_pwrite(int fd, const void *buf, size_t n, off_t off) {
     if (g_mode == 2 && g_calls == 1 && n > 3) n = 3;
     return pwrite(fd, buf, n, off);
 }
-// PEANUTS begin: #1444 pread EFAULT simulation (mode 1: 4 KiB progress then EFAULT until prepared; mode 2: persistent zero-progress EFAULT)
+// #1444 pread EFAULT simulation (mode 1: 4 KiB progress then EFAULT until prepared; mode 2: persistent zero-progress EFAULT)
 static ssize_t fake_pread(int fd, void *buf, size_t n, off_t off) {
     if (!g_rmode) return pread(fd, buf, n, off);
     g_rcalls++;
@@ -59,7 +59,7 @@ static ssize_t fake_pread(int fd, void *buf, size_t n, off_t off) {
     }
     return pread(fd, buf, n, off);
 }
-// PEANUTS end
+
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("  ✗ "); } else printf("  ✓ "); printf(__VA_ARGS__); printf("\n"); } while (0)
 static void put(const char *p, const char *s) { FILE *f = fopen(p, "w"); fputs(s, f); fclose(f); }
@@ -185,7 +185,7 @@ static void nup_tests(const char *root) {
         snprintf(ln, sizeof ln, "%s/4.img", aocd); { FILE *f = fopen(ln, "wb"); fwrite("DMROMFS1", 1, 8, f); fclose(f); }
         CHECK(!dm_aoc_usable(4) && h_fs_MountAoc("aocz", 4, NULL, 0) == RES_TARGET_NOT_FOUND, "a cut-off image is not usable, and its mount is not found");
         CHECK(h_fs_MountAoc("aocn", 1, NULL, 0) == RES_OK && read_fs("aocn:/d.txt", got, sizeof got) && !strcmp(got, "dlc"), "the readable add-on still reads");
-        {   char ovd[1200], of[1300]; snprintf(ovd, sizeof ovd, "%s/aocmod", root); mkdir(ovd, 0755);   // PEANUTS: a mod's files for add-on 1 (#633)
+        {   char ovd[1200], of[1300]; snprintf(ovd, sizeof ovd, "%s/aocmod", root); mkdir(ovd, 0755);   // a mod's files for add-on 1 (#633)
             snprintf(of, sizeof of, "%s/d.txt", ovd); FILE *f = fopen(of, "wb"); fputs("mod", f); fclose(f);
             setenv("DM_AOC_OVERLAY_2", "/nonexistent", 1); setenv("DM_AOC_OVERLAY_1", ovd, 1);
             CHECK(h_fs_MountAoc("aoco", 1, NULL, 0) == RES_OK && read_fs("aoco:/d.txt", got, sizeof got) && !strcmp(got, "mod"), "add-on 1 reads its mod's file first (got %s)", got);
@@ -224,7 +224,7 @@ static void nup_tests(const char *root) {
     g_nmnt = 0; unsetenv("DM_ROMFS");
 }
 
-// PEANUTS begin: worker for lock-free image I/O test
+// worker for lock-free image I/O test
 typedef struct { uint64_t h; int ok; } io_arg;
 static void *io_worker(void *vp) {
     io_arg *a = vp; int64_t sz = 0; size_t nr = 0; char b[16] = {0};
@@ -235,7 +235,7 @@ static void *io_worker(void *vp) {
     }
     return NULL;
 }
-// PEANUTS end
+
 int main(void) {
     char root[1024], save[1100], work[1200], p[1200];
     const char *sp = getenv("TMPDIR"); snprintf(root, sizeof root, "%s/t_fs.XXXXXX", sp ? sp : "/private/tmp");
@@ -462,7 +462,7 @@ int main(void) {
         g_test_users = 1;
     }
 
-    // PEANUTS begin: Unmount of add-on content, detached image slots, generation numbers, duplicate mounts, and lock-free image I/O
+    // Unmount of add-on content, detached image slots, generation numbers, duplicate mounts, and lock-free image I/O
     printf("⑩ Unmount of add-on content (multi-DLC): folder, RomFS image, slot reuse, and open handles\n");
     {   extern int g_test_users; g_test_users = 1; g_nmnt = 0;
         char aocd[1100], d1[1200], d2[1200], f[1300];
@@ -604,7 +604,7 @@ int main(void) {
         h_fs_Unmount("efrom");
         free(ef_want); free(ef_got);
     }
-    // PEANUTS end
+
 
     printf("⑪ Read-only mount of this program's save data (MountSaveDataReadOnly, IsSaveDataExisting)\n");
     {   g_nmnt = 0;

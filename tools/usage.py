@@ -10,7 +10,7 @@
 #   key <TAB> <profile key> <TAB> 1           the profile keys in game.tsv (their names: what the host's game_profile.h takes)
 #   api <TAB> nvn|vulkan|gl <TAB> 1           the graphics API
 # Impact: the changed functions of a git range (hunks mapped to the C / Objective-C / Python function around them), widened to their callers in the host (a call graph made by
-# a scanner, not a compiler), the NVN entry points (NVN(...) in hle_nvn.c) and HLE symbols ({"symbol", fn} tables) among those callers, and the coarse rules of
+# a scanner, not a compiler), the NVN entry points (NVN(...) in the files of engine/gfx/nvn) and HLE symbols ({"symbol", fn} tables) among those callers, and the coarse rules of
 # tools/impact_map.tsv (a file, or a function in it, → usage rows) → the games whose manifests hold any of them; games without a manifest are unknown.
 import collections, fnmatch, json, re, subprocess
 from pathlib import Path
@@ -137,7 +137,7 @@ def read_manifest(path):
 # ---------------------------------------------------------------- the host's call graph (a scanner, not a compiler)
 
 DEF = re.compile(r'^(?:static\s+|inline\s+|__attribute__\(\([^)]*\)\)\s+)*[A-Za-z_][\w\s\*]*?\b([A-Za-z_]\w*)\s*\(([^;{}]|\n)*?\)\s*\{', re.M)
-NVN_DEF = re.compile(r'^NVN(?:_NOPROTO)?\((nvn\w+)\s*,', re.M)
+NVN_DEF = re.compile(r'^NVN(?:_NOPROTO|_SHARED)?\((nvn\w+)\s*,', re.M)
 HLE_DEF = re.compile(r'^HLE\(\s*"([^"]+)"\s*,\s*[^,]+,\s*(\w+)', re.M)   # HLE("symbol", ret, cname, ...) and HLE_FORCE("symbol", "why", ret, cname, ...) in engine/host/hle.h
 HLE_FORCE_DEF = re.compile(r'^HLE_FORCE(?:_BIG)?\(\s*"([^"]+)"\s*,\s*"(?:[^"\\]|\\.)*"\s*,\s*[^,]+,\s*(\w+)', re.M)
 CALL = re.compile(r'\b([A-Za-z_]\w*)\s*\(')
@@ -181,10 +181,11 @@ def host_graph(root=REPO, rev=None):
     defs, bodies, roots, local = collections.defaultdict(list), {}, collections.defaultdict(set), set()
     for rel, text in host_sources(root, rev):
         lines = text.splitlines()
+        nvn_file = rel.startswith('engine/gfx/nvn/') and rel.endswith('.c') and (re.search(r'^NVN(_NOPROTO|_SHARED)?\(', text, re.M) or '#include "nvn_internal.h"' in text)   # the NVN layer's files
         for name, a, b in functions(rel, text):
             defs[name].append(rel); bodies[rel, name] = '\n'.join(lines[a - 1:b])
             if not rel.endswith('.h') and re.match(r'(static|NVN|HLE)\b', lines[a - 1]): local.add((rel, name))   # file-local: not called from other files
-            if rel.endswith('/hle_nvn.c') and name.startswith('nvn'): roots[rel, name].add(('nvn', name))
+            if nvn_file and name.startswith('nvn'): roots[rel, name].add(('nvn', name))
         for sym, fn in TABLE.findall(text) + [(m.group(1), m.group(2)) for rx in (HLE_DEF, HLE_FORCE_DEF) for m in rx.finditer(text)]: roots[rel, fn].add(('hle', sym))
     callers = collections.defaultdict(set)
     for (rel, name), body in bodies.items():

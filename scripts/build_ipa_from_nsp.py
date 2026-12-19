@@ -474,7 +474,7 @@ def check_versions_aarch64(dirs, logs, g, name):   # every extracted version of 
 
 
 def survey_nros(folder):
-    """PEANUTS(upstream-candidate): {name: path} of the NRO files the survey's manifest pass copied into folder. Files only: The Binding of Isaac: Afterbirth+ keeps its
+    """{name: path} of the NRO files the survey's manifest pass copied into folder. Files only: The Binding of Isaac: Afterbirth+ keeps its
     two NROs in a RomFS folder that is itself named `.nro`, which rglob('*.nro') matches too, and the survey then read a folder as a module (IsADirectoryError)"""
     return {p.name: p for p in sorted(Path(folder).rglob('*.nro')) if p.is_file()}
 
@@ -540,7 +540,7 @@ def survey(dump, app, fam, repo, py, env):
     # What it means for a port
     G = pg.guess(F)   # the provisional profile's keys (write_profile writes the same)
     keep = G['modules'][0].split()   # how the build will get the shaders (decided again from the extraction at build time; the survey has only a RomFS manifest, so Unreal paks are guessed from main's markers)
-    nros = survey_nros(ex / 'romfs_nro')   # PEANUTS(upstream-candidate): files only (survey_nros); the manifest pass writes the NROs (their imports decide the API and the modules: Portal 2's main is SDL with EGL, its Source engine NROs draw with NVN)
+    nros = survey_nros(ex / 'romfs_nro')   # files only (survey_nros); the manifest pass writes the NROs (their imports decide the API and the modules: Portal 2's main is SDL with EGL, its Source engine NROs draw with NVN)
     nro_add = pg.nro_modules(ex / 'ExeFS', nros, keep) if nros else {}
     S = pg.shader_sources(mods['main']['imports'], F['glsl_src'], [m for m in sorted({*keep, *nro_add}, key=pg.load_order) if 'glslcCompile' in mods[m]['exports']], rom['mags']['SPIR-V'],
                           rom['exts'].get('.pak', 0) if F.get('main_markers', set()) & {'Unreal', 'Unreal 4'} else 0, rom['mags']['Trinity pack'], gl_names=F.get('gl_names', 0),
@@ -1061,7 +1061,7 @@ def build_mac_host(repo, out, env, logs, g):
     and the macOS SDK) are as at the last build into out. The host runs the game's own arm64 code natively, so an Intel Mac stops here (GitHub issue #54)"""
     if not apple_silicon(): raise BuildError('this step boots the game in the Mac host, which runs the game\'s own arm64 code natively: it needs a Mac with Apple silicon, and this Mac has an Intel processor')
     host = repo / 'engine/host'
-    # PEANUTS(upstream-candidate): gen/dav1d/libdav1d.a, which dmhost links, as libvpx (the make -n line below names it, it does not build it)
+    # gen/dav1d/libdav1d.a, which dmhost links, as libvpx (the make -n line below names it, it does not build it)
     run(['make', '-s', f'GAME={g.id}', f'gen/{g.id}/game_profile.h', 'gen/vpx/libvpx.a', 'gen/dav1d/libdav1d.a', 'host_msl'], logs / 'mac_host_make.log', env=env, cwd=host)
     dry = subprocess.run(['make', '-n', '-B', f'GAME={g.id}', 'dmhost'], env=env, cwd=host, capture_output=True, text=True)
     line = next((l for l in dry.stdout.splitlines() if ' -o dmhost ' in l), None)
@@ -1822,6 +1822,9 @@ def build_shaders(py, repo, sh, xlate, env, logs, g, pkg_key=None, mac=False):
 def check_metal(py, repo, env):
     """An NVN game's shaders are built only with the Metal compiler they were tested with (dmsh_chain.lock), unless ALLOW_OTHER_METAL: checked before the shader steps, so a Mac with
     another Xcode stops in seconds instead of after the shader split. Issue #242 reported corruption with an untested compiler; its role remains unconfirmed"""
+    if not (repo / 'packer/own_compilers.py').is_file():   # the Apple shader tools left the tree: say so here, before the shader steps
+        raise BuildError('the Metal shader libraries are no longer built (the Apple shader tools were removed); the survey and the provisional profile are written, '
+                         'the Android pack is scripts/pack_android.py')
     if ALLOW_OTHER_METAL: return   # the shader step says which compiler it used (own_compilers.py's note line)
     r = subprocess.run([py, str(repo / 'packer/own_compilers.py'), '--check-metal'], capture_output=True, text=True, env=env, errors='replace')
     if r.returncode == 0: return

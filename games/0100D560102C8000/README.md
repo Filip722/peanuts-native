@@ -1,4 +1,5 @@
 # BioShock Infinite: The Complete Edition (`0100D560102C8000`)
+<!-- games table row: sdk=9.3.1 | engine=Unreal Engine 3 (Irrational / Virtuos), Wwise, Bink 2 -->
 
 Update 1.0.1 (`v65536`) over the base game (`v0`). Nintendo SDK 9.3.1, Unreal Engine 3 (Irrational Games / Virtuos) on NVN, with Wwise audio (`audren`) and Bink 2 movies (`.bik`). Modules `main` and `sdk`.
 
@@ -41,4 +42,4 @@ Plays on Android with Turnip at 30 fps, which the game holds by itself (present 
 - **Coverage:** later Columbia chapters and DLC campaigns (Clash in the Clouds, Burial at Sea Episodes 1 and 2) have not yet been played through.
 - **Builds:** only update 1.0.1 (`v65536`) is registered.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK); device runs by the author, owner decision 2026-12-10. <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK); device runs by the author, owner decision 2026-12-10. <!-- on the 0.2.0 release list -->

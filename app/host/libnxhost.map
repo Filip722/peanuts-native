@@ -8,7 +8,7 @@
     nxhost_vk_selftest;
     JNI_OnLoad;
     Java_*;
-    peanuts_ovl_block;   /* PEANUTS: engine/peanuts/peanuts_graph.c, which libnxlaunch calls (nxlaunch.c overlaySet) */
+    peanuts_ovl_block;   /* engine/peanuts/peanuts_graph.c, which libnxlaunch calls (nxlaunch.c overlaySet) */
   local:
     *;
 };

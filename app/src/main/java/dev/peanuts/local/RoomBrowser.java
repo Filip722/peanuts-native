@@ -288,7 +288,7 @@ public final class RoomBrowser {
         }
     }
 
-    /** One game of the launcher's library: upstream's Game entry (package-private: read through reflection as dev.peanuts.Games does) */
+    /** One game of the launcher's library: upstream's Game entry (package-private: read through reflection as dev.peanuts.companion.Games does) */
     private static final class Game {
         final String titleId, name, gameDir, packDir;
         final long used;   // when Play last started it (ms), 0: never

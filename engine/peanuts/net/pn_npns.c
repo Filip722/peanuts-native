@@ -1,4 +1,4 @@
-// PEANUTS: npns:u, the console's push notifications, online (PN_ONLINE=1), as a host session of upstream's hle_sf.c (sf_new_session, its sf_serve). Animal
+// npns:u, the console's push notifications, online (PN_ONLINE=1), as a host session of upstream's hle_sf.c (sf_new_session, its sf_serve). Animal
 // Crossing: New Horizons links its own client of npns and connects to
 // it once it is online, after its first requests to the island services; upstream refuses every service it does not serve (sm's 0xe15, "not registered"), and
 // the game aborts on that (nn::diag abort at main+0x598bc8, 3.0.3).

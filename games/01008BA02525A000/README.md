@@ -1,5 +1,6 @@
-<!-- PEANUTS: a Peanuts Native profile and note (Banana Native has none for this title). -->
+<!-- a Peanuts Native profile and note (Banana Native has none for this title). -->
 # Dispatch (`01008BA02525A000`)
+<!-- games table row: sdk=20.5.15 | engine=Unreal Engine 4 | comment=PEANUTS: Peanuts-only profile -->
 
 Update `1.0.19657` (`v720896`), SDK 20.5.15. Unreal Engine 4 on NVN (`FMallocBinned3`). Modules `main` (`ddf60d47bee8a51be9cf615b658196c3`), `subsdk0` (`3904a8dee6801472d56bd4921378df27`), and `sdk` (`190030518b5d64e5d87b84bc54661af9`).
 
@@ -27,7 +28,7 @@ Playable at a 30 fps cap set by hand (`DM_FPS_TARGET=30`; the profile sets no ca
 
 - `v720896` (`1.0.19657`): `main=ddf60d47bee8a51be9cf615b658196c3`
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Open
 

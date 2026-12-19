@@ -3,7 +3,7 @@
 
     python3 tools/longframes.py <game log> [--min-ms 50] [--top 20]
 
-Each line (hle_nvn.c, with the attribution of 2026-11-03: the GPU's busy time and span, the frame's waits, CPU, page faults, file reads and, on Android, the replay's
+Each line (nvn_present.c, with the attribution of 2026-11-03: the GPU's busy time and span, the frame's waits, CPU, page faults, file reads and, on Android, the replay's
 waits) goes to the first cause that took at least 40 % of the frame: pipelines made on the frame path, texture uploads, the GPU waiting for the recording (span minus
 busy: a stall of the replay thread inside a submission), GPU work, the game's waits on GPU fences, the game waiting for the replay worker, the game thread's own CPU,
 file reads, page faults read from storage (major), else "unexplained". Lines of 2026-11-03 (perf3) add: lookups that waited for a memory pool placement's lock (first), the
@@ -47,7 +47,7 @@ FIELDS = {
     'lko': r"lock waited for: replay [\d.]+, others " + NUM,
     'new_n': r'new images (\d+), ',
     'new_ms': r'new images \d+, ' + NUM + ' ms',
-    'kept': r'kept-result pipelines waited for ' + NUM + ' ms',   # PEANUTS: the pipelines' share of the replay recording (vka_perf.c, 2026-12-06)
+    'kept': r'kept-result pipelines waited for ' + NUM + ' ms',   # the pipelines' share of the replay recording (vka_perf.c, 2026-12-06)
     'pfill': r'pipeline states filled ' + NUM + ' ms',
     'skip': r'skipped draws (\d+)',
 }
@@ -79,7 +79,7 @@ def cause(r):
     span, gpu = r.get('span'), r.get('gpu', 0.0)
     if share(r.get('lkr', 0) + r.get('lko', 0)):
         return 'waiting for a pool placement (lock)'
-    if share(r.get('kept', 0) + r.get('pfill', 0)) or (r.get('pso', 0) and share(r.get('make', 0) + r.get('pw', 0) + r.get('kept', 0) + r.get('pfill', 0))):   # PEANUTS: kept, pfill
+    if share(r.get('kept', 0) + r.get('pfill', 0)) or (r.get('pso', 0) and share(r.get('make', 0) + r.get('pw', 0) + r.get('kept', 0) + r.get('pfill', 0))):   # kept, pfill
         return 'pipelines'
     if r.get('up_ms', 0) and share(r['up_ms']):
         return 'texture uploads'
@@ -107,7 +107,7 @@ def cause(r):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=(__doc__ or '').split('\n')[0])   # PEANUTS(upstream-candidate): docs can be stripped.
+    ap = argparse.ArgumentParser(description=(__doc__ or '').split('\n')[0])   # docs can be stripped.
     ap.add_argument('log')
     ap.add_argument('--min-ms', type=float, default=50)
     ap.add_argument('--top', type=int, default=20)
@@ -129,7 +129,7 @@ def main(argv=None):
         print(f'  {c:44s} {n:5d} frames {t / 1000:8.1f} s')
     print(f'pipelines made on the frame path: {sum(r.get("pso", 0) for r in rows):.0f}, {sum(r.get("make", 0) for r in rows) / 1000:.1f} s; draws with a linked (GPL) pipeline: {sum(r.get("hy", 0) for r in rows):.0f}')
     print(f'kept-result pipelines waited for: {sum(r.get("kept", 0) for r in rows) / 1000:.1f} s; pipeline states filled: {sum(r.get("pfill", 0) for r in rows) / 1000:.1f} s; '
-          f'skipped draws: {sum(r.get("skip", 0) for r in rows):.0f} in {sum(1 for r in rows if r.get("skip", 0))} frames')   # PEANUTS
+          f'skipped draws: {sum(r.get("skip", 0) for r in rows):.0f} in {sum(1 for r in rows if r.get("skip", 0))} frames')
     print(f'longest {a.top}:')
     for r in sorted(long_, key=lambda r: -r['fr'])[:a.top]:
         keys = ('gpu', 'span', 'pso', 'make', 'up', 'up_ms', 'fence', 'cpu', 'pcpu', 'majflt', 'file_ms', 'room', 'rec', 'enc', 'pw', 'rec_cpu', 'gw', 'gsl', 'gnat', 'place', 'give', 'lkr', 'lko', 'kept', 'pfill', 'skip')

@@ -53,7 +53,7 @@ public final class ModBuild {
         public final List<java.io.File> patchSets;
         /** Why nothing can be built; null on success */
         public final String refusal;
-        /** PEANUTS: every enabled code mod's NROs (ModStore.Mod.nros), in priority order: pack_android.py --mod-nro rewrites them for the host's nn::ro. Empty on refusal */
+        /** every enabled code mod's NROs (ModStore.Mod.nros), in priority order: pack_android.py --mod-nro rewrites them for the host's nn::ro. Empty on refusal */
         public final List<java.io.File> nros = new ArrayList<>();
 
         private Plan(List<String> modules, Map<String, ModStore.Mod> source, List<java.io.File> patchSets, String refusal) {
@@ -101,7 +101,7 @@ public final class ModBuild {
                     + ". Turn a mod off, then build again.\nTechnical: modules " + String.join(" ", modules) + ", the generic host's limit is DM_PROFILE_MODULES_CAP "
                     + "in engine/peanuts/profile/profile_rt.h.");
         Plan plan = new Plan(modules, source, patchSets, null);
-        for (ModStore.Mod mod : codeMods) plan.nros.addAll(mod.nros());   // PEANUTS
+        for (ModStore.Mod mod : codeMods) plan.nros.addAll(mod.nros());
         return plan;
     }
 

@@ -1,4 +1,4 @@
-// PEANUTS: the build queue (BuildQueue, issue #348) on the JVM; tests/test_build_queue.py compiles and runs it
+// the build queue (BuildQueue, issue #348) on the JVM; tests/test_build_queue.py compiles and runs it
 package dev.peanuts.build;
 
 import java.io.File;
@@ -21,7 +21,7 @@ import java.util.List;
  * <li>the batch's places ("2 of 5") and a new batch once the queue ran empty;</li>
  * <li>a damaged file: what reads is kept, nothing throws;</li>
  * <li>Build all of 50 games: one write of the file, the same queue as 50 adds one by one, and the same file after a restart;</li>
- * <li>Builds › Up next (PEANUTS: the Builds page): Move up, Move down and Build next change the order and the places, never the running game, and keep
+ * <li>Builds › Up next (the Builds page): Move up, Move down and Build next change the order and the places, never the running game, and keep
  *     after a restart.</li>
  * </ul>
  */
@@ -66,13 +66,13 @@ public final class BuildQueueJvmTest {
         batches(root);
         damaged(root);
         buildAll(root);
-        order2(root);   // PEANUTS: Builds › Up next
+        order2(root);   // Builds › Up next
         interrupted(root);
-        night();   // PEANUTS: Settings › Library › Builds, Overnight
+        night();   // Settings › Library › Builds, Overnight
         System.out.println("ok");
     }
 
-    // PEANUTS begin: Overnight's hours (Settings › Library › Builds) and the alarm at their start
+    // Overnight's hours (Settings › Library › Builds) and the alarm at their start
     private static void night() {
         check(BuildQueue.night(23) && BuildQueue.night(0) && BuildQueue.night(6), "23:00 to 7:00 is night");
         check(!BuildQueue.night(7) && !BuildQueue.night(12) && !BuildQueue.night(22), "the day is not");
@@ -93,7 +93,7 @@ public final class BuildQueueJvmTest {
         same(0L, BuildQueue.startsIn(null, c), "no wait: now");
         check(BuildQueue.waitText(BuildQueue.WAIT_NIGHT).endsWith("starts at 23:00.") && !BuildQueue.waitText(BuildQueue.WAIT_CHARGER).isEmpty(), "both waits in words");
     }
-    // PEANUTS end
+
 
     /** First in, first built; the next one only after the one before ended; each start saved */
     private static void order(File root) throws IOException {
@@ -133,7 +133,7 @@ public final class BuildQueueJvmTest {
         BuildRequest plain = req(B, "Animal Crossing", root);
         plain.plainNsp = true;
         plain.dlcs = new ArrayList<>(Arrays.asList(new File(root, "dlc 1.nsp"), new File(root, "dlc 2.nsp")));
-        plain.take = new FileChoice(65536, Arrays.asList("0100152000023001", "0100152000023002"));   // PEANUTS: what goes in (issue #867)
+        plain.take = new FileChoice(65536, Arrays.asList("0100152000023001", "0100152000023002"));   // what goes in (issue #867)
         BuildQueue.Item two = q.add(plain, false, 43);
         q.step(one.id, "import");
         BuildQueue r = new BuildQueue(f);
@@ -159,9 +159,9 @@ public final class BuildQueueJvmTest {
         same(null, y.request.companionPackage, "no companion stays none");
         check(!y.buildAnyway && !y.request.deleteOldFirst, "no consent asked for is none");
         check(y.request.plainNsp && !x.request.plainNsp, "the plaintext NSP flag survives");
-        check(x.request.take.all(), "nothing chosen: everything goes in");   // PEANUTS
+        check(x.request.take.all(), "nothing chosen: everything goes in");
         same(plain.take.toString(), y.request.take.toString(), "the update and the DLC left out");
-        // PEANUTS: an app from before the choice reads the flag's own column: the two stay apart
+        // an app from before the choice reads the flag's own column: the two stay apart
         String[] row = Files.readAllLines(f.toPath()).get(2).split("\t", -1);
         check(row[8].equals("2 65536:0100152000023001,0100152000023002") && Files.readAllLines(f.toPath()).get(1).split("\t", -1)[8].equals("1"), "the choice stands behind the flag, only when there is one: " + row[8]);
         BuildQueue.Item n = r.add(req(C, "Kirby", root), false, 44);
@@ -183,7 +183,7 @@ public final class BuildQueueJvmTest {
             same(Arrays.asList(A, B), ids(r.waiting()), "before the others");
             same(t, r.get(a.id).tries, "its tries");
             same(1, r.place(r.get(a.id)), "its place stays");
-            check(r.get(a.id).cut, "it is marked as cut off (the service looks up what ended it)");   // PEANUTS: #348
+            check(r.get(a.id).cut, "it is marked as cut off (the service looks up what ended it)");   // #348
             check(!r.get(b.id).cut, "the one that only waited is not");
             same("prepare", r.get(a.id).step, "the step it was cut off in is kept");
             r.start(a.id, now++);
@@ -195,7 +195,7 @@ public final class BuildQueueJvmTest {
         check(s.message.contains("ended " + BuildQueue.MAX_TRIES + " times"), "it says why: " + s.message);
         same(b.id, last.next().id, "the queue goes on with the next");
         same("1 of 2", last.placeText(s), "it keeps its place in the batch");
-        check(!new BuildQueue(f).get(b.id).cut, "the mark is not in the file: a queue read again marks only what still ran");   // PEANUTS: #348
+        check(!new BuildQueue(f).get(b.id).cut, "the mark is not in the file: a queue read again marks only what still ran");   // #348
     }
 
     /** A failed or stopped item does not stop the queue */
@@ -408,7 +408,7 @@ public final class BuildQueueJvmTest {
     }
 
     /** Builds › Up next: Move up, Move down and Build next among the waiting games; the running one and the ends stay; the places follow; kept in the file */
-    private static void order2(File root) throws IOException {   // PEANUTS: Builds › Up next
+    private static void order2(File root) throws IOException {   // Builds › Up next
         File f = fresh(root, "order2");
         BuildQueue q = new BuildQueue(f);
         BuildQueue.Item a = q.add(req(A, "Mario Kart", root), false, now++), b = q.add(req(B, "Animal Crossing", root), false, now++),

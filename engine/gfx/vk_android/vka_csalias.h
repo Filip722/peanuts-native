@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 
-// PEANUTS: Cross-format compute storage aliasing (vka_draw.c cs_img_alias_prep, vka_tex.c vka_tex_alias_copy):
+// Cross-format compute storage aliasing (vka_draw.c cs_img_alias_prep, vka_tex.c vka_tex_alias_copy):
 // Binding the same image subresource simultaneously as a read-only storage image in one view format or numeric
 // class and a written storage image in another in the same dispatch causes an 8x4 wave/tile hazard on Adreno.
 typedef struct {

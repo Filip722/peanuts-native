@@ -1,4 +1,4 @@
-// PEANUTS: the overlay's frame-time graph drawn by the host, one new bar per game frame (peanuts_graph.c). The launcher still draws the whole top-right block twice a second
+// the overlay's frame-time graph drawn by the host, one new bar per game frame (peanuts_graph.c). The launcher still draws the whole top-right block twice a second
 // (Native.overlaySet slot 1); it tells the host where the bars sit in that bitmap (Bridge.graphRect), and the host paints fresh bars there on every presented game frame.
 #pragma once
 #include <stdint.h>

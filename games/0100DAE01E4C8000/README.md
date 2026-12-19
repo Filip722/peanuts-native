@@ -1,6 +1,7 @@
 # STORY OF SEASONS: Grand Bazaar (`0100DAE01E4C8000`)
+<!-- games table row: sdk=18.3.5 | engine=Unity 2020.3 IL2CPP | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: a Peanuts Native profile and note (Banana Native has none for this title). -->
+<!-- a Peanuts Native profile and note (Banana Native has none for this title). -->
 
 Update 1.5.0 (v655360) over the base game. SDK 18.3.5. Unity 2020.3 IL2CPP with CRIWARE and FMOD, NVN graphics. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`. The NPDM declares 16 MB of system resource: the game maps its own memory and sets no heap.
 
@@ -45,7 +46,7 @@ The rewritten modules take 186 MB, more than the default 64 MB of used memory, s
 
 ## Found on this game
 
-<!-- PEANUTS: the name entry (issue 292) -->
+<!-- the name entry (issue 292) -->
 - Resolved (on the Thor with Turnip 27.0.0 R2, 2026-11-22: "Zald" reaches the game's "Is "Zald" okay?" question; the system driver not run): every character name was refused ("That name cannot be used", issue 292). The game's name check reads the profanity filter's word list version 0, the host's old answer, as "no filter" and refuses the name: [`ngc::ProfanityFilter::GetContentVersion` reports a word list](../../peanuts-docs/reference/services.md#ngcprofanityfiltergetcontentversion-reports-a-word-list).
 - Found while looking for that: the name entry registers a `swkbd::SetTextCheckCallback` callback, which the host never called (it is called now and accepts the name), and SDK 18.3.5 moved the keyboard's work buffer to `+0x518`: [The software keyboard's text check and the argument layout of later SDKs](../../peanuts-docs/reference/services.md#the-software-keyboards-text-check-and-the-argument-layout-of-later-sdks).
 

@@ -18,12 +18,12 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * The companion catalog and installer (dev.peanuts.Catalog, dev.peanuts.Installer: package-private, so reached through reflection; HOOKS.md asks for them to become
+ * The companion catalog and installer (dev.peanuts.companion.Catalog, dev.peanuts.companion.Installer: package-private, so reached through reflection; HOOKS.md asks for them to become
  * public, after which this shrinks to plain calls) and the catalog's names (catalog.json) kept in files/catalog-names.json for a day, so the library can name a title
  * the probe gave no name for without the network.
  */
 final class CompanionPort {
-    private static final String CATALOG = "dev.peanuts.Catalog", INSTALLER = "dev.peanuts.Installer";
+    private static final String CATALOG = "dev.peanuts.companion.Catalog", INSTALLER = "dev.peanuts.companion.Installer";
     private static final long NAMES_TTL = 24L * 3600 * 1000;
     private CompanionPort() {}
 

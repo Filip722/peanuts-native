@@ -1,4 +1,4 @@
-// PEANUTS: server certificate verification for nn::ssl (pn_ssl.c), on Mbed TLS. Verification is always required, with the host name checked:
+// server certificate verification for nn::ssl (pn_ssl.c), on Mbed TLS. Verification is always required, with the host name checked:
 //
 // - A connection to an address of the DNS redirect (pn_net.c: Nintendo's hosts sent to Nextendo Network) trusts Nextendo Network's own CA, which Nextendo
 //   publishes for its clients (pn_nextendo_ca.h): its account and NAT-check servers present certificates it issued, with their host names (checked 2026-11-16).

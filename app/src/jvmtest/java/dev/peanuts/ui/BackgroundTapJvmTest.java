@@ -1,4 +1,4 @@
-// PEANUTS: BackgroundTap on the JVM (tests/test_bottom_screen_peanuts.py); prints "ok <n>" or throws
+// BackgroundTap on the JVM (tests/test_bottom_screen_peanuts.py); prints "ok <n>" or throws
 package dev.peanuts.ui;
 
 public final class BackgroundTapJvmTest {

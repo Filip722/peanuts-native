@@ -35,7 +35,7 @@ public final class BackgroundFlow {
     static void stale() { topId = -1; bottomId = -1; }
 
     /**
-     * PeanutBackgroundView.onDraw and popAt (PEANUTS hooks): the grid's drift in px (PeanutGrid's wx, wy, not wrapped) that puts this view's grid into the
+     * PeanutBackgroundView.onDraw and popAt (hooks): the grid's drift in px (PeanutGrid's wx, wy, not wrapped) that puts this view's grid into the
      * field, or null to draw as before. Arguments are upstream's own grid tilt and drift.
      */
     public static double[] drift(View v, float gridDeg, float speedX, float speedY) {

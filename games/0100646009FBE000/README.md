@@ -1,4 +1,5 @@
 # Dead Cells (`0100646009FBE000`)
+<!-- games table row: sdk=13.3.5 | engine=Heaps / HashLink (HL/C) -->
 
 Update 1.25.0 (v3014656; the title shows version 35, "The End Is Near") over the base game, SDK 13.3.5. Motion Twin's game on Heaps and HashLink, its Haxe code compiled to C (HL/C) in `main`, with its own NVN driver (`nx.nvn.NvnDriver`) on NVN 55.15. Modules `main`, `subsdk0` (GLSLC) and `sdk`. The five DLC NSPs are licences only. It runs on the Mac at 60 fps with sound and saves. An unsigned IPA has not been built; iOS is untested.
 
@@ -23,7 +24,7 @@ Headless on the Apple M6, with `DM_KEYS`-style presses through `DM_CTL`:
 - **Numbers:** no `[RED]` line from the game or the host and no crash in four runs, the longest 28,200 frames (about 8 minutes); frames at 60 Hz (the median window's p99 is 18.6 ms, the worst 111 ms, at a load). A 326 s audio dump has sound in 317 of those seconds, and 101 of 103 reports of 2,000 callbacks show no underrun (the others 1 and 7).
 - **Memory:** resident 2.2 GB at the first rooms, levelling at 2.6 to 2.7 GB, GPU allocated 1.6 to 1.7 GB. The longest idle stretch held it flat, so that part is not evidence about varied play.
 
-<!-- PEANUTS begin: Android -->
+<!-- Android -->
 ## Tested on Android
 
 On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row.
@@ -45,16 +46,15 @@ Every run logs one `[RED] [nvn] shader-code pools: more than 1024 live` line wit
 
 **Fast Prepare.** [`shader_files.tsv`](shader_files.tsv) names `res1.pak`, the one RomFS file of three that holds shaders (all in its `shaders.cache.nx`). On a Mac, a full split of 1.25.0 (with `DM_SPLIT_FILES`) and a targeted one (`DM_SPLIT_TARGETED=1`) each took about 0.55 s, found the same 1,262 shaders, and wrote the same `shader_map.tsv` (1,263 rows), `shader_pairs.tsv` (1,222), `shader_facts.tsv` and `pso_pairs.tsv` (both empty), byte for byte; the targeted split's tables are also the profile's.
 
-<!-- PEANUTS end -->
 
 ## Open
 
-- <!-- PEANUTS --> **Resolved on Android: kills and later biomes.** A new save played by hand on the Flip 2 reached the final boss. (On the Mac: the attack animation plays and enemies hurt the player, but no run showed an enemy dying: between remote presses the character stands idle, and levels are generated per run, so a blind route does not repeat.)
+- **Resolved on Android: kills and later biomes.** A new save played by hand on the Flip 2 reached the final boss. (On the Mac: the attack animation plays and enemies hurt the player, but no run showed an enemy dying: between remote presses the character stands idle, and levels are generated per run, so a blind route does not repeat.)
 - **Yellow-green glow on distant mobs.** Mobs out of the fight draw as soft bright silhouettes (the first zombie in reach had normal colours). `main` names a `switchMobGlow` and the options' `outlineMobs` is off, so it reads as the game's own effect, but it has not been compared with a Switch.
 - **iOS.** Nothing has run on an iPhone. 2.7 GB resident is high for one, so memory is the first thing to watch there.
-- **Prewarm list.** [`pso_manifest.tsv`](pso_manifest.tsv) covers only the route above.
-- <!-- PEANUTS --> **Android, not checked.** A run killed by Android and resumed; a frame-rate cap other than the game's own 60; phones with less than 7.5 GiB `totalMem`; Qualcomm's own driver on the Flip 2 (it fails the readiness check, so the game was not started).
-- <!-- PEANUTS --> **`[RED] [nvn] shader-code pools: more than 1024 live`.** One line in every Android run, with no visible effect; not looked into.
+- **Prewarm list.** `pso_manifest.tsv` covers only the route above.
+- **Android, not checked.** A run killed by Android and resumed; a frame-rate cap other than the game's own 60; phones with less than 7.5 GiB `totalMem`; Qualcomm's own driver on the Flip 2 (it fails the readiness check, so the game was not started).
+- **`[RED] [nvn] shader-code pools: more than 1024 live`.** One line in every Android run, with no visible effect; not looked into.
 
 ## Running it on the Mac
 

@@ -134,7 +134,7 @@ final class SaveStore {
 
     /** Whether the save is in use now (its game runs, or a backup or restore of it works): takes the lock and lets it go at once, through the process's one channel */
     static boolean inUse(File save) {
-        // PEANUTS: the lock file's folder not there (a saves folder renamed, deleted, or on an SD card that is out): nothing can hold a lock in it, and taking
+        // the lock file's folder not there (a saves folder renamed, deleted, or on an SD card that is out): nothing can hold a lock in it, and taking
         // one would make the folder again (tryLock creates the lock file's parent), an empty folder under the old name that hides where the saves went
         File p = lockFile(save).getAbsoluteFile().getParentFile();
         if (p != null && !p.isDirectory()) return false;
@@ -153,7 +153,7 @@ final class SaveStore {
         int files;
         String source = "";
         int layout = 2;   // 2: main/ and device/ inside; 1 (the first backups): the main save's files themselves
-        String user = "", who = "";   // PEANUTS: the user whose save it is and the name they had then (userOf; the line "user <uid> <name>", which older readers skip)
+        String user = "", who = "";   // the user whose save it is and the name they had then (userOf; the line "user <uid> <name>", which older readers skip)
 
         /** null when the two hold the same paths, kinds, sizes and hashes; else the first difference, in a sentence */
         String diff(Manifest o) { return diff(o, false); }
@@ -248,7 +248,7 @@ final class SaveStore {
         StringBuilder s = new StringBuilder(HEAD + "\n");
         s.append("layout\t").append(m.layout).append('\n').append("source\t").append(m.source).append('\n').append("files\t").append(m.files).append('\n')
                 .append("bytes\t").append(m.bytes).append('\n');
-        if (!m.user.isEmpty()) s.append("user\t").append(m.user).append('\t').append(m.who.replaceAll("\\p{Cntrl}", " ")).append('\n');   // PEANUTS: whose save (userOf)
+        if (!m.user.isEmpty()) s.append("user\t").append(m.user).append('\t').append(m.who.replaceAll("\\p{Cntrl}", " ")).append('\n');   // whose save (userOf)
         for (Map.Entry<String, String> e : m.entries.entrySet()) s.append(e.getValue().replace(' ', '\t')).append('\t').append(e.getKey()).append('\n');
         File tmp = new File(to.getPath() + ".tmp");
         writeSynced(tmp, s.toString().getBytes(StandardCharsets.UTF_8));
@@ -264,7 +264,7 @@ final class SaveStore {
             String[] c = l.split("\t", -1);
             if (c[0].equals("source") && c.length == 2) m.source = c[1];
             else if (c[0].equals("layout") && c.length == 2) m.layout = Integer.parseInt(c[1]);
-            else if (c[0].equals("user") && c.length == 3) { m.user = c[1]; m.who = c[2]; }   // PEANUTS: whose save (userOf)
+            else if (c[0].equals("user") && c.length == 3) { m.user = c[1]; m.who = c[2]; }   // whose save (userOf)
             else if (c[0].equals("f") && c.length == 4) { m.entries.put(c[3], "f " + c[1] + " " + c[2]); m.files++; m.bytes += Long.parseLong(c[2]); }
             else if (c[0].equals("d") && c.length == 2) m.entries.put(c[1], "d");
         }
@@ -279,13 +279,13 @@ final class SaveStore {
         final long bytes;
         final int files;
         final boolean device;
-        final String user, who;   // PEANUTS: whose save it is (userOf: the manifest's user line, else the folder it was made from) and the name it recorded
+        final String user, who;   // whose save it is (userOf: the manifest's user line, else the folder it was made from) and the name it recorded
 
         Backup(File dir, Manifest m) {
             this.dir = dir;
             name = dir.getName();
             source = m.source;
-            user = userOf(m); who = m.who;   // PEANUTS
+            user = userOf(m); who = m.who;
             bytes = m.bytes;
             files = m.files;
             device = m.layout >= 2 && m.entries.containsKey(DEVICE);
@@ -354,7 +354,7 @@ final class SaveStore {
         }
     }
 
-    // PEANUTS begin: the recovery apart from the copy, so the game menu's Back up the save (InGamePanel) copies the running game's save without it (backupRunning)
+    // the recovery apart from the copy, so the game menu's Back up the save (InGamePanel) copies the running game's save without it (backupRunning)
     private static Backup backupLocked(File save, File backups, String name) throws IOException {
         recoverLocked(save);
         return copyLocked(save, backups, name, false);
@@ -373,7 +373,7 @@ final class SaveStore {
 
     private static Backup copyLocked(File save, File backups, String name, boolean running) throws IOException {
         if (running && pending(save)) throw new IOException("the save changed while it was copied (the game is saving it)");
-        // PEANUTS end
+
         Map<String, File> parts = parts(save);
         if (!save.isDirectory() && !parts.containsKey(DEVICE)) throw new IOException("there is no save folder at " + save);
         if (!save.isDirectory()) parts.remove(MAIN);
@@ -384,17 +384,17 @@ final class SaveStore {
         File tmp = new File(backups, PARTIAL + n), dir = new File(backups, n);
         Manifest want = scanParts(parts);
         want.source = save.getAbsolutePath();
-        want.user = userOf(save); want.who = userName(want.user);   // PEANUTS: whose save (userOf)
+        want.user = userOf(save); want.who = userName(want.user);   // whose save (userOf)
         try {
             if (!tmp.mkdirs()) throw new IOException("cannot create " + tmp);
             for (Map.Entry<String, File> e : parts.entrySet()) copyTree(e.getValue(), new File(tmp, e.getKey()));
             String d = want.diff(scan(tmp));
-            if (d != null && running && want.diff(scanParts(parts)) != null) throw new IOException("the save changed while it was copied (" + d + ")");   // PEANUTS: a Commit, not a bad copy (backupRunning)
+            if (d != null && running && want.diff(scanParts(parts)) != null) throw new IOException("the save changed while it was copied (" + d + ")");   // a Commit, not a bad copy (backupRunning)
             if (d != null) throw new IOException("the copy does not match the save (" + d + ")");
             Manifest again = scanParts(parts);
             String changed = want.diff(again);
             if (changed != null) throw new IOException("the save changed while it was copied (" + changed + "): is the game running?");
-            if (running && pending(save)) throw new IOException("the save changed while it was copied (the game started saving it)");   // PEANUTS: a Commit began meanwhile (backupRunning)
+            if (running && pending(save)) throw new IOException("the save changed while it was copied (the game started saving it)");   // a Commit began meanwhile (backupRunning)
             writeManifest(want, new File(backups, n + MANIFEST));
             if (!tmp.renameTo(dir)) { new File(backups, n + MANIFEST).delete(); throw new IOException("cannot name the backup " + dir); }
         } finally {
@@ -458,11 +458,11 @@ final class SaveStore {
         try (Lock l = lock(save)) {
             recoverLocked(save);
             Source src = source(from);
-            // PEANUTS: another user's save is their account save alone, so a backup's device save is not restored into it; and the first user's save takes another
+            // another user's save is their account save alone, so a backup's device save is not restored into it; and the first user's save takes another
             // user's without one and keeps its device save, which that other save was played with too (the device save is the game's, every user's: userOf)
             if (accountOnly(save)) src.parts.remove(DEVICE);
-            if (src.parts.isEmpty()) throw new IOException(from + " holds only a device save, which is every user's: nothing of this user's save to restore");   // PEANUTS
-            if (!src.parts.containsKey(DEVICE) && hasFiles(device(save)) && !fromUser(from, src.manifest))   // PEANUTS: fromUser
+            if (src.parts.isEmpty()) throw new IOException(from + " holds only a device save, which is every user's: nothing of this user's save to restore");
+            if (!src.parts.containsKey(DEVICE) && hasFiles(device(save)) && !fromUser(from, src.manifest))   // fromUser
                 throw new IOException(from + " has no device save, but " + device(save) + " has one: restoring only the main save would pair it with another device save, so it is not "
                         + "restored. A backup made by this app holds both");
             Restored r = new Restored();
@@ -521,7 +521,7 @@ final class SaveStore {
     /** b gets a's content: a must be complete. a is removed afterwards. The caller holds the save's lock */
     static void swap(File a, File b) throws IOException {
         writeSynced(marker(b, 1), a.getAbsolutePath().getBytes(StandardCharsets.UTF_8));   // from here on the swap is rolled forward, also after a crash
-        dirSync(marker(b, 1));   // PEANUTS: the marker's directory entry on the storage before stage 1 deletes anything
+        dirSync(marker(b, 1));   // the marker's directory entry on the storage before stage 1 deletes anything
         apply(a, b, true);
         deleteTree(a);
     }
@@ -533,15 +533,15 @@ final class SaveStore {
      */
     private static void apply(File a, File b, boolean stage1) throws IOException {
         if (stage1) {
-            stage1(a, b, keep(a), "");   // PEANUTS: a delta copy's .dm-keep (#571)
+            stage1(a, b, keep(a), "");   // a delta copy's .dm-keep (#571)
             writeSynced(marker(b, 2), a.getAbsolutePath().getBytes(StandardCharsets.UTF_8));
-            dirSync(marker(b, 2));   // PEANUTS: .pend2's directory entry on the storage before .pend1 goes
+            dirSync(marker(b, 2));   // .pend2's directory entry on the storage before .pend1 goes
         }
         if (!marker(b, 1).delete() && marker(b, 1).exists()) throw new IOException("cannot remove " + marker(b, 1));
         dirSync(b);
-        stage2(a, b, true);   // PEANUTS
+        stage2(a, b, true);
         if (!marker(b, 2).delete() && marker(b, 2).exists()) throw new IOException("cannot remove " + marker(b, 2));
-        settleAside(b);   // PEANUTS: the journal is done (#1270)
+        settleAside(b);   // the journal is done (#1270)
     }
 
     /** Whether a marker of b may name a: one of b's own siblings b.new / b.re / b.restore (plat_android.c swap_marker_ok) */
@@ -637,10 +637,10 @@ final class SaveStore {
             if (af.exists()) deleteTree(af);
             return true;
         }
-        return settleAside(b) | did;   // PEANUTS: no journal left (#1270)
+        return settleAside(b) | did;   // no journal left (#1270)
     }
 
-    // PEANUTS begin: delta copies (#571), as plat_android.c: stage 1 removes from b only what .dm-keep lacks; stage 2 replaces a file or folder of the other kind
+    // delta copies (#571), as plat_android.c: stage 1 removes from b only what .dm-keep lacks; stage 2 replaces a file or folder of the other kind
     static final String KEEP = ".dm-keep";
 
     private static java.util.Set<String> keep(File a) throws IOException {
@@ -728,7 +728,7 @@ final class SaveStore {
         }
         return did;
     }
-    // PEANUTS end
+
 
     // ---- Files ----
 
@@ -790,10 +790,10 @@ final class SaveStore {
     static String when(String name) {
         if (!name.matches("\\d{8}-\\d{6}.*")) return name;
         String d = name.substring(0, 4) + "-" + name.substring(4, 6) + "-" + name.substring(6, 8) + " " + name.substring(9, 11) + ":" + name.substring(11, 13) + ":" + name.substring(13, 15);
-        return d + (name.contains(BEFORE_RESTORE) ? " (automatic, before a restore)" : name.contains(BEFORE_UPDATE) ? " (automatic, before the first start of a new build)" : "");   // PEANUTS: BEFORE_UPDATE
+        return d + (name.contains(BEFORE_RESTORE) ? " (automatic, before a restore)" : name.contains(BEFORE_UPDATE) ? " (automatic, before the first start of a new build)" : "");   // BEFORE_UPDATE
     }
 
-    // PEANUTS begin: a backup before the first start of a new build (issue #514). After an app update a game whose code mods' build was not made again started
+    // a backup before the first start of a new build (issue #514). After an app update a game whose code mods' build was not made again started
     // as the game without its mods, which read the modded game's save and wrote a new one over it at its start, before its first picture: nothing the player
     // did could save it, and no backup of it was left. So the first start of another app version, another pack (with or without mods) or another save folder
     // than the save's last start backs the save up first, as Back up saves does (checked file by file, a folder of its own, never deleted). GameActivity calls
@@ -830,9 +830,9 @@ final class SaveStore {
         }
         return false;
     }
-    // PEANUTS end
 
-    // PEANUTS begin: whose save (issue #422). Each user has a save of their own (Users.saveDir: the first user's is the game's save folder, another user's is
+
+    // whose save (issue #422). Each user has a save of their own (Users.saveDir: the first user's is the game's save folder, another user's is
     // <save>_user_<uid> beside it), and the device save (<save>_device) is the game's, every user's, as on the console: another user's save is their account
     // save alone. A backup records its user in its manifest (Manifest.user); UserSaves names them on the Saves tab, UserSaveDirs lists the folders. Here, not
     // there, so this class still needs no other file (its JVM tests compile it alone)
@@ -876,5 +876,5 @@ final class SaveStore {
         String n = USER_NAMES.get(uid);
         return n == null ? "" : n;
     }
-    // PEANUTS end
+
 }

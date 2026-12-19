@@ -1,7 +1,7 @@
 # One row for each row of peanuts-docs/reference/env_switches.tsv (packer/advanced_switches.py writes and checks it; the columns are described there). The launcher shows the
 # friendly and advanced rows in Settings > Advanced and on each game's page; developer rows are behind "Show developer options"; internal rows are never shown.
 name	tier	area	label	try_if	type	choices	default	scope	warn	owner	profile_key	games	fixes	reason
-DMSH_VK_ABSENT_FILE	internal	Packing			text			both						Packer-generated per-build shader exclusion list [PEANUTS]
+DMSH_VK_ABSENT_FILE	internal	Packing			text			both						Packer-generated per-build shader exclusion list
 DMSH_VK_BATCH	developer	Packing			text			both						
 DMSH_VK_DELTA_FROM	developer	Diagnostics			text			both						
 DMSH_VK_KEEP	developer	Packing			text			both						
@@ -12,7 +12,7 @@ DMSH_VK_RAW	developer	Diagnostics			text			both
 DMSH_VK_REQUIRE_ALL	developer	Packing			text			both						
 DMSH_VK_RESULTS	developer	Diagnostics			text			both						
 DMSH_VK_SPVN	developer	Packing			text			both						
-DMSH_VK_SPVN_CACHE	internal	Packing			text			both						PC-only compile cache of the post-pass library [PEANUTS]
+DMSH_VK_SPVN_CACHE	internal	Packing			text			both						PC-only compile cache of the post-pass library
 DMSH_VK_WORKER	developer	Diagnostics			text			both						
 DMSH_VK_WORKERS	developer	Packing			text			both						
 DMSH_VK_XLATE_J	developer	Packing			text			both						
@@ -47,11 +47,11 @@ DM_CHEATS_ON	developer	Packing			text			both
 DM_CODEC_STATS	developer	Diagnostics			text			both						
 DM_CODEC_THREAD	developer	Performance			text			both						
 DM_COOP	developer	Game			text			both						
-DM_COOP_DISCOVERY	internal	Game			text			both						set by Play together [PEANUTS]
-DM_COOP_INTERNET	internal	Game			text			both						LAN-only build: needs COOP_INTERNET_PLAY [PEANUTS]
+DM_COOP_DISCOVERY	internal	Game			text			both						set by Play together
+DM_COOP_INTERNET	internal	Game			text			both						LAN-only build: needs COOP_INTERNET_PLAY
 DM_COOP_JOIN	developer	Game			text			both						
-DM_COOP_MODS	internal	Game			text			both						set by Play together [PEANUTS]
-DM_COOP_RELAY	internal	Game			text			both						LAN-only build: needs COOP_INTERNET_PLAY [PEANUTS]
+DM_COOP_MODS	internal	Game			text			both						set by Play together
+DM_COOP_RELAY	internal	Game			text			both						LAN-only build: needs COOP_INTERNET_PLAY
 DM_COOP_ROOM	developer	Game			text			both						
 DM_COOP_TCP	developer	Game			text			both						
 DM_CORE_LOCK_SECS	developer	Performance			text			both						
@@ -116,12 +116,12 @@ DM_GL_CAPTURE	developer	Diagnostics			text			both
 DM_GRAPHICS_SCALE	developer	Game			text			both						
 DM_GUEST_BASE	developer	Diagnostics			text			both						
 DM_GUEST_SPAWN_TEST	developer	Diagnostics			text			both						
-DM_GUEST_VULKAN	internal	Graphics			text			game						Launcher verifies the embedded shader bank [PEANUTS]
+DM_GUEST_VULKAN	internal	Graphics			text			game						Launcher verifies the embedded shader bank
 DM_HITCH_DUMP	developer	Diagnostics			text			both						
 DM_HLECOUNT	developer	Diagnostics			text			both						
 DM_HLECOUNT_AT	developer	Diagnostics			text			both						
 DM_IMPORTS	developer	Diagnostics			text			both						
-DM_IN_PROCESS	internal	Packing			text			both						Set by the packer for a tool it runs in process [PEANUTS]
+DM_IN_PROCESS	internal	Packing			text			both						Set by the packer for a tool it runs in process
 DM_KBD	developer	Game			text			both						
 DM_KEYS	developer	Input			text			both						
 DM_LANG	advanced	Game	Game language		toggle			game		Game settings > Game language				
@@ -188,7 +188,7 @@ DM_NVN_TEXPOOL_RANGE	developer	Memory			text			both
 DM_NVN_TSV	developer	Diagnostics			text			both						
 DM_NVN_TSV_CALLS	developer	Diagnostics			text			both						
 DM_NVN_VLOG	developer	Diagnostics			text			both						
-DM_NXIMPORT_LIB	internal	Packing			text			both						libnximport path for direct NSP/XCI RomFS reads [PEANUTS]
+DM_NXIMPORT_LIB	internal	Packing			text			both						libnximport path for direct NSP/XCI RomFS reads
 DM_NX_KEYS	developer	Diagnostics			text			both						
 DM_OE_SCRIPT	developer	Diagnostics			text			both						
 DM_OODLE_HOST	internal	Diagnostics			text			both						Mac or iOS only
@@ -251,7 +251,7 @@ DM_RES_SCALE	developer	Game			text			both
 DM_RES_SCALE_POT	developer	Diagnostics			text			both						
 DM_REWRITE_J	developer	Game			text			both						
 DM_REWRITE_NATIVE	developer	Game			text			both						
-DM_REWRITE_NATIVE_CACHE	internal	Game			text			both						PC-only compile cache of the rewriter library [PEANUTS]
+DM_REWRITE_NATIVE_CACHE	internal	Game			text			both						PC-only compile cache of the rewriter library
 DM_ROMFS	internal	Diagnostics			text			both						Mac or iOS only
 DM_ROMFS_OVERLAY	developer	Diagnostics			text			both						
 DM_ROMFS_PROGRAM_<n>	internal	Diagnostics			text			both						numbered family
@@ -259,7 +259,6 @@ DM_ROMFS_SUBST	developer	Diagnostics			text			both
 DM_ROMFS_ZSTD_CHECK	developer	Diagnostics			text			both						
 DM_ROOT	developer	Diagnostics			text			both						
 DM_RT	developer	Diagnostics			text			both						
-DM_RT_COMP	developer	Game			text			both						
 DM_RT_VALUES	developer	Diagnostics			text			both						
 DM_RUMBLE	advanced	Input	Rumble		toggle			game		Settings > Rumble				
 DM_RUMBLE_GAIN	developer	Input			text			both						
@@ -284,7 +283,7 @@ DM_SPLIT_DIFF_DIR	developer	Diagnostics			text			both
 DM_SPLIT_DIRECT	developer	Packing			text			both						
 DM_SPLIT_FILES	developer	Diagnostics			text			both						
 DM_SPLIT_LARGE	developer	Diagnostics			text			both						
-DM_SPLIT_MAINS	internal	Packing			text			both						set by shader_split.py itself, not a setting [PEANUTS]
+DM_SPLIT_MAINS	internal	Packing			text			both						set by shader_split.py itself, not a setting
 DM_SPLIT_RESUME	internal	Diagnostics			text			both						Mac or iOS only
 DM_SPLIT_SELECTED	developer	Packing			text			both						
 DM_SPLIT_SPILL	developer	Diagnostics			text			both						
@@ -294,22 +293,20 @@ DM_STALL_DUMP	developer	Diagnostics			text			both
 DM_SVC	developer	Diagnostics			text			both						
 DM_SWKBD_INLINE_DELAY	developer	Game			text			both						
 DM_SYMCHECK	developer	Diagnostics			text			both						
+DM_TABLES_STORE	internal	Diagnostics			text			both						repository tools only (scripts/tables.py)
 DM_TEAM_ID	developer	Game			text			both						
 DM_TEMP	internal	Diagnostics			text			both						Mac or iOS only
-DM_TEST_BORDER	internal	Diagnostics			text			both						test harness
 DM_TEST_BUILD	internal	Diagnostics			text			both						test harness
 DM_TEST_CRASH	developer	Diagnostics			text			both						
 DM_TEST_FS_FAIL	developer	Diagnostics			text			both						
 DM_TEST_FS_FAILAT	developer	Diagnostics			text			both						
 DM_TEST_GEOMETRY	internal	Diagnostics			text			both						test harness
-DM_TEST_GEOMETRY_PRIMITIVE_ID	internal	Diagnostics			text			both						test harness
 DM_TEST_KEYRACE	developer	Diagnostics			text			both						
 DM_TEST_KILL_AT	developer	Diagnostics			text			both						
 DM_TEST_PRESENT_LAG	developer	Diagnostics			text			both						
 DM_TEST_SWKBD_HOLD_MS	developer	Diagnostics			text			both						
 DM_TEST_SWKBD_LAG_MS	developer	Diagnostics			text			both						
-DM_TEST_TRANSFORM_FEEDBACK	internal	Diagnostics			text			both						test harness
-DM_THERMAL_CAP	internal	Game			text			both						Mac, iOS; Android: a profile's thermal_cap [PEANUTS]
+DM_THERMAL_CAP	internal	Game			text			both						Mac, iOS; Android: a profile's thermal_cap
 DM_THR	developer	Diagnostics			text			both						
 DM_TIME	developer	Game			text			both						
 DM_TIME_OFFSET	developer	Game			text			both						
@@ -322,7 +319,7 @@ DM_UE_MALLOC	internal	Game			text			both						Launcher-managed from the profile'
 DM_UE_MODULES	developer	Diagnostics			text			both						
 DM_UE_SHADERS	developer	Diagnostics			text			both						
 DM_UE_TEXTURE_POOL	internal	Memory			text			both						Mac or iOS only
-DM_UID	internal	Game			text			both						set by Play together [PEANUTS]
+DM_UID	internal	Game			text			both						set by Play together
 DM_USER	developer	Game			text			both						
 DM_USERS	developer	Game			text			both						
 DM_USER_IMAGES	developer	Game			text			both						
@@ -495,7 +492,7 @@ DM_VK_PASS_CLEARS	developer	Graphics			text			both
 DM_VK_PASS_KEEP	developer	Graphics			text			both						
 DM_VK_PCACHE	developer	Diagnostics			text			both						
 DM_VK_PCACHE_KEEP	developer	Memory			text			both						
-DM_VK_PCACHE_SAVE_BIG_S	developer	Memory			text			both						The large pipeline cache's save interval [PEANUTS]
+DM_VK_PCACHE_SAVE_BIG_S	developer	Memory			text			both						The large pipeline cache's save interval
 DM_VK_PCACHE_SAVE_S	developer	Memory			text			both						
 DM_VK_PEEK_DUMP	developer	Diagnostics			text			both						
 DM_VK_PICTURE_ASPECT	developer	Graphics			text			both						

@@ -22,9 +22,11 @@ PRELUDE = r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "vka_qsched.h"
 
 #define VLOG(...) ((void)0)
 #define VRED(...) ((void)0)
+#define VRED_ONCE(...) ((void)0)
 #define VKA_ENV(key, def) (def)
 typedef int VkResult;
 typedef void *VkDevice, *VkQueryPool, *VkCommandBuffer;
@@ -78,7 +80,15 @@ static void complete(uint64_t ticks) {   // the completion thread: this submissi
 }
 
 int main(void) {
-    // A reset, one query closed in the first submission, flushed at its end: a fresh segment with no record.
+    // Each submission parks before doing any work, then finishes. Only one fence is ever deferred.
+    qs sc = {0};
+    uint64_t f = 1;
+    for (; f <= NCARRY; f++) {
+        assert(!carry_take(f, qs_commit(&sc, f, 0), NULL, &g_npost));
+        assert(!carry_take(f, qs_commit(&sc, f, 1), NULL, &g_npost));
+    }
+
+    // A reset, one query closed in the first draw submission, flushed at its end: a fresh segment with no record.
     oq_reset();
     g_samples[0] = 7;
     vka_oq_draw();
@@ -87,6 +97,14 @@ int main(void) {
     assert(!g_oq_open && g_ended == 1);
     assert(g_npost == 1 && g_post[0].kind == 5 && g_post[0].addr == 0 && g_post[0].mode == 1 && g_post[0].q0 == 0 && g_post[0].q1 == 1);
     assert(g_oq_seg0 == 1 && !g_oq_fresh && !g_oq_lost);
+    // The next submission parks after the flush. Its query must survive until the covering signal.
+    pop *ops = malloc(sizeof *ops);
+    *ops = g_post[0];
+    assert(!carry_take(f, qs_commit(&sc, f, 0), ops, &g_npost) && !g_npost);
+    ops = carry_take(f, qs_commit(&sc, f, 1), NULL, &g_npost);
+    assert(ops && g_npost == 1);
+    g_post[0] = *ops;
+    free(ops);
     complete(100);
     assert(g_oq_acc == 7);
     assert(atomic_load(&g_oq_ready) == 1 + OQ_N && g_resets == 1);   // the query is given back
@@ -136,11 +154,12 @@ class OcclusionFlush(unittest.TestCase):
         self.assertTrue('static void oq_flush(void)' in source, 'vka_exec.c has no oq_flush')
         start = source.index('static void oq_rec(')
         end = source.index('static void oq_stats(', start)
+        carry = source[source.index('typedef struct { uint64_t fence; pop *ops;'):source.index('static uint64_t sub_commit(')]
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / 'oq_flush.c'
             exe = Path(tmp) / 'oq_flush'
-            src.write_text(PRELUDE + source[start:end] + MAIN)
-            build = subprocess.run([cc, '-std=gnu11', '-O1', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-Wno-unused-variable', '-Wno-unused-parameter',
+            src.write_text(PRELUDE + source[start:end] + carry + MAIN)
+            build = subprocess.run([cc, '-I', str(SOURCE.parent), '-std=gnu11', '-O1', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-Wno-unused-variable', '-Wno-unused-parameter',
                                     '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-pthread', str(src), '-o', str(exe)],
                                    capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)

@@ -34,30 +34,14 @@ engine/gfx/nvn/dmsh_chain.h	shader:stage:*	the chain version: every game's NVN s
 engine/gfx/nvn/dmsh_abi.h	shader:stage:*	the shader library ABI (driver segment layout, binding kinds): every game's NVN shader libraries and their replay
 engine/gfx/tex/*	api:*	texture layouts: every game
 packer/dmsh_atomic.py	shader:image_atomic*	image atomics in the MSL
-packer/dmsh_build.py:vs_tf|tf_layout	shader:transform_feedback	transform feedback capture
-packer/dmsh_build.py:gs_slice|geometry_finish|vs_layer|_ep_drop	shader:stage:gs	geometry shaders
-packer/dmsh_build.py:vs_layer|vs_layer_entry	shader:layer_output	layer output
-packer/dmsh_build.py:fs_uint	shader:integer_outputs	integer fragment outputs
-packer/dmsh_build.py:int_inputs|vin_finish	shader:integer_vertex_inputs	integer vertex inputs
-packer/dmsh_build.py:pull_finish	shader:pulling_vertex_inputs	pulling vertex inputs
-packer/dmsh_build.py:fetch_finish|bf_	shader:readable_tile	readable tiles
-packer/dmsh_build.py:vs_pad	shader:vs_pad	padded vertex outputs
-packer/dmsh_build.py:drv_reads|unfillable|DRV_FILL	shader:driver_read_*	driver constant segments
-packer/dmsh_build.py:spv_single_lane|SG_	shader:simd	subgroup operations
+packer/dmsh_build.py:tf_layout	shader:transform_feedback	transform feedback capture
 packer/dmsh_build.py:vertex_ab	shader:stage:vs	VertexA / VertexB programs
-packer/dmsh_build.py:reflect|decode_	shader:stage:*	the reflection every shader's bindings come from
+packer/dmsh_build.py:decode_	shader:stage:*	the texture handles every shader's bindings are decoded from
 packer/dmsh_build.py	shader:stage:*	the shader build: every NVN game
-packer/dmsh_vin.py	shader:integer_vertex_inputs	integer vertex inputs
-packer/dmsh_pull.*	shader:pulling_vertex_inputs	pulling vertex inputs
-packer/dmsh_fetch.py	shader:readable_tile	readable tiles
-packer/dmsh_alpha.py	nvn:nvnColorStateSetAlphaTest	the alpha test libraries
-packer/dmsh_logic.py	nvn:nvnColorStateSetLogicOp	the logic operation libraries
 packer/dmsh_geometry.py	shader:stage:gs	geometry shaders
 packer/dmsh_facts.py	shader:stage:*	the translator's answer table
 packer/dmsh_chain.*	shader:stage:*	the chain version: every NVN game's libraries are rebuilt
 packer/dmsh_abi.py	shader:stage:*	the reader of the shader library ABI: every NVN game's libraries
-packer/dmsh_mtlcache.py	shader:stage:*	the Metal compile cache
-packer/own_compilers.py	shader:stage:*	the tested-compiler build guard
 packer/tool_lock.py	shader:stage:*	the tool lock check every NVN shader build runs first (not part of the chain version)
 tools/dmsh_dryrun.py	shader:stage:*	the standalone shader conversion check
 packer/spirv_cross_bin/*	api:*	the pinned SPIRV-Cross used by every graphics API
@@ -72,7 +56,6 @@ third_party/ryujinx/*/InstEmitMemory.cs	shader:buffer_atomic	global and shared m
 third_party/ryujinx/*	shader:stage:*	fallback: any other translator change
 packer/vk_shaders.py	api:vulkan	Vulkan shaders
 packer/gl_shaders.py	api:gl	OpenGL shaders
-packer/pso_offline.py	present:pipeline_prebuild	the offline pipeline archive of the Mac app and the iPhone
 packer/c1_guard.py	shader:stage:*	the c1 guard table
 packer/cb_extent.py	shader:stage:*	the uniform read extents
 packer/shader_split.py	shader:stage:*	the shader tables (after a split)
@@ -86,7 +69,6 @@ packer/romfs.py	*:*	RomFS image input: every game's build tools
 packer/nro_collect.py	*:*	NRO discovery from game resources during packing
 packer/cpk.py	shader:stage:*	CRI archive input to shader scanning
 packer/vbf.py	shader:stage:*	Virtuos archive input to shader scanning
-packer/dmsh_mesh.py	shader:stage:gs	passthrough geometry composed into a mesh shader
 engine/host/hle_fpslock.c	present:*	build-gated engine frame limits and dynamic resolution
 engine/host/hle_uecvar.c	present:*	Unreal console variables found by name; the texture pool (profile ue_texture_pool)
 packer/mvgl.py	api:gl	MVGL archive input to OpenGL shader scanning
@@ -107,5 +89,4 @@ engine/host/hle.c	hle:*	the HLE tables
 engine/host/dm_input.h	hle:*hid*	the shared input interface
 engine/host/motion_fusion.h	hle:*SixAxisSensor*	six-axis motion mapping and orientation
 engine/host/front.h	present:*	the front end
-packer/ios_metal.py	*:*	the iOS app
 third_party/ryujinx/src/Ryujinx.Graphics.Shader/Translation/Transforms/GeometryToCompute.cs	shader:stage:gs	geometry compute input and output lowering

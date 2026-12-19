@@ -1,4 +1,4 @@
-// PEANUTS: the sound following the game's pace (engine/peanuts/peanuts_audiosync.c), run on a Linux PC. The source is included, as the other peanuts tests include theirs.
+// the sound following the game's pace (engine/peanuts/peanuts_audiosync.c), run on a Linux PC. The source is included, as the other peanuts tests include theirs.
 // 1. Fixed tempos (pn_as_force) on a sine: the output's length is the input's / tempo, its pitch stays (only the resampler's 1 % below 0.99), no step larger than
 //    the sine's own (no click where the stretch starts, splices or stops).
 // 2. A tempo of 1 on noise: the output is the input, sample for sample.
@@ -93,7 +93,7 @@ int main(void) {
     start(0.85); play(500, 0.85);
     snprintf(what, sizeof what, "automatic, a game at 0.85 of its pace, no resync yet: tempo %.3f (the inaudible part only, 0.99)", pn_as_ratio());
     check(fabs(pn_as_ratio() - P_LO) < 0.002, what);
-    pn_as_resync(mono_ns()); play(100, 0.85); pn_as_resync(mono_ns()); play(500, 0.85);   // PEANUTS (#600)
+    pn_as_resync(mono_ns()); play(100, 0.85); pn_as_resync(mono_ns()); play(500, 0.85);   // (#600)
     snprintf(what, sizeof what, "after two resyncs within 60 s (a frame rate cap below the game's rate): tempo %.3f stays the inaudible part, nothing kept", pn_as_ratio());
     check(fabs(pn_as_ratio() - P_LO) < 0.002 && access(mark, F_OK) != 0 && atomic_load(&g_told), what);
     { FILE *f = fopen(mark, "w"); if (f) { fputs("1\n", f); fclose(f); } }   // a finding an earlier version kept

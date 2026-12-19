@@ -1,4 +1,4 @@
-// PEANUTS: whether a shader image binding is viewed as its texel's raw bits (vka_tex.c id_view), free of Vulkan so the Mac's unit test (engine/host/tests/t_android_raw32.c)
+// whether a shader image binding is viewed as its texel's raw bits (vka_tex.c id_view), free of Vulkan so the Mac's unit test (engine/host/tests/t_android_raw32.c)
 // can check it.
 #ifndef VKA_RAW32_H
 #define VKA_RAW32_H

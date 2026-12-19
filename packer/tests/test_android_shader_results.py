@@ -18,7 +18,7 @@ TOOL = REPO / 'packer/vk_android_build.py'
 
 def magic():
     match = re.search(r"^RESULT_MAGIC = b'([^']+)'", TOOL.read_text(encoding='utf-8'), re.M)
-    assert match is not None   # PEANUTS(upstream-candidate): require the source pattern before reading it.
+    assert match is not None   # require the source pattern before reading it.
     return match.group(1).encode()
 
 
@@ -82,7 +82,7 @@ class Layout(unittest.TestCase):
         self.assertIn(f'"{magic().decode()}"', src)
         tool = TOOL.read_text(encoding='utf-8')
         match = re.search(r"h = \{'vk': TOOLS.*?\}", tool, re.S)
-        assert match is not None   # PEANUTS(upstream-candidate): require the source pattern before reading it.
+        assert match is not None   # require the source pattern before reading it.
         head = match.group(0)
         self.assertLess(head.index("'st'"), head.index("'refl'"))
 

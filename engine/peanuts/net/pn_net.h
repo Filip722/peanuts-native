@@ -1,8 +1,8 @@
-// PEANUTS: online play on Nextendo Network (README.md in this folder). Off unless PN_ONLINE=1 is in the host's environment (env.txt), so a normal run keeps upstream's
+// online play on Nextendo Network (README.md in this folder). Off unless PN_ONLINE=1 is in the host's environment (env.txt), so a normal run keeps upstream's
 // offline answers untouched.
 //
 // The online hooks live in their own table (the pnforce section, PN_FORCE below), not in upstream's swforce: the loader refuses a name twice in one table, and upstream's
-// offline hooks must stay as they are for every run with Online off. loader.c's force_lookup asks pn_force_lookup first (one PEANUTS line); a hit there wins.
+// offline hooks must stay as they are for every run with Online off. loader.c's force_lookup asks pn_force_lookup first (one hook line); a hit there wins.
 #pragma once
 #include "../../host/hle.h"
 #include <stddef.h>

@@ -2,7 +2,7 @@ package dev.peanuts.app;
 
 import android.content.Context;
 
-/** PEANUTS: the CRT filter's choice for dev.peanuts.CompanionCrt (the companion's page), as GameFilesBridge: CrtFilter is package-private */
+/** the CRT filter's choice for dev.peanuts.companion.CompanionCrt (the companion's page), as GameFilesBridge: CrtFilter is package-private */
 public final class CrtBridge {
     private CrtBridge() {}
 

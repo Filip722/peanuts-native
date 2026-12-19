@@ -1,4 +1,4 @@
-// PEANUTS: the game's voice play-state changes (nn::audio::SetVoicePlayState), for the audio follower (peanuts_audiosync.h). A game that keeps a sound in step
+// the game's voice play-state changes (nn::audio::SetVoicePlayState), for the audio follower (peanuts_audiosync.h). A game that keeps a sound in step
 // with its frame timeline pauses that sound's voices for a moment when the sound runs ahead, and starts them again: Super Mario Odyssey sets the volume of the
 // 8 voices of its synced streams to 0, pauses all 8, and starts them again about 70 ms later, at every one of its ~100 ms dropouts. A group of voices paused and
 // started again within 300 ms is one such resync (pn_as_resync); a pause menu or a stopped sound lasts longer. The take-over calls the SDK's own function first

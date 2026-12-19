@@ -52,7 +52,7 @@ static void multi(const FxKeys *k, const char *path, char builds[NP][33]) {
 // main's build ID (first 16 bytes, hex) in a .nup's base package, "" when it cannot be read
 static const char *build_in(const char *nup, const char *dir, const char *main);
 static const char *build_of(const char *nup, const char *dir) { return build_in(nup, dir, "base/exefs/main"); }
-// PEANUTS: the same of any package's main (program/<n>/base/exefs/main: the program n packages of one .nup, peanuts-docs/development/android/NUP.md Programs)
+// the same of any package's main (program/<n>/base/exefs/main: the program n packages of one .nup, peanuts-docs/development/android/NUP.md Programs)
 static const char *build_in(const char *nup, const char *dir, const char *main) {
     static char out[33]; char f[500]; uint8_t b[0x60]; out[0] = 0;
     snprintf(f, sizeof f, "%s/main.out", dir);
@@ -117,7 +117,7 @@ int main(void) {
       CHECK(!nximport_probe(nsp, info, 4, &n) && n == 1 && info[0].programs == 7, "probe: one title with programs 0, 1 and 2 (%d titles, mask 0x%x, %s)", n, n ? info[0].programs : 0, nximport_last_error()); }
     nximport_set_program(0);
     CHECK(!nximport_write_nup(nup, in, 1, tid, NULL, NULL) && !strcmp(build_of(nup, dir), builds[0]), "by default program 0, though its record is not the first (%s, want %s)", build_of(nup, dir), builds[0]);
-    // PEANUTS: the default .nup also holds the other programs, as program/<n>/ packages of title ID + n, each with its own code
+    // the default .nup also holds the other programs, as program/<n>/ packages of title ID + n, each with its own code
     for (int p = 1; p < NP; p++) { char sel[64]; snprintf(sel, sizeof sel, "program/%d/base/exefs/main", p);
       CHECK(!strcmp(build_in(nup, dir, sel), builds[p]), "the default .nup's program %d (%s, want %s; %s)", p, build_in(nup, dir, sel), builds[p], nximport_last_error()); }
     for (int p = 1; p < NP; p++) { nximport_set_program(p);

@@ -1,4 +1,4 @@
-package dev.peanuts.mods;   // PEANUTS: a frame rate variant's files merged with the mods' copies (VariantMerge)
+package dev.peanuts.mods;   // a frame rate variant's files merged with the mods' copies (VariantMerge)
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;

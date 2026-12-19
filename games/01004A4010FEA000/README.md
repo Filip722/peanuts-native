@@ -1,4 +1,5 @@
 # Bayonetta 3 (`01004A4010FEA000`)
+<!-- games table row: sdk=13.3.2 | engine=PlatinumGames' engine -->
 
 Update 1.2.0 (v131072) over the base game, SDK 13.3.2 (no other game's `sdk` build). PlatinumGames' own engine on NVN; Wwise sound through `AudioOut`. Modules `main`, `subsdk0` (the movie library, NintendoSDK_movie: WebM movies, VP9) and `sdk`. Languages: English, Japanese, French, German, Spanish, Italian, Russian, Korean, Simplified and Traditional Chinese. Plays on the iPhone (IPA 14.2 GB); 60 fps in play, 30 where the game asks for it (the title and loading screens).
 
@@ -42,11 +43,11 @@ Update 1.2.0 (v131072) over the base game, SDK 13.3.2 (no other game's `sdk` bui
 
 General host changes first needed here; each applies to every game:
 
-- **The NVN layer advertises support for the game’s GPU-code versions** (`hle_nvn.c`), `nvnWindowGetCrop` and `nvnSamplerBuilderGetLodClamp`: [Newest GPU code version reported by the driver](../../peanuts-docs/reference/nvn-objects.md#newest-gpu-code-version-reported-by-the-driver), [NVN calls that were red stubs](../../peanuts-docs/reference/nvn-objects.md#nvn-calls-that-were-red-stubs).
+- **The NVN layer advertises support for the game’s GPU-code versions** (`nvn_device.c`), `nvnWindowGetCrop` and `nvnSamplerBuilderGetLodClamp`: [Newest GPU code version reported by the driver](../../peanuts-docs/reference/nvn-objects.md#newest-gpu-code-version-reported-by-the-driver), [NVN calls that were red stubs](../../peanuts-docs/reference/nvn-objects.md#nvn-calls-that-were-red-stubs).
 - **Oodle's streaming decoder in the Mac host's tool mode** (`hle_oodle.c`, `OodleLZDecoder_*`, `oodle_packs`) and the **PKZ / DAT readers**: [01, Compressed RomFS content](../../peanuts-docs/agents/01-extract.md#compressed-romfs-content).
 - **PlatinumGames shader objects** (`pg_shader`): [PlatinumGames' shader objects](../../peanuts-docs/reference/shaders.md#platinumgames-shader-objects).
 
-<!-- PEANUTS begin: Android results (#846) -->
+<!-- Android results (#846) -->
 ## Android (POCO Pad X1, 2026-11-27)
 
 On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. It is still little tested on Android: the run below is one phone, and the 60 fps mode is experimental.
@@ -55,7 +56,6 @@ On the release list from 0.1.10 (`release/release-titles.txt`, so in the default
 - The run used a patched Turnip build that is not part of the app ("Gen8 V39-patched"), RAM Saver and background pipelines on, frame generation off, and three switches in the game's environment: `DM_VK_ENC_BATCH=8192`, `DM_VK_ENC_TAIL=32768`, `DM_VK_ENC_SPIN=100`. With them the game stayed close to 30 fps; no frame-time numbers were recorded.
 - `fps_limit_present 1` with `fps_limit 30` and `fps_modes 30,60`: the game starts at 30 fps; 60 is offered as experimental.
 - Not checked: 60 fps, whether the game keeps its normal speed at 30 and at 60, Qualcomm's own driver, the app's own Turnip builds, a phone with 12 GB or more, and anything past the second chapter.
-<!-- PEANUTS end -->
 
 ## Open
 

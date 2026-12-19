@@ -60,7 +60,7 @@ public final class PeanutBackgroundView extends View implements Choreographer.Fr
 
     @Override public void wake() { update(); }
 
-    private boolean running() { return wanted && attached && ValueAnimator.areAnimatorsEnabled() && dev.peanuts.ui.Backdrop.moves(this) && (!idleStops || dev.peanuts.ui.Ambient.awake(SystemClock.uptimeMillis())); }   // PEANUTS: the theme's background moves or stands still, and reduced motion stops it (dev.peanuts.ui.Backdrop)
+    private boolean running() { return wanted && attached && ValueAnimator.areAnimatorsEnabled() && dev.peanuts.ui.Backdrop.moves(this) && (!idleStops || dev.peanuts.ui.Ambient.awake(SystemClock.uptimeMillis())); }   // the theme's background moves or stands still, and reduced motion stops it (dev.peanuts.ui.Backdrop)
 
     private void update() {
         boolean running = running();
@@ -79,7 +79,7 @@ public final class PeanutBackgroundView extends View implements Choreographer.Fr
         if (!running()) return;
         if (lastNs == 0) lastNs = nowNs;
         long dt = nowNs - lastNs;
-        if (dt >= dev.peanuts.ui.Backdrop.frameNs(this, MIN_FRAME_NS)) {   // PEANUTS: a slow theme's background draws less often (dev.peanuts.ui.Backdrop)
+        if (dt >= dev.peanuts.ui.Backdrop.frameNs(this, MIN_FRAME_NS)) {   // a slow theme's background draws less often (dev.peanuts.ui.Backdrop)
             phase += Math.min(dt, 100_000_000L) / 1e9;   // a long stall does not jump
             lastNs = nowNs;
             invalidate();
@@ -120,9 +120,9 @@ public final class PeanutBackgroundView extends View implements Choreographer.Fr
      * @return true when a banana was popped
      */
     public boolean popAt(float x, float y) {
-        if (!dev.peanuts.ui.Backdrop.taps(this, x, y)) return false;   // PEANUTS: only Classic's peanuts crack, Winter's snow puffs (dev.peanuts.ui.Backdrop)
+        if (!dev.peanuts.ui.Backdrop.taps(this, x, y)) return false;   // only Classic's peanuts crack, Winter's snow puffs (dev.peanuts.ui.Backdrop)
         double wx = phase * PeanutGrid.SPEED_X_DP * density, wy = phase * PeanutGrid.SPEED_Y_DP * density;
-        double[] flow = dev.peanuts.ui.BackgroundFlow.drift(this, PeanutGrid.GRID_DEG, PeanutGrid.SPEED_X_DP, PeanutGrid.SPEED_Y_DP); if (flow != null) { wx = flow[0]; wy = flow[1]; }   // PEANUTS: the tap finds the banana where the shared background drew it
+        double[] flow = dev.peanuts.ui.BackgroundFlow.drift(this, PeanutGrid.GRID_DEG, PeanutGrid.SPEED_X_DP, PeanutGrid.SPEED_Y_DP); if (flow != null) { wx = flow[0]; wy = flow[1]; }   // the tap finds the banana where the shared background drew it
         long k = PeanutGrid.hit(x, y, getWidth(), getHeight(), wx, wy, density);
         if (k == PeanutGrid.NONE) return false;
         long now = SystemClock.uptimeMillis();
@@ -137,7 +137,7 @@ public final class PeanutBackgroundView extends View implements Choreographer.Fr
 
     /** A banana's look at this time since its pop: scale and alpha factor, and how far its flecks have flown (0 = none) */
     private void drawPeanut(Canvas canvas, Bitmap b, float half, Long at, long now, boolean odd) {
-        if (at != null && dev.peanuts.ui.Crack.draw(this, canvas, half * 2, now - at, baseAlpha, odd ? 28f : -8f)) return;   // PEANUTS: a tapped peanut cracks open instead of bursting (dev.peanuts.ui.Crack)
+        if (at != null && dev.peanuts.ui.Crack.draw(this, canvas, half * 2, now - at, baseAlpha, odd ? 28f : -8f)) return;   // a tapped peanut cracks open instead of bursting (dev.peanuts.ui.Crack)
         float scale = 1f, alpha = 1f, burst = -1f;
         if (at != null) {
             long age = now - at;
@@ -174,7 +174,7 @@ public final class PeanutBackgroundView extends View implements Choreographer.Fr
     }
 
     @Override protected void onDraw(Canvas canvas) {
-        if (dev.peanuts.ui.Backdrop.draw(this, canvas)) return;   // PEANUTS: the chosen theme's background (dev.peanuts.ui.Backdrop); Classic draws on here
+        if (dev.peanuts.ui.Backdrop.draw(this, canvas)) return;   // the chosen theme's background (dev.peanuts.ui.Backdrop); Classic draws on here
         int w = getWidth(), h = getHeight();
         if (w == 0 || h == 0) return;
         Bitmap b = banana();
@@ -182,7 +182,7 @@ public final class PeanutBackgroundView extends View implements Choreographer.Fr
         // Rows alternate a half step sideways and a mirrored tilt, so the pattern repeats every step across and every two rows down.
         // Each banana has an absolute row and column (PeanutGrid), which do not change as the drift wraps: that is how a pop stays on its banana.
         double wx = phase * PeanutGrid.SPEED_X_DP * density, wy = phase * PeanutGrid.SPEED_Y_DP * density;
-        double[] flow = dev.peanuts.ui.BackgroundFlow.drift(this, PeanutGrid.GRID_DEG, PeanutGrid.SPEED_X_DP, PeanutGrid.SPEED_Y_DP); if (flow != null) { wx = flow[0]; wy = flow[1]; }   // PEANUTS: one background across both screens (dev.peanuts.ui.BackgroundFlow)
+        double[] flow = dev.peanuts.ui.BackgroundFlow.drift(this, PeanutGrid.GRID_DEG, PeanutGrid.SPEED_X_DP, PeanutGrid.SPEED_Y_DP); if (flow != null) { wx = flow[0]; wy = flow[1]; }   // one background across both screens (dev.peanuts.ui.BackgroundFlow)
         int shiftC = (int) Math.floor(wx / step), shiftR = (int) Math.floor(wy / (2 * row));
         float cx = w / 2f, cy = h / 2f, reach = (float) Math.hypot(w, h) / 2f + step;
         int cols = (int) Math.ceil(reach / step) + 1, rows = 2 * ((int) Math.ceil(reach / row / 2) + 1);

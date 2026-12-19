@@ -1,4 +1,4 @@
-// PEANUTS: the guest sees Nintendo VI in place of the Android loader's actual surface extension.
+// the guest sees Nintendo VI in place of the Android loader's actual surface extension.
 #pragma once
 #include <string.h>
 #include <vulkan/vulkan_core.h>

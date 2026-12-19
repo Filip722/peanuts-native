@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
  * version does not include the game, and an update when this app build itself is broken (its files do not match each other). No Android classes: LauncherJvmTest
  * runs it on the Mac.
  */
-public final class PrepareText {   // PEANUTS: Home and Prepare use the same failure summary
+public final class PrepareText {   // Home and Prepare use the same failure summary
     private PrepareText() {}
 
     /**
@@ -28,7 +28,7 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
     static final String XLATE_MISMATCH = "translator does not match the lock file: ";
 
     /** The card's text for an APK whose translator does not match its tools (XLATE_MISMATCH) */
-    static final String XLATE_MISMATCH_TEXT = "This app version's shader maker does not match the rest of the app, so Retry will not help. Install the latest release "   // PEANUTS: build text in the player's words (0.1.8)
+    static final String XLATE_MISMATCH_TEXT = "This app version's shader maker does not match the rest of the app, so Retry will not help. Install the latest release "   // build text in the player's words (0.1.8)
             + "of the app, or share the build log with a bug report.";
 
     /**
@@ -38,7 +38,7 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
     static final String ID_PROFILE_KEY = "build-profile-key", ID_TOOL_BUG = "build-tool-bug", ID_READ = "build-read-error", ID_EXCEPTION = "build-tool-error",
             ID_XLATE = "build-xlate-mismatch", ID_DAMAGED = "build-file-damaged", ID_MEMORY = "build-memory", ID_SPACE = "build-storage-full",
             ID_SHADERS_FAILED = "build-shaders-failed", ID_SHADERS_ABSENT = "build-shaders-absent", ID_KILLED = "build-killed", ID_STOPPED = "build-tool-stopped",
-            ID_APP = "build-app-error", ID_KILLED_AGAIN = "build-killed-repeatedly", ID_GUEST_VULKAN = "build-guest-vulkan-version";   // PEANUTS: ID_GUEST_VULKAN (#2184)
+            ID_APP = "build-app-error", ID_KILLED_AGAIN = "build-killed-repeatedly", ID_GUEST_VULKAN = "build-guest-vulkan-version";   // ID_GUEST_VULKAN (#2184)
 
     /** A profile (games/<title ID>/game.tsv) without a key a tool needs: games/game.py's KeyError, an app bug for that game that Retry cannot mend */
     static final Pattern PROFILE_KEY = Pattern.compile("KeyError: '[^']*game\\.tsv has no key (\\w+)'");
@@ -71,7 +71,7 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
     /** A failure: text for the card (short, plain), detail for Details (may be long), fix: FIX_* */
     static final class Failure {
         final String text, detail, fix;
-        // PEANUTS begin: why, for a failure whose cause the player can mend (CAUSE_*; "" for the others), with its counts: Job.fail keeps them in job.json, where
+        // why, for a failure whose cause the player can mend (CAUSE_*; "" for the others), with its counts: Job.fail keeps them in job.json, where
         // the build reads them (dev.peanuts.build.AutoRelax: such a job is not tried anyway for the player) and the pack's note gets them (dev.peanuts.build.PackNote)
         final String cause;
         final long lacks, of;
@@ -83,21 +83,21 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
         }
 
         Failure(String text, String detail, String fix) { this(text, detail, fix, "", 0, 0); }
-        // PEANUTS end
+
     }
 
-    /** PEANUTS: a failure's cause (Failure.cause): shaders that come from files the import does not have, in an import without add-on content (addonNotImported) */
+    /** a failure's cause (Failure.cause): shaders that come from files the import does not have, in an import without add-on content (addonNotImported) */
     static final String CAUSE_ADDON = "addon_not_imported";
-    /** PEANUTS: a failure's cause: a game file whose index points outside it (shader_split.py damaged(), GitHub issue #561); dev.peanuts.build.Prepare ends the build as FILE_DAMAGED on it */
+    /** a failure's cause: a game file whose index points outside it (shader_split.py damaged(), GitHub issue #561); dev.peanuts.build.Prepare ends the build as FILE_DAMAGED on it */
     public static final String CAUSE_DAMAGED = "game_file_damaged";
-    /** PEANUTS: a failure's cause: a guest Vulkan game packed from a version it cannot play from (GUEST_VULKAN_ONLY, #2184); dev.peanuts.build.Prepare ends the build as VERSION_UNPLAYABLE on it */
+    /** a failure's cause: a guest Vulkan game packed from a version it cannot play from (GUEST_VULKAN_ONLY, #2184); dev.peanuts.build.Prepare ends the build as VERSION_UNPLAYABLE on it */
     public static final String CAUSE_GUEST_VULKAN = "guest_vulkan_version";
     /**
-     * PEANUTS: what pack_android.py's [RED] line says (its GUEST_VULKAN_ONLY) when a guest Vulkan game (guest_vulkan row: Hades) is packed from another main build than
+     * what pack_android.py's [RED] line says (its GUEST_VULKAN_ONLY) when a guest Vulkan game (guest_vulkan row: Hades) is packed from another main build than
      * the row's, before the version it plays from and a ';'. test_android_preparetext.py checks the tool still prints this text
      */
     static final String GUEST_VULKAN_ONLY = "draws with its own Vulkan shaders, which this app passes to the phone only for";
-    /** PEANUTS: what shader_split.py's [RED] line for such a file says after the file's path */
+    /** what shader_split.py's [RED] line for such a file says after the file's path */
     static final String DAMAGED = ": the game file is damaged: ";
 
     /** The warning Try anyway shows before it relaxes a check: what may go wrong, plainly */
@@ -114,16 +114,16 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
      */
     static Failure toolStopped(String step, int code, String lastRed, String log) {
         String red = lastRed == null ? "" : lastRed.replaceFirst("^\\[RED\\]\\s*", "").trim();
-        String detail = step + " ended with code " + code + "." + (red.isEmpty() ? "" : "\nLast error: " + red) + (log == null ? "" : "\nLog: " + log);   // PEANUTS: build text in the player's words (0.1.8)
+        String detail = step + " ended with code " + code + "." + (red.isEmpty() ? "" : "\nLast error: " + red) + (log == null ? "" : "\nLog: " + log);   // build text in the player's words (0.1.8)
         String what = step + " stopped.";
         if (red.startsWith(XLATE_MISMATCH))
             return coded(ID_XLATE, step, code, red, new Failure(what + " " + XLATE_MISMATCH_TEXT, detail, FIX_UPDATE));
-        // PEANUTS begin: a damaged game file stops the step the same way at every try: no Retry (FIX_NONE), and the build offers the game's sheet (CAUSE_DAMAGED)
+        // a damaged game file stops the step the same way at every try: no Retry (FIX_NONE), and the build offers the game's sheet (CAUSE_DAMAGED)
         if (red.contains(DAMAGED))
             return coded(ID_DAMAGED, step, code, red, new Failure(what + " A game file is damaged: " + shown(red.substring(0, red.indexOf(DAMAGED)))
                     + ". Copy or dump the game again, then import it again.", detail, FIX_NONE, CAUSE_DAMAGED, 0, 0));
-        // PEANUTS end
-        // PEANUTS begin: a guest Vulkan game's other version (#2184) stops the same way at every try: no Retry (FIX_NONE), the card names the version it plays from,
+
+        // a guest Vulkan game's other version (#2184) stops the same way at every try: no Retry (FIX_NONE), the card names the version it plays from,
         // and the build offers the game's sheet, where that update is added (CAUSE_GUEST_VULKAN)
         int only = red.indexOf(GUEST_VULKAN_ONLY);
         if (only >= 0) {
@@ -131,13 +131,13 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
             return coded(ID_GUEST_VULKAN, step, code, red, new Failure(what + " This game plays only from " + (version.isEmpty() ? "" : version + ", ")
                     + "the version its own Vulkan shaders were checked with. Add that update to the game, then build again.", detail, FIX_NONE, CAUSE_GUEST_VULKAN, 0, 0));
         }
-        // PEANUTS end
+
         if (red.contains("MemoryError") || red.contains("out of memory") || code == 137)
             return coded(ID_MEMORY, step, code, red, new Failure(what + " The phone ran out of memory. Close other apps, then tap Retry.", detail, FIX_RETRY));
         if (red.contains("No space left") || red.contains("ENOSPC"))
             return coded(ID_SPACE, step, code, red, new Failure(what + " The storage is full. Free some space, then tap Retry.", detail, FIX_RETRY));
         if (red.contains("did not build: no library written"))
-            return coded(ID_SHADERS_FAILED, step, code, red, new Failure(what + " Some shaders could not be made. Try anyway builds the game without them, so some effects may not show.", detail, FIX_ANYWAY));   // PEANUTS: build text in the player's words (0.1.8)
+            return coded(ID_SHADERS_FAILED, step, code, red, new Failure(what + " Some shaders could not be made. Try anyway builds the game without them, so some effects may not show.", detail, FIX_ANYWAY));   // build text in the player's words (0.1.8)
         if (red.contains("are not in the package"))
             return coded(ID_SHADERS_ABSENT, step, code, red, new Failure(what + " The game files do not have the shaders this app expects for this game version. If you dumped the game again, tap Retry.", detail, FIX_RETRY));
         if (red.contains("Killed") || red.contains("ended with exit code -9") || code == -9)
@@ -166,7 +166,7 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
      * could not be written) still gives its card a reason. Lines as PackService's Tail hands them over: trimmed, one at a time
      */
     static final class StopReason {
-        static final Pattern EXCEPTION = Pattern.compile("^(?:[A-Za-z_][A-Za-z0-9_]*\\.)*[A-Za-z_][A-Za-z0-9_]*(?:Error|Exception|Exit|Interrupt)(?::\\s.*)?$");   // PEANUTS: build text in the player's words (0.1.8)
+        static final Pattern EXCEPTION = Pattern.compile("^(?:[A-Za-z_][A-Za-z0-9_]*\\.)*[A-Za-z_][A-Za-z0-9_]*(?:Error|Exception|Exit|Interrupt)(?::\\s.*)?$");   // build text in the player's words (0.1.8)
         private boolean inTrace;
         volatile String reason;   // read by the step once its Tail thread is done
 
@@ -186,7 +186,7 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
         return f;
     }
 
-    /** PEANUTS: repeated service restarts can follow a crash, memory pressure, or an unreported exit. */
+    /** repeated service restarts can follow a crash, memory pressure, or an unreported exit. */
     static Failure killed(String step, int times) {
         Failure f = new Failure("Android closed the build " + times + " times while " + lower(step) + ". Close other apps, then tap Retry.",
                 ID_KILLED_AGAIN + ": " + step + ", ended by Android " + times + " times\n"
@@ -201,7 +201,7 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
                 + "changed. Dump the game again and tap Retry, or tap Try anyway.", detail, FIX_ANYWAY);
     }
 
-    // PEANUTS begin: a split that lacks some of the profile's shaders says how many and names one, and tells add-on content (DLC) that was not imported from a dump
+    // a split that lacks some of the profile's shaders says how many and names one, and tells add-on content (DLC) that was not imported from a dump
     // of another version (2026-11-15). PackService.splitMatchesProfile gathers the evidence. No game is known that needs the add-on words: the case they were
     // written for (Mario Kart 8 Deluxe, 135 of 29,785) was the shaders of another version in the profile's shader_versions, which is no failure at all now
     // (ShaderLibs.otherVersionKeys, checked first). They are said only when nothing else is known to explain the missing shaders (ShaderLibs.addonCase, the rule of
@@ -246,7 +246,7 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
         return new Failure("The app found no shaders in the game files of " + name + ", so the game could not draw and was not built. Dump the game again, then tap "
                 + "Retry. If it stops again, share the build log with a bug report.", detail, FIX_RETRY);
     }
-    // PEANUTS end
+
 
     /** A job for a game this app version does not include (Profile.missing): nothing to retry */
     static Failure notIncluded(String sentence) { return new Failure(sentence, "", FIX_NONE); }
@@ -260,13 +260,13 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
         return "The build stopped while " + lower(step) + ". Tap Retry. Details says why.";
     }
 
-    // PEANUTS begin: the failed card's main line (both build cards): what stopped and what to do, in the player's words. The tool's own last line (an exception,
+    // the failed card's main line (both build cards): what stopped and what to do, in the player's words. The tool's own last line (an exception,
     // an exit code, a file name) stays in Details and the build log, where a bug report takes it from: on the card it read as the app's words (2026-11-24)
     public static String failureSummary(String step, String error, String detail) {
         String summary = error.split("\n", 2)[0].trim();
         return summary.isEmpty() ? step + " stopped. " + RETRY_SHARE : summary;
     }
-    // PEANUTS end
+
 
     static String failedDetail(String error, String detail, boolean structured) { return structured ? detail : error; }
 
@@ -277,7 +277,7 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
     static String progressLine(long percent, boolean during, long done, long total, String eta, long kept) {
         StringBuilder s = new StringBuilder(String.format(Locale.getDefault(), "%d %%", percent));
         if (total > 0) {
-            if (during) s.append(String.format(Locale.getDefault(), ", %,d shaders left", Math.max(0, total - done)));   // PEANUTS: build text in the player's words (0.1.8)
+            if (during) s.append(String.format(Locale.getDefault(), ", %,d shaders left", Math.max(0, total - done)));   // build text in the player's words (0.1.8)
             else if (done > 0) s.append(String.format(Locale.getDefault(), ", %,d of %,d shaders", done, total));
             else s.append(String.format(Locale.getDefault(), ", %,d shaders to make", total));
         } else if (kept > 0) {
@@ -293,7 +293,7 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
      * "Rewriting the game's code: rewriting main (1 of 3)". The tools write the text in lower case after the colon
      */
     static String withNote(String step, String note, String count) {
-        return step + (note == null || note.isEmpty() ? "" : ": " + note) + (count == null || count.isEmpty() ? "" : ", " + count);   // PEANUTS: build text in the player's words (0.1.8)
+        return step + (note == null || note.isEmpty() ? "" : ": " + note) + (count == null || count.isEmpty() ? "" : ", " + count);   // build text in the player's words (0.1.8)
     }
 
     /**
@@ -303,7 +303,7 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
     static String quietText(long seconds) {
         if (seconds < 60) return "";
         long m = seconds / 60;
-        return m < 60 ? ", still working (no news for " + m + " min)"   // PEANUTS: build text in the player's words (0.1.8)
+        return m < 60 ? ", still working (no news for " + m + " min)"   // build text in the player's words (0.1.8)
                 : String.format(Locale.getDefault(), ", still working (no news for %d h %02d min)", m / 60, m % 60);
     }
 
@@ -312,24 +312,24 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
      * others): "Keeping the shaders already translated: 12,000 of 42,800"
      */
     static String keepText(long done, long total) {
-        return "Keeping the shaders made before" + (total > 0 ? String.format(Locale.getDefault(), ": %,d of %,d", Math.min(done, total), total) : "");   // PEANUTS: build text in the player's words (0.1.8)
+        return "Keeping the shaders made before" + (total > 0 ? String.format(Locale.getDefault(), ": %,d of %,d", Math.min(done, total), total) : "");   // build text in the player's words (0.1.8)
     }
 
     /**
      * A step and its count from the tool's progress lines (Job.stepText; not the shaders step's, which counts shaders). The split counts the dump's files it
      * reads, not shaders (shader_split.py's "progress: <files done>/<files>"), so its count says so: "Finding the shaders: 1,203 of 1,890 files". part: the
-     * tool's "<n>%" inside a large file, added as ", 40 % of a large file" (PEANUTS: build text in the player's words (0.1.8))
+     * tool's "<n>%" inside a large file, added as ", 40 % of a large file" (build text in the player's words (0.1.8))
      */
     /** A step's count alone, for after its stage text (withNote): "203 of 1,442 files", "40 % of a large file"; "" while it has none */
     static String countText(boolean files, long done, long total, String part) {
-        String c = total > 0 ? String.format(Locale.getDefault(), files ? "%,d of %,d " + (total == 1 ? "file" : "files") : "%,d of %,d", done, total) : "";   // PEANUTS: build text in the player's words (0.1.8)
+        String c = total > 0 ? String.format(Locale.getDefault(), files ? "%,d of %,d " + (total == 1 ? "file" : "files") : "%,d of %,d", done, total) : "";   // build text in the player's words (0.1.8)
         String p = part != null && part.matches("\\d+%") ? part.replace("%", " %") + " of a large file" : "";
         return c.isEmpty() ? p : p.isEmpty() ? c : c + ", " + p;
     }
 
     static String stepCountText(String step, boolean files, long done, long total, String part) {
         String count = files ? (total > 0 ? String.format(Locale.getDefault(), ": %,d of %,d %s", done, total, total == 1 ? "file" : "files") : "")
-                : total > 1 ? String.format(Locale.getDefault(), ": %,d of %,d", done, total) : total == 1 || done == 0 ? "" : String.format(Locale.getDefault(), ": %,d", done);   // PEANUTS: build text in the player's words (0.1.8)
+                : total > 1 ? String.format(Locale.getDefault(), ": %,d of %,d", done, total) : total == 1 || done == 0 ? "" : String.format(Locale.getDefault(), ": %,d", done);   // build text in the player's words (0.1.8)
         return step + count + (part != null && part.matches("\\d+%") ? (count.isEmpty() ? ": " : ", ") + part.replace("%", " %") + " of a large file" : "");
     }
 
@@ -338,7 +338,7 @@ public final class PrepareText {   // PEANUTS: Home and Prepare use the same fai
      * was left unfinished, or a Prepare that stopped part way (a job beside the dump that is not done)
      */
     static String needsPreparing(boolean packThere, boolean unfinished, boolean jobStopped) {
-        if (jobStopped) return "The build was not finished. Tap Continue preparing to go on from where it stopped.";   // PEANUTS: build text in the player's words (0.1.8)
+        if (jobStopped) return "The build was not finished. Tap Continue preparing to go on from where it stopped.";   // build text in the player's words (0.1.8)
         if (unfinished) return "The game's build was left unfinished. Tap Prepare to finish it. It takes a few minutes, and the shaders are kept.";
         if (packThere) return "The game's build cannot be read. Tap Prepare to build it again.";
         return "Not built yet. Tap Prepare to build it from your game files.";

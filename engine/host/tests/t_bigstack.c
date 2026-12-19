@@ -1,9 +1,9 @@
 // Big-stack entry (hle_bigstack.c, hle.h HLE_FORCE_BIG): a take-over called on a small guest stack runs on the thread's host stack with its register arguments intact, and dm_bigstack_caller
 // gives back the game's call site both after a switch and straight through off the guest block (the audio Start / Stop / Close log it, PR #721), and a take-over with a 9th and 10th
-// integer argument gets them from the caller's stack on either path (glTexImage2D / glTexSubImage2D have nine)   // PEANUTS
+// integer argument gets them from the caller's stack on either path (glTexImage2D / glTexSubImage2D have nine)   //
 #include "../hle.h"
 #include <stdio.h>
-#include <string.h>   // PEANUTS: memset
+#include <string.h>   // memset
 #include <sys/mman.h>
 
 static uintptr_t g_lo, g_hi;   // the fake guest stack: 16 KB above a guard page
@@ -23,14 +23,14 @@ HLE_FORCE_BIG("_ZN4test5probeEmmd", "unit test", uint64_t, probe, uint64_t a, ui
 // call_on(a, b, d, top, fn): calls fn(a, b, d) with sp = top (0: on this stack); _call_on_site is the return address the call leaves, the "game's call site"
 uint64_t call_on(uint64_t a, uint64_t b, double d, uintptr_t top, const void *fn);
 extern const char call_on_site[];
-__asm__(".text\n.p2align 2\n.globl " PLAT_ASM_SYM(call_on) "\n" PLAT_ASM_SYM(call_on) ":\n"   // PEANUTS: PLAT_ASM_SYM, so the test also builds for ELF (Android, Linux arm64)
+__asm__(".text\n.p2align 2\n.globl " PLAT_ASM_SYM(call_on) "\n" PLAT_ASM_SYM(call_on) ":\n"   // PLAT_ASM_SYM, so the test also builds for ELF (Android, Linux arm64)
         "    stp x29, x30, [sp, #-16]!\n    mov x29, sp\n"
         "    cbz x2, 1f\n    mov sp, x2\n"
         "1:  blr x3\n"
         ".globl " PLAT_ASM_SYM(call_on_site) "\n" PLAT_ASM_SYM(call_on_site) ":\n"
         "    mov sp, x29\n    ldp x29, x30, [sp], #16\n    ret\n");
 
-// PEANUTS begin: a take-over with ten integer arguments, the last two passed on the caller's stack (AAPCS64), as a GL wrapper of glTexImage2D gets them
+// a take-over with ten integer arguments, the last two passed on the caller's stack (AAPCS64), as a GL wrapper of glTexImage2D gets them
 static uint64_t g_args[10];
 HLE_FORCE_BIG("_ZN4test7probe10Emmmmmmmmmm", "unit test", uint64_t, probe10, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7,
               uint64_t a8, uint64_t a9) {
@@ -51,9 +51,9 @@ __asm__(".text\n.p2align 2\n.globl " PLAT_ASM_SYM(call_on10) "\n" PLAT_ASM_SYM(c
         "    blr x16\n"
         "    mov sp, x29\n    ldp x29, x30, [sp], #16\n    ret\n");
 static int args_are(const uint64_t *a) { for (int i = 0; i < 10; i++) if (g_args[i] != a[i]) return 0; return 1; }
-// PEANUTS end
 
-// PEANUTS(upstream-candidate) begin: dm_bigstack_guest_ctx recovers guest sp, fp, lr and callee-saved x19..x28 across the host-stack switch
+
+// dm_bigstack_guest_ctx recovers guest sp, fp, lr and callee-saved x19..x28 across the host-stack switch
 int dm_bigstack_guest_ctx(uintptr_t cur_sp, uint64_t *sp_out, uint64_t *fp_out, uint64_t *lr_out, uint64_t x19_28[10]);
 static int g_ctx_ok;
 static uint64_t g_ctx_sp, g_ctx_fp, g_ctx_lr, g_ctx_x[10];
@@ -87,7 +87,7 @@ __asm__(".text\n.p2align 2\n.globl " PLAT_ASM_SYM(call_ctx) "\n" PLAT_ASM_SYM(ca
         "    ldp x23, x24, [sp, #48]\n    ldp x25, x26, [sp, #64]\n"
         "    ldp x27, x28, [sp, #80]\n"
         "    ldp x29, x30, [sp], #96\n    ret\n");
-// PEANUTS(upstream-candidate) end
+
 
 static int checks, fails;
 #define CHECK(c, msg) do { checks++; if (!(c)) { fails++; fprintf(stderr, "FAIL: %s\n", msg); } } while (0)
@@ -114,7 +114,7 @@ int main(void) {
     CHECK(r == 6 + 3, "arguments on the direct path");
     CHECK(g_site == (void *)call_on_site, "dm_bigstack_caller passes the call site through on the direct path");
 
-    // PEANUTS begin: stack-passed arguments, through the switch and on the direct path
+    // stack-passed arguments, through the switch and on the direct path
     const uint64_t a10[10] = {11, 22, 33, 44, 55, 66, 77, 88, 0x9999999999999999ull, 0xaaaaaaaaaaaaaaaaull};
     memset(g_args, 0, sizeof g_args); g_fp = 0;
     r = call_on10(a10, g_hi, probe10_bs);
@@ -123,9 +123,9 @@ int main(void) {
     memset(g_args, 0, sizeof g_args);
     r = call_on10(a10, 0, probe10_bs);
     CHECK(r == 3 && args_are(a10), "a 9th and 10th integer argument on the direct path");
-    // PEANUTS end
 
-    // PEANUTS(upstream-candidate) begin: guest context recovery across the big-stack switch
+
+    // guest context recovery across the big-stack switch
     const uint64_t regs_in[10] = {
         0x1900000019ull, 0x2000000020ull, 0x2100000021ull, 0x2200000022ull, 0x2300000023ull,
         0x2400000024ull, 0x2500000025ull, 0x2600000026ull, 0x2700000027ull, 0x2800000028ull
@@ -140,7 +140,7 @@ int main(void) {
     g_ctx_ok = -1;
     r = call_ctx(regs_in, 0, probe_ctx_bs, &exp_sp, &exp_fp);
     CHECK(r == 55 && g_ctx_ok == 0, "dm_bigstack_guest_ctx returns 0 on the direct path");
-    // PEANUTS(upstream-candidate) end
+
 
     printf("big-stack entry: %d/%d checks %s\n", checks - fails, checks, fails ? "✗" : "✓");
     return fails != 0;

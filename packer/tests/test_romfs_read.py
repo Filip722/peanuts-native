@@ -100,7 +100,7 @@ class ReadImage(unittest.TestCase):
 
 
 class ReadsBySlices(unittest.TestCase):
-    """PEANUTS (#1821): romfs._Reads, what romfs.mmap.whole gives for a direct NSP or XCI's file: the slices a map would give, read from the file as they are asked for"""
+    """#1821: romfs._Reads, what romfs.mmap.whole gives for a direct NSP or XCI's file: the slices a map would give, read from the file as they are asked for"""
     def test_slices_and_indexes_equal_the_bytes(self):
         import io
         data = bytes(range(256)) * 300

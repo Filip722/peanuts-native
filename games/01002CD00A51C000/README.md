@@ -1,4 +1,5 @@
 # Baba Is You (`01002CD00A51C000`)
+<!-- games table row: sdk=19.3.3 | engine=Multimedia Fusion 2 game on MP2 Games' runtime (Lua) -->
 
 Update 1.0.12 (v786432), SDK 19.3.3, on NVN (131 shaders, GLSLC programs). Modules `main` and `sdk`. A Multimedia Fusion 2 game (its splash: "made using Multimedia Fusion 2 by Clickteam") on MP2 Games' Switch runtime, with its level and editor logic in Lua files in RomFS. The standard host and rewriter run this build with no game-specific fix: no shader overrides, rewriter cuts or host changes. The profile is the NSP script's provisional one with only the shader group corrected ([What it needs](#what-it-needs)). Only this update is registered in the profile.
 

@@ -14,7 +14,8 @@ import sys
 CHARS = {chr(0x2014): 'an em dash', chr(0x2013): 'an en dash', chr(0x2022): 'a bullet'}   # spelled out: this file stays clean
 DOCS = 'peanuts-docs/'
 GENERATED = {'peanuts-docs/agents/symptoms.md', 'peanuts-docs/agents/game-patches.md', 'peanuts-docs/project/CONTRIBUTORS.md',
-             'peanuts-docs/reference/nxnative.md'}   # written by docs_symptoms.py, docs_patches.py, credits.py, docs_gallery.py
+             'peanuts-docs/reference/nxnative.md',   # written by docs_symptoms.py, docs_patches.py, credits.py, docs_gallery.py
+             'peanuts-docs/players/supported-games.md'}   # and by games_catalog.py
 HUNK = re.compile(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@')
 
 

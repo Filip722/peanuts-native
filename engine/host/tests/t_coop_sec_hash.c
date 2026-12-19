@@ -1,4 +1,4 @@
-// PEANUTS: Peanuts Co-op's SecurityConfig hash (engine/peanuts/coop/coop_ldn.c sec_config_hash, its README's "The passphrase hash"): only the mode, the
+// Peanuts Co-op's SecurityConfig hash (engine/peanuts/coop/coop_ldn.c sec_config_hash, its README's "The passphrase hash"): only the mode, the
 // size and the first PassphraseSize bytes count. Builds against the module (COOP_DIR) on any POSIX host.
 #include "coop_ldn.c"
 #include <assert.h>

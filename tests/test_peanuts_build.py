@@ -7,6 +7,8 @@ from collections import namedtuple
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / 'scripts'))
+import tables   # noqa: E402  the large tables of the games (scripts/tables.py): need() for a test that reads them
 SCRIPTS = REPO / 'scripts'
 
 
@@ -56,6 +58,7 @@ class Build(unittest.TestCase):
 
     def test_refuse_no_pc_decoder(self):
         """New Pokémon Snap (pc_build.tsv: decode refuse) stops before the import with the phone named, unless a decoder is given"""
+        tables.need('0100F4300BF2C000')   # check_device_steps reads its shader_map.tsv
         app = '0100F4300BF2C000'
         self.assertEqual(pb.pc_build(app)[0], 'refuse')   # its pc_build.tsv: the PC builder has no checked decoder
         env = {k: os.environ.pop(k, None) for k in ('DM_OODLE_OOZ', 'DM_OODLE_HOST', 'DM_OODLE_MODULES', 'DM_GLSLC_CAPTURE', 'DM_UE_SHADERS')}
@@ -101,8 +104,9 @@ class Build(unittest.TestCase):
 
     def test_refuse_real_profiles(self):
         """The two games the guide names, while this tree has their profiles"""
+        tables.need('010055D009F78000', '01005270232F2000')
         for app, marker in (('010055D009F78000', '/glslc_capture/'), ('01005270232F2000', '/ue_shaders/')):
-            tsv = REPO / 'games' / app / 'shader_map.tsv'
+            tsv = tables.table(app, 'shader_map.tsv')
             if not tsv.is_file() or marker not in tsv.read_text(encoding='utf-8', errors='replace'): continue
             if os.environ.get('DM_GLSLC_CAPTURE') or os.environ.get('DM_UE_SHADERS'): continue
             with self.assertRaises(SystemExit): pb.check_device_steps(app, 'Game')

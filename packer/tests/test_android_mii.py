@@ -1,4 +1,4 @@
-# PEANUTS: the launcher's own Miis (Settings › Miis)
+# the launcher's own Miis (Settings › Miis)
 """The launcher's own Miis (Settings › Miis: dev.peanuts.mii.MiiStore) on the JVM: the console's CharInfo ranges and layout, the database file the host reads
 (engine/host/hle_mii.c, DM_MII_DB) and the round trip through miis.tsv."""
 import shutil, subprocess, tempfile, unittest

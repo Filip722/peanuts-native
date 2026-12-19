@@ -1,4 +1,5 @@
 # SteamWorld Heist II (`010089C01E9CA000`)
+<!-- games table row: sdk=17.5.6 | engine=Thunderful's own engine (SteamWorld) -->
 
 Update 1.5.1 (v262144), SDK 17.5.6, on NVN (79 shaders, GLSLC programs). Modules `main`, `subsdk0` (`NintendoSDK_movie`) and `sdk`. Thunderful's own engine (the SteamWorld series' engine, from Image & Form), with its shaders, scripts and data in two zip `.pak` archives in RomFS. The standard host and rewriter run this build with no game-specific fix: no shader overrides, rewriter cuts or host changes. The profile keeps the NSP script's provisional memory layout and records the observed depth mode ([What it needs](#what-it-needs)). Only this update is registered in the profile.
 

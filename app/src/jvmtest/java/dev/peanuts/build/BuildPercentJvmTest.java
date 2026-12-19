@@ -1,4 +1,4 @@
-// PEANUTS: the build's percent by time (BuildPercent) on the JVM; tests/test_build_percent.py compiles and runs it
+// the build's percent by time (BuildPercent) on the JVM; tests/test_build_percent.py compiles and runs it
 package dev.peanuts.build;
 
 import java.util.ArrayList;

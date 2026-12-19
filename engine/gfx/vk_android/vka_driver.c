@@ -8,7 +8,6 @@
 //   unset, empty, "system"  the system libvulkan.so, as before
 // DM_VK_HOOKDIR overrides where the hook libraries are (by default the folder libnxhost.so was loaded from, inside the APK). Restart only (vka_ctl.c g_restart).
 // A driver that fails to load falls back to the system one, with a [RED] line saying why.
-#if defined(__ANDROID__)
 #include "vka.h"
 #include <ctype.h>
 #include <dlfcn.h>
@@ -119,4 +118,3 @@ static void *driver_open(void) {
     VLOG("custom GPU driver: %s%s (hooks in %s), pipeline cache vk_pipelines-%s" VKA_PCACHE_GEN ".bin", dir, name, hook, g_tag);
     return lib;
 }
-#endif

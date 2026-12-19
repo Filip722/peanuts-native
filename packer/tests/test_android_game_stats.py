@@ -1,4 +1,4 @@
-# PEANUTS: the fork's stats page (dev.peanuts.ui)
+# the fork's stats page (dev.peanuts.ui)
 """The second screen's stats page for a game with no companion (StatsView and GameStats in app/src/main/java/dev/peanuts/ui): GameScreen shows it in
 place of the cover when Settings › Library › Games without a companion says Stats, and its maths run on a JVM (skipped without a JDK)."""
 import shutil
@@ -29,7 +29,7 @@ class Wiring(unittest.TestCase):
         p = (REPO / 'app/src/main/java/dev/peanuts/PeanutsPrefs.java').read_text()
         self.assertIn('"bottom_screen_games_page", GAMES_STATS', p)
 
-    def test_stats_migrate_once(self):   # PEANUTS: the stored choices migrate once
+    def test_stats_migrate_once(self):   # the stored choices migrate once
         p = (REPO / 'app/src/main/java/dev/peanuts/PeanutsPrefs.java').read_text()
         for k in ('getBoolean("stats_migrated", false)) return;', 'putBoolean("stats_migrated", true)', 'StatsConfig.migrateShown('):
             self.assertIn(k, p)

@@ -7,7 +7,6 @@
 // prewarm list keep them), the arena the converted modules write into (device-local, one per submission in flight, grown when a submission asked for more), and the
 // helper passes (memu/memu_setup.comp, memu/memu_dist.comp). The batches of a pass's draws are vka_draw.c's (vka_memu_draw.inc); the look-ahead that finds them is
 // vka_exec.c's memu_scan. GPL-3.0-or-later: see vka_memu_abi.h.
-#if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_memu.h"
 #include "vka_memu_abi.h"
@@ -210,4 +209,3 @@ void vka_memu_stats(char *b, size_t n) {
              "(DM_VK_MESH_EMU_BAR), %llu of them dropped at a barrier that ended the pass; %llu compute barriers besides one full barrier a batch", (unsigned long long)nd, (unsigned long long)nb,
              nb ? (double)nd / (double)nb : 0.0, (unsigned long long)ns, (unsigned long long)nk, (unsigned long long)nc, (unsigned long long)nx, (unsigned long long)nr);
 }
-#endif

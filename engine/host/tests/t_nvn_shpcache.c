@@ -14,7 +14,7 @@ static void table(void) {   // sorted, not overlapping, sizes from 4 KB to 8 MB,
     np = 1 + rand() % NP; uint64_t a = 0x80000000ull + (rnd() % 0x1000000);
     for (int i = 0; i < np; i++) { P_lo[i] = a; P_hi[i] = a + 0x1000 + rnd() % 0x800000; a = P_hi[i] + (rand() % 4 ? rnd() % 0x1000000 : 0); }
 }
-// hle_nvn.c shp_find's search: the last pool starting before e, hit when it ends after a; the gap's ends for a miss
+// nvn_shpool.c shp_find's search: the last pool starting before e, hit when it ends after a; the gap's ends for a miss
 static int search(uint64_t a, uint64_t e, uint64_t *l, uint64_t *h, uint64_t *glo, uint64_t *ghi) {
     int i = -1; for (int k = 0; k < np; k++) if (P_lo[k] < e) i = k;
     *glo = 0; *ghi = i + 1 < np ? P_lo[i + 1] : UINT64_MAX;

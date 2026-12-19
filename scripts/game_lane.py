@@ -12,7 +12,8 @@ game's named authors, checked per game (.github/workflows/game-lane.yml), landed
       A game has a kit when the release lists it (nxGames), its kit notes have a version, or a signed game index (--kit-index) adds it.
 
 A game's own files are games/<title ID>/ and its kit notes, kits/games/<title ID>.tsv and kits/mods/<title ID>-<port>.tsv. A game-lane
-pull request may also change the game's row in the games table (games/README.md: every changed line names the title ID) and the patches index
+pull request may also change the game's row in the games table (games/README.md: every changed line names the title ID; scripts/games_table.py writes
+the table now, so pr_ready.py sends such a change back) and the patches index
 packer/docs_patches.py writes (peanuts-docs/agents/game-patches.md), and rows of a shared per-game list (GAME_LISTS: release/game-ids-allowlist.tsv,
 release/aspect-tested.tsv) when every changed row names the game and no other. pr_ready.py's split rule uses the same definition of a game's own files.
 """
@@ -27,7 +28,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 LABEL = 'game-lane'
 OWN = re.compile(r'^(?:games/([0-9A-Fa-f]{16})/|kits/games/([0-9A-Fa-f]{16})\.tsv$|kits/mods/([0-9A-Fa-f]{16})-[^/]+\.tsv$)')
-TABLE = 'games/README.md'   # the games table: a new game adds its row
+TABLE = 'games/README.md'   # the games table, which scripts/games_table.py writes; a pull request from before it may still add its row
 GENERATED = {'peanuts-docs/agents/game-patches.md'}   # docs_patches.py's index of every patches.py; pr_ready.py checks that it is current
 GAME_LISTS = ('release/game-ids-allowlist.tsv', 'release/aspect-tested.tsv')   # shared lists whose rows each name one game; either may not exist yet
 TITLE = re.compile(r'(?<![0-9A-Fa-f])0[0-9A-Fa-f]{15}(?![0-9A-Fa-f])')   # a title ID, not part of a longer hex string such as a build ID

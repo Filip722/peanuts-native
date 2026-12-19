@@ -226,7 +226,7 @@ int main(void) {
           "GPU content: never a candidate, however old (its storage cannot give it back; #215)");
     CHECK(!vktl_evictable(100, 50, 0, 1, 0, 0, 1) && vktl_evictable(200, 50, 0, 1, 0, 0, 1) && !vktl_evictable(200, 50, 1, 1, 0, 0, 1) && !vktl_evictable(200, 50, 0, 1, 0, 1, 1),
           "GPU content under hard memory pressure: after VKTL_GPU_FRAMES unused frames, never held or in flight");
-    // ---- PEANUTS: GPU-written images the game draws once (DM_VK_IMG_GPU_ONCE): the write history and the per-image pressure door ----
+    // ---- GPU-written images the game draws once (DM_VK_IMG_GPU_ONCE): the write history and the per-image pressure door ----
     { uint64_t wl = 0; uint32_t run = 0;
       vktl_gpu_wrote(&wl, &run, 10); vktl_gpu_wrote(&wl, &run, 10); vktl_gpu_wrote(&wl, &run, 0);
       CHECK(wl == 10 && run == 1, "writes in one frame are one write, frame 0 is not counted (%llu, run %u)", (unsigned long long)wl, run);
@@ -333,7 +333,7 @@ int main(void) {
     CHECK(g3.gpu_ev == 0, "and DM_VK_IMG_PSI=0 keeps them too, as v0.3.24 did with the pressure term off (%d taken)", g3.gpu_ev);
     sim gs_pressed = gs_fix; gs_pressed.psi = 40.0; sim_out g2; sim_run(&gs_pressed, &g2);
     CHECK(g2.gpu_ev > 0, "and pressed past the shrink mark it may take them (%d of them)", g2.gpu_ev);
-    // PEANUTS: the same scene pressed, with each texture used three frames in a row (use 12, adv 4). Drawn at each use, a GPU-written image is redrawn and still goes; drawn only
+    // the same scene pressed, with each texture used three frames in a row (use 12, adv 4). Drawn at each use, a GPU-written image is redrawn and still goes; drawn only
     // at its first use and sampled after (gpu_once), the guard keeps it, and with the guard off it goes and comes back empty when used again
     { sim r = gs_pressed; r.use = 12; r.once_guard = 1; sim_out o1; sim_run(&r, &o1);
       CHECK(o1.gpu_ev > 0 && o1.once_lost == 0, "redrawn, guard on: taken under pressure (%d), nothing lost", o1.gpu_ev);
@@ -360,7 +360,7 @@ int main(void) {
             "a prune is due over the limit, or while a spread one is above its target"); }
       CHECK(!vktl_budget_spent(0, 8, ~0ull) && !vktl_budget_spent(5, 0, 9) && !vktl_budget_spent(5, 7, 9) && vktl_budget_spent(5, 8, 5) && !vktl_budget_spent(5, 8, 4),
             "the budget: none at 0, the first eviction always, the clock every 8"); }
-    // PEANUTS: dead GPU-written images (vktl_dead_kind, issue #1499): only GPU-written ones, only after VKTL_GPU_FRAMES unused frames, never busy or in flight; superseded first
+    // dead GPU-written images (vktl_dead_kind, issue #1499): only GPU-written ones, only after VKTL_GPU_FRAMES unused frames, never busy or in flight; superseded first
     { uint64_t f = 1000, old = f - VKTL_GPU_FRAMES, recent = f - VKTL_GPU_FRAMES + 1;
       CHECK(vktl_dead_kind(f, old, 1, 0, 0, 1, 0) == 2, "a GPU-written image a newer image over its storage outlived: superseded");
       CHECK(vktl_dead_kind(f, old, 1, 0, 0, 0, 1) == 1, "one whose texture object no longer holds it: orphaned");

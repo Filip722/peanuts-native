@@ -3,7 +3,7 @@
 // Layout sources (offsets in the sdk image the host was first written against):
 //   ShowKeyboard 0x3a6770 moves KeyboardConfig field by field into the applet arguments: +0x24 title u16[65], +0xa6 subtitle u16[129], +0x1a8 hint u16[257],
 //     +0x3ac maximum length, +0x3b0 minimum length, +0x3bd isUseUtf8, +0x3c0 offset of the initial text within the work buffer, +0x3c4 UTF-16 length of the initial text;
-//     work buffer pointer / size at +0x4d0 / +0x4d8 (handed to the applet together with CreateLargeStorage); later SDKs move it, see swkbd_layout_read (PEANUTS)
+//     work buffer pointer / size at +0x4d0 / +0x4d8 (handed to the applet together with CreateLargeStorage); later SDKs move it, see swkbd_layout_read
 //   SetInitialTextUtf8 0x3a74c0: UTF-8 → UTF-16 written to work buffer+offset (offset 0x14, at most 500 characters + terminating 0)
 //   ReadCloseResultAndString 0x3a63f0: output storage = u32 CloseResult + text area; the text area is copied as is into String{+0 pointer, +8 capacity}, at most the capacity, which it only reads (Pikmin 4: sdk+0x39b7d0)
 //   ShowKeyboard wrap-up 0x3a6acc: CloseResult == 0 (OK) → Result 0, otherwise (cancel) → 0x29F; GetRequiredStringBufferSize = 0x7D4
@@ -16,10 +16,10 @@
 
 enum { ARG_HEADER = 0x24, ARG_SUB = 0xa6, ARG_GUIDE = 0x1a8, ARG_MAXLEN = 0x3ac, ARG_MINLEN = 0x3b0, ARG_UTF8 = 0x3bd,
        ARG_INIT_OFF = 0x3c0, ARG_INIT_LEN = 0x3c4, ARG_WORKBUF = 0x4d0,
-       HEADER_N = 65, SUB_N = 129, GUIDE_N = 257, TC_DIALOG = 0x7d4 };   // PEANUTS: TC_DIALOG
+       HEADER_N = 65, SUB_N = 129, GUIDE_N = 257, TC_DIALOG = 0x7d4 };   // TC_DIALOG
 #define SWKBD_RESULT_CANCELED 0x29Fu   // swkbd module 159 / description 1: the constant the SDK returns when CloseResult != 0
 
-// PEANUTS begin: the argument layout of later SDKs and the text check (issue 292)
+// the argument layout of later SDKs and the text check (issue 292)
 // The end of ShowKeyboardArg moves between SDK versions: the work buffer is at +0x4d0 in the SDK the host was first written against, at +0x518 in SDK 18.3.5, where +0x4d0
 // holds the text check callback's user data (STORY OF SEASONS: Grand Bazaar). The host reads these offsets off the SDK's own setters (swkbd_layout_read), which store them:
 //   SetInitialTextUtf8 loads the work buffer pointer from the argument (SDK 18.3.5 sdk+0x3e38cc: ldr x9, [x20, #0x518], x20 = x0);
@@ -62,7 +62,7 @@ void swkbd_layout_read(const uint32_t *init_utf8, const uint32_t *tc_cb, const u
     }
     g_swkbd_layout = l;
 }
-// PEANUTS end
+
 
 // UTF-16 (at most n units, stops at 0) → UTF-8, written to out (cap includes the terminating 0), returns the number of bytes written
 size_t swkbd_u16_to_u8(const uint16_t *s, size_t n, char *out, size_t cap) {
@@ -105,7 +105,7 @@ int g_swkbd_min_chars = -1;     // ≥0 = this input needs at least that many ch
 int g_swkbd_numeric_max = -1;   // ≥0 = this input is a quantity box, value = upper limit (set by dm_textinput.c, read by the front end input box, set back to -1 after use)
 int (*g_swkbd_unfilter)(void);   // registered by the host (dm_charname_unfilter in hle_charname.c; NULL in unit tests): keyboard requests from the naming panel bypass the game's ASCII typing filter
 typedef int (*swkbd_input_fn)(const char *title, const char *sub, const char *guide, const char *initial, int max_chars, char *out, int out_cap);
-// PEANUTS begin: the text check (issue 292); swkbd_put is the old tail of swkbd_show
+// the text check (issue 292); swkbd_put is the old tail of swkbd_show
 // Writes text into the game's String {+0 buffer, +8 capacity} per the arg's encoding, truncated to the character limit (UTF-16 units)
 static void swkbd_put(void *out, const uint8_t *arg, int32_t maxlen, const char *text) {
     uint8_t *buf; uint64_t cap; memcpy(&buf, (uint8_t *)out, 8); memcpy(&cap, (uint8_t *)out + 8, 8);
@@ -141,18 +141,18 @@ static uint32_t swkbd_text_check(void *out, const uint8_t *arg, char *msg, size_
     else swkbd_u16_to_u8((const uint16_t *)dialog, TC_DIALOG / 2, msg, msg_cap);
     return res;
 }
-// PEANUTS end
+
 Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
     const uint8_t *arg = arg_;
     char title[HEADER_N * 3 + 1], sub[SUB_N * 3 + 1], guide[GUIDE_N * 3 + 1];
-    static char text[1002 * 3 + 1];   // PEANUTS: off the guest stack too, as init and msg: the game's text check runs on that stack while swkbd_show is in its frame
-    static char init[1002 * 3 + 1], msg[TC_DIALOG / 2 * 3 + 1];   // PEANUTS: off the guest stack (a game thread's can be 8 KB); one keyboard at a time (the applet is modal)
+    static char text[1002 * 3 + 1];   // off the guest stack too, as init and msg: the game's text check runs on that stack while swkbd_show is in its frame
+    static char init[1002 * 3 + 1], msg[TC_DIALOG / 2 * 3 + 1];   // off the guest stack (a game thread's can be 8 KB); one keyboard at a time (the applet is modal)
     init[0] = 0;
     swkbd_u16_to_u8((const uint16_t *)(arg + ARG_HEADER), HEADER_N, title, sizeof title);
     swkbd_u16_to_u8((const uint16_t *)(arg + ARG_SUB), SUB_N, sub, sizeof sub);
     swkbd_u16_to_u8((const uint16_t *)(arg + ARG_GUIDE), GUIDE_N, guide, sizeof guide);
     int32_t maxlen, minlen, ilen, ioff; memcpy(&maxlen, arg + ARG_MAXLEN, 4); memcpy(&minlen, arg + ARG_MINLEN, 4); memcpy(&ilen, arg + ARG_INIT_LEN, 4); memcpy(&ioff, arg + ARG_INIT_OFF, 4);
-    const uint8_t *work; memcpy(&work, arg + g_swkbd_layout.work, 8);   // PEANUTS: the SDK's offset
+    const uint8_t *work; memcpy(&work, arg + g_swkbd_layout.work, 8);   // the SDK's offset
     if (ilen > 0 && work) swkbd_u16_to_u8((const uint16_t *)(work + ioff), (size_t)ilen, init, sizeof init);
 
     const char *script = getenv("DM_KBD");
@@ -163,7 +163,7 @@ Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
     // Test switch DM_TEST_SWKBD_HOLD_MS=<ms> (with DM_KBD): the keyboard stays up that long before DM_KBD's text is returned, the way a player types into the input box (for reproducing on the Mac what the game's other threads do meanwhile)
     static int hold = -1; if (hold < 0) { const char *h = getenv("DM_TEST_SWKBD_HOLD_MS"); hold = h ? atoi(h) : 0; }
     if (script && hold > 0) usleep((useconds_t)hold * 1000);
-    // PEANUTS begin: the box comes back while the game's text check refuses the text
+    // the box comes back while the game's text check refuses the text
     const char *shown_sub = sub;
     for (;;) {
         int r = script ? (snprintf(text, sizeof text, "%s", script), 1) : (g_swkbd_min_chars = minlen > 0 ? minlen : -1, input(title, shown_sub, guide, init, maxlen > 0 ? maxlen : 0, text, sizeof text));
@@ -180,14 +180,14 @@ Result swkbd_show(void *out, const void *arg_, swkbd_input_fn input) {
         snprintf(init, sizeof init, "%s", text);   // as on hardware: the keyboard stays up with the text, the game's message over it
         shown_sub = msg[0] ? msg : sub;
     }
-    // PEANUTS end
+
     g_swkbd_numeric_max = -1;   // the numeric box mark applies to this one time only (set by dm_textinput.c before bringing up the keyboard)
     if (g_swkbd_name_panel && g_swkbd_unfilter && g_swkbd_unfilter()) LOG("swkbd: naming panel -- turned off the game's ASCII input filter on the returned string (Chinese names allowed, see hle_charname.c)");
     { const char *lag = getenv("DM_TEST_SWKBD_LAG_MS"); if (lag) usleep((useconds_t)atoi(lag) * 1000); }   // test: slow down "keyboard handed back → the game's thread gets the result" to verify that auto-accept does not jump the gun   // front end path cleanup (dm_cursor.c): auto-accept after the name is typed on the naming page
     return RES_OK;
 }
 
-// PEANUTS begin: the layout of the SDK the game ships (swkbd_layout_read); the setters run in the SDK as they are, so their code is the SDK's
+// the layout of the SDK the game ships (swkbd_layout_read); the setters run in the SDK as they are, so their code is the SDK's
 static void swkbd_layout_from_sdk(void) {
     const uint32_t *init = guest_sym("_ZN2nn5swkbd18SetInitialTextUtf8EPNS0_15ShowKeyboardArgEPKc");
     if (!init) init = guest_sym("_ZN2nn5swkbd14SetInitialTextEPNS0_15ShowKeyboardArgEPKDs");
@@ -197,11 +197,11 @@ static void swkbd_layout_from_sdk(void) {
     LOG("swkbd: ShowKeyboardArg work buffer at +%#x%s; text check %s (flag +%#x, callback +%#x, with user data +%#x / +%#x)", l->work, init ? "" : " (no SetInitialText in the SDK: the default)",
         l->tc_flag >= 0 ? "called" : "not found in the SDK", l->tc_flag, l->tc_cb, l->tc_cb_ud, l->tc_ud);
 }
-// PEANUTS end
+
 HLE_FORCE_BIG("_ZN2nn5swkbd12ShowKeyboardEPNS0_6StringERKNS0_15ShowKeyboardArgE", "software keyboard applet → host native input box (DM_KBD gives the text directly)",
-          Result, h_swkbd_Show, void *out, const void *arg) {   // PEANUTS: big stack (DM_APPLET logs, #1336)
+          Result, h_swkbd_Show, void *out, const void *arg) {   // big stack (DM_APPLET logs, #1336)
     DM_APPLET("software keyboard");
-    static pthread_once_t once = PTHREAD_ONCE_INIT;   // PEANUTS: the SDK's layout
+    static pthread_once_t once = PTHREAD_ONCE_INIT;   // the SDK's layout
     pthread_once(&once, swkbd_layout_from_sdk);
     return swkbd_show(out, arg, front_text_input);
 }
@@ -220,14 +220,14 @@ typedef void (*ikb_cb0)(void);
 typedef struct { uint16_t str[502]; int32_t length, dic_start, dic_end, cursor; } ikb_str_arg;
 _Static_assert(offsetof(ikb_str_arg, length) == 0x3ec && offsetof(ikb_str_arg, cursor) == 0x3f8, "swkbd ChangedStringArg / DecidedEnterArg");
 typedef void (*ikb_cb1)(const ikb_str_arg *);
-// PEANUTS begin: UTF-8 inline keyboard callbacks (ChangedStringArgUtf8 / DecidedEnterArgUtf8)
+// UTF-8 inline keyboard callbacks (ChangedStringArgUtf8 / DecidedEnterArgUtf8)
 typedef struct { char str[2004]; int32_t length, dic_start, dic_end, cursor; } ikb_str_arg_u8;
 _Static_assert(offsetof(ikb_str_arg_u8, length) == 0x7d4 && offsetof(ikb_str_arg_u8, cursor) == 0x7e0, "swkbd ChangedStringArgUtf8 / DecidedEnterArgUtf8");
 typedef void (*ikb_cb1_u8)(const ikb_str_arg_u8 *);
-// PEANUTS end
+
 // state: what Calc returns (nn::swkbd::State as Monster Hunter Rise reads it at main+0x6fb3e6c: it finishes an entered name only when Calc returns 1 after a non-zero value):
 // 0 until initialization has finished, 1 ready / hidden, 3 shown. The hook used to return nothing, leaving w0 as whatever the host last held
-static struct { const void *kb; ikb_cb0 cancel, fin_init, released, finished; ikb_cb1 enter, changed; ikb_cb1_u8 enter_u8, changed_u8; int pending, fin_init_due, released_due, finished_due, has_words, utf8_mode, max_len, state; } g_ikb[4];   // PEANUTS: enter_u8, changed_u8, has_words; finished: called on the Calc after Disappear (the keyboard has closed)
+static struct { const void *kb; ikb_cb0 cancel, fin_init, released, finished; ikb_cb1 enter, changed; ikb_cb1_u8 enter_u8, changed_u8; int pending, fin_init_due, released_due, finished_due, has_words, utf8_mode, max_len, state; } g_ikb[4];   // enter_u8, changed_u8, has_words; finished: called on the Calc after Disappear (the keyboard has closed)
 static pthread_mutex_t g_ikb_mu = PTHREAD_MUTEX_INITIALIZER;
 static int ikb_slot(const void *kb) {   // the caller holds the lock
     for (int i = 0; i < 4; i++) if (g_ikb[i].kb == kb) return i;
@@ -249,29 +249,29 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard24SetDecidedCancelCallbackEPFvvE", "inlin
 #define IKB_IGNORE_CB(mangled, cname) \
     HLE_FORCE(mangled, "inline keyboard: callbacks are recorded, never called (the keyboard never confirms / edits text / moves the cursor)", void, cname, void *kb, void *fn) { (void)kb; (void)fn; }
 IKB_IGNORE_CB("_ZN2nn5swkbd14InlineKeyboard22SetMovedCursorCallbackEPFvPKNS0_14MovedCursorArgEE", h_ikb_SetMoved)
-// PEANUTS begin: UTF-8 inline keyboard callback setters
+// UTF-8 inline keyboard callback setters
 IKB_IGNORE_CB("_ZN2nn5swkbd14InlineKeyboard26SetMovedCursorCallbackUtf8EPFvPKNS0_18MovedCursorArgUtf8EE", h_ikb_SetMovedU8)
-// PEANUTS end
+
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard23SetDecidedEnterCallbackEPFvPKNS0_15DecidedEnterArgEE", "inline keyboard: records the enter callback", void, h_ikb_SetEnter, void *kb, ikb_cb1 fn) {
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) g_ikb[i].enter = fn; pthread_mutex_unlock(&g_ikb_mu);
 }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard24SetChangedStringCallbackEPFvPKNS0_16ChangedStringArgEE", "inline keyboard: records the changed-string callback", void, h_ikb_SetChanged, void *kb, ikb_cb1 fn) {
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) g_ikb[i].changed = fn; pthread_mutex_unlock(&g_ikb_mu);
 }
-// PEANUTS begin: UTF-8 enter / changed-string callback setters
+// UTF-8 enter / changed-string callback setters
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard27SetDecidedEnterCallbackUtf8EPFvPKNS0_19DecidedEnterArgUtf8EE", "inline keyboard: records the UTF-8 enter callback", void, h_ikb_SetEnterU8, void *kb, ikb_cb1_u8 fn) {
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) g_ikb[i].enter_u8 = fn; pthread_mutex_unlock(&g_ikb_mu);
 }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard28SetChangedStringCallbackUtf8EPFvPKNS0_20ChangedStringArgUtf8EE", "inline keyboard: records the UTF-8 changed-string callback", void, h_ikb_SetChangedU8, void *kb, ikb_cb1_u8 fn) {
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) g_ikb[i].changed_u8 = fn; pthread_mutex_unlock(&g_ikb_mu);
 }
-// PEANUTS end
+
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard27SetFinishedKeyboardCallbackEPFvvE", "inline keyboard: records the finished callback, called on the next Calc after Disappear", void, h_ikb_SetFinished, void *kb, ikb_cb0 fn) {
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) g_ikb[i].finished = fn; pthread_mutex_unlock(&g_ikb_mu);
 }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard6AppearERKNS0_9AppearArgE", "inline keyboard appears: the next Calc asks for the text (DM_KBD or the front end's input box)", void, h_ikb_Appear, void *kb, const void *arg) {
     int32_t max = 0; if (arg) memcpy(&max, (const uint8_t *)arg + 0x20, 4);
-    // PEANUTS begin: optional per-game Appear->Calc delay (default 1 tick; DM_SWKBD_INLINE_DELAY overrides)
+    // optional per-game Appear->Calc delay (default 1 tick; DM_SWKBD_INLINE_DELAY overrides)
     int delay = 1;
 #ifdef DM_GAME_IKB_APPEAR_DELAY
     if (DM_GAME_IKB_APPEAR_DELAY > 1) delay = DM_GAME_IKB_APPEAR_DELAY;
@@ -281,7 +281,7 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard6AppearERKNS0_9AppearArgE", "inline keybo
         int d = atoi(env_delay);
         delay = d < 1 ? 1 : d > 120 ? 120 : d;
     }
-    // PEANUTS end
+
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) { g_ikb[i].pending = delay; g_ikb[i].state = 3; g_ikb[i].max_len = max > 0 && max <= 500 ? max : 0; } pthread_mutex_unlock(&g_ikb_mu);
     LOG("swkbd: inline keyboard Appear %p (at most %d characters) → text asked for in %d tick(s)", kb, max, delay);
 }
@@ -290,23 +290,23 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard9DisappearEv", "inline keyboard hidden: t
 }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard4CalcEv", "inline keyboard per-frame update: a pending Appear gets the text and the game's callbacks; returns the keyboard state", int, h_ikb_Calc, void *kb) {
     ikb_cb0 fn = NULL, init = NULL, rel = NULL, fin = NULL; ikb_cb1 enter = NULL, changed = NULL;
-    ikb_cb1_u8 enter_u8 = NULL, changed_u8 = NULL;   // PEANUTS: UTF-8 callbacks
+    ikb_cb1_u8 enter_u8 = NULL, changed_u8 = NULL;   // UTF-8 callbacks
     int ask = 0, max = 0, u8 = 0;
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb);
     if (i >= 0 && g_ikb[i].fin_init_due) { if (!g_ikb[i].state) g_ikb[i].state = 1; if (g_ikb[i].fin_init) { g_ikb[i].fin_init_due = 0; init = g_ikb[i].fin_init; } }
     if (i >= 0 && g_ikb[i].released_due && g_ikb[i].released) { g_ikb[i].released_due = 0; rel = g_ikb[i].released; }
     if (i >= 0 && g_ikb[i].finished_due) { g_ikb[i].finished_due = 0; fin = g_ikb[i].finished; }
-    // PEANUTS begin: countdown when ikb_appear_delay > 1; capture UTF-8 callbacks alongside UTF-16
+    // countdown when ikb_appear_delay > 1; capture UTF-8 callbacks alongside UTF-16
     if (i >= 0 && g_ikb[i].pending > 1) { g_ikb[i].pending--; }
     else if (i >= 0 && g_ikb[i].pending == 1) { g_ikb[i].pending = 0; ask = 1; fn = g_ikb[i].cancel; enter = g_ikb[i].enter; changed = g_ikb[i].changed; enter_u8 = g_ikb[i].enter_u8; changed_u8 = g_ikb[i].changed_u8; u8 = g_ikb[i].utf8_mode; max = g_ikb[i].max_len; }
-    // PEANUTS end
+
     pthread_mutex_unlock(&g_ikb_mu);
     if (init) init();   // guest code, called on the guest thread that called Calc (as on hardware)
     if (rel) rel();
     if (fin) fin();
     if (!ask) return i >= 0 ? g_ikb[i].state : 0;
     char text[502 * 3 + 1]; int r = 0;
-    if (enter || enter_u8) {   // PEANUTS: accept UTF-8 enter callback; as swkbd_show, DM_KBD answers without a box and the guest clock stands still while the box is up
+    if (enter || enter_u8) {   // accept UTF-8 enter callback; as swkbd_show, DM_KBD answers without a box and the guest clock stands still while the box is up
         const char *script = getenv("DM_KBD");
         if (script) { snprintf(text, sizeof text, "%s", script); r = 1; }
         else { guest_clock_freeze_for(2, 1); r = front_text_input("", "", "", "", max, text, sizeof text); guest_clock_freeze_for(2, 0); }
@@ -317,7 +317,7 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard4CalcEv", "inline keyboard per-frame upda
     static ikb_str_arg a; memset(&a, 0, sizeof a);   // one keyboard request at a time; static keeps 1 KB off the guest stack
     size_t n = swkbd_u8_to_u16(text, max > 0 ? (size_t)max : 500, a.str, 502);
     a.length = (int32_t)n; a.cursor = (int32_t)n;
-    // PEANUTS begin: dispatch only the UTF-8 or UTF-16 callback set based on SetUtf8Mode
+    // dispatch only the UTF-8 or UTF-16 callback set based on SetUtf8Mode
     if ((changed_u8 || enter_u8) && (u8 || (!changed && !enter))) {
         static ikb_str_arg_u8 a8; memset(&a8, 0, sizeof a8);
         swkbd_u16_to_u8(a.str, n, a8.str, sizeof a8.str);
@@ -328,7 +328,7 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard4CalcEv", "inline keyboard per-frame upda
         if (changed) changed(&a);
         if (enter) enter(&a);
     }
-    // PEANUTS end
+
     return 1;
 }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard29SetFinishedInitializeCallbackEPFvvE", "inline keyboard: records the finished-initialize callback, called on the next Calc after Initialize", void, h_ikb_SetFinInit, void *kb, ikb_cb0 fn) {
@@ -337,7 +337,7 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard29SetFinishedInitializeCallbackEPFvvE", "
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard31SetReleasedUserWordInfoCallbackEPFvvE", "inline keyboard: records the released-user-words callback, called on the next Calc after UnsetUserWordInfo", void, h_ikb_SetReleased, void *kb, ikb_cb0 fn) {
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) g_ikb[i].released = fn; pthread_mutex_unlock(&g_ikb_mu);
 }
-// PEANUTS begin: track whether user words were actually set (gated behind opt-in ikb_word_guard)
+// track whether user words were actually set (gated behind opt-in ikb_word_guard)
 #ifndef DM_GAME_IKB_WORD_GUARD
 #define DM_GAME_IKB_WORD_GUARD 0
 #endif
@@ -358,7 +358,7 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard17UnsetUserWordInfoEv", "inline keyboard 
     pthread_mutex_unlock(&g_ikb_mu);
     return RES_OK;
 }
-// PEANUTS end
+
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard25SetCustomizedDictionariesERKNS0_23CustomizedDictionarySetE", "inline keyboard dictionaries (applet storage): the host keeps none", Result, h_ikb_SetDict, void *kb, const void *d) { (void)kb; (void)d; return RES_OK; }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard27UnsetCustomizedDictionariesEv", "inline keyboard dictionaries: none kept", Result, h_ikb_UnsetDict, void *kb) { (void)kb; return RES_OK; }
 // Appearance setters (sent to the applet with the next request): the host shows no keyboard, so they are ignored
@@ -370,11 +370,11 @@ IKB_IGNORE("_ZN2nn5swkbd14InlineKeyboard14SetKeytopScaleEf", h_ikb_SetKeyScale, 
 IKB_IGNORE("_ZN2nn5swkbd14InlineKeyboard18SetKeytopTranslateEff", h_ikb_SetKeyMove, float x, float y)
 IKB_IGNORE("_ZN2nn5swkbd14InlineKeyboard15SetTouchEnabledEb", h_ikb_SetTouch, unsigned on)
 IKB_IGNORE("_ZN2nn5swkbd14InlineKeyboard26SetHardwareKeyboardEnabledEb", h_ikb_SetHwKbd, unsigned on)
-// PEANUTS begin: record SetUtf8Mode so Calc dispatches only the matching callback set
+// record SetUtf8Mode so Calc dispatches only the matching callback set
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard11SetUtf8ModeEb", "inline keyboard: records UTF-8 mode so Calc dispatches only the matching callback set", void, h_ikb_SetUtf8Mode, void *kb, unsigned on) {
     pthread_mutex_lock(&g_ikb_mu); int i = ikb_slot(kb); if (i >= 0) g_ikb[i].utf8_mode = on ? 1 : 0; pthread_mutex_unlock(&g_ikb_mu);
 }
-// PEANUTS end
+
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard26IsUsedTouchPointByKeyboardEii", "inline keyboard touch hit test: the keyboard is never shown", unsigned, h_ikb_TouchHit, void *kb, int x, int y) { (void)kb; (void)x; (void)y; return 0; }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard12GetMaxHeightEv", "inline keyboard height on screen: 400 of the 720 lines (the keyboard is never shown)", int, h_ikb_MaxH, void *kb) { (void)kb; return 400; }
 HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard12SetInputTextERKNS0_9InputTextE", "inline keyboard: set text (the host does not show it, ignored)", void, h_ikb_SetText, void *kb, const void *t) { (void)kb; (void)t; }
@@ -383,7 +383,7 @@ HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard8GetImageEPvm", "inline keyboard image: n
 // The keyboard draws into a 1280 × 720 picture on hardware; Monster Hunter Rise makes three textures of this size for it (a 0 × 0 answer made its texture creation return null, then a null read at main+0x7713044)
 HLE_FORCE("_ZNK2nn5swkbd14InlineKeyboard13GetWindowSizeEPiS2_", "inline keyboard window size: 1280 × 720 as on hardware (no picture is ever delivered)", void, h_ikb_WinSize, const void *kb, int *w, int *h) { (void)kb; if (w) *w = 1280; if (h) *h = 720; }
 
-// PEANUTS begin: test hook lookup for engine/host/tests/t_swkbd.c (built with DM_TEST_HOOKS only)
+// test hook lookup for engine/host/tests/t_swkbd.c (built with DM_TEST_HOOKS only)
 #ifdef DM_TEST_HOOKS
 void *swkbd_ikb_hook(const char *name) {
     if (!strcmp(name, "Appear")) return (void *)h_ikb_Appear;
@@ -398,4 +398,4 @@ void *swkbd_ikb_hook(const char *name) {
     return NULL;
 }
 #endif
-// PEANUTS end
+

@@ -123,11 +123,11 @@ class Jvm(unittest.TestCase):
             elif k == 2: data += rnd.randbytes(rnd.randint(1, 400))
             else: data += b'the quick brown fox %d ' % rnd.randint(0, 50) * rnd.randint(1, 40)
         data = bytes(data[:3_000_000])
-        assert pyzstd is not None   # PEANUTS(upstream-candidate): this fixture is skipped without zstd.
+        assert pyzstd is not None   # this fixture is skipped without zstd.
         P = pyzstd.CompressionParameter
         for name, opts in {'l1': {P.compression_level: 1}, 'l3': {P.compression_level: 3}, 'l19': {P.compression_level: 19}, 'l3-wlog10': {P.compression_level: 3, P.window_log: 10},
                            'l19-wlog10': {P.compression_level: 19, P.window_log: 10}, 'l1-wlog14-nocheck': {P.compression_level: 1, P.window_log: 14, P.checksum_flag: 0}}.items():
-            # PEANUTS(upstream-candidate): the compression API takes integer option keys.
+            # the compression API takes integer option keys.
             (f / f'{name}.zst').write_bytes(pyzstd.compress(data, options={int(k): v for k, v in opts.items()})); (f / f'{name}.raw').write_bytes(data)
         (f / 'small.zst').write_bytes(pyzstd.compress(b'tiny single segment frame ' * 5)); (f / 'small.raw').write_bytes(b'tiny single segment frame ' * 5)
         self.java('frames', f, xmx='64m')

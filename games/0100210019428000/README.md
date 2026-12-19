@@ -1,5 +1,6 @@
-<!-- PEANUTS: new profile, provisional -->
+<!-- new profile, provisional -->
 # Prince of Persia: The Lost Crown (`0100210019428000`)
+<!-- games table row: sdk=16.2.4 | engine=Unity 2021.3.29f1 IL2CPP | comment=PEANUTS: Peanuts-only profile -->
 
 Update 1.4.2 (`v851968`) over the base game (`v0`), SDK 16.2.4. **Unity 2021.3.29f1** (IL2CPP) with Wwise and FMOD, rendering with **NVN**, 64-bit. Modules `main`, `subsdk0` (`NintendoSDK_movie`) and `sdk`. The three DLC (`0100210019429001` to `…9003`) each hold one marker file (`warrior.nmeta`, `immortal.nmeta`, `amulet.nmeta`) and no shaders.
 

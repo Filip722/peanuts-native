@@ -51,7 +51,6 @@ class Wiring(unittest.TestCase):
         line = [x for x in body.splitlines() if 'Popups.info(' in x]
         self.assertEqual(len(line), 1, body)
         self.assertIn('"second-screen"', line[0], 'a second tap takes the first one\'s place')
-        self.assertIn('// PEANUTS', line[0])
 
     def test_look_and_motion(self):
         p = read(UI / 'Popups.java')
@@ -76,7 +75,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('public static void end(Activity a, String key)', p)
         self.assertIn('public static void weak(Activity a, boolean on)', p)
         self.assertIn('if (kind == PopupQueue.Kind.WARNING) ms = ms * 3 / 2;', p, 'a warning stays half as long again')
-        self.assertIn('dev.peanuts.Screens.onTv(a)', p, 'on a TV')
+        self.assertIn('dev.peanuts.screens.Screens.onTv(a)', p, 'on a TV')
         self.assertIn('p.getHeight() * 0.05f', p, 'inside the picture\'s 5 % safe edge')
         self.assertIn('ValueAnimator.areAnimatorsEnabled()', p, 'the held ring turns only while Android\'s animations are on')
         self.assertIn('q.next(SystemClock.uptimeMillis(), max, this::big)', p, 'a big pop-up shows alone')

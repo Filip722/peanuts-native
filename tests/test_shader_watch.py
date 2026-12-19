@@ -53,7 +53,6 @@ class Wiring(unittest.TestCase):
         s = read(GAME)
         self.assertEqual(s.count('dev.peanuts.shaders.HostWatch.env(this, id, env);'), 1)
         line = [l for l in s.splitlines() if 'HostWatch.env(' in l][0]
-        self.assertIn('// PEANUTS', line)
         settings = s[s.index('private String settingsEnv('):]
         self.assertLess(settings.index('HostWatch.env('), settings.index('\n    }\n'))
 
@@ -193,23 +192,18 @@ class OffMeansOff(unittest.TestCase):
         self.assertEqual(t.count('.learned = 1;'), 1)   # only vka_tf_learned makes one
         self.assertIn('!g_var[i].dead', body(t, 'void vka_tf_prep('))
 
-    def test_marked(self):
-        # the functions sit in one PEANUTS block; every other line that uses them carries a PEANUTS marker or sits in a PEANUTS span
-        a = self.s.index('// PEANUTS begin: Smoother next start, learning on')
-        b = self.s.index('// PEANUTS end', a)
-        block = self.s[a:b]
+    def test_one_block(self):
+        # the functions sit in one block, from its heading comment to its blank line
+        a = self.s.index("// Smoother next start, learning on (the quick menu's Peanuts tab")
+        block = self.s[a:self.s.index('\n\n', a)]
         for f in ('static int sw_on(void) {', 'static void sw_save(void) {', 'static uint32_t sw_order(', 'void vka_pso_watch_learn(int on) {'):
             self.assertIn(f, block)
-        lines = self.s.splitlines()
+        # the lines outside it that use them: the hooks, and no other line
         first = self.s[:a].count('\n')
         last = first + block.count('\n')
-        span = False
-        for n, line in enumerate(lines):
-            if '// PEANUTS begin' in line: span = True
-            if '// PEANUTS end' in line: span = False
-            if first <= n <= last or line.lstrip().startswith('//'): continue
-            if re.search(r'\bsw_(on|load|save|path|order|step|used|run_add|wait_hot|tf_\w+)\(|g_sw_wait|g_sw_hot|g_sw_dirty|g_sw_tf|t_sw_h', line):
-                self.assertTrue(span or 'PEANUTS' in line, line.strip()[:120])
+        uses = [l for n, l in enumerate(self.s.splitlines()) if not (first <= n <= last or l.lstrip().startswith('//'))
+                and re.search(r'\bsw_(on|load|save|path|order|step|used|run_add|wait_hot|tf_\w+)\(|g_sw_wait|g_sw_hot|g_sw_dirty|g_sw_tf|t_sw_h', l)]
+        self.assertEqual(len(uses), 44, 'a use of the sw_ functions added or gone outside their block; change the count with the hook')
 
 
 class Voice(unittest.TestCase):

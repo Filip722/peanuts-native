@@ -1,6 +1,7 @@
 # Viewfinder
+<!-- games table row: sdk=19.3.9 | engine=Unity 2022.3.61f1 IL2CPP, FMOD | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: a Peanuts Native profile and note (Banana Native has none for this title). -->
+<!-- a Peanuts Native profile and note (Banana Native has none for this title). -->
 
 Base game (`v0`, 1.0.0), SDK 19.3.9. Sad Owl Studios' **Unity 2022.3.61f1 IL2CPP** game on **NVN**, with Bink 2 (`subsdk0`, `NintendoSDK_movie`) and FMOD. Modules `main`, `subsdk0` and `sdk`. No game code is cut and no host rule is added.
 

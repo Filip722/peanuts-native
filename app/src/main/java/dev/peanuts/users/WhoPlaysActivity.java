@@ -21,7 +21,7 @@ import java.util.List;
 
 import dev.peanuts.app.R;
 import dev.peanuts.PeanutsPrefs;
-import dev.peanuts.Screens;
+import dev.peanuts.screens.Screens;
 import dev.peanuts.ui.Feel;
 import dev.peanuts.ui.PUi;
 

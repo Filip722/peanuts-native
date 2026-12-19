@@ -1,4 +1,5 @@
 # Disco Elysium - The Final Cut (`01006C5015E84000`)
+<!-- games table row: build=update v851968 | sdk=11 | engine=Unity 2020.3.12f1 IL2CPP -->
 
 ZA/UM's role-playing game, on Unity 2020.3.12f1 (IL2CPP) for the Switch, SDK 11. 64-bit; modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`, and one NRO plugin it loads at run time (`Plugins/AmplifyTextureNative.nro`, Amplify Texture's virtual texturing).
 

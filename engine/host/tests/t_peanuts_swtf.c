@@ -1,4 +1,4 @@
-// PEANUTS: Smoother next start's file of the transform feedback capture pipelines a game's runs made (engine/peanuts/peanuts_swtf.h, vka_pso.c sw_tf_*): an entry's check
+// Smoother next start's file of the transform feedback capture pipelines a game's runs made (engine/peanuts/peanuts_swtf.h, vka_pso.c sw_tf_*): an entry's check
 // (a record the prewarm may take, its own hash, a layout of vka_tf_layout_read's form), the file's check (damaged entries skipped, another form or layout not used), the
 // run's table (once each, at most PN_SWTF_MAX), the save's choice (the entries the .hot file keeps: this run's first, then the runs before's) and the first use's check
 // of a variant made ahead (pn_swtf_holds): the stored layout against the one this run's program notes, read from a control section as vka_tf.c's nvn_tf_ctl_note does

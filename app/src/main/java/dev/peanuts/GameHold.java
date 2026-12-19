@@ -19,6 +19,7 @@ import java.util.Objects;
 import dev.peanuts.ingame.PlayersList;
 import dev.peanuts.ingame.PlayersTab;
 import dev.peanuts.local.RoomState;
+import dev.peanuts.companion.Companion;
 
 /**
  * Keeps the game's process at its normal priority while the Thor's lid is closed. With the lid closed the AYN Thor puts Android to sleep (the lid is its sleep button)

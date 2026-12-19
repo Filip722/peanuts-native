@@ -1,4 +1,4 @@
-// PEANUTS(upstream-candidate): a cube view's layer range as Vulkan counts it (vka_tex.c cube_view_layers, used by view_of and storage_subres), free of Vulkan so the
+// a cube view's layer range as Vulkan counts it (vka_tex.c cube_view_layers, used by view_of and storage_subres), free of Vulkan so the
 // unit test (engine/host/tests/t_android_cubeview.c) can check it.
 #ifndef VKA_CUBEVIEW_H
 #define VKA_CUBEVIEW_H

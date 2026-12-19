@@ -46,7 +46,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('startsPage(r)', play)
 
     def test_start_lifts_only_on_homes_own_display(self):
-        s = read(PN / 'Screens.java')
+        s = read(PN / 'screens/Screens.java')
         start = s[s.index('public static void startGame('):]
         start = start[:start.index('\n    }\n')]
         go = start.index('LaunchLift.go(launcher, intent)')

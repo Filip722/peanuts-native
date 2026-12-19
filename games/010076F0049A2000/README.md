@@ -1,4 +1,5 @@
 # Bayonetta (`010076F0049A2000`)
+<!-- games table row: sdk=3.6.0 | engine=PlatinumGames' engine (Wii U form) -->
 
 Update 1.1 (`v65536`) over the base game, SDK 3.6.0. PlatinumGames' own engine in its Wii U form on NVN, as [Bayonetta 2](../01007960049A0000/README.md): the same `sdk` and `subsdk0` builds (`subsdk0` is NVN's GLSLC, which `main` imports), and no host change. CRI middleware throughout: the file system (CPK), ADX2 sound (`se/` and `bgm/`, `.acf` / `.awb`) through one 6-channel `AudioOut`, and Sofdec movies (USM), all decoded by the game's own code. Plays on the iPhone (IPA 8.8 GB). Its profile is Bayonetta 2's with its own build row and tables.
 
@@ -37,7 +38,7 @@ Nothing new: the CPK reader and the two rendering fixes made for [Bayonetta 2](.
 
 - Nothing known.
 
-<!-- PEANUTS begin: Bayonetta Android support -->
+<!-- Bayonetta Android support -->
 ## Android
 
 On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. It is still little tested on Android: the runs below are short, on one 8 GB tablet.
@@ -109,4 +110,3 @@ DM_VK_CUBE_VIEW_FIX=1 through Extra Environment.
   remains outstanding.
 - Source-only contribution; release-list inclusion is
   left to the maintainers.
-<!-- PEANUTS end -->

@@ -1,4 +1,5 @@
 # Pokémon Sword (`0100ABF008968000`)
+<!-- games table row: sdk=7.3.2 | engine=Game Freak's engine (before Trinity) -->
 
 Update 1.3.2 (`v458752`) over the base game, SDK 7.3.2. Game Freak's engine before Trinity, on NVN, with Wwise sound (a 6-channel `AudioOut`), Pia / NEX networking and Silicon Studio's YEBIS post effects. Modules `main`, `subsdk0` (the movie module), `subsdk1` (GLSLC, which `main` imports but never calls) and `sdk`; `sdk` and `subsdk0` are the same builds as Super Mario Odyssey 1.4.1's ([0100000000010000](../0100000000010000/README.md)). Started from the provisional profile the NSP script wrote from its survey (`games/profile_guess.py`). Plays on the iPhone (IPA 12.4 GB) at 30 fps, as on the Switch. Pokémon Shield ([01008DB008C2C000](../01008DB008C2C000/README.md)) has the same modules but `main` and the same shaders.
 
@@ -49,12 +50,11 @@ The opening stadium on Qualcomm, later Sword stadiums, and Shield's opening rema
 
 - The 3D pad layout (the camera is on the right stick).
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on 1.3.2 through 4 `aspect_plan` rows that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->
 
 ## Mac routes
 
@@ -77,7 +77,7 @@ General host changes first needed here; each applies to every game:
 interval at `main+0x203eeb0` (u64: 16666667, 33333334, 50000000, 66666667, 83333334; the same offset in Sword's and Shield's mains). The game runs in mode 1 (interval 2, 33333334 ns) and
 divides the measured frame time by its entry (Sword `main+0x680fc4`, `main+0x687fc8`). The community's 60 fps patch for 1.3.2 passes 1 to the present interval call (Sword `main+0x18a2c88`,
 Shield `main+0x18a2d18`) and makes the interval-2 entry 16666667; the row writes the entry's low word (the high word is 0, the scale is ns a second) and, being an engine row, makes
-presentation follow the cap instead of the game's interval 2 (`hle_nvn.c` `fps_present_cap`). Whole vsyncs only: at a 45 or 40 cap the game made 33.4 ms frames, as at 30 (AYN Thor,
+presentation follow the cap instead of the game's interval 2 (`nvn_present.c` `fps_present_cap`). Whole vsyncs only: at a 45 or 40 cap the game made 33.4 ms frames, as at 30 (AYN Thor,
 2026-11-24), so those caps are not offered.
 
 ## Android (Peanuts Native)

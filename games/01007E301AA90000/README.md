@@ -1,4 +1,5 @@
 # Professor Layton and the New World of Steam (`01007E301AA90000`)
+<!-- games table row: sdk=21.4.2 | engine=Unreal Engine 5.8.1 (IoStore) | comment=PEANUTS: Peanuts-only profile, not yet run on a phone -->
 
 Update 1.0.1 (v65536) over the base game (v0), SDK 21.4.2. LEVEL5, Unreal Engine 5.8.1 (`SDK MW+EpicGames+UnrealEngine-5_8_1` in `main`; project `L5LT_UE`, `SF_GLSL_SWITCH` shaders), NVN, CRIWARE movies. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`; five NROs loaded through `nn::ro`. No add-on content. The NPDM declares a 39-bit address space and 20 MB of system resource.
 
@@ -47,4 +48,4 @@ Time-based, so display pacing (method A, [FPS-METHODS.md](../../peanuts-docs/dev
 - `nvnWindowBuilderGetPresentInterval` is not implemented in the host (`[RED]` once a boot, not fatal).
 - Ten minutes of play past the first scene (the run above stopped at 7.7 on heat, its second half on a tutorial page), a prewarm seed (124 pipeline keys from the first run: a cold start prepared 1,792 programs in 43.8 s and made the 124 ahead on four threads; not in the repository).
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK); the owner waived the ten-minute run (7.7 minutes observed, no crash). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK); the owner waived the ten-minute run (7.7 minutes observed, no crash). <!-- on the 0.2.0 release list -->

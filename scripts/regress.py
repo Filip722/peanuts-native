@@ -174,6 +174,14 @@ def sha256_file(p, h=None):
     return h
 
 
+def stored_tables(tree, gid):
+    """The files of a profile's large tables that the tree at <tree> keeps outside games/<gid>/ (its kits/tables/<gid>.tsv), from the store (scripts/tables.py;
+    games/game.py stops when a named one is not there). [] for a tree without that manifest"""
+    if str(REPO / 'games') not in sys.path: sys.path.insert(0, str(REPO / 'games'))
+    import game
+    return [f for n in game.LARGE_TABLES if not (Path(tree) / 'games' / gid / n).is_file() and (f := game.stored_table(gid, n, tree))]
+
+
 def digest(paths, extra=b'', root=None):   # path-independent names and bytes; use relative names when a tree's directory layout matters
     h = hashlib.sha256(extra)
     for p in paths:
@@ -273,9 +281,12 @@ class Game:
 
     def profile_dir(self, tree):
         src = (self.build / 'profile' if self.derived else tree.path / 'games') / self.id
-        key = digest(sorted(p for p in src.glob('*') if p.is_file() and p.name != VALIDATED))[:16]   # validated.tsv records a result about the profile, it is not an input of it
+        stored = [] if self.derived else stored_tables(tree.path, self.id)   # the large tables the revision keeps outside the folder: the copy holds them
+        key = digest(sorted([p for p in src.glob('*') if p.is_file() and p.name != VALIDATED] + stored, key=lambda p: p.name))[:16]   # validated.tsv records a result about the profile, it is not an input of it
         dst = game_root(self) / 'profiles' / key / self.id
-        if not (dst / 'game.tsv').is_file(): shutil.copytree(src, dst, ignore=shutil.ignore_patterns(VALIDATED))
+        if not (dst / 'game.tsv').is_file():
+            shutil.copytree(src, dst, ignore=shutil.ignore_patterns(VALIDATED))
+            for f in stored: shutil.copyfile(f, dst / f.name)
         return dst
 
     def shader_roots(self):
@@ -1479,7 +1490,7 @@ def cmd_impact(a):
     if st['unknown'] and not a.all: L += ['', f"Unknown (no usage.tsv): {st['unknown']} profiles (--all lists them)."]
     L += ['', '### Why', ''] + [f'- `{p}` ← {w}' for p, w in r['patterns']] + [f'- `{k}:{n}` ← {w}' for k, n, w in r['names'][:30]] + (['- … more entry points'] if len(r['names']) > 30 else [])
     if r['unmapped']: L += ['', 'Changed files no rule maps (add them to tools/impact_map.tsv): ' + ', '.join(f'`{f}`' for f in r['unmapped'])]
-    # PEANUTS: the translator entries of the games scripts/vk_impact.py measured (--vk-work), or how to measure them, for a change that can change a library
+    # the translator entries of the games scripts/vk_impact.py measured (--vk-work), or how to measure them, for a change that can change a library
     vk_impact = load_module('vk_impact', REPO / 'scripts/vk_impact.py')
     try: vk = vk_impact.impact_lines(a.vk_work, rng.split('..')[0], rng.split('..')[1] or 'HEAD', list(r['changed']), REPO)
     except RuntimeError as e: raise HarnessError(f'impact: {e}') from None
@@ -1632,7 +1643,7 @@ def main():
     p = sub.add_parser('impact', help='the games a change can affect'); p.add_argument('range', help='<base>..<head>, or one commit')
     p.add_argument('--manifest', action='append', default=[], help='a usage.tsv not in the profiles yet (<root>/<id>/usage/<tree>.tsv)')
     p.add_argument('--all', action='store_true', help='list the games without a manifest too'); p.add_argument('--out')
-    p.add_argument('--vk-work', help='the --work folder of scripts/vk_impact.py: its translator entries go into the report')   # PEANUTS
+    p.add_argument('--vk-work', help='the --work folder of scripts/vk_impact.py: its translator entries go into the report')
     sub.add_parser('list', help='the games, routes and baselines')
     a = ap.parse_args()
     missing = [o for o, v in (('--root (REGRESS_ROOT)', a.root), ('--games-dir (REGRESS_GAMES)', a.games_dir)) if not v]

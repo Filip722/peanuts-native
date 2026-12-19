@@ -4,7 +4,7 @@ The SDK's movie library (`movie::Decoder`, `movie::Extractor`), which the host t
 
 ## Decoder lifecycle
 
-<!-- PEANUTS: SDK 1.3.1's movie module -->
+<!-- SDK 1.3.1's movie module -->
 ### SDK 1.3.1's movie::Buffer getters without const
 
 - **Symptom:** `FATAL movie: missing SDK symbol _ZNK5movie6Buffer4DataEv` and an abort (`CRASH sig=6`) when the game's first movie starts.
@@ -33,14 +33,12 @@ The SDK's movie library (`movie::Decoder`, `movie::Extractor`), which the host t
 - **Fix:** the host now sets everything the SDK's `DecoderImpl::GetOutputBufferFormatFromDecoder` (SDK 19 `subsdk0+0x121f50`) does: also `nv12-uv-stride`, the luma (Y) stride as for any NV12 picture, `nv12-width` and `nv12-height` (`md_format` in `hle_movie.c`).
 - **Found on:** [DRAGON QUEST VII Reimagined](../../games/0100A9D01C446000/README.md) (the grey picture); [Catherine: Full Body](../../games/0100BF00112C0000/README.md) (SDK 8.2.1, CRI middleware; one boot: the crash).
 
-<!-- PEANUTS begin(upstream-candidate) -->
 ### `nv12-colorspace`: a player's YUV to RGB matrix
 
 - **Symptom:** a movie draws black while its sound plays and the game keeps presenting frames; the log shows the H.264 decoder's pictures (`[movie] AVC output: …`) and `GetOutputBuffer` handing them out, and no red line.
 - **Cause:** the player reads `nv12-colorspace` from the output format (`FindInt32`) and indexes its matrices by the key minus 1: 1 BT.601 limited range, 2 BT.601 full, 3 BT.709 limited, 4 BT.709 full. The host never set the key, so `FindInt32` left 0 and the player took its default matrix, all zeros (Kirby Star Allies 4.0.0a, `main+0x1529d8`, its matrices at `main+0x3b99f0`).
 - **Fix:** `md_format` sets the key (`md_colorspace` in `hle_movie.c`) as the SDK does. In the SDK (Kirby Star Allies' `subsdk0`, SDK 4.4.1), NVMM's decoder picks the colour space from the H.264 VUI in `cbBeginSequence` (`+0x62f80`); `ACodec::sendFormatChange` passes it on as `hw-buf-ColorSpace`, and `movie::convertMessageToMediaData` (`+0x2d8c48`) sets the key to that value / 32 + 1, so 5 is BT.2020. The decoder takes BT.709 only when matrix_coefficients, colour_primaries and transfer_characteristics all say so (transfer 1 or 13), BT.2020 for matrix 9, and BT.601 otherwise, whatever the picture size; video_full_range_flag gives the range. The host reads the same fields from the SPS (`movie_vui.h`, `mavc_colour`; libvpx's picture for VP9), and a stream it has read nothing from is BT.601 limited. Android's MediaCodec is not asked: when a stream declares nothing it reports a default by size, BT.709 for HD, and Devil May Cry 3's HD movies drew red with 3 (#975). Their SPSs carry no VUI at all, so they now get 1; whether that player draws right with 1 or still needs 2 is open (#975). A `Configure` clears it for the new stream.
 - **Found on:** Kirby Star Allies (`01007E3006DDA000`, profile in a pull request of its own; SDK 4.4.1, the opening movie, 1080p H.264); Devil May Cry 3 Special Edition (`01007B600D5BC000`, #975: no VUI, red with 3).
-<!-- PEANUTS end -->
 
 ### SDK 4's `movie::Decoder` constructor without a priority
 
@@ -188,7 +186,7 @@ A decoder hands out as many outputs as it has slots, and while every slot is tak
 ### Decoding into the client's NVN texture
 
 - **Cause:** the decoder is created with output format 3 and mode 2 (`DecoderMode_NativeTexture`). The client's `movie::Buffer` then carries the `NVNtexture` object itself as its data, 8 bytes of capacity (an `RGBX8_SRGB` texture embedded in the game's texture pool entry, `main+0x226c98`), plus `SetNvnDev` / `SetNvnSync`.
-- **Fix:** the host converts the VP9 picture to RGBA (BT.709 / BT.601 and range from the stream) and writes it into the texture's storage like `WriteTexels`, then marks the sync as signalled (`nvn_host_write_texture` / `nvn_host_signal_sync` in `hle_nvn.c`). The host writes the texture's block-linear storage on the CPU and the replay layer re-uploads the dirtied pages, as for `WriteTexels` ([nvn-objects.md](nvn-objects.md)).
+- **Fix:** the host converts the VP9 picture to RGBA (BT.709 / BT.601 and range from the stream) and writes it into the texture's storage like `WriteTexels`, then marks the sync as signalled (`nvn_host_write_texture` in `nvn_texture.c`, `nvn_host_signal_sync` in `nvn_sync.c`). The host writes the texture's block-linear storage on the CPU and the replay layer re-uploads the dirtied pages, as for `WriteTexels` ([nvn-objects.md](nvn-objects.md)).
 - **Found on:** [Metroid Dread](../../games/010093801237C000/README.md).
 
 ### SDK 4's `movie::Buffer` has no sync object
@@ -316,13 +314,12 @@ A decoder hands out as many outputs as it has slots, and while every slot is tak
 
 ### H.264 pictures held back: one picture a packet, and a decoder keeping the whole DPB (Android)
 
-<!-- PEANUTS begin (upstream-candidate): H.264 pictures without a packet of their own; the reorder bound -->
+<!-- H.264 pictures without a packet of their own; the reorder bound -->
 - **Symptom:** (Android) a 60 fps H.264 movie judders while the game holds 60 fps and the display shows every refresh: a screen recording finds a new picture only every 2-4 refreshes (24 a second). With `DM_MOVIE_TRACE=1` (the times from logcat) the player takes 2-4 pictures at once every 33-67 ms, 7-10 pictures behind the newest packet, and none is lost (`… packets in, … frames out` equal).
 - **Cause:** two, each hiding the other. `md_pump` handed out at most one picture a packet: MediaCodec gives none for a stream's first packets and then several at once, and that backlog stayed for the rest of the stream. And the stream's SPS has no VUI `bitstream_restriction`, so `max_num_reorder_frames` is the level's whole DPB (H.264 A.3.1, E.2.1: 6 pictures for 1600x900 at level 4.2): c2.qti.avc.decoder keeps that many before its first output (100 ms from packet to picture at the median). The player sends one P and three B pictures every 67 ms, just ahead of its playback, so the pictures came due or late and it showed the newest of each burst. MediaCodec's low latency, Android's software decoder (`c2.android.avc.decoder`), more input buffers and the GPU timestamp mode changed nothing.
 - **Fix:** with no packet waiting, `md_pump` takes a picture the decoder already has for each free output slot, as the protocol's output event allows: nothing in it ties a picture to a packet (VideoToolbox's take keeps its reorder depth back, so on Apple this hands out nothing a packet's own take would not). A bound given to MediaCodec in the SPS (a `bitstream_restriction` whose `max_num_reorder_frames` is that bound: `av_android.h` `avc_sps_with_bound`; an SPS with HRD parameters or its own restriction is left as it is) was a profile key first (`avc_reorder`, set from the stream's measured reordering, the packets' times in decode order; retired once the host measured each stream, below). Too small a bound puts pictures out of order.
 - **Check:** `t_android_av` (synthetic SPS pairs from an independent bit writer, libx264 SPS left alone, HRD, the limits); `t_movie_avc` `ahead` (pictures past the reorder depth leave with no packet waiting, none after end of stream; needs VideoToolbox, not yet run for this change). On the phone (AYN Thor, Turnip, display at 60 Hz), screen recordings of the title menu's camera ride, new pictures a second while it moves: 24 before, 25 with the bound alone, 31 with the pump change alone, 58.6 with both (Eden on the same phone: 58.4); packet to picture p50 100 → 37 ms; none of 1,700 pictures out of order.
 - **Found on:** [Metroid Prime Remastered](../../games/010012101468C000/README.md#movies): its title menu movie (1600x900, 60 fps, Main profile, level 4.2, one P then three B pictures).
-<!-- PEANUTS end -->
 
 #### The host measures the bound
 

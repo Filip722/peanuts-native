@@ -4,14 +4,19 @@
 #   game.py seed <id> <out.h> (the Android host's vk_prewarm_seed.h: the profile's vk_prewarm.bin, the pipeline keys a first start makes ahead, as bytes; engine/gfx/vk_android/vka_pwlist.h);
 #   game.py dir <id> (print the profile folder); game.py link <id> <link> (point a symlink at the profile folder: make cannot take paths with spaces)
 #   From Python: import game; g = game.load() (takes DM_GAME; there is no default game: unset is an error that lists the profiles); game.by_title(title ID); g.get / g.words / g.int / g.builds() / g.table(file name)
+# The three large generated tables (LARGE_TABLES) of a game of this repository may be kept outside its folder: kits/tables/<title ID>.tsv then names each one
+#   (name, git blob id, bytes) and its bytes are in the store (tables_store; python3 scripts/tables.py get fills it, peanuts-docs/development/tables.md).
+#   g.table(name) is the one lookup: the folder's own file wins; a table the manifest names must be in the store with its bytes, or the tool stops; without a manifest
+#   (the phone, a build kit, any older tree) the path is the folder's, as before. DM_TABLES_STORE names another store folder
 # DM_GAMES_DIR (folders separated by ':') adds profile folders outside the repository, searched after games: the NSP script writes a provisional profile for a game without one into
 #   <NSP folder>/<id>_build/profile/<id>/ and points DM_GAMES_DIR at <id>_build/profile, so the shader tools, the host build and build_ipa.sh all find it.
 #   DM_GAMES_FIRST=1 searches DM_GAMES_DIR before games (the NSP script's --provisional: a provisional profile for a game that has one in games, to test the guesses)
-import os, re, sys
+import hashlib, os, re, sys
 from pathlib import Path
 from typing import cast   # PEANUTS(upstream-candidate): regex results validated below before use
 
 HERE = Path(__file__).resolve().parent
+LARGE_TABLES = ('shader_map.tsv', 'shader_pairs.tsv', 'pso_manifest.tsv')   # the generated tables the store may hold (table_path); the list is here only
 
 
 # Memory keys almost every profile repeats (mem_stack in 214 of 218, app_pool in 200 when this was written): a profile states them only when it
@@ -41,7 +46,7 @@ class Game:
 
     def words(self, key, default=None): return self.get(key, default).split()
     def int(self, key): return int(self.get(key), 0)
-    def table(self, name): return self.dir / name
+    def table(self, name): return table_path(self.dir, name)
 
     @property
     def title_id(self): return int(self.get('title_id'), 16)
@@ -71,6 +76,74 @@ class Game:
             if not p.is_file(): raise ValueError(f'{self.id}: cheats {rel}: no such file')
             out.append(p)
         return out
+
+
+def tables_store(repo=None):
+    """The folder of the large tables' bytes, <git blob id>/<table name> each: DM_TABLES_STORE, else peanuts-tables in the clone's git folder (one store for
+    every linked worktree of the clone), else, for a tree that is no git checkout, a folder of the user's cache"""
+    if os.environ.get('DM_TABLES_STORE'): return Path(os.environ['DM_TABLES_STORE'])
+    repo = Path(repo) if repo else HERE.parent
+    dot = repo / '.git'
+    if dot.is_dir(): return dot / 'peanuts-tables'
+    if dot.is_file():   # a linked worktree: .git names its own folder, whose commondir names the clone's
+        try:
+            own = (repo / dot.read_text(encoding='utf-8').split('gitdir:', 1)[1].strip()).resolve()
+            common = own / 'commondir'
+            return ((own / common.read_text(encoding='utf-8').strip()).resolve() if common.is_file() else own) / 'peanuts-tables'
+        except (OSError, IndexError): pass
+    cache = os.environ.get('XDG_CACHE_HOME') or (os.environ.get('LOCALAPPDATA') if os.name == 'nt' else '') or Path.home() / '.cache'
+    return Path(cache) / 'peanuts-native' / 'tables'
+
+
+def table_rows(title_id, repo=None):
+    """{table name: (git blob id, bytes)} of kits/tables/<title ID>.tsv: the large tables of the game that are not in its folder. {} without the file"""
+    f = (Path(repo) if repo else HERE.parent) / 'kits' / 'tables' / f'{title_id}.tsv'
+    try: text = f.read_text(encoding='utf-8')
+    except (FileNotFoundError, NotADirectoryError): return {}
+    out = {}
+    for l in text.splitlines():
+        if not l or l.startswith('#'): continue
+        c = l.split('\t')
+        if len(c) != 3 or c[0] not in LARGE_TABLES or not re.fullmatch('[0-9a-f]{40}', c[1]) or not c[2].isdigit() or c[0] in out:
+            raise SystemExit(f'[RED] {f}: not a row of a large table (name, git blob id, bytes), or a second one of its name: {l!r}')
+        out[c[0]] = (c[1], int(c[2]))
+    return out
+
+
+_HASHED = set()   # the store files whose bytes this process has checked (stored_table)
+
+
+def stored_table(title_id, name, repo=None):
+    """The store's file of a table kits/tables/<title ID>.tsv names, None when it names none. A named table that is not in the store with the manifest's size
+    stops the tool: read as missing it would change every digest of the game without a word. So does a stored file with other bytes than the manifest's blob
+    id. The size is read on every call; the bytes are hashed once a process, the first time it returns the file"""
+    row = table_rows(title_id, repo).get(name)
+    if row is None: return None
+    p = tables_store(repo) / row[0] / name
+    try: size = p.stat().st_size
+    except OSError: size = None
+    if size != row[1]:
+        why = '' if size is None else f'; the stored file has {size} bytes, not {row[1]}'
+        raise SystemExit(f'[RED] {title_id}/{name} is not here (kits/tables/{title_id}.tsv names it{why}): run python3 scripts/tables.py get')
+    if str(p) not in _HASHED:
+        h = hashlib.sha1(b'blob %d\0' % size)   # git's blob id of the bytes
+        with open(p, 'rb') as f:
+            for part in iter(lambda: f.read(1 << 20), b''): h.update(part)
+        if h.hexdigest() != row[0]:
+            raise SystemExit(f'[RED] {title_id}/{name}: the stored file {p} has other bytes than kits/tables/{title_id}.tsv names (blob {row[0][:12]}):'
+                             ' delete it and run python3 scripts/tables.py get')
+        _HASHED.add(str(p))
+    return p
+
+
+def table_path(d, name):
+    """A file of the profile folder d. One of LARGE_TABLES of a profile of this repository's games folder that is not in the folder: the store's, when the
+    manifest names it (stored_table). Everything else is the folder's own path, there or not: a file of the folder, another table, a profile from
+    elsewhere (DM_GAMES_DIR, a copy), a table the game never had, and every tree without manifests"""
+    p = Path(d) / name
+    if name not in LARGE_TABLES or p.exists(): return p
+    real = p.parent.resolve()
+    return stored_table(real.name, name) or p if real.parent == HERE else p
 
 
 def extra_dirs():   # profile folders outside the repository (DM_GAMES_DIR), searched after games
@@ -167,7 +240,7 @@ def header(g):
                 or int(row[2], 16) % 8 or int(row[3], 16) % 8 or int(row[4], 16) % 4:
             sys.exit(f'{g.id}: ue_malloc takes <registered main build, once> <UE5 | UE4_27 | UE5_6 | UE3 | UE4_20> <object 0x…, 8-aligned> <vtable 0x…, 8-aligned> <cut 0x…, 4-aligned> <cut instruction 0x…, 32-bit, not 0>: {row}')
         seen_ue.add(row[0])
-    fh = g.get('fps_hold', 'on')   # whether the frame step may hold a frame longer than the cap's vsyncs when frames come late (hle_nvn.c fstep_tick): on / off
+    fh = g.get('fps_hold', 'on')   # whether the frame step may hold a frame longer than the cap's vsyncs when frames come late (nvn_present.c fstep_tick): on / off
     if fh not in ('on', 'off'): sys.exit(f'{g.id}: fps_hold must be on or off: {fh}')
     try: g.cheats()   # the cheat files' names (their build gate): the host does not compile them in, but a wrong name would never load
     except ValueError as e: sys.exit(str(e))
@@ -210,16 +283,16 @@ def header(g):
     if nff not in ('0', '1'): sys.exit(f'{g.id}: needs_firmware_fonts must be 1 (or 0): {nff}')
     pl = g.get('pad_layout', 'simple')   # the virtual gamepad's first layout (DmGamepad.m; afterwards whatever the player switched to in game is kept): simple = 2D, full = 3D (D-pad, right stick, L3 / R3),
     if pl not in ('simple', 'full', 'touch'): sys.exit(f'{g.id}: pad_layout must be simple, full or touch: {pl}')   # touch = Tap (no control: every touch goes to the game's touch screen)
-    sks = g.get('shader_key_skip', '')   # control-section bytes the shader keys hash as zeros, <offset>+<length> (hle_nvn.c keys_hash, shader_split.py key_ctl; Batman: Arkham Knight: GLSLC's compile information, 0x770+0x78)
+    sks = g.get('shader_key_skip', '')   # control-section bytes the shader keys hash as zeros, <offset>+<length> (nvn_program.c keys_hash, shader_split.py key_ctl; Batman: Arkham Knight: GLSLC's compile information, 0x770+0x78)
     m = re.fullmatch(r'(0x[0-9a-fA-F]+|\d+)\+(0x[0-9a-fA-F]+|\d+)', sks) if sks else None
     if sks and (not m or not 0x30 <= int(m[1], 0) or not 0 < int(m[2], 0) or int(m[1], 0) + int(m[2], 0) > 0x880 or (int(m[1], 0) < 0x760 and int(m[1], 0) + int(m[2], 0) > 0x700)):   # not over +0x700..+0x75f, the code area and compute fields the tools read
         sys.exit(f'{g.id}: shader_key_skip takes <offset>+<length> within the first 0x880 bytes of the control section, past its header (+0x30) and clear of +0x700..+0x75f: {sks}')
     sko, skl = (int(m[1], 0), int(m[2], 0)) if m else (0, 0)
     rcd = g.get('render_cond', 'on')   # NVN conditional rendering evaluated at replay, timestamp reports with counter 0 (nvn_mtl.m OP_RENDER_COND; DM_RENDER_COND overrides on the generic host): on (every game) / off
     if rcd not in ('on', 'off'): sys.exit(f'{g.id}: render_cond must be on or off: {rcd}')
-    tfu = g.get('tex_flush_upload', 'off')   # textures written by the CPU into a pool and published with nvnMemoryPoolFlushMappedRange are uploaded like packaged ones (hle_nvn.c): on / off
+    tfu = g.get('tex_flush_upload', 'off')   # textures written by the CPU into a pool and published with nvnMemoryPoolFlushMappedRange are uploaded like packaged ones (nvn_texture.c): on / off
     if tfu not in ('on', 'off'): sys.exit(f'{g.id}: tex_flush_upload must be on or off: {tfu}')
-    tdu = g.get('tex_dirty_upload', 'off')   # with tex_flush_upload: a registered texture the CPU writes after init without any flush is uploaded too (dirty pages, hle_nvn.c nvn_ft_written): on / off
+    tdu = g.get('tex_dirty_upload', 'off')   # with tex_flush_upload: a registered texture the CPU writes after init without any flush is uploaded too (dirty pages, vka_tex.c storage_mode): on / off
     if tdu not in ('on', 'off') or (tdu == 'on' and tfu != 'on'): sys.exit(f'{g.id}: tex_dirty_upload must be on or off, and needs tex_flush_upload on: {tdu}')
     tsf = g.get('tex_soft', 'off')   # large block-compressed packaged textures kept without their finest level (Android: vka_tex.c "Soft textures", vka_soft.h; from plumber-racer-2's nvn_mtl.m tex_soft): on / off
     if tsf not in ('on', 'off'): sys.exit(f'{g.id}: tex_soft must be on or off: {tsf}')
@@ -246,7 +319,7 @@ def header(g):
     if sbg != 'on' and g.values('sb_gw'): sys.exit(f"{g.id}: sb_gw is on for every game (DM_VK_SB_GW=0 turns it off for a diagnostic run): only `on` is read, and it changes nothing: {sbg}")   # PEANUTS
     mfb = g.get('mem_fileback', 'on')   # Android: file-backed pools' default (vka_mem.c fb_kinds; DM_MEM_FILEBACK overrides): off for a game that makes and finalizes shader-code pools all the time
     if mfb not in ('on', 'off'): sys.exit(f"{g.id}: mem_fileback must be on or off: {mfb}")
-    pgb = g.get('pool_giveback', 'sync')   # Android: where a finalized pool's placed memory is given back (vka_mem.c mtl_pool_del; DM_VK_GIVEBACK_ASYNC overrides): sync on the game's thread, async on a worker
+    pgb = g.get('pool_giveback', 'sync')   # Android: where a finalized pool's placed memory is given back (vka_mem.c gpb_pool_del; DM_VK_GIVEBACK_ASYNC overrides): sync on the game's thread, async on a worker
     if pgb not in ('sync', 'async'): sys.exit(f"{g.id}: pool_giveback must be sync or async: {pgb}")
     tbc = g.get('tbuf_copy', 'on')   # PEANUTS: Android: copy read-only texel buffers <= 1 MiB into scratch per submission (vka_draw.c tbuf_view; DM_VK_TBUF_COPY overrides): on / off
     if tbc not in ('on', 'off'): sys.exit(f'{g.id}: tbuf_copy must be on or off: {tbc}')   # PEANUTS
@@ -396,8 +469,8 @@ def header(g):
     if len(sol) > 16: sys.exit(f'{g.id}: subgroup_one_lane: at most 16 keys')
     asp = g.get('address_space', '0')   # the NPDM's address space type (META +0xc bits 1-3: 1 = 36-bit, 3 = 39-bit): 39 gives the alias region the Switch's 64 GB (engine/host/guest_layout.h)
     if asp not in ('0', '36', '39'): sys.exit(f'{g.id}: address_space must be 36 or 39 (the NPDM\'s address space type): {asp}')
-    if g.values('device_api'):   # retired: the NVN API version nvnDeviceGetInteger reports follows the game's SDK for every game (hle_nvn.c nvn_api)
-        sys.exit(f"{g.id}: device_api is retired: the NVN API version follows the game's SDK for every game (hle_nvn.c nvn_api; DM_NVN_API overrides it for a test)")
+    if g.values('device_api'):   # retired: the NVN API version nvnDeviceGetInteger reports follows the game's SDK for every game (nvn_device.c nvn_api)
+        sys.exit(f"{g.id}: device_api is retired: the NVN API version follows the game's SDK for every game (nvn_device.c nvn_api; DM_NVN_API overrides it for a test)")
     # The default-gate epoch the game was checked at (peanuts-docs/development/development.md "Default gates"): below a default gate's epoch it keeps that switch's old default; 0 without the row
     base = g.values('baseline')
     if len(base) > 1 or base and (len(base[0]) != 1 or not re.fullmatch(r'0|[1-9][0-9]{0,5}', base[0][0])):

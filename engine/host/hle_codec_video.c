@@ -13,7 +13,7 @@
 // VP8, VP9, H.264 and AV1 decoders share it all (cv_dec_*). Not served: encrypted input and alias pools.
 // SDK 22 (Fire Emblem Fortune's Weave's movie module, subsdk2) reaches the same protocol through other names: ByTransferMemory / ByRemoteMemory initializers, a preference with an image tiling mode,
 // a pool without its mode, and a submission event returned rather than written out. Its player can take pictures the GPU route: GetDecoderImagePoolNativeImageHandle's handle goes through
-// nvnNativeImage to an RGBA texture (hle_nvn.c "Native images"), so a pool whose handle was asked for keeps each picture as RGBA in the pool's own memory, which the texture is made over
+// nvnNativeImage to an RGBA texture (nvn_texture.c "Native images"), so a pool whose handle was asked for keeps each picture as RGBA in the pool's own memory, which the texture is made over
 #include "hle.h"
 #include <pthread.h>
 #include <stdatomic.h>
@@ -127,15 +127,10 @@ static void cv_img_free(vpx_image_t *im) { if (!im) return; free(im->user_priv);
 // The pool's memory is the game's, under the GPU replay's write tracking (nvn_dirty.c, Android): its pages are read-only after each upload of the texture made over it, and a write
 // faults once per page. A 2560x1440 picture took about 2,500 faults and 16-17 ms a frame on the releasing thread (Fire Emblem Fortune's Weave, Pad 3: 8.3 million faults in one
 // 110 s movie). With hold (frame-parallel dav1d's pictures) the pages are released (and stamped written) in one go first, as a host read into guest memory does
-#ifdef __ANDROID__
 __attribute__((weak)) void nvn_dirty_hold(const void *addr, size_t len);
 __attribute__((weak)) void nvn_dirty_unhold(void);
 #define CV_HOLD_PAGES(a, n) do { if (&nvn_dirty_hold) nvn_dirty_hold((a), (n)); } while (0)
 #define CV_UNHOLD_PAGES() do { if (&nvn_dirty_unhold) nvn_dirty_unhold(); } while (0)
-#else   // Mach-O has no undefined weak reference without -U (as MD_SWAP_RB): the Mac's replay tracks no pages this way
-#define CV_HOLD_PAGES(a, n) ((void)0)
-#define CV_UNHOLD_PAGES() ((void)0)
-#endif
 static void pool_native_write(cv_pool *p, uint32_t i, const vpx_image_t *im, int hold) {
     if (!p->mem || (i + 1) * native_size(p->w, p->h) > p->size) return;
     uint8_t *dst = p->mem + i * native_size(p->w, p->h);
@@ -297,7 +292,7 @@ void dm_native_image_blank_free(uint32_t handle) {   // a texture on it must be 
     pthread_mutex_unlock(&g_cv_mu);
     if (mem) munmap(mem, size);
 }
-// A native image handle's picture for hle_nvn.c: 1 and its memory, size and layout; 0 for a handle no pool or blank image holds
+// A native image handle's picture for nvn_texture.c: 1 and its memory, size and layout; 0 for a handle no pool or blank image holds
 int dm_native_image(uint32_t handle, uint8_t **mem, uint64_t *size, uint32_t *w, uint32_t *h, uint32_t *stride) {
     uint32_t slot = handle >> 8, i = handle & 0xff; int ok = 0;
     pthread_mutex_lock(&g_cv_mu);

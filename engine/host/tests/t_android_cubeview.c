@@ -1,4 +1,4 @@
-// PEANUTS(upstream-candidate): a cube view's layer range as Vulkan counts it (engine/gfx/vk_android/vka_cubeview.h; vka_tex.c cube_view_layers, view_of, storage_subres):
+// a cube view's layer range as Vulkan counts it (engine/gfx/vk_android/vka_cubeview.h; vka_tex.c cube_view_layers, view_of, storage_subres):
 // NVN counts a cube view's layers in cubes, Vulkan in faces. A count that is not whole cubes is read in cubes over a cube-compatible image that holds them; nothing else changes
 #include <stdio.h>
 #include "../../gfx/vk_android/vka_cubeview.h"

@@ -1,4 +1,4 @@
-"""PEANUTS: the launch warning follows the effective driver, including per-game overrides."""
+"""the launch warning follows the effective driver, including per-game overrides."""
 import pathlib
 import shutil
 import subprocess

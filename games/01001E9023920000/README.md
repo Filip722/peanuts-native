@@ -1,4 +1,5 @@
 # Trails in the Sky 1st Chapter (Asia) (01001E9023920000)
+<!-- games table row: name=Trails in the Sky 1st Chapter, Asian release | sdk=19.3.13 | engine=Nihon Falcom -->
 
 ## Status
 

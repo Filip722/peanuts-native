@@ -3,7 +3,7 @@
 // cards) or logo (newer ones) hold a second meta NCA and the icon NCA under the secure partition's names. The importer takes the game from the secure
 // partition only, so a copy outside it that does not read as an NCA (here: made-up bytes under the meta NCA's name) fails nothing, in either order of the
 // partitions, in the library's probe as in the import. Without a secure partition every partition but update is read, as before. Each .nup must be the
-// one the fixture's secure-only card gives, byte for byte. PEANUTS (#1697, #1745, #1750): a meta NCA that does not read as an
+// one the fixture's secure-only card gives, byte for byte. #1697, #1745, #1750: a meta NCA that does not read as an
 // NCA, in an NSP or a card, gets a message that says why: a damaged file, a decrypted header, keys that read none of its NCAs, or a cut-off file. No game
 // data: made-up keys and files.
 #define _GNU_SOURCE
@@ -92,7 +92,7 @@ static void reads(const char *what, const char *xci, const char *upd, const char
     CHECK(!rc && same_file(out, ref), "%s: the .nup is the secure-only card's byte for byte%s%s", what, rc ? ": " : "", rc ? nximport_last_error() : "");
 }
 
-// ---- PEANUTS (#1697, #1745, #1750): the meta NCA of a PFS0 (hfs 0) or HFS0 (hfs 1) image at b: where its bytes lie in b, and how many
+// ---- #1697, #1745, #1750: the meta NCA of a PFS0 (hfs 0) or HFS0 (hfs 1) image at b: where its bytes lie in b, and how many
 static int meta_at(const uint8_t *b, int hfs, size_t *off, size_t *size) {
     uint32_t n = r32(b + 4), ss = r32(b + 8); size_t es = hfs ? 0x40 : 0x18, data = 0x10 + es * n + ss;
     for (uint32_t i = 0; i < n; i++) {

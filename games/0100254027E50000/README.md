@@ -1,6 +1,7 @@
 # Village in the Shade (`0100254027E50000`)
+<!-- games table row: sdk=20.5.15 | engine=its studio's Nmpl engine (renderer in an NRO) | comment=PEANUTS: Peanuts-only profile; runs on Turnip and the system driver -->
 
-<!-- PEANUTS: a Peanuts Native profile and note (Banana Native has none for this title). -->
+<!-- a Peanuts Native profile and note (Banana Native has none for this title). -->
 
 Update 1.3.1 (v131072; base 1.0.0). SDK 20.5.15. Published by NIS America, on its studio's own engine ("Nmpl"): `main` is a small launcher, and the engine and its NVN renderer are in `NmplDLL.nro`, which `main` loads through `nn::ro` along with `lz4.nro` (both listed in `.nrr/village.nrr`). Modules `main`, `sdk`, plus those two NROs.
 

@@ -1,11 +1,11 @@
 # NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS (`01005A20190A6000`)
+<!-- games table row: build=1.70 (Android bring-up) | sdk=14.3.0 | engine=CyberConnect2 NUCC, Scaleform GFx on OpenGL | graphics=NVN, OpenGL UI | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS -->
 Update **1.70 (`v655360`)**, SDK 14.3.0. CyberConnect2's NUCC engine on NVN, Scaleform GFx for every screen of UI (drawn with OpenGL ES through EGL), CRI ADX2 sound, CRI Sofdec movies through the SDK's `nn::movie` VP9 decoder. It needs the EGL and GL forwarding of #847 on Android: without it the game stops at `UNIMPL eglGetDisplay`.
 
 ## Status
 
-**Bring-up: plays on an AYN Odin 2 with Turnip 27.0.0-R2 and the Qualcomm driver.** The app's own Prepare builds the game from the dump on the phone, and Free Battle reaches player control on both drivers with characters and effects whole. On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row; the US release ([0100D2D0190A4000](../0100D2D0190A4000/README.md)) is on it too. <!-- PEANUTS: on the 0.1.10 release list -->
+**Bring-up: plays on an AYN Odin 2 with Turnip 27.0.0-R2 and the Qualcomm driver.** The app's own Prepare builds the game from the dump on the phone, and Free Battle reaches player control on both drivers with characters and effects whole. On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row; the US release ([0100D2D0190A4000](../0100D2D0190A4000/README.md)) is on it too. <!-- on the 0.1.10 release list -->
 
 - **Import and Prepare on the phone, from the NSPs:** the app imported the base and 1.70 update NSPs from the SD card in 1,390 s (18 GB at 13.4 MB/s), then Prepare took about 64 s: 570 of 570 shaders. An earlier Prepare from an unpacked dump folder took 56 s (the code 42 s, the shader split 3 s, 570 shaders 3 s, the pack 4 s), every one of the 585 modules valid for `spirv-val`, a 93 MiB pack.
 - **Fast Prepare:** a full split of 1.70 with `DM_SPLIT_FILES` takes 505.6 s on a PC (Windows, Python 3.12, `J=8`) and finds shaders in 48 of the 1,185 RomFS files ([shader_files.tsv](shader_files.tsv)). A targeted split of the same build (`DM_SPLIT_TARGETED=1`) reads 47 of them and takes 2.9 s. Its `shader_map.tsv`, `shader_facts.tsv` and `shader_pairs.tsv` match the full split's and the profile's byte for byte; both write an empty `pso_pairs.tsv`, so the profile has none.
@@ -58,7 +58,7 @@ The US release (`0100D2D0190A4000`) has a profile of its own, [0100D2D0190A4000]
 - The split decodes every CRI CPK entry it can: 19,116 `xfbin` entries in the CPKs are stored in a form that is not CRILAYLA and are not scanned (`[RED] ...: not CRILAYLA; not scanned`). By their names they hold models, effects and UI, not shader code, and the `DM_NVN_SHDUMP` runs above found no program missing from the map.
 - `data/scaleform_cache/GFxShaders.cache` holds no GLSLC output and `main` calls no `glProgramBinary`.
 
-<!-- PEANUTS begin: frame rate -->
+<!-- frame rate -->
 ## Frame rate (Android)
 
 Caps 20, 30, 40, 45 and 60, and Game owned. The game always runs its logic at 60 fixed steps a second (its own setting picks 30 or 60 frames a second). The profile ports FPSLocker-Warehouse's frame-skip plan for update 1.7.1 (`SaltySD/plugins/FPSLocker/patches/<title ID>/1DB3976BC6F11C20.yaml`) to 1.70's main `48ece454b61412b9fb46fab2be3f5ef7`. The game is held in its 60 mode, and at each frame start the elapsed time decides how many logic steps run (one to four) before the frame is drawn. Button edges are held back until the last step, the layer-job wait runs only in the first step, the deferred particle task runs only in the last, the particle delete queue takes each effect once, and Scaleform movies get at least 1/30 s in a frame with a button press. While a movie plays, the game goes back to its own 30 mode for one step a frame, because its movie playback flickers in the 60 mode.
@@ -68,7 +68,6 @@ The 1.7.1 plan's ten hook sites and twelve game functions and globals were found
 Caps above 60 are not offered. The logic is fixed at 60 steps a second, so a higher cap would either run the game too fast or repeat frames. Frame generation (LSFG) is the way to show more than 60.
 
 Tested on an AYN Thor (Turnip 27.0.0-R2) with the US release: the plan applied (`main: reviewed FPS code plan: 280 words; selected`), the game ran at 59.6 to 59.8 fps at the 60 cap with no crash in a short session, and the owner found it fine. Not yet measured: the game speed at each cap (10 game seconds in 10 s), the 20 to 45 caps, and a movie.
-<!-- PEANUTS end -->
 
 ## Found on this game
 

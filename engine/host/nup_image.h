@@ -153,7 +153,7 @@ static romfs_img *nup_image_open(const char *spec, char *why, size_t wn) {
 
     // The package
     int64_t pick = -1; uint32_t best_ver = 0; int want_kind = -1; uint64_t want_tid = 0; uint32_t want_ver = 0; int aoc = -1, want_prog = 0;
-    // PEANUTS: program/<n>/base and program/<n>/update/<version>: program n of a multi-program application, base and update packages of title ID + n
+    // program/<n>/base and program/<n>/update/<version>: program n of a multi-program application, base and update packages of title ID + n
     // (peanuts-docs/development/android/NUP.md, Programs); base and update/<version> are program 0's
     if (!strncmp(sel, "program/", 8)) { char *e; long q = strtol(sel + 8, &e, 10); if (e == sel + 8 || *e != '/' || q < 1 || q > 15) NUP_BAD("bad program in selector \"%s\"", sel); want_prog = (int)q; memmove(sel, e + 1, strlen(e + 1) + 1);
                                        if (strcmp(sel, "base") && strncmp(sel, "update/", 7)) NUP_BAD("program selector \"%s\" names no base or update", sel); }
@@ -163,7 +163,7 @@ static romfs_img *nup_image_open(const char *spec, char *why, size_t wn) {
     else if (!strncmp(sel, "addon/", 6) && strlen(sel + 6) == 16 && strspn(sel + 6, "0123456789abcdefABCDEF") == 16) { want_kind = 2; want_tid = strtoull(sel + 6, NULL, 16); }
     else if (!strncmp(sel, "aoc/", 4) && sel[4] && strspn(sel + 4, "0123456789") == strlen(sel + 4)) { want_kind = 2; aoc = atoi(sel + 4); }
     else NUP_BAD("unknown selector \"%s\" (base, update/<version> or addon/<title ID>)", sel);
-    int own = 15;   // PEANUTS: the file's own program, the lowest among its base and update packages: a .nup of one program alone reads as a game
+    int own = 15;   // the file's own program, the lowest among its base and update packages: a .nup of one program alone reads as a game
     for (uint32_t i = 0; i < npk; i++) { const uint8_t *p = toc + o_pk + 0x40ull * i; if (p[0x18] < 2 && (int)(nup_u64(p) & 0xF) < own) own = (int)(nup_u64(p) & 0xF); }
     for (uint32_t i = 0; i < npk; i++) {
         const uint8_t *p = toc + o_pk + 0x40ull * i; uint8_t kind = p[0x18];
@@ -171,7 +171,7 @@ static romfs_img *nup_image_open(const char *spec, char *why, size_t wn) {
         if (nup_u32(p + 0x10) == NUP_NONE) continue;   // no RomFS
         uint64_t tid = nup_u64(p); uint32_t ver = nup_u32(p + 0x14);
         int prog = (int)(tid & 0xF) == own ? 0 : (int)(tid & 0xF);
-        if (kind < 2 && prog != want_prog) continue;   // PEANUTS: another program's package
+        if (kind < 2 && prog != want_prog) continue;   // another program's package
         if (want_kind == -2) { if (kind == 1 && (pick < 0 || toc[o_pk + 0x40 * pick + 0x18] != 1 || ver > best_ver)) { pick = i; best_ver = ver; }
                                else if (kind == 0 && pick < 0) pick = i; }
         else if (kind == want_kind && (want_kind == 0 || (want_kind == 1 && ver == want_ver) || (want_kind == 2 && (aoc >= 0 ? (int)(tid & 0xfff) == aoc : tid == want_tid)))) { pick = i; break; }

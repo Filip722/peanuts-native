@@ -1,13 +1,12 @@
 // nxhost_vk_selftest: the replay end to end without a game. A region of placed guest memory holds a memory pool and a 1280x720 RGBA8 window texture; NVN command records
-// written by hand (the hle_nvn.c layout) clear it, clear a scissored square, draw a textured triangle and run a compute dispatch, read texels and the dispatch's output back
+// written by hand (the nvn_record.c layout) clear it, clear a scissored square, draw a textured triangle and run a compute dispatch, read texels and the dispatch's output back
 // into the pool, signal an event, and the texture is presented every frame. The draw and the dispatch go through the whole draw path: a shader library made here in memory
 // (three small shaders written for the library's descriptor ABI, selftest/*.vert / .frag / .comp, not game code), programs, vertex attributes and streams, a uniform buffer,
 // a texture and a sampler registered in the pools, the binding walker, set 0, pipelines, the render pass; for the dispatch a storage buffer and the driver segment c0
-#if defined(__ANDROID__)
 #include "vka.h"
 #include "vk_android.h"
 #include "vka_selftest_spv.h"
-#include "../nvn/nvn_mtl.h"
+#include "../nvn/nvn_gpu.h"
 #include "../nvn/dmsh_chain.h"
 #include "../nvn/dmsh_chain_vk.h"
 #include <math.h>
@@ -15,7 +14,7 @@
 #include <string.h>
 #include <sys/mman.h>
 
-void mtl_pso_line(char *out, size_t n);   // vka_pso.c
+void gpb_pso_line(char *out, size_t n);   // vka_pso.c
 static uint8_t *rec(uint8_t *p, uint32_t op, const void *a, uint32_t n) {
     op_hdr h = {op, (8 + n + 7) & ~7u}; memcpy(p, &h, 8); if (n) memcpy(p + 8, a, n); memset(p + 8 + n, 0, h.size - 8 - n); return p + h.size;
 }
@@ -61,7 +60,7 @@ static uint8_t *lib_make(size_t *size) {
     return L;
 }
 
-// PEANUTS(upstream-candidate): a resident 16x16 mip copied into a new 32x32 texture, followed by a CPU fill of level 0 with no flush. Read both back through Vulkan.
+// a resident 16x16 mip copied into a new 32x32 texture, followed by a CPU fill of level 0 with no flush. Read both back through Vulkan.
 static int streamed_mip_test(uint8_t *cmd, uint8_t *rb) {
     // A real NVN pool: it has a liveness generation and its writes go through the same dirty-page tracking as the game's.
     unsigned long bytes; const struct { const char *name; void *fn; } *api = plat_table("swnvn", &bytes);
@@ -79,23 +78,23 @@ static int streamed_mip_test(uint8_t *cmd, uint8_t *rb) {
                .d = {.target = NVN_TEXTURE_TARGET_2D, .format = NVN_FORMAT_RGBA8, .flags = NVN_TEXTURE_FLAGS_SPARSE, .width = 16, .height = 16, .depth = 1, .levels = 1}};
     tex_t d = s; d.mem += 65536; d.off = 65536; d.d.width = d.d.height = 32; d.d.levels = 2; d.serial = nvn_new_serial();
     nvn_tex_layout(&s.d, &s.L); nvn_tex_layout(&d.d, &d.L);
-    memset(s.mem, 0x55, s.L.size); mtl_tex_init(&s); mtl_tex_init(&d); mtl_tex_cpu_written(&s); mtl_tex_cpu_written(&d);
+    memset(s.mem, 0x55, s.L.size); gpb_tex_init(&s); gpb_tex_init(&d); gpb_tex_cpu_written(&s); gpb_tex_cpu_written(&d);
     p_copy_t2t c = {.src = &s, .dst = &d, .has_dv = 1, .dv = {.set_levels = 1, .base_level = 1, .nlevels = 1}, .sr = {0,0,0,16,16,1}, .dr = {0,0,0,16,16,1}};
     uint8_t *p = rec(cmd, OP_COPY_T2T, &c, sizeof c); rec(p, OP_END, NULL, 0);
-    mtl_sub_begin(); mtl_exec(cmd); int ok = mtl_wait(mtl_sub_commit(), 2000000000ull);
+    gpb_sub_begin(); gpb_exec(cmd); int ok = gpb_wait(gpb_sub_commit(), 2000000000ull);
     uint64_t level1 = nvn_tex_level_offset(&d.d, 1);
     if (ok) {
-        // Mark the pages and lift protection before writing (the selftest runs without the game's fault handler). No mtl_tex_cpu_written / descriptor change.
+        // Mark the pages and lift protection before writing (the selftest runs without the game's fault handler). No gpb_tex_cpu_written / descriptor change.
         dm_guest_write_prepare(d.mem, level1); memset(d.mem, 0xaa, level1);
         p_copy_b2t read = {.tex = &d, .src = (uintptr_t)rb, .r = {0,0,0,1,1,1}};
         p = rec(cmd, OP_COPY_T2B, &read, sizeof read); read.has_view = 1; read.view = c.dv; read.src += 16;
         p = rec(p, OP_COPY_T2B, &read, sizeof read); rec(p, OP_END, NULL, 0);
-        mtl_sub_begin(); mtl_exec(cmd); ok = mtl_wait(mtl_sub_commit(), 2000000000ull);
+        gpb_sub_begin(); gpb_exec(cmd); ok = gpb_wait(gpb_sub_commit(), 2000000000ull);
     }
     uint32_t fine, coarse; memcpy(&fine, rb, 4); memcpy(&coarse, rb + 16, 4);
     ok = ok && fine == 0xaaaaaaaau && coarse == 0x55555555u && d.mem[level1] == 0x55;
     VLOG("selftest: streamed mip: fine %08x, copied %08x, guest copy %02x: %s", fine, coarse, d.mem[level1], ok ? "passed" : "FAILED");
-    mtl_tex_release(&s); mtl_tex_release(&d); fini(&pool); munmap(mem, size);
+    gpb_tex_release(&s); gpb_tex_release(&d); fini(&pool); munmap(mem, size);
     return !ok;
 }
 
@@ -106,37 +105,37 @@ int nxhost_vk_selftest(ANativeWindow *w, int frames) {
     size_t sz = 64u << 20;
     uint8_t *base = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0), *anon = base;
     if (base == MAP_FAILED) { VRED("selftest: no address space"); return 1; }
-    mtl_pool_add(base, sz); mtl_pool_need(base, sz, "the selftest");   // places the pool's pages (anonymous memory until now), as a game's pool once the GPU is given its address
+    gpb_pool_add(base, sz); gpb_pool_need(base, sz, "the selftest");   // places the pool's pages (anonymous memory until now), as a game's pool once the GPU is given its address
     int placed = vka_addr((uintptr_t)base, sz, NULL, NULL, NULL), mapped = 0;
     if (!placed) {   // no placed maps (an emulator): the replay's draws are still checked, on a mapped allocation where the driver put it. The placed check stays failed
-        mtl_pool_del(base);
+        gpb_pool_del(base);
         uint8_t *m = vka_mem_mapped(sz);
         if (m) { base = m; mapped = 1; }
     }
     VLOG("selftest: %zu MiB of guest memory at %p, %s", sz >> 20, (void *)base, placed ? "placed Vulkan memory" : mapped ? "NOT placed (no placed maps): a mapped Vulkan allocation instead, for the other checks" : "anonymous (no placed maps: the GPU cannot see it)");
     if (!placed) bad++;
-    if (!placed) mtl_pool_add(base, sz);
+    if (!placed) gpb_pool_add(base, sz);
     VkDeviceAddress bda = 0; if (vka_pool_bda((uintptr_t)base + 4096, &bda)) VLOG("selftest: pool byte 4096 at device address %#llx", (unsigned long long)bda);
 
     // The window texture, at the pool's start
     tex_t t; memset(&t, 0, sizeof t);
     t.magic = MAGIC('T', 'E', 'X', 0); t.d.target = NVN_TEXTURE_TARGET_2D; t.d.format = NVN_FORMAT_RGBA8; t.d.flags = NVN_TEXTURE_FLAGS_DISPLAY | NVN_TEXTURE_FLAGS_COMPRESSIBLE;
     t.d.width = 1280; t.d.height = 720; t.d.depth = 1; t.d.levels = 1;
-    nvn_tex_layout(&t.d, &t.L); t.mem = base; t.serial = nvn_new_serial(); mtl_tex_init(&t);
+    nvn_tex_layout(&t.d, &t.L); t.mem = base; t.serial = nvn_new_serial(); gpb_tex_init(&t);
     uint8_t *rb = base + (32u << 20); volatile uint32_t *ev = (volatile uint32_t *)(base + (48u << 20));
 
     // The draw: a 64x64 linear RGBA8 checkerboard (8-texel cells, opaque white where the cell's x + y is even, transparent black elsewhere: the alpha test, GREATER than 0.5, drops those) registered as texture ID 300 with sampler ID 5
-    // (linear, repeat), a triangle of three vertices (position xy, uv: 16 bytes each), the vertex stage's uniform buffer (rotation cos / sin, scale) in four slots   // PEANUTS: linear, for the edge check below
+    // (linear, repeat), a triangle of three vertices (position xy, uv: 16 bytes each), the vertex stage's uniform buffer (rotation cos / sin, scale) in four slots   // linear, for the edge check below
     uint8_t *texmem = base + (36u << 20), *vbuf = base + (40u << 20), *ubo = base + (41u << 20); uint32_t *sbuf = (uint32_t *)(base + (42u << 20));
     for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) { uint32_t v = ((x >> 3) + (y >> 3)) & 1 ? 0x00000000u : 0xffffffffu; memcpy(texmem + 4 * (64 * y + x), &v, 4); }
     tex_t ct; memset(&ct, 0, sizeof ct);
     ct.magic = MAGIC('T', 'E', 'X', 0); ct.d.target = NVN_TEXTURE_TARGET_2D; ct.d.format = NVN_FORMAT_RGBA8; ct.d.flags = NVN_TEXTURE_FLAGS_LINEAR; ct.d.stride = 256;
     ct.d.width = 64; ct.d.height = 64; ct.d.depth = 1; ct.d.levels = 1;
-    nvn_tex_layout(&ct.d, &ct.L); ct.mem = texmem; ct.serial = nvn_new_serial(); mtl_tex_init(&ct);
-    mtl_tex_cpu_written(&ct); mtl_reg_tex(300, &ct, NULL);
-    samp_par sp; memset(&sp, 0, sizeof sp); sp.minf = NVN_MIN_FILTER_LINEAR; sp.magf = NVN_MAG_FILTER_LINEAR; sp.ws = sp.wt = sp.wr = NVN_WRAP_MODE_REPEAT; sp.lod_max = 1000; sp.aniso = 1;   // PEANUTS: sampler chosen by the view format
-    mtl_reg_samp(5, &sp);
-    // PEANUTS: a direct binding needs this sampler before any submission has made the bindless tables.
+    nvn_tex_layout(&ct.d, &ct.L); ct.mem = texmem; ct.serial = nvn_new_serial(); gpb_tex_init(&ct);
+    gpb_tex_cpu_written(&ct); gpb_reg_tex(300, &ct, NULL);
+    samp_par sp; memset(&sp, 0, sizeof sp); sp.minf = NVN_MIN_FILTER_LINEAR; sp.magf = NVN_MAG_FILTER_LINEAR; sp.ws = sp.wt = sp.wr = NVN_WRAP_MODE_REPEAT; sp.lod_max = 1000; sp.aniso = 1;   // sampler chosen by the view format
+    gpb_reg_samp(5, &sp);
+    // a direct binding needs this sampler before any submission has made the bindless tables.
     if (!vka_samp_id_rec(5, VK_FORMAT_R8G8B8A8_UNORM)) { VRED("selftest: no linear sampler for a direct texture binding"); bad++; }
     // uv = position / 2 + 0.8125: the triangle's centre (the origin, the window's centre) samples texel (52, 52), the middle of an even cell
     static const float tri[3][2] = {{-0.7f, -0.6f}, {0.7f, -0.6f}, {0.0f, 0.8f}};
@@ -162,7 +161,7 @@ int nxhost_vk_selftest(ANativeWindow *w, int frames) {
     for (int f = 0; f < frames; f++) {
         float c[4]; hue(f / 360.0, c);   // round the hues every 6 s at 60 Hz
         float wsq[4] = {1, 1, 1, 1};
-        if (fences[f & 3]) mtl_wait(fences[f & 3], 2000000000ull);   // the uniform slot this frame writes is free again
+        if (fences[f & 3]) gpb_wait(fences[f & 3], 2000000000ull);   // the uniform slot this frame writes is free again
         float a = (float)(f * 2 * M_PI / 360.0), u[8] = {cosf(a), sinf(a), 0, 0, 0.5f * 720 / 1280, 0.5f, 0, 0};   // a turn every 6 s, the aspect kept
         memcpy(ubo + 256 * (f & 3), u, sizeof u);
         p_set_rt rt; memset(&rt, 0, sizeof rt); rt.n = 1; rt.color[0] = &t;
@@ -172,9 +171,9 @@ int nxhost_vk_selftest(ANativeWindow *w, int frames) {
         p_copy_b2t r2 = r1; r2.src = (uintptr_t)rb + 16; r2.r.xoffset = 100; r2.r.yoffset = 100;
         p_copy_b2t r3 = r1; r3.src = (uintptr_t)rb + 32; r3.r.xoffset = 640; r3.r.yoffset = 360;
         p_copy_b2t r4 = r1; r4.src = (uintptr_t)rb + 48; r4.r.xoffset = 685; r4.r.yoffset = 360;   // one cell to the right of the centre: a dropped (transparent) cell at frame 0
-        p_copy_b2t edge = r3; edge.src = (uintptr_t)rb + 64; edge.r.xoffset = 661;   // u*64 = 52 + 21.5*32/180: between white texel 55 and transparent texel 56   // PEANUTS: sampler chosen by the view format
+        p_copy_b2t edge = r3; edge.src = (uintptr_t)rb + 64; edge.r.xoffset = 661;   // u*64 = 52 + 21.5*32/180: between white texel 55 and transparent texel 56   // sampler chosen by the view format
         uint8_t se[16]; uint64_t ea = (uintptr_t)ev; uint32_t m = NVN_EVENT_SIGNAL_MODE_WRITE, val = (uint32_t)f + 1; memcpy(se, &ea, 8); memcpy(se + 8, &m, 4); memcpy(se + 12, &val, 4);
-        // The draw's state, as hle_nvn.c records it
+        // The draw's state, as nvn_record.c records it
         p_bind_program bp = {&gp, 0x3}, bc = {&cp, 0x20};
         p_bind_state cs_; memset(&cs_, 0, sizeof cs_); cs_.kind = 1; color_st col = {0, NVN_LOGIC_OP_COPY, NVN_ALPHA_FUNC_GREATER}; memcpy(cs_.bytes, &col, sizeof col);
         p_alpha_ref ar = {0.5f};
@@ -196,14 +195,14 @@ int nxhost_vk_selftest(ANativeWindow *w, int frames) {
         if (f == 0) {
             p = rec(p, OP_BIND_PROGRAM, &bc, sizeof bc); p = rec(p, OP_BIND_SSBO, &sb, sizeof sb); p = rec(p, OP_DISPATCH, &dp, sizeof dp);
             p = rec(p, OP_COPY_T2B, &r1, sizeof r1); p = rec(p, OP_COPY_T2B, &r2, sizeof r2); p = rec(p, OP_COPY_T2B, &r3, sizeof r3); p = rec(p, OP_COPY_T2B, &r4, sizeof r4);
-            p = rec(p, OP_COPY_T2B, &edge, sizeof edge);   // PEANUTS: sampler chosen by the view format
+            p = rec(p, OP_COPY_T2B, &edge, sizeof edge);   // sampler chosen by the view format
         }
         p = rec(p, OP_SIGNAL_EVENT, se, sizeof se); p = rec(p, OP_END, NULL, 0);
-        mtl_queue_activate(q);
-        mtl_sub_begin(); mtl_exec(cmd); uint64_t fence = mtl_sub_commit();
+        gpb_queue_activate(q);
+        gpb_sub_begin(); gpb_exec(cmd); uint64_t fence = gpb_sub_commit();
         fences[f & 3] = fence;
         if (f == 0) {
-            int ok = mtl_wait(fence, 2000000000ull);
+            int ok = gpb_wait(fence, 2000000000ull);
             uint32_t a_, b_, t_, h_; memcpy(&a_, rb, 4); memcpy(&b_, rb + 16, 4); memcpy(&t_, rb + 32, 4); memcpy(&h_, rb + 48, 4);
             uint32_t want = rgba8(c), white = 0xffffffffu, magenta = rgba8(TINT);
             uint64_t nd, ns, nc; vka_draw_stats(&nd, &ns, &nc, NULL);
@@ -214,17 +213,17 @@ int nxhost_vk_selftest(ANativeWindow *w, int frames) {
             VLOG("selftest: dispatch: %llu run; storage words 5 and 255: %u, %u (want 4005, 4255)", (unsigned long long)nc, sbuf[5], sbuf[255]);
             bad += !ok || a_ != want || b_ != white || *ev != 1;
             bad += nd != 1 || t_ != magenta || h_ != want;
-            uint32_t e; memcpy(&e, rb + 64, 4); int red = (int)(e & 255);   // PEANUTS: sampler chosen by the view format
+            uint32_t e; memcpy(&e, rb + 64, 4); int red = (int)(e & 255);   // sampler chosen by the view format
             VLOG("selftest: linear checker edge (661,360) red %d (want 173 +/- 2, nearest gives 255)", red);
             bad += red < 171 || red > 175;
             bad += nc != 1 || sbuf[5] != 4005 || sbuf[255] != 4255;
         }
-        uint64_t tk = mtl_present(&t, 1 / 60.0, NULL);
-        if (last) mtl_present_wait(last);   // at most two presents in flight, as a double-buffered game
+        uint64_t tk = gpb_present(&t, 1 / 60.0, NULL);
+        if (last) gpb_present_wait(last);   // at most two presents in flight, as a double-buffered game
         last = tk;
     }
-    mtl_present_flush(); mtl_finish();
-    bad += streamed_mip_test(cmd, rb + 64);   // PEANUTS(upstream-candidate)
+    gpb_present_flush(); gpb_finish();
+    bad += streamed_mip_test(cmd, rb + 64);
     // DM_VK_SHLIB=<a game's dmsh_vk.lib>: every shader of it through this device's compiler (any game's library: the chain must match, the game is not checked)
     const char *gl = getenv("DM_VK_SHLIB");
     if (gl && *gl) {
@@ -232,11 +231,10 @@ int nxhost_vk_selftest(ANativeWindow *w, int frames) {
         if (!vka_shlib_open(&G, gl, DMSH_CHAIN, DMSH_VK_CHAIN, NULL, NULL, e2, sizeof e2)) { VRED("selftest: shader library %s refused: %s", gl, e2); bad++; }
         else { char game[17]; vka_shlib_str(G.h->game, game); VLOG("selftest: shader library %s (game %s)", gl, game); bad += vka_shlib_check_all(&G) != 0; }
     }
-    char pl[200]; mtl_pso_line(pl, sizeof pl);
-    VLOG("selftest: %d frames presented to %s; %s; %s", frames, mtl_has_window() ? "the window" : "no window (dropped)", pl, bad ? "FAILED" : "passed");
-    mtl_prog_release(&gp); mtl_prog_release(&cp);
-    mtl_tex_release(&ct); mtl_tex_release(&t); mtl_pool_del(base); free(cmd);
+    char pl[200]; gpb_pso_line(pl, sizeof pl);
+    VLOG("selftest: %d frames presented to %s; %s; %s", frames, gpb_has_window() ? "the window" : "no window (dropped)", pl, bad ? "FAILED" : "passed");
+    gpb_prog_release(&gp); gpb_prog_release(&cp);
+    gpb_tex_release(&ct); gpb_tex_release(&t); gpb_pool_del(base); free(cmd);
     if (!mapped) munmap(anon, sz);
     return bad;
 }
-#endif

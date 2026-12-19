@@ -40,11 +40,11 @@ final class GpuDriver {
 
     static final class Info {
         final File dir; final String name, version, vendor, library;
-        final String description;   // PEANUTS: meta.json's description, where some builds name their Mesa commit (KnownDrivers)
+        final String description;   // meta.json's description, where some builds name their Mesa commit (KnownDrivers)
         Info(File dir, JSONObject m) {
             this.dir = dir;
             name = m.optString("name", dir.getName()); version = m.optString("driverVersion", ""); vendor = m.optString("vendor", ""); library = m.optString("libraryName", "");
-            description = m.optString("description", "");   // PEANUTS
+            description = m.optString("description", "");
         }
         String label() { return name + (version.isEmpty() ? "" : " (" + version + ")"); }
     }
@@ -104,7 +104,7 @@ final class GpuDriver {
         return "GPU driver: " + i.label() + " (" + i.dir + ")";
     }
 
-    // PEANUTS begin: match the launch driver's overrides before creating a Vulkan device.
+    // match the launch driver's overrides before creating a Vulkan device.
     static boolean launchesSystem(Context c, String titleId) {
         List<String> lines = new ArrayList<>();
         env(c, titleId, lines);
@@ -121,9 +121,9 @@ final class GpuDriver {
             return file.isFile() ? GameActivity.envLines(new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8)) : new ArrayList<>();
         } catch (IOException | SecurityException e) { return new ArrayList<>(); }
     }
-    // PEANUTS end
 
-    // PEANUTS begin: known bad driver builds (KnownDrivers), marked in the pickers and asked about at a start
+
+    // known bad driver builds (KnownDrivers), marked in the pickers and asked about at a start
     /** A known bad build on this phone's GPU, null for none: the driver's own driverInfo from a readiness check on it, else its meta.json */
     static KnownDrivers.Bad problem(Context c, Info i) {
         if (i == null) return null;
@@ -135,7 +135,7 @@ final class GpuDriver {
         KnownDrivers.Bad b = problem(c, i);
         return b == null ? null : KnownDrivers.pickerText(b);
     }
-    // PEANUTS end
+
 
     private static JSONObject meta(File f) {
         byte[] b = DriverZip.readMeta(f);
@@ -239,8 +239,8 @@ final class GpuDriver {
         labels.add("System (the phone's own driver)");
         int checked = 0;
         for (int k = 0; k < inst.size(); k++) {
-            String bad = problemText(a, inst.get(k));   // PEANUTS: a known bad build says so (KnownDrivers)
-            labels.add(inst.get(k).label() + (recommended(inst.get(k)) ? " (recommended)" : "") + (bad != null ? "\n" + bad : ""));   // PEANUTS: bad
+            String bad = problemText(a, inst.get(k));   // a known bad build says so (KnownDrivers)
+            labels.add(inst.get(k).label() + (recommended(inst.get(k)) ? " (recommended)" : "") + (bad != null ? "\n" + bad : ""));   // bad
             if (sel != null && inst.get(k).dir.equals(sel.dir)) checked = k + 1;
         }
         new dev.peanuts.ui.Sheet(a).setTitle("GPU driver (takes effect at the next game start)")

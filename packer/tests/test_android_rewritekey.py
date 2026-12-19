@@ -234,7 +234,7 @@ class Folder(unittest.TestCase):
         d = REPO / 'packer/rewriter_equiv'
         for p in d.iterdir() if d.is_dir() else []:   # none kept is fine (the Unity 2018 rule's patch_nso.py change emptied it)
             m = re.fullmatch(r'(.+)\.([0-9a-f]{7,40})', p.name)
-            assert m is not None, f'{p.name}: not <REWRITER file>.<commit>'   # PEANUTS(upstream-candidate): require filename parts.
+            assert m is not None, f'{p.name}: not <REWRITER file>.<commit>'   # require filename parts.
             if m.group(1) == pack_android.SDK_DATA: continue   # the rows of that commit's sdk_patches.py (test_sdk_rows_copies)
             self.assertIn(m.group(1), pack_android.REWRITER, p.name)
             self.assertNotEqual(p.read_bytes(), (REPO / 'packer' / m.group(1)).read_bytes(), f'{p.name} is the current file')

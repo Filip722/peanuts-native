@@ -1,4 +1,4 @@
-// PEANUTS: unit test for engine/gfx/vk_android/vka_sparse_plain.h (profile sparse_plain_all, DM_VK_SPARSE_PLAIN_ALL):
+// unit test for engine/gfx/vk_android/vka_sparse_plain.h (profile sparse_plain_all, DM_VK_SPARSE_PLAIN_ALL):
 // all_on=0 (sparse_plain_all off, DM_VK_SPARSE_PLAIN_ALL=0) keeps block-compressed-only SPARSE plain tracking and 2D-only mip mirroring, as before 0.1.11;
 // all_on=1, the default for every game since 0.1.11 (a profile without the key), extends tracking to uncompressed formats and mip mirroring to 2D_ARRAY /
 // SPARSE plain-pool destinations.

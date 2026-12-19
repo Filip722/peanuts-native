@@ -132,7 +132,7 @@ public final class ModsSection {
     }
 
     /**
-     * The pack a start of this game uses (MainActivity.launch's PEANUTS hook): the variant's when code mods are on and their build is ready, else packDir as it
+     * The pack a start of this game uses (MainActivity.launch's hook): the variant's when code mods are on and their build is ready, else packDir as it
      * is. With code mods on and no build of them that can be played, notBuilt (may be null) is run: the launcher then does not start the game's own pack but
      * asks ({@link #waitText}; issue #514: the game without its code mods wrote over the modded game's save at its start). Anything unreadable: packDir
      */
@@ -827,7 +827,7 @@ public final class ModsSection {
         v.id = ModStore.variantId(titleId, codeMods);
         // No module and no patch file in them (an exefs/ with a main.npdm alone): the build's extra arguments would be empty, and a job without
         // them is a build of the game itself, into the variant's folder and remembered as the game's own job (PackService)
-        if (v.id == null || v.plan.source.isEmpty() && v.plan.patchSets.isEmpty() && v.plan.nros.isEmpty()) {   // PEANUTS: nros, a mod's plugins
+        if (v.id == null || v.plan.source.isEmpty() && v.plan.patchSets.isEmpty() && v.plan.nros.isEmpty()) {   // nros, a mod's plugins
             v.stopTitle = "Nothing to build";
             v.stopText = "The code mods that are on have no module (main, subsdk…) and no patch (.ips, .ips32 or .pchtxt) in them. Turn them off, or install them again.";
             return v;

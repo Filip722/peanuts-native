@@ -32,10 +32,10 @@ final class FrameRateCaps {
         return value <= 0 || value >= 60 ? 0 : value >= 45 ? 45 : value >= 40 ? 40 : value >= 30 ? 30 : 20;
     }
 
-    // PEANUTS begin: which caps a game offers, from its profile alone (Prefs, GameSettings, SidePanel, the stats page and adb all ask here; fps cap audit 2026-11-24)
+    // which caps a game offers, from its profile alone (Prefs, GameSettings, SidePanel, the stats page and adb all ask here; fps cap audit 2026-11-24)
 
     /** The frame limit list (the host's limiter, DM_FPS_LIMIT): paced games, a profile's fps_limit, and opt-in present pacing (fps_limit_present with no fps_limit) */
-    static boolean limited(Profile p) { return p != null && (p.decoupled || p.fpsLimit > 0 || p.optInPresentRate() || p.ownedByDefault); }   // PEANUTS: fps_owned_default too, as a safety net (its Game owned default is a frame limit list choice; Hogwarts Legacy and Kirby are on the list through fps_limit_present and fps_limit)
+    static boolean limited(Profile p) { return p != null && (p.decoupled || p.fpsLimit > 0 || p.optInPresentRate() || p.ownedByDefault); }   // fps_owned_default too, as a safety net (its Game owned default is a frame limit list choice; Hogwarts Legacy and Kirby are on the list through fps_limit_present and fps_limit)
     /** Which list a game was on before 0.1.8, when opt-in present pacing also needed fps_limit_max above 60: the list a saved cap with no list marker was written for (Prefs.migrateFpsCap) */
     static boolean legacyLimited(Profile p) { return p != null && (p.decoupled || p.fpsLimit > 0 || p.presentOnly && p.fpsLimit == 0 && p.fpsLimitMax > 60 && !p.decoupled); }
     /** A framework of whole steps a frame that Hold 60 fps keeps at one (fps_steps, or a frame step without an elapsed clock) */
@@ -53,7 +53,7 @@ final class FrameRateCaps {
     /** The frame limits the profile allows (stored values: 0 = 60 fps, GAME_OWNED), whatever the display */
     static int[] paceCaps(Profile p) {
         if (p != null && !p.fpsModes.isEmpty()) return p.fpsModeCaps();
-        // PEANUTS: Whole-step games expose only their supported divisors.
+        // Whole-step games expose only their supported divisors.
         return p != null && (steps(p) || p.fpsLocker.contains(",vsync_u32,")) ? new int[] {GAME_OWNED, 0, 30, 20} : rates(paceMax(p), p == null ? 20 : p.fpsLimitMin);
     }
 
@@ -162,7 +162,7 @@ final class FrameRateCaps {
         if (stored == 0 || stored >= 60 || stored < 0) return 60;
         return stored;
     }
-    /** PEANUTS: whether a SharedPreferences file's text (null: not read) holds key as the int v (its line: {@code <int name="key" value="v" />}); GameActivity.noteCapPick */
+    /** whether a SharedPreferences file's text (null: not read) holds key as the int v (its line: {@code <int name="key" value="v" />}); GameActivity.noteCapPick */
     static boolean savedIn(String xml, String key, int v) {
         String name = key.replace("&", "&amp;").replace("\"", "&quot;");
         return xml != null && java.util.regex.Pattern.compile("<int\\s+name=\"" + java.util.regex.Pattern.quote(name) + "\"\\s+value=\"" + v + "\"\\s*/>").matcher(xml).find();
@@ -184,5 +184,5 @@ final class FrameRateCaps {
         if (stored == null) return marker == null ? null : new Saved(list(p), null);
         return new Saved(list(p), migrate(stored, marker != null ? marker.equals("limit") : legacyLimited(p), limited(p)));
     }
-    // PEANUTS end
+
 }

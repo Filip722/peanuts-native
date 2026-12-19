@@ -10,7 +10,7 @@ HLE_FORCE("_ZN2nn2vi10InitializeEv", "display service init; the host has no vi s
 HLE_FORCE("_ZN2nn2vi18OpenDefaultDisplayEPPNS0_7DisplayE", "open default display; the host returns a static object", Result, h_vi_OpenDisp, void **out) {
     *out = &g_display; return RES_OK;
 }
-// PEANUTS(upstream-candidate): open the default vi display by the name returned by ListDisplays.
+// open the default vi display by the name returned by ListDisplays.
 HLE_FORCE("_ZN2nn2vi11OpenDisplayEPPNS0_7DisplayEPKc", "open the host display by name", Result, h_vi_OpenNamedDisp, void **out, const char *name) {
     if (name && strcmp(name, "Default") == 0) return h_vi_OpenDisp(out);
     *out = NULL;
@@ -40,7 +40,7 @@ HLE_FORCE("_ZN2nn2vi15GetNativeWindowEPPvPNS0_5LayerE", "native window handle, p
 }
 // Link's Awakening also crops its layer and tears the display down on exit; the SDK's versions dereference the vi service objects the host never made (SetLayerCrop: SIGSEGV at +0x64).
 // The crop is kept for the present: the Vulkan present (hle_vk.m), where Super Mario Galaxy keeps a 1920x1080 swapchain in handheld mode, draws into its top-left 1280x720 and
-// crops the layer to that every frame; and the NVN present when the game sets no window crop of its own (nvnWindowSetCrop; present_crop in hle_nvn.c), where Link's Awakening
+// crops the layer to that every frame; and the NVN present when the game sets no window crop of its own (nvnWindowSetCrop; present_crop in nvn_present.c), where Link's Awakening
 // draws 1280x720 into its 1920x1080 window textures in handheld mode and crops the layer to that. Logged only when it changes
 static _Atomic uint64_t g_crop;   // x | y << 16 | w << 32 | h << 48, 0 = none
 void dm_vi_layer_crop(int c[4]) { uint64_t v = g_crop; c[0] = (int)(v & 0xffff); c[1] = (int)(v >> 16 & 0xffff); c[2] = (int)(v >> 32 & 0xffff); c[3] = (int)(v >> 48); }
@@ -65,30 +65,30 @@ HLE_FORCE("_ZN2nn2vi20GetLatestFrameNumberEPmPKNS0_5LayerE", "the layer's latest
 // latest flip, which completes the frame-end fences that wait for the swap chain (r.GTSyncType 2). With no history no flip ever came, and the first FlushRenderingCommands, which
 // waits for every fence (FFrameEndSync), waited for ever after the opening logo: nothing was presented again (Orbitals on Android: 7 frames, then only the audio thread).
 // FrameInfo is 40 bytes, as the SDK's ListFrameHistory fills it from the compositor's records: status (2 shown with a present time, 1 queued and not shown yet), frame number (the
-// numbering of GetLatestFrameNumber), the queue tick and the present tick twice; newest first. A frame is shown once the present has handed it on (mtl_present_progress: the Metal
-// present queue, nvn_mtl.m; the Vulkan present thread, vka_present.c) and the system did not drop it; its present time is the presented time when the present reports one (Metal's
-// drawable, Vulkan's display timing), else the time it was first seen handed on. After upstream nxnative (Minecraft Dungeons II)
+// numbering of GetLatestFrameNumber), the queue tick and the present tick twice; newest first. A frame is shown once the present has handed it on (gpb_present_progress: the Vulkan
+// present thread, vka_present.c) and the system did not drop it; its present time is the presented time when the present reports one
+// (Vulkan's display timing), else the time it was first seen handed on. After upstream nxnative (Minecraft Dungeons II)
 #define VFH 8
 typedef struct { uint64_t frame, ticket, queued_ns, seen_ns; } vfh_ent;
 static vfh_ent g_vfh[VFH]; static pthread_mutex_t g_vfh_mu = PTHREAD_MUTEX_INITIALIZER;
-void mtl_present_progress(uint64_t *queued, uint64_t *done);   // nvn_mtl.m, vka_present.c
-double mtl_presented_time(uint64_t n);                         // the now_ns clock in seconds, 0 not yet, -1 dropped (nvn_mtl.m, vka_present.c)
-void dm_vi_frame_queued(uint64_t frame) {   // hle_nvn.c, at each present the game queues: frame = GetLatestFrameNumber's count with it
-    uint64_t q, d; mtl_present_progress(&q, &d); (void)d;
+void gpb_present_progress(uint64_t *queued, uint64_t *done);   // vka_present.c
+double gpb_presented_time(uint64_t n);                         // the now_ns clock in seconds, 0 not yet, -1 dropped (vka_present.c)
+void dm_vi_frame_queued(uint64_t frame) {   // nvn_present.c, at each present the game queues: frame = GetLatestFrameNumber's count with it
+    uint64_t q, d; gpb_present_progress(&q, &d); (void)d;
     pthread_mutex_lock(&g_vfh_mu); g_vfh[frame % VFH] = (vfh_ent){frame, q, guest_ns(), 0}; pthread_mutex_unlock(&g_vfh_mu);
 }
 static uint64_t vfh_ticks(uint64_t ns) { return dm_sdk_ounce() ? ns / 32 : ns * 12 / 625; }   // as guest_ticks (hle_os.c)
 HLE_FORCE("_ZN2nn2vi16ListFrameHistoryEPNS0_9FrameInfoEiPKNS0_5LayerE", "the layer's frame history: the last 8 presents, newest first, shown once the present handed them on", int, h_vi_FrameHist, void *out, int n, const void *layer) {
     (void)layer;
     if (!out || n <= 0) return VFH;
-    uint64_t q, d; mtl_present_progress(&q, &d); (void)q;
+    uint64_t q, d; gpb_present_progress(&q, &d); (void)q;
     uint64_t gnow = guest_ns(), hnow = now_ns(), latest = dm_nvn_frame_count();
     int k = 0;
     pthread_mutex_lock(&g_vfh_mu);
     for (uint64_t f = latest; f > 0 && latest - f < VFH && k < n; f--) {
         vfh_ent *e = &g_vfh[f % VFH]; if (e->frame != f) continue;
         uint64_t *o = (uint64_t *)out + 5 * k++, shown = 0;
-        double pt = e->ticket <= d ? mtl_presented_time(e->ticket) : -1;
+        double pt = e->ticket <= d ? gpb_presented_time(e->ticket) : -1;
         if (pt > 0) { uint64_t ago = hnow > (uint64_t)(pt * 1e9) ? hnow - (uint64_t)(pt * 1e9) : 0; shown = gnow > ago ? gnow - ago : 1; }
         else if (pt == 0) { if (!e->seen_ns) e->seen_ns = gnow; shown = e->seen_ns; }
         o[0] = shown ? 2 : 1; o[1] = f; o[2] = vfh_ticks(e->queued_ns); o[3] = o[4] = shown ? vfh_ticks(shown) : 0;

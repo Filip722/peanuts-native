@@ -1,6 +1,6 @@
-// PEANUTS(upstream-candidate): a program's stage keys by its serial (engine/gfx/nvn/nvn_progkeys.h; hle_nvn.c "Programs"). Ori and the Will of the Wisps copies its NVNprogram objects after
+// a program's stage keys by its serial (engine/gfx/nvn/nvn_progkeys.h; nvn_program.c "Programs"). Ori and the Will of the Wisps copies its NVNprogram objects after
 // nvnProgramSetShaders and draws with the copies: keyed by address a copy found no keys, made them from a control section the game had reused, and 32 vertex shaders
-// got keys no split has (a black picture). This test runs the table's rules over a small table of its own, as hle_nvn.c runs them over its pointer map
+// got keys no split has (a black picture). This test runs the table's rules over a small table of its own, as nvn_program.c runs them over its pointer map
 #include <stdio.h>
 #include <string.h>
 #include "../../gfx/nvn/nvn_progkeys.h"
@@ -13,11 +13,11 @@ typedef struct { const void *id; const void *owner; uint64_t key; } rec;
 static rec tab[16]; static int ntab; static uint64_t serials;
 
 static rec *find(const prog *p) { for (int i = 0; i < ntab; i++) if (tab[i].id == nvn_pk_id(p->serial)) return &tab[i]; return NULL; }
-static void drop(const prog *p) {   // hle_nvn.c pk_drop
+static void drop(const prog *p) {   // nvn_program.c pk_drop
     rec *r = find(p);
     if (r && nvn_pk_may_drop(r->owner, p)) *r = tab[--ntab];
 }
-static void set_shaders(prog *p, uint64_t key) {   // hle_nvn.c nvnProgramSetShaders: the old serial's record goes, a new serial, its keys made and owned here
+static void set_shaders(prog *p, uint64_t key) {   // nvn_program.c nvnProgramSetShaders: the old serial's record goes, a new serial, its keys made and owned here
     drop(p); p->serial = ++serials;
     tab[ntab++] = (rec){nvn_pk_id(p->serial), p, key};
 }

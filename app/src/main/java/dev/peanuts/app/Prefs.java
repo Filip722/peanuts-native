@@ -57,7 +57,7 @@ final class Prefs {
     static void pinThreadsDefault(Context c, boolean on) { of(c).edit().putBoolean("pin_threads", on).commit(); }
     static boolean pinThreads(Context c, String titleId) { return of(c).getBoolean(gameKey("pin_threads", titleId), pinThreads(c)); }
     static void pinThreads(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("pin_threads", titleId), on).commit(); }
-    // PEANUTS begin: Xbox button label swap removed (owner 2026-11-26). Peanuts' Button mapping already maps face buttons by label (PEANUTS_PAD_MAP), which wins
+    // Xbox button label swap removed (owner 2026-11-26). Peanuts' Button mapping already maps face buttons by label (PEANUTS_PAD_MAP), which wins
     // over the swap's A/B, and its label redraw (DM_XBOX_LABELS) then drew the prompts wrong; DM_XBOX_LABELS / DM_PAD_LABELLED stay as Advanced switches. Once, at the
     // launcher's start: a saved "swap buttons A/B" (2) whose mapping is empty becomes that mapping's A/B, then every xbox_buttons key is dropped
     static void dropXboxSwap(Context c) {
@@ -74,19 +74,19 @@ final class Prefs {
         }
         if (e != null) e.commit();
     }
-    // PEANUTS end
+
     /** The in-game panel's Player 1 (PadOrder): the chosen gamepad's InputDevice descriptor, for every game; "" = automatic */
     static String padFirst(Context c) { return of(c).getString("pad_first", ""); }
     static void padFirst(Context c, String key) { of(c).edit().putString("pad_first", key == null ? "" : key).commit(); }
 
     /** Button mapping (PadMap, DM_PAD_MAP): Settings' default ("" = none: the host's default), then each game's own (unset = Settings'; "" = none for this game) */
     static String padMap(Context c) { return of(c).getString("pad_map", appPadMap()); }
-    /** PEANUTS: the app's own default Button mapping, before the player changes it: PEANUTS_PAD_MAP in a Peanuts build, whatever its -PnxAppId; "" elsewhere */
+    /** the app's own default Button mapping, before the player changes it: PEANUTS_PAD_MAP in a Peanuts build, whatever its -PnxAppId; "" elsewhere */
     static String appPadMap() { return !BuildConfig.NX_PEANUTS_ID.isEmpty() ? PEANUTS_PAD_MAP : ""; }
-    /** PEANUTS: the Peanuts app's default Button mapping: the face buttons by name (A=A, B=B, X=X, Y=Y), i.e. A/B and X/Y swapped from the positional default; the editor changes it */
+    /** the Peanuts app's default Button mapping: the face buttons by name (A=A, B=B, X=X, Y=Y), i.e. A/B and X/Y swapped from the positional default; the editor changes it */
     static final String PEANUTS_PAD_MAP = "BUTTON_A=A,BUTTON_B=B,BUTTON_X=X,BUTTON_Y=Y";
     static void padMapDefault(Context c, String spec) { of(c).edit().putString("pad_map", spec == null ? "" : spec).commit(); }
-    /** PEANUTS: "Reset to default" forgets the saved mapping, so the app's own default applies again (the Peanuts app's named map; "" elsewhere, as before) */
+    /** "Reset to default" forgets the saved mapping, so the app's own default applies again (the Peanuts app's named map; "" elsewhere, as before) */
     static void padMapReset(Context c) { of(c).edit().remove("pad_map").commit(); }
     static String padMap(Context c, String titleId) { return of(c).getString(gameKey("pad_map", titleId), padMap(c)); }
     static boolean ownPadMap(Context c, String titleId) { return of(c).contains(gameKey("pad_map", titleId)); }
@@ -125,11 +125,11 @@ final class Prefs {
     /** Games whose speed follows the measured frame rate (their profile has fps_decouple sead: the host's sead_rate) get a frame limit instead of 60 / 30 / 20 locking.
      *  The limit is one of PACE_CAPS: 0 = 60 fps (the game's fastest rate, where the measured rate is clamped), or at most that many frames a second (paceOf) */
     static final int[] PACE_CAPS = {0, 45, 40, 30, 20};   // saved as the rate itself (fps_cap), not an index: 20 was added last, the others keep their meaning
-    // PEANUTS: Optional presentation caps use the maximum from the profile.
+    // Optional presentation caps use the maximum from the profile.
     static int paceMax(String titleId) { return FrameRateCaps.paceMax(Profile.of(titleId)); }
     /** The frame limits the game's profile allows, whatever the display (FrameRateCaps.paceCaps); what the menus enable is paceOffered */
     static int[] paceCaps(String titleId) { return FrameRateCaps.paceCaps(Profile.of(titleId)); }
-    // PEANUTS begin: caps above 60 only where the game's display can show them (fps cap audit B5)
+    // caps above 60 only where the game's display can show them (fps cap audit B5)
     /** The highest refresh rate of a display at its current resolution (Display.getSupportedModes; GameActivity's present and vsync Hz use it too), 60 when it cannot be read */
     static int displayMaxHz(android.view.Display d) {
         if (d == null) return 60;
@@ -190,7 +190,7 @@ final class Prefs {
      *  found, which the profile alone cannot say */
     static int hostRates(Context c, String titleId) { return limited(titleId) ? -1 : of(c).getInt(gameKey("host_rates", titleId), -1); }
     static void hostRates(Context c, String titleId, int mask) { if (of(c).getInt(gameKey("host_rates", titleId), -1) != mask) of(c).edit().putInt(gameKey("host_rates", titleId), mask).commit(); }
-    // PEANUTS end
+
     static boolean paced(String titleId) { Profile p = Profile.of(titleId); return p != null && p.decoupled; }
     /** Games the host's frame limiter caps (hle_fpslock.c fps_limit_wait, DM_FPS_LIMIT): the paced ones, and those whose profile sets a default limit (game.tsv fps_limit, a game
      *  with no limiter of its own the host can write). Both get a frame limit (PACE_CAPS) in place of 60 / 30 / 20 locking */
@@ -199,7 +199,7 @@ final class Prefs {
     static boolean decouple(Context c, String titleId) { return of(c).getBoolean(gameKey("decouple", titleId), true); }
     static void decouple(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("decouple", titleId), on).commit(); }
     /** Games whose framework runs whole fixed steps a frame that the host holds (game.tsv fps_steps: hle_fpslock.c steps_tick), as Mario Kart World's */
-    // PEANUTS: Elapsed-time hooks do not use whole-vsync steps.
+    // Elapsed-time hooks do not use whole-vsync steps.
     static boolean steps(String titleId) { return FrameRateCaps.steps(Profile.of(titleId)); }
     /** Hold 60 fps (per game, default off), for steps games at the cap of 60: one step a frame always, where the game's own mode runs two (30 fps) after a frame its work
      *  overran. A frame that runs long then plays a little slower instead of dropping to 30 (DM_FPS_HOLD60=1 at start, Native.hold60Set while it runs) */
@@ -213,7 +213,7 @@ final class Prefs {
     }
     static boolean gameOption(Context c, String titleId, String env) { return of(c).getBoolean(gameKey("opt_" + env, titleId), Recommend.bool(rec(c, titleId, Recommend.OPTION + env), false)); }
     static void gameOption(Context c, String titleId, String env, boolean on) { of(c).edit().putBoolean(gameKey("opt_" + env, titleId), on).commit(); }
-    /** PEANUTS: an option group's choice (Profile.OptionGroup): the chosen member on and the others off, or every member off for Default (env null) */
+    /** an option group's choice (Profile.OptionGroup): the chosen member on and the others off, or every member off for Default (env null) */
     static void gameOptionGroup(Context c, String titleId, String group, String env) {
         Profile p = Profile.of(titleId);
         if (p == null) return;
@@ -224,9 +224,9 @@ final class Prefs {
     static boolean hold60(Context c, String titleId) { return of(c).getBoolean(gameKey("hold60", titleId), Recommend.bool(rec(c, titleId, Recommend.HOLD60), false)); }
     static void hold60(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("hold60", titleId), on).commit(); }
     static final String HOLD60_TEXT = "Off: the game drops to 30 fps when it cannot keep 60, as on the console. On: the game always runs its 60 fps mode and the app does not hold frames, so it never drops to 30; the frame rate is less even and the game runs a little slower while under 60. Only with the 60 fps cap";
-    // PEANUTS: Include opt-in presentation caps in the game settings.
+    // Include opt-in presentation caps in the game settings.
     static boolean limited(String titleId) { return FrameRateCaps.limited(Profile.of(titleId)); }
-    /** PEANUTS: the in-game panel's and the stats page's line while the thermal cap holds (Native.fpsCapStatus' fifth: a profile's thermal_cap) */
+    /** the in-game panel's and the stats page's line while the thermal cap holds (Native.fpsCapStatus' fifth: a profile's thermal_cap) */
     static final String HEAT_TEXT = "Held at 30 fps while the phone is hot; the chosen rate comes back 30 s after it has cooled.";
     /** The profile's default frame limit (game.tsv fps_limit), 0 without one */
     static int profileLimit(String titleId) { Profile p = Profile.of(titleId); return p == null ? 0 : p.fpsLimit; }
@@ -240,7 +240,7 @@ final class Prefs {
         int pl = profileLimit(titleId);
         Integer r = recCap(c, titleId);   // the recommended limit comes before the profile's and the main screen's (Recommend.effective)
         Profile p = Profile.of(titleId);
-        // PEANUTS: opt-in present pacing and fps_owned_default, Game owned until a pick before 0.1.8, start at 60 fps (30 without 60) until the player picks a cap
+        // opt-in present pacing and fps_owned_default, Game owned until a pick before 0.1.8, start at 60 fps (30 without 60) until the player picks a cap
         // (Game owned among them); before the profile's limit and the main screen's (FrameRateCaps.defaultLimit)
         boolean owned = FrameRateCaps.ownedBefore(p);
         int defaultCap = owned ? FrameRateCaps.defaultLimit(p) : of(c).getInt("fps_cap", -1);
@@ -251,7 +251,7 @@ final class Prefs {
     /** The recommended frame rate cap as the launcher stores it (Recommend.cap), null for none */
     static Integer recCap(Context c, String titleId) { return Recommend.cap(rec(c, titleId, Recommend.FPS_CAP), limited(titleId)); }
     /** Game settings › Reset to defaults: every choice of the game's own back to the main screen's default (Extra environment's lines stay) */
-    static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "decouple", "hold60", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "console_mode", "res_scale", "lsfg"};   // PEANUTS: console_mode (ScreenMode), res_scale (ResScale); lsfg: frame generation on / off (Lsfg.on)
+    static final String[] GAME_SETTINGS = {"window", "render_pct", "gfx_quality", "fps_cap", "gpu_driver", "gpu_ts", "pause_return", "ndsr_choice2", "ndsr_sharp", "drs2", "ram_saver", "decouple", "hold60", "full_vegetation", "gsr2_clarity", "dlss_sharp", "dlss_mode", "scene_res", "res_preset", "aspect", "cheats", "console_mode", "res_scale", "lsfg"};   // console_mode (ScreenMode), res_scale (ResScale); lsfg: frame generation on / off (Lsfg.on)
     static void resetGame(Context c, String titleId) {
         SharedPreferences.Editor e = of(c).edit();
         for (String k : GAME_SETTINGS) e.remove(gameKey(k, titleId));
@@ -270,13 +270,13 @@ final class Prefs {
      *  GameActivity's start-up check and the Readiness check screen write it; the matches read it */
     static void rememberFacts(Context c, String driverChoice, String vulkan) {
         String k = Recommend.keep(vulkan);
-        // PEANUTS begin: the driver's driverInfo beside them (vk_info@<choice>), for the known bad builds (KnownDrivers) in the driver pickers; the matches never read it
+        // the driver's driverInfo beside them (vk_info@<choice>), for the known bad builds (KnownDrivers) in the driver pickers; the matches never read it
         if (k.isEmpty()) return;
         String info = Readiness.facts(vulkan).getOrDefault("driver.info", "");
         SharedPreferences p = of(c);
         if (!k.equals(p.getString("vk_facts@" + driverChoice, "")) || !info.equals(p.getString("vk_info@" + driverChoice, "")))
             p.edit().putString("vk_facts@" + driverChoice, k).putString("vk_info@" + driverChoice, info).commit();
-        // PEANUTS end
+
     }
     /** The phone's own driver's facts from GLES (Recommend.glFacts; GpuGl at the launcher's start), kept only while no readiness check has answered on that driver, so
      *  the recommendations show from a fresh install on; the check's own answer replaces them */
@@ -285,14 +285,14 @@ final class Prefs {
         if (!k.isEmpty() && of(c).getString("vk_facts@" + Recommend.SYSTEM, "").isEmpty()) of(c).edit().putString("vk_facts@" + Recommend.SYSTEM, k).commit();
     }
     static java.util.Map<String, String> facts(Context c, String driverChoice) { return Readiness.facts(of(c).getString("vk_facts@" + driverChoice, "")); }
-    // PEANUTS begin: facts() with the driver's driverInfo (driver.info) when a check kept it, what KnownDrivers.find reads
+    // facts() with the driver's driverInfo (driver.info) when a check kept it, what KnownDrivers.find reads
     static java.util.Map<String, String> driverFacts(Context c, String driverChoice) {
         java.util.Map<String, String> f = facts(c, driverChoice);
         String info = of(c).getString("vk_info@" + driverChoice, "");
         if (!info.isEmpty()) f.put("driver.info", info);
         return f;
     }
-    // PEANUTS end
+
 
     /** The game's process pins the recommended driver when its readiness check starts (GameActivity.readinessHold): the driver opens once a process, so facts the check
      *  writes cannot move the start to another driver than the one checked */
@@ -348,7 +348,7 @@ final class Prefs {
         if (drsGame(titleId)) out.add(state(Recommend.DRS, Recommend.DRS_VALUES[drs(c, titleId)], ownDrs(c, titleId), r));
         if (p.vegetationDetail) out.add(state(Recommend.VEGETATION, Recommend.onOff(fullVegetation(c, titleId)), own(c, "full_vegetation", titleId), r));
         if (skipLayersGame(titleId)) out.add(state(Recommend.SKIP_LAYERS, Recommend.onOff(skipLayers(c, titleId)), own(c, "vk_skip_layers", titleId), r));
-        out.add(state(Recommend.PSO_ASYNC, Recommend.onOff(psoAsync(c, titleId)), own(c, "vk_pso_async", titleId), r));   // PEANUTS(upstream-candidate)
+        out.add(state(Recommend.PSO_ASYNC, Recommend.onOff(psoAsync(c, titleId)), own(c, "vk_pso_async", titleId), r));
         for (Profile.Option o : p.options) {
             String k = Recommend.OPTION + o.env;
             out.add(new Recommend.State(k, o.label, Recommend.onOff(gameOption(c, titleId, o.env)), own(c, "opt_" + o.env, titleId), r.get(k)));
@@ -412,14 +412,14 @@ final class Prefs {
     static boolean drsGame(String titleId) { Profile p = Profile.of(titleId); return p != null && p.drs; }
     /** A game whose DLSS runs on the host's GSR2 stand-in (game.tsv dlss_standin): its Upscaler row in Game settings and the in-game panel offers the stand-in's modes, with Motion clarity and Temporal sharpness (GameUpscaler, DlssTune) */
     /** Whether this game's frame limit only paces the presents (game.tsv fps_limit_present): the cap screens add PRESENT_ONLY_NOTE */
-    static boolean presentOnly(String titleId) { Profile p = Profile.of(titleId); return p != null && p.presentOnly && !p.hasFpsVariant(); }   // PEANUTS: !hasFpsVariant: a variant fixes the speed (FPS_VARIANT_NOTE)
-    // PEANUTS: Warn about game speed when only presentation is paced.
+    static boolean presentOnly(String titleId) { Profile p = Profile.of(titleId); return p != null && p.presentOnly && !p.hasFpsVariant(); }   // !hasFpsVariant: a variant fixes the speed (FPS_VARIANT_NOTE)
+    // Warn about game speed when only presentation is paced.
     static final String PRESENT_ONLY_NOTE = "Experimental for this game. Changing the frame rate may change game speed or cause bugs.";
-    // PEANUTS begin: a frame rate that starts another version of the game (Profile.fpsVariant: Animal Crossing: New Horizons' 60 fps, with tmouh's speed fix)
+    // a frame rate that starts another version of the game (Profile.fpsVariant: Animal Crossing: New Horizons' 60 fps, with tmouh's speed fix)
     static boolean fpsVariant(String titleId) { Profile p = Profile.of(titleId); return p != null && p.hasFpsVariant(); }
     static final String FPS_VARIANT_NOTE = "60 fps plays the game with its speed fixed for 60 fps. Your pick applies at the next start.";
     static final String FPS_VARIANT_MISSING = "60 fps is not in this game's build, so the game started at its own frame rate. Build the game again to add it.";
-    // PEANUTS end
+
     static boolean dlssGame(String titleId) { Profile p = Profile.of(titleId); return p != null && p.dlss; }
     static final int[][] DRS = {{100, 100}, {80, 100}, {70, 100}, {60, 100}, {50, 100}, {40, 100}, {30, 100}};   // 30 %: the game's rate table stops at 3x (640x360 at 1080p)
     static final String[] DRS_NAMES = {"Off", "80%", "70%", "60%", "50%", "40%", "30%"};   // the lowest render size, as % of the window (always up to 100 %)
@@ -498,7 +498,7 @@ final class Prefs {
 
     /**
      * The frame rate cap (the in-game panel): -1 = not set (the game profile's fps_target), 0 = the game's own, else 15, 20, 30 or 60. DM_FPS_TARGET for the host at
-     * start, and Native.fpsCapSet while the game runs. A DM_FPS_TARGET line in env.txt overrides it for a run. The main screen offers these for every game; 40 and 45 (PEANUTS: frame rate caps (0.1.8))
+     * start, and Native.fpsCapSet while the game runs. A DM_FPS_TARGET line in env.txt overrides it for a run. The main screen offers these for every game; 40 and 45 (frame rate caps (0.1.8))
      * only a game's own list offers, where its engine rows hold any rate (FrameRateCaps.targetCaps): elsewhere a stored 40 or 45 reads as the next lower cap (capOf).
      */
     static final int[] FPS_CAPS = {0, 60, 30, 20, 15};
@@ -512,7 +512,7 @@ final class Prefs {
     static int fpsCap(Context c) { return capOf(of(c).getInt("fps_cap", 60)); }
     static void fpsCap(Context c, int v) { of(c).edit().putInt("fps_cap", v).commit(); }
     /** The game's cap: its own (set in its Game settings or its in-game panel), else the recommended one, else the default */
-    // PEANUTS: without the player's own cap or a recommended one, a profile's fps_target beats the main screen's default 60 (-1: passed as nothing, the host starts at the
+    // without the player's own cap or a recommended one, a profile's fps_target beats the main screen's default 60 (-1: passed as nothing, the host starts at the
     // profile's target; EA SPORTS FC 27's 30, fps cap audit B3); a main screen cap the player set still applies. A stored cap the game's list does not offer reads as the
     // nearest one it does (FrameRateCaps.targetCap: 45 and 40 stay where the engine rows hold them)
     static int fpsCap(Context c, String titleId) {
@@ -537,7 +537,7 @@ final class Prefs {
         else of(c).edit().putInt(gameKey("fps_cap", titleId), v).putString(gameKey(FPS_LIST, titleId), fpsList(titleId)).commit();
     }
     static boolean ownFpsCap(Context c, String titleId) { migrateFpsCap(c, titleId); return of(c).contains(gameKey("fps_cap", titleId)); }
-    // PEANUTS begin: a saved cap keeps its meaning when its game moves between the two lists (fps cap audit B9: 0 is Game owned on the fps_target list, 60 fps on the
+    // a saved cap keeps its meaning when its game moves between the two lists (fps cap audit B9: 0 is Game owned on the fps_target list, 60 fps on the
     // frame limit list). The list a cap was saved for is kept beside it (fps_cap_list@<title ID>: "limit" or "target"); a cap saved before the marker existed was saved for
     // the list of the rule before 0.1.8 (FrameRateCaps.legacyLimited). Once per game: afterwards the marker names the list the game is on
     static final String FPS_LIST = "fps_cap_list";
@@ -552,7 +552,7 @@ final class Prefs {
         if (saved) { if (s.cap == null) e.remove(key); else e.putInt(key, s.cap); }
         e.commit();
     }
-    // PEANUTS end
+
 
     /** Pause on return (per game, on by default): the game's screen coming back from the background shows it paused, suspended until a tap (GameActivity.onStart) */
     /** Game settings › Controls › Motion sensitivity: how far the phone's gyro turns the game's aim, a step of MOTION_PCT (100 % = the real turn, as on a console); DM_MOTION_SENS, always
@@ -582,8 +582,8 @@ final class Prefs {
     static void skipLayers(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_skip_layers", titleId), on).commit(); }
     /** Game settings › Cheats (Experimental), for a game whose profile has cheat files (Profile.cheats): off by default; while off the launcher passes no DM_CHEATS and the
      *  in-game panel has no Cheats section (Cheats.env, Cheats.panel). Reset to defaults turns it off; the toggles below stay */
-    static boolean cheatsGame(String titleId) { return true; }   // PEANUTS: every game takes cheats (dev.peanuts.mods, Mods & Cheats); was: its profile has cheats rows (Profile.cheats)
-    static boolean cheats(Context c, String titleId) { return CheatsBridge.wanted(c, titleId, of(c).getBoolean(gameKey("cheats", titleId), false)); }   // PEANUTS: on when a cheat source is (CheatsBridge.wanted); the old switch is the app's own cheats' first state
+    static boolean cheatsGame(String titleId) { return true; }   // every game takes cheats (dev.peanuts.mods, Mods & Cheats); was: its profile has cheats rows (Profile.cheats)
+    static boolean cheats(Context c, String titleId) { return CheatsBridge.wanted(c, titleId, of(c).getBoolean(gameKey("cheats", titleId), false)); }   // on when a cheat source is (CheatsBridge.wanted); the old switch is the app's own cheats' first state
     static void cheats(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("cheats", titleId), on).commit(); }
     /** The cheats turned on in the in-game panel, by key (Cheats.Entry.key), kept per game and written into &lt;build&gt;.enabled before each start (Cheats.install) */
     static java.util.Set<String> cheatsOn(Context c, String titleId) { return Cheats.decodeOn(of(c).getString(gameKey("cheats_on", titleId), "")); }
@@ -598,7 +598,7 @@ final class Prefs {
     static void instancedDraws(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_instance", titleId), on).commit(); }
     /** Game settings › Background pipelines (DM_VK_PSO_ASYNC): a pipeline the cache doesn't have yet is made on two background threads instead of on the frame,
      *  so a cold cache gives a short pop-in instead of a freeze (Bananza's heaviest area with an empty cache: worst frame 8.1 s → 3.7 s). On by default */
-    static boolean psoAsync(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_pso_async", titleId), Recommend.bool(rec(c, titleId, Recommend.PSO_ASYNC), true)); }   // PEANUTS(upstream-candidate)
+    static boolean psoAsync(Context c, String titleId) { return of(c).getBoolean(gameKey("vk_pso_async", titleId), Recommend.bool(rec(c, titleId, Recommend.PSO_ASYNC), true)); }
     static void psoAsync(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("vk_pso_async", titleId), on).commit(); }
     /**
      * RAM saver (per game, off by default; from Anka Native, NOTICE.md): DM_MEM_FILEBACK=1 with DM_MEM_FILEBACK_KINDS=shader,texture for the host (shader-code pools are
@@ -621,7 +621,7 @@ final class Prefs {
 
     /** Whether the launcher takes the adb control commands of the intents that start it (AdbControl: add a game, start Prepare, install or pick a GPU driver, export or
      *  import a pack; peanuts-docs/development/android/TESTING.md): a test build always; a play or release build only while Settings › Help › ADB control (debug) is on, off by default */
-    // PEANUTS: the Peanuts Native release counts as a release here too. It is built with -PnxApp=peanuts, which made it a "test build" for this gate: its exported
+    // the Peanuts Native release counts as a release here too. It is built with -PnxApp=peanuts, which made it a "test build" for this gate: its exported
     // MainActivity took the control extras (add a game, start Prepare, import a pack, install a GPU driver from a zip) from any app on the device, in 0.1.0 and 0.1.1
     static boolean adbControl(Context c) { return AdbControl.allowed(BuildConfig.NX_RELEASE, of(c).getBoolean("adb_control", false)); }
     static void adbControl(Context c, boolean on) { of(c).edit().putBoolean("adb_control", on).commit(); }
@@ -630,7 +630,7 @@ final class Prefs {
     static boolean keepScreenPreparing(Context c) { return of(c).getBoolean("keep_screen_preparing", true); }
     static void keepScreenPreparing(Context c, boolean on) { of(c).edit().putBoolean("keep_screen_preparing", on).commit(); }
 
-    // PEANUTS(upstream-candidate): global console language fallback in Settings > System
+    // global console language fallback in Settings > System
     /** Global console language (Settings › System): a console language code (GameLanguage.CODES), null for the phone's language */
     static String consoleLang(Context c) { return of(c).getString("lang", null); }
     static void consoleLang(Context c, String code) { put(c, "lang", code); }
@@ -716,12 +716,12 @@ final class Prefs {
 
     /** The build identifier alone (Signer.buildId): "launcher-2@4a15067", "0.1 · 6a6448d". Home shows it under its title (the build tag would not fit a phone's width) */
     static String buildId() {
-        if (!BuildConfig.NX_PEANUTS_ID.isEmpty()) return BuildConfig.NX_PEANUTS_ID;   // PEANUTS: "peanuts-native-0.1.1" (release), "peanuts-native-0.1.1-dev" (any other build): build.gradle nxPeanutsId
+        if (!BuildConfig.NX_PEANUTS_ID.isEmpty()) return BuildConfig.NX_PEANUTS_ID;   // "peanuts-native-0.1.1" (release), "peanuts-native-0.1.1-dev" (any other build): build.gradle nxPeanutsId
         return Signer.buildId(false, BuildConfig.VERSION_NAME, BuildConfig.NX_COMMIT, BuildConfig.NX_DIRTY, BuildConfig.NX_BRANCH);
     }
 
     private static String buildTag() {
-        if (!BuildConfig.NX_PEANUTS_ID.isEmpty()) return BuildConfig.NX_PEANUTS_ID;   // PEANUTS: the identifier is the whole tag (it names the app)
+        if (!BuildConfig.NX_PEANUTS_ID.isEmpty()) return BuildConfig.NX_PEANUTS_ID;   // the identifier is the whole tag (it names the app)
         return Signer.buildTag(false, buildId());
     }
 

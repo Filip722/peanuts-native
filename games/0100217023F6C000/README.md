@@ -1,4 +1,5 @@
 # Well Dweller (`0100217023F6C000`)
+<!-- games table row: build=1.0.0 | sdk=22.2.0 | engine=GameMaker Studio 2 (its runner) | graphics=OpenGL -->
 
 Version 1.0.0, SDK **22.2.0** (`nnSdk-22_2_0`, `NintendoSDK_NVN-22_2_0`, `NintendoSDK_OpenGL-22_2_0`). A **GameMaker Studio 2** game: the RomFS holds the runner's data file (`game.win`, 229 MB, `FORM`/`GEN8`), its entitlements, three `audiogroup*.dat` banks, `options.ini` with `[LLVM-Switch] SDKDir=…`, and its pictures.
 

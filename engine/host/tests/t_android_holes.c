@@ -1,4 +1,4 @@
-// PEANUTS: guest memory given back inside a placed segment (engine/gfx/vk_android/vka_holes.h; vka_mem.c "Ranges given back inside placed memory"): the table of holes
+// guest memory given back inside a placed segment (engine/gfx/vk_android/vka_holes.h; vka_mem.c "Ranges given back inside placed memory"): the table of holes
 // (ranges joined, cut, looked up), what a give-back means for a segment, the parts of a segment a lookup answers for, and a model of vka_mem_release, the lookups and
 // the placing again (vka_mem.c compact, join, unplace) checked page by page against a plain map of what is placed. A segment a give-back covers whole, or whose every
 // byte has been given back, stays (all holes) until the pools that reference it are finalized (vka_holes.h vkh_release_plan): the pools below check that a finalize
@@ -83,7 +83,7 @@ static void verify(const char *what, int step) {
         CHECK(g_s[k].refs > 0, "%s %d: segment %d is still there with no pool referencing it", what, step, k);
     }
 }
-// Pools over the model (vka_mem.c mtl_pool_need's cover and mtl_pool_del's uncover): each lists the segments it references by start, as seglist does
+// Pools over the model (vka_mem.c gpb_pool_need's cover and gpb_pool_del's uncover): each lists the segments it references by start, as seglist does
 typedef struct { uint64_t lo, hi, segs[8]; int nseg; } pool;
 static int seg_at(uint64_t lo) { for (int k = 0; k < g_n; k++) if (g_s[k].lo == lo) return k; return -1; }
 static void cover(pool *p) {   // the pool's range placed: references on the segments there (a hole in one is placed again: compact), a segment over each gap

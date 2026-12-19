@@ -19,7 +19,7 @@ static inline int t2t_path(int exact, int skind, int dkind, int compressed, int 
     if (!blit_dst) return dkind == 3 ? T2T_DEPTH_DRAW : T2T_NONE;
     return T2T_BLIT;
 }
-// PEANUTS(upstream-candidate): clamp plain vkCmdCopyImage extents to both source and destination mip dimensions.
+// clamp plain vkCmdCopyImage extents to both source and destination mip dimensions.
 // NVN clips CopyTextureToTexture to the subresource extents; passing an oversized region to vkCmdCopyImage is undefined
 // in Vulkan and overflows out of the destination image on Adreno. Returns 1 when a positive region remains, 0 otherwise.
 static inline int t2t_clamp_extent(int sx, int sy, int dx, int dy, int w, int h,

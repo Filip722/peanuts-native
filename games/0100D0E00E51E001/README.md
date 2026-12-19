@@ -1,4 +1,5 @@
 # Hotline Miami (`0100D0E00E51E001`)
+<!-- games table row: sdk=12.3.3 | engine=not identified -->
 
 Hotline Miami as it ships in Hotline Miami Collection (`0100D0E00E51E000`), update 2.03 (v458752), SDK 12.3.3, NVN; modules `main` and `sdk`. The survey found no engine marker. A new profile: no profile for this game existed in Peanuts, Banana Native or nxnative. It was made from the survey with `games/profile_guess.py`, with no Mac build. Only this update is registered.
 

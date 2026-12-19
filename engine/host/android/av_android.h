@@ -105,7 +105,7 @@ static inline int avc_sps_size(const uint8_t *nal, size_t n, int *w, int *h) {
     *w = cw; *h = chh; return 1;
 }
 
-// ---------- H.264 SPS: the reorder bound a decoder may use ----------   // PEANUTS(upstream-candidate)
+// ---------- H.264 SPS: the reorder bound a decoder may use ----------   //
 // An SPS without VUI bitstream_restriction leaves max_num_reorder_frames at the level's whole DPB (H.264 E.2.1, A.3.1): a conforming decoder then keeps that many pictures
 // before its first output (6 for Metroid Prime Remastered's 1600x900 level 4.2 menu movie on c2.qti.avc.decoder: 100 ms). The copy written to out adds bitstream_restriction
 // with max_num_reorder_frames = reorder and max_dec_frame_buffering = max(reorder, max_num_ref_frames); the other fields are their inferred values. Returns the new NAL
@@ -176,7 +176,7 @@ static inline size_t avc_sps_with_bound(const uint8_t *nal, size_t n, unsigned r
     return o;
 }
 
-// ---------- H.264 SPS: decode order equal to output order ----------   // PEANUTS(upstream-candidate)
+// ---------- H.264 SPS: decode order equal to output order ----------   //
 // 1 when no picture of the stream can be reordered: pic_order_cnt_type 2 (H.264 8.2.1.3: output order is decode order, in any profile) or Baseline profile, as
 // hle_movie_avc.c's avc_reorder_depth gives depth 0 on the Mac; 0 otherwise or for an SPS it cannot read. MediaCodec keeps a stream's last pictures until end of
 // stream unless it is told the stream has no reordering (low latency), and a player that waits for every picture without sending end of stream (Donkey Kong

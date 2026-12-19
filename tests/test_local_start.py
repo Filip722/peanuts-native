@@ -24,9 +24,9 @@ GAME = APP / 'main/java/dev/peanuts/app/GameActivity.java'
 SWITCHES = REPO / 'peanuts-docs/reference/env_switches.tsv'
 
 HOOK_A = ('user.addAll(guard(dev.peanuts.play.PlayMode.lines(this, id, LinkPlay.env(this, id)), "Link Play", false));   '
-          '// Game settings › Link Play (before the typed lines, which win)   // PEANUTS: ')
-HOOK_0 = 'if (dev.peanuts.play.PlayMode.hold(this, id, overlay, this::start)) return;   // PEANUTS: '
-HOOK_B = 'dev.peanuts.play.PlayMode.complete(this, env, user);   // PEANUTS: '
+          '// Game settings › Link Play (before the typed lines, which win)')
+HOOK_0 = 'if (dev.peanuts.play.PlayMode.hold(this, id, overlay, this::start)) return;'
+HOOK_B = 'dev.peanuts.play.PlayMode.complete(this, env, user);   // '
 PLAY = APP / 'main/java/dev/peanuts/play/PlayMode.java'
 
 HARNESS = '''package dev.peanuts.local;
@@ -131,9 +131,9 @@ class Wiring(unittest.TestCase):
         self.assertLess(p.index('new Thread(() -> {'), p.index('LocalStart.modLines('), 'an online start without Local reads its mods off the UI thread too')
 
     def test_hook_list(self):
-        self.assertIn('LocalStart.hold', (REPO / 'PEANUTS.md').read_text(encoding='utf-8'))
-        self.assertIn('LocalStart.lines', (REPO / 'PEANUTS.md').read_text(encoding='utf-8'))
-        self.assertIn('LocalStart.complete', (REPO / 'PEANUTS.md').read_text(encoding='utf-8'))
+        self.assertIn('LocalStart.hold', (REPO / 'peanuts-docs/development/hooks.md').read_text(encoding='utf-8'))
+        self.assertIn('LocalStart.lines', (REPO / 'peanuts-docs/development/hooks.md').read_text(encoding='utf-8'))
+        self.assertIn('LocalStart.complete', (REPO / 'peanuts-docs/development/hooks.md').read_text(encoding='utf-8'))
 
     def test_wifi_lock_mode(self):
         s = (LOCAL / 'LocalStart.java').read_text(encoding='utf-8')

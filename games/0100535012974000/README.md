@@ -1,4 +1,5 @@
 # Hades (`0100535012974000`)
+<!-- games table row: sdk=9.3.0 | engine=Supergiant Games' engine (The Forge) | graphics=Vulkan -->
 
 Update 1.0.38233 (v589824), SDK 9.3.0. Supergiant Games' engine on The Forge renderer, on **Vulkan**, not NVN: `main` imports 100 `vk*` functions from `subsdk0` (the Vulkan loader), which sits on NVIDIA's driver in `subsdk1` (NVN, OpenGL, Vulkan). The host implements those functions on Metal itself (`engine/gfx/vk/hle_vk.m`), so only `main` and `sdk` are loaded. Plays on the iPhone.
 
@@ -51,12 +52,12 @@ General host changes first needed here; each applies to every game:
 
 ## Android
 
-<!-- PEANUTS: Android notes (guest Vulkan pass-through) -->
+<!-- Android notes (guest Vulkan pass-through) -->
 On Android the game's Vulkan calls go to the phone's own loader and driver (`engine/gfx/vk_android/vka_guest.c`, the `guest_vulkan` row in [`game.tsv`](game.tsv)). Its SPIR-V files from the RomFS are the driver's input as they are, so the pack needs no shader library. Guest Vulkan details: [rendering.md, Guest Vulkan on Android](../../peanuts-docs/reference/rendering.md#guest-vulkan-on-android).
 
 ### Status
 
-Plays (2026-11-30, AYN Thor (Snapdragon 8 Gen 2), Android 13, Turnip 27.0.0-R2): title, Play, a save slot, the intro, the House of Hades with movement, attacks and dashes, sound. On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+Plays (2026-11-30, AYN Thor (Snapdragon 8 Gen 2), Android 13, Turnip 27.0.0-R2): title, Play, a save slot, the intro, the House of Hades with movement, attacks and dashes, sound. On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 - **10-minute run** at the default 60 fps cap, walking, attacking and dashing in the House of Hades (the run did not reach Tartarus): no crash; 38,424 frames, frame time p50 16.62 ms, p95 19.38 ms, slowest 257 ms (the save's load; 45.7 ms after it, not counting the 10 s in the background); 60.0 fps median; 5 audio underruns (35 ms each time), at the start and after the return; memory peak 2.10 GB PSS, 2.21 GB RSS.
 - **Suspend and resume:** screen off and on, and Home for 10 s and back, on the title and in play: the game waits for a window, gets a new Android swapchain, and plays on after the launcher's pause. Before the host kept its own swapchain the game crashed in the driver after the return.
@@ -68,6 +69,6 @@ The game steps by elapsed time. A 0.4 s walk from one spot moved the camera 38 t
 ## Open
 
 - The memory partition is Link's Awakening's, not measured for this game (`game.tsv`).
-- Android: small coloured specks on the edges of the save-slot frames (the Play screen); not investigated. <!-- PEANUTS -->
-- Android: the 10-minute run stayed in the House of Hades; Tartarus is not tested. Qualcomm's own driver is not tested. <!-- PEANUTS -->
+- Android: small coloured specks on the edges of the save-slot frames (the Play screen); not investigated.
+- Android: the 10-minute run stayed in the House of Hades; Tartarus is not tested. Qualcomm's own driver is not tested.
 - Online SDKs in NROs: always load them, refuse them (as now) or decide per profile is an open question for the maintainer ([Online SDKs in NROs are never loaded](../../peanuts-docs/reference/services.md#online-sdks-in-nros-are-never-loaded)).

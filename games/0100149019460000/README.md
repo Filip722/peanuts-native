@@ -1,12 +1,13 @@
 # Master Detective Archives: RAIN CODE (`0100149019460000`)
+<!-- games table row: sdk=14.3.0 | engine=Unreal Engine 4 | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: Peanuts-only profile (Banana Native has none for this title) -->
+<!-- Peanuts-only profile (Banana Native has none for this title) -->
 
 *Master Detective Archives: RAIN CODE* (Spike Chunsoft / Too Kyo Games; Unreal Engine 4.26 / 4.27: `FMallocBinned3`, project `RC`; SDK `14.3.0`, NVN, CRIWARE). `subsdk0` is the movie module (`NintendoSDK_movie`). The `sdk` and `subsdk0` builds are the same as [DRAGON BALL: Sparking! ZERO](../010035F022078000/README.md)'s. `main` imports `nn::ro`, but the RomFS has no NRO.
 
 ## Status
 
-Provisional (2026-11-30). Packed on the PC from update 1.4.0 with the four chapter DLC: all three modules rewritten, all 35,537 shaders translated and valid for `spirv-val`. On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+Provisional (2026-11-30). Packed on the PC from update 1.4.0 with the four chapter DLC: all three modules rewritten, all 35,537 shaders translated and valid for `spirv-val`. On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 AYN Thor (Turnip 27.0.0-R2, 2026-11-30): boots with the survey's memory keys (62 GB engine region in the 64 GB alias region, footprint up to 3.6 GB), all four DLC mounted, title, New Game, difficulty select, the opening movie (subsdk0 movie decoder) and free walking in the station; 59.2-59.8 fps almost throughout (dips to 37-38 on two loads), GPU busy p50 5-10 ms; audio at 48 kHz with underruns at the start only; no crash in 3 runs; autosaves written and resumed with Continue; a relaunch reads the pipeline cache and starts without a prepare. The profile offers frame rate caps from 20 to 120 fps (see [Frame rate](#frame-rate)).
 

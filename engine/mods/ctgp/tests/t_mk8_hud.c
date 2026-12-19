@@ -1,4 +1,4 @@
-// PEANUTS: Mario Kart 8 Deluxe 4.0.1's race HUD speedometer and main menu line (engine/mods/ctgp/mk8_hud.c): the second pane lookup of the lap and coin part's set-up,
+// Mario Kart 8 Deluxe 4.0.1's race HUD speedometer and main menu line (engine/mods/ctgp/mk8_hud.c): the second pane lookup of the lap and coin part's set-up,
 // the text its update hands the game's text setter, and the main menu set-up's second pass for the port's line, against a synthetic part, stack and race manager chain.
 #include "t_host.h"
 #include "../mk8_hud.c"

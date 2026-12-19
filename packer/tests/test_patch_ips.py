@@ -1,4 +1,4 @@
-# PEANUTS: new file (code mods: IPS/IPS32 before the rewrite, DESIGN-MODS.md)
+# new file (code mods: IPS/IPS32 before the rewrite, DESIGN-MODS.md)
 """packer/patch_ips.py: applying a code mod's exefs_patches (IPS/IPS32, by build ID) to a module before
 packer/patch_nso.py's ARM64 rewrite. Builds a synthetic NSO0 the same way test_nso.py's make_nso() does, so the
 layout matches packer/nso.py exactly without needing a real game module."""
@@ -146,7 +146,7 @@ class ApplyPatches(unittest.TestCase):
             self.assertIn(str(f), str(c.exception))
 
 
-# PEANUTS begin: .pchtxt patches (ips.py parse_pchtxt, found by their @nsobid- line)
+# .pchtxt patches (ips.py parse_pchtxt, found by their @nsobid- line)
 PCHTXT = f"""@nsobid-{BUILD_ID16.upper()}0000
 
 @flag offset_shift 0x100
@@ -197,7 +197,6 @@ class Pchtxt(unittest.TestCase):
             with self.assertRaises(ips.Error) as c:
                 patch_ips.apply_patches(mod.image, [str(f)])
             self.assertIn(str(f), str(c.exception))
-# PEANUTS end
 
 
 class WriteNso(unittest.TestCase):

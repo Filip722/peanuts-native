@@ -1,5 +1,6 @@
-<!-- PEANUTS: new profile, provisional -->
+<!-- new profile, provisional -->
 # PICROSS S GENESIS & Master System edition (`010089701567A000`)
+<!-- games table row: name=PICROSS S GENESIS & Master System edition | sdk=10.4.1 | engine=Unity 2019.4.8f1 IL2CPP | comment=PEANUTS: Peanuts-only profile, provisional -->
 
 Update 1.1.0 (`v65536`), SDK 10.4.1. **Unity 2019.4.8f1** (IL2CPP), rendering with **NVN**, 64-bit. Modules `main`, `subsdk0` and `sdk`. The other PICROSS S profiles share the engine and most of them the same `sdk` build (SDK 13.3.2, `357efc19…`).
 
@@ -36,7 +37,7 @@ The display version is 1.1.0, `v65536`; the profile's `build`, `package` and `sh
 
 - **Memory.** `mem_reserve 0x340000000` and `mem_alias 0x318000000`: 8 GB more alias region than the survey guessed. Without it the game's Unity allocator was refused (`AllocateAddressRegion` 0x1803) and it crashed before its first frame.
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Open
 

@@ -1,4 +1,4 @@
-# PEANUTS: new file (code mods: IPS/IPS32 before the rewrite, DESIGN-MODS.md)
+# new file (code mods: IPS/IPS32 before the rewrite, DESIGN-MODS.md)
 """IPS and IPS32 patch application, Atmosphère's exefs_patches semantics: a patch's offsets count from the start of the
 module's NSO *file* as it would be uncompressed, that is its 0x100-byte header first and then the decompressed memory
 image (text at file offset 0x100). Atmosphère's loader subtracts the header's size from every record and leaves out
@@ -23,7 +23,7 @@ buffer with zero bytes up to the write — the common case for a mod that is onl
 image does not do this; growth support exists for the encoding, not because this project encourages shipping a
 larger main).
 """
-import re   # PEANUTS: .pchtxt rows
+import re   # .pchtxt rows
 from dataclasses import dataclass
 
 
@@ -88,7 +88,7 @@ def is_ips(data):
 NSO_HEADER = 0x100   # sizeof(NsoHeader): what an exefs patch's offsets count in before the module's image
 
 
-# PEANUTS begin: .pchtxt patches
+# .pchtxt patches
 # .pchtxt: the emulators' text form of an exefs patch (IPSwitch; yuzu/Eden ips_layer.cpp IPSwitchCompiler, Ryujinx IPSwitchPatcher), which they read from a
 # mod's exefs/ folder beside its modules: '@nsobid-<build id>' names the module, '@flag offset_shift <n>' is added to every offset, and rows
 # '<offset> <hex bytes>' or '<offset> "<text>"' after '@enabled' are written ('@disabled' ones are not) until '@stop'. '//' and '#' start comments.
@@ -132,7 +132,6 @@ def parse_pchtxt(text):
             if offset < 0: raise Error(f'line {n}: offset {m.group(1)} with offset_shift {shift:#x} is before the module')
             out.append(Record(offset, data))
     return out
-# PEANUTS end
 
 
 def apply(data, patch, *, max_size=None, header=0):

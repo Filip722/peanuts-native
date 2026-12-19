@@ -1,4 +1,4 @@
-// PEANUTS: BuildReuse (issue #120) on the JVM: what a build took from earlier builds, from its step logs; tests/test_build_reuse.py compiles and runs it
+// BuildReuse (issue #120) on the JVM: what a build took from earlier builds, from its step logs; tests/test_build_reuse.py compiles and runs it
 package dev.peanuts.build;
 
 import java.io.File;

@@ -1,4 +1,5 @@
 # Trails in the Sky 2nd Chapter (Asia) (0100E8B028B54000)
+<!-- games table row: name=Trails in the Sky 2nd Chapter, Asian release | sdk=21.4.4 | engine=Nihon Falcom -->
 
 ## Status
 

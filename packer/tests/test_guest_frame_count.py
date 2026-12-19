@@ -1,6 +1,6 @@
 """The presented-frame count that DM_KEYS `f<frame>` steps, DM_REC and DM_DETCLOCK follow (hle_os.c dm_guest_frame) advances once per game frame.
 
-An NVN game's present goes through hle_nvn.c (dump_frame, which also numbers the log's `[nvn] frame <n>` lines) and, on Android, through
+An NVN game's present goes through nvn_present.c (dump_frame, which also numbers the log's `[nvn] frame <n>` lines) and, on Android, through
 vka_present.c's present thread as well. Both called dm_guest_frame_tick, so on a phone the count ran at twice the `[nvn] frame` count
 (GitHub issue #2462) while a smoke route's `reach` row reads the `[nvn]` one. A guest Vulkan game (vka_guest.c) has no NVN present and counts
 its own. Read from the sources, without a build."""
@@ -28,10 +28,10 @@ def callers():
 
 class GuestFrameCount(unittest.TestCase):
     def test_one_tick_per_present_path(self):
-        self.assertEqual(callers(), {'engine/gfx/nvn/hle_nvn.c': 1, 'engine/gfx/vk_android/vka_guest.c': 1})
+        self.assertEqual(callers(), {'engine/gfx/nvn/nvn_present.c': 1, 'engine/gfx/vk_android/vka_guest.c': 1})
 
     def test_nvn_tick_beside_the_nvn_frame_count(self):   # the count DM_KEYS reads and the `[nvn] frame` lines move together
-        body = strip_comments((ROOT / 'engine/gfx/nvn/hle_nvn.c').read_text())
+        body = strip_comments((ROOT / 'engine/gfx/nvn/nvn_present.c').read_text())
         start = body.index('static void dump_frame(void)')
         end = body.index('\n}\n', start)
         fn = body[start:end]

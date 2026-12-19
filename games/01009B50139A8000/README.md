@@ -1,4 +1,5 @@
 # Doraemon Story of Seasons - Friends of the Great Kingdom
+<!-- games table row: sdk=13.3.5 | engine=Unity 2020.3.33f1 IL2CPP -->
 
 Switch update 1.3.0, SDK 13.3.5, Unity 2020.3.33f1 IL2CPP and NVN graphics. Modules: `main`, `subsdk0` and `sdk`.
 
@@ -40,4 +41,4 @@ New Game exhausted the initial 4.375 GiB alias region after reaching +4.26 GiB, 
 
 The Qualcomm title background is still black. Turnip R2 reproduced the black backdrop during Lumis's opening line in the intro scene. The farm and Lumis's tutorial dialogue rendered afterward. The cause of the intro backdrop and the Qualcomm title backdrop is unverified. Later seasons, extended Qualcomm play and companions were not tested.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

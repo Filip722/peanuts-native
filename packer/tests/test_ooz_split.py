@@ -1,4 +1,4 @@
-"""PEANUTS (issue #120): the shader split's ooz Oodle decoder and its safety rule (packer/ooz_split.py, shader_split.py main): which worker is started
+"""issue #120: the shader split's ooz Oodle decoder and its safety rule (packer/ooz_split.py, shader_split.py main): which worker is started
 (the PC builder's program, the phone's library in a worker process, none), that only the game's own decoder waits for the rewrite beside the split, that ooz's
 output is written only when the split's tables are the profile's, and that otherwise the split runs again with the game's own decoder and remembers that.
 The phone's wiring (PackService, packer/android/build.sh, build.gradle) is read from the sources."""
@@ -14,6 +14,8 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[2]
 TOOLS = REPO / 'packer'
 sys.path.insert(0, str(TOOLS)); sys.path.insert(0, str(REPO / 'packer'))
+sys.path.insert(0, str(REPO / 'scripts'))
+import tables   # noqa: E402  the large tables of the games (scripts/tables.py): the lookup, and need() for a test that reads them
 GAME_ID = '01005270232F2000'   # OCTOPATH TRAVELER 0: a profile with a shader_map.tsv
 
 # a stand-in worker: answers every request with the raw length of b'z' (uepak.OodleHost's protocol)
@@ -96,8 +98,9 @@ class Worker(Env):
 
     def test_used_markers(self):
         import ooz_split
+        tables.need(GAME_ID)
         os.environ.update(DM_OODLE_OOZ=str(self.fake), PN_REUSE_DIR=str(self.tmp / 'reuse'))
-        self.assertTrue(ooz_split.begin(str(REPO / f'games/{GAME_ID}/shader_map.tsv'), [], str(self.tmp / 'scan')))
+        self.assertTrue(ooz_split.begin(str(tables.table(GAME_ID, 'shader_map.tsv')), [], str(self.tmp / 'scan')))
         self.assertEqual(os.environ['DM_SPLIT_DECODER'], 'ooz')
         self.assertFalse(ooz_split.used())
         os.makedirs(self.tmp / 'reuse'); ooz_split.mark()
@@ -126,6 +129,10 @@ class Worker(Env):
 
 class Fallback(Env):
     """shader_split.main with split_once, the comparison and the writing stood in for"""
+    def setUp(self):
+        tables.need(GAME_ID)   # shader_split.main reads the profile's map (DM_GAME)
+        super().setUp()
+
     def run_main(self, results, used=True, decoder=True, differs=None):
         import shader_split, ooz_split
         os.environ['DM_OODLE_OOZ'] = str(self.fake)

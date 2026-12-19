@@ -15,7 +15,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * PEANUTS: the overlay's preset, style, position, size and bottom-stats choices under Overlay.rows, drawn as the picture's rows are (segmented choices, a size slider). A preset ticks the item switches that Overlay.rows already put
+ * the overlay's preset, style, position, size and bottom-stats choices under Overlay.rows, drawn as the picture's rows are (segmented choices, a size slider). A preset ticks the item switches that Overlay.rows already put
  * in the same box (found by their text), so upstream's own listeners write the preferences and the sheet shows it.
  */
 public final class HudSettings {
@@ -167,7 +167,7 @@ public final class HudSettings {
         }
     }
 
-    /** PEANUTS (#538 landing): sets the Build tag box without making the pill's hidden tag the table's too. The box's listener writes overlay_tag; a false written
+    /** #538 landing: sets the Build tag box without making the pill's hidden tag the table's too. The box's listener writes overlay_tag; a false written
      *  only because the pill hides the tag is taken back (unset reads off under the pill and on under the table and classic), so a player who tries the pill and
      *  goes back keeps the tag. A player's own tap still writes what they chose. */
     private static void tagBox(SharedPreferences p, CheckBox b, boolean on, boolean pill) {

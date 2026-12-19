@@ -34,7 +34,7 @@ class ExitNotice(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.rstrip('\n').split(' ', 1)[1]
 
-    def test_worker_reduction_requires_a_matching_memory_exit(self):   # PEANUTS
+    def test_worker_reduction_requires_a_matching_memory_exit(self):
         for reason, status, reports, expected in (
             (LOW_MEMORY, 0, True, True), (SIGNALED, 9, False, True), (SIGNALED, 9, True, False),
             (NONE, 0, False, False), (CRASH_NATIVE, 11, True, False), (USER_REQUESTED, 0, True, False),
@@ -99,7 +99,7 @@ class ExitNotice(unittest.TestCase):
         mem = 'Android closed it: the phone ran out of memory. Closing other apps before playing can help.'
         self.assertEqual(self.cause(RUN, LOW_MEMORY), mem)
         self.assertEqual(self.cause(RUN, SIGNALED, 9, 'lmk'), mem)                               # phones that report the low-memory killer as a signal
-        # PEANUTS(upstream-candidate): these exit records must produce a cause before prefix checks.
+        # these exit records must produce a cause before prefix checks.
         background = self.cause(RUN, LOW_MEMORY, bg=True); unknown = self.cause(RUN, SIGNALED, 9)
         assert background is not None and unknown is not None
         self.assertTrue(background.startswith('Android closed it while it was in the background'))

@@ -1,4 +1,5 @@
 # Tales of Eternia Remastered (`010006E0230AC000`)
+<!-- games table row: build=2.1.0 (v131072) | sdk=21.4.4 | engine=Unity 6000.0.66f2 IL2CPP, CRIWARE -->
 
 Update v131072 over the base game, SDK 21.4.4. Unity 6000.0.66f2 IL2CPP with CRIWARE (ADX sound banks, Sofdec VP9 movies) on NVN. Modules `main`, `subsdk0` (the SDK's movie library) and `sdk`, plus the game's own plugin `Plugins/GameNative.nro`, which `main` loads with `nn::ro`.
 
@@ -45,4 +46,4 @@ So the image a sprite draw samples goes wrong when its descriptors are pushed on
 - iPhone, iPad and Mac.
 - The base game alone (v0) was not played; packing it takes a derived profile.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK); device runs by the author, owner decision 2026-12-10. <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK); device runs by the author, owner decision 2026-12-10. <!-- on the 0.2.0 release list -->

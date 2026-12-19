@@ -17,7 +17,6 @@
 // fallback); the table starts at the storage binding's address plus (base & 63), base being the uniform word that holds the table's address (c0[84].x there); each
 // offset's word is a combined handle: texture ID = low 20 bits, sampler ID = the rest. One `tex stats table:` line per draw and index (the record's eight words and the
 // handles), then each texture not yet scanned this frame is scanned as an input, logged with binding 1000 + 100 × the index's place + the offset
-#if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_selftest_spv.h"
 #include <stdlib.h>
@@ -291,4 +290,3 @@ void vka_nan_commit(uint64_t fence) {   // the submission's batch is read when f
     if (g_astc_state == 1) { g_astc_state = 2; vka_after(fence, astc_report, NULL); }
     g_bi++; g_b[g_bi % NBATCH].n = 0; g_pass = 0; g_nsplit = 0;
 }
-#endif

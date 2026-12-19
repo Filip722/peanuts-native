@@ -1,4 +1,5 @@
 # Pokémon Legends: Arceus (`01001F5010DFA000`)
+<!-- games table row: sdk=11.4.0 | engine=Game Freak's engine (between Sword's and Trinity) -->
 
 Update 1.1.1 (`v262144`) over the base game, SDK 11.4.0. Game Freak's engine between Pokémon Sword's ([0100ABF008968000](../0100ABF008968000/README.md)) and the Trinity engine of Pokémon Scarlet and Legends: Z-A, on NVN, with Havok physics, Wwise sound and Pia / NPLN networking. Modules `main`, `subsdk0` (the movie module, which the profile does not load: `main` takes nothing from it the host does not supply), `subsdk1` (GLSLC) and `sdk`; the `sdk` build (`b39add63…`) is Kirby and the Forgotten Land's ([01004D300C5AE000](../01004D300C5AE000/README.md)). Started from the provisional profile the NSP script wrote from its survey (`games/profile_guess.py`). Plays on the Mac at 30 fps, as on the Switch, from the first boot to free movement on the Obsidian Fieldlands beach (a short check, below). An unsigned IPA is built (4.2 GB); iOS is untested.
 
@@ -30,12 +31,11 @@ No `patches.py`, and no host code keyed to this game.
 - RomFS 6.0 GB, 19,101 files: effects (`bin/effect`, 2.5 GB), 678 GFPAK archives under `bin/archive` (1.6 GB, every entry Oodle Kraken: [Oodle entries of GFPAK archives](../../peanuts-docs/reference/shaders.md#oodle-entries-of-gfpak-archives)), Wwise banks (`bin/sound/NX64/wwise/bank/Default.pck` is the `romfs_marker`), message tables, compiled scripts (`bin/haxe`, `.blua`), and Trinity-style model files (`.trmdl`, `.trmsh`, `.trmtr`). The game probes `arc/data.trpfd` and `arc/data.trfmd` (Trinity's pack index), which it does not ship.
 - Shaders: 12,851, by where each first appears: 11,352 in the effects' particle files (`.ptcl`), 1,386 in the loose BNSH files of `system_resource/gfx2/shader` (materials, terrain, water, grass, lighting, shadows, post effects), 73 in the GFPAKs, 40 in `main`. 6,156 pixel shaders, 5,474 of them write exactly colours 0 and 1.
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on 1.1.1 through 12 `aspect_plan` rows that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the float 16/9 built in code, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->
 
 ## Mac routes
 
@@ -55,12 +55,12 @@ General changes first needed here; each applies to every game:
 
 ## Android (Peanuts Native)
 
-PEANUTS: built on the device and played on an AYN Thor (Adreno 740, Turnip) through the opening to the first field, initially at the original 30 fps. The current optional Android timing correction is described below. Two things were missing during bring-up:
+built on the device and played on an AYN Thor (Adreno 740, Turnip) through the opening to the first field, initially at the original 30 fps. The current optional Android timing correction is described below. Two things were missing during bring-up:
 
 - The device's shader split could not decode the 678 GFPAK archives (Oodle Kraken): it now runs the game's own decoder in the app's host library, as it does for an Unreal game's shader archives (`shader_split.py` `oodle`, `ue_ondevice.py`).
 - People and Pokémon were not drawn: the game skins them with transform feedback (vertex shader `3374449f919e50db` captures three outputs into buffers of stride 12 / 4 / 4), which the Vulkan replay skipped. It captures now (`engine/gfx/vk_android/vka_tf.c`, `VK_EXT_transform_feedback`; `DM_VK_XFB=0` turns it off).
 
-<!-- PEANUTS --> The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) for 1.1.1 uses [the observed file list](shader_files.tsv). With the Linux Oodle decoder, it read 1,874 of 19,095 RomFS files and reproduced all 12,851 shader records by package SHA-256.
+The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) for 1.1.1 uses [the observed file list](shader_files.tsv). With the Linux Oodle decoder, it read 1,874 of 19,095 RomFS files and reproduced all 12,851 shader records by package SHA-256.
 
 ## Android community FPS timing corrections
 

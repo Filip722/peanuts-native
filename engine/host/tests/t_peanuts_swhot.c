@@ -1,4 +1,4 @@
-// PEANUTS: Smoother next start's file of the pipelines a game's runs used (engine/peanuts/peanuts_swhot.h, vka_pso.c sw_*): the set, the file's check, the save's merge (this run first,
+// Smoother next start's file of the pipelines a game's runs used (engine/peanuts/peanuts_swhot.h, vka_pso.c sw_*): the set, the file's check, the save's merge (this run first,
 // the runs before by age, aged out after PN_SW_AGE_MAX runs, at most PN_SW_MAX) and the prewarm's order (the hot records first in their part, mesh records in front)
 #include <stdio.h>
 #include <stdlib.h>

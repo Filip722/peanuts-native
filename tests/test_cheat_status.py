@@ -15,7 +15,7 @@ INC = ROOT / 'engine/peanuts/peanuts_cheats.inc'
 
 def block(text, begin):
     a = text.index(begin)
-    return text[a:text.index('// PEANUTS end', a)]
+    return text[a:text.index('\n\n', a)]   # the block ends at its blank line
 
 
 class Wiring(unittest.TestCase):
@@ -35,7 +35,7 @@ class Wiring(unittest.TestCase):
 class Bridge(unittest.TestCase):
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_long_status_and_missing_host(self):
-        bridge = block(NXLAUNCH.read_text(encoding='utf-8'), '// PEANUTS begin: every cheat\'s state for the in-game panel')
+        bridge = block(NXLAUNCH.read_text(encoding='utf-8'), '// every cheat\'s state for the in-game panel')
         harness = r'''
 #include <assert.h>
 #include <stdlib.h>

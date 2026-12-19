@@ -1,19 +1,18 @@
 // The frame replayer on the phone: replays a frame captured with DM_NVN_CAPTURE on Android (vka_capture.c) against this build's Vulkan replay, without the game, and compares the
-// presented frame with the live one. It is engine/gfx/tests/nvn_replay.m (the Mac's) on the Vulkan replay: the same chunk walk and record relocation (nvn_capture.c), the replay's own
-// mtl_* entry points (vka_*.c) and hle_nvn.c's side tables through two setters. It lives in libnxhost.so (nxhost_replay); app/host/nxreplay.c is the executable that runs it
+// presented frame with the live one. It walks the capture as the removed Apple replayer did: the same chunk walk and record relocation (nvn_capture.c), the replay's own
+// gpb_* entry points (vka_*.c) and the NVN layer's side tables (nvn_pool.c, nvn_dpool.c) through two setters. It lives in libnxhost.so (nxhost_replay); app/host/nxreplay.c is the executable that runs it
 // from adb shell (peanuts-docs/development/android/TESTING.md "Frame capture and replay"):
 //   nxreplay <capture> [--warm n] [--repeat n] [--max-pixels n] [--png path | --no-png] [--list] [--dump serial,...] [--dump-rt] [--dump-gpu] [--out dir] [--no-flip] [--sync]
 // --warm n: n replays in one process, each after the one before (pipelines and images made by the first are kept: the steady-state time); --repeat n: n fresh processes.
-// Each replay prints the submissions' CPU time (recording: mtl_sub_begin to vkQueueSubmit), the frame's GPU time (timestamps), the wall time to the last fence and the draws.
+// Each replay prints the submissions' CPU time (recording: gpb_sub_begin to vkQueueSubmit), the frame's GPU time (timestamps), the wall time to the last fence and the draws.
 // --list: the textures the frame's records name, with their images; --dump: PNGs of those serials' level 0; --dump-rt: of every colour image the GPU wrote among them;
 // --dump-gpu: of every colour image the GPU wrote, named by the records or not (intermediate targets: a scene before its upscaler).
 // Exit status: 0 the frame equals the live one (within --max-pixels), 1 it differs, 2 the capture cannot be replayed by this build ([RED] line)
-#if defined(__ANDROID__)
 #include "vka_capture.h"
-#include "../nvn/nvn_mtl.h"
+#include "../nvn/nvn_gpu.h"
 #include "../nvn/nvn_dirty.h"
 #include "../nvn/nvn_hmap.h"
-void nvn_pool_note(const void *pool);   // hle_nvn.c: the replay reads pools only through the live pool table
+void nvn_pool_note(const void *pool);   // nvn_pool.c: the replay reads pools only through the live pool table
 #include "../nvn/dmsh_chain.h"
 #include <fcntl.h>
 #include <spawn.h>
@@ -133,12 +132,12 @@ static void map_region(uint32_t idx, const cap_regn *h, const uint8_t *bytes) {
 }
 static int rp_pools_added;
 static nvn_hmap g_seen_pool = {.klen = 8};
-static void add_pools(const uint8_t *d, size_t n) {   // the replay's pool list, as hle_nvn.c registers a pool (MemoryPoolInitialize)
+static void add_pools(const uint8_t *d, size_t n) {   // the replay's pool list, as nvn_pool.c registers a pool (MemoryPoolInitialize)
     for (size_t o = 0; o + sizeof(cap_padd) <= n; o += sizeof(cap_padd)) {
         cap_padd a; memcpy(&a, d + o, sizeof a);
         if (!dec_addr(NULL, &a.mem, 0, 0) || !a.mem) RFAIL("a pool lies in no captured region");
         if (nvn_hm_get(&g_seen_pool, &a.mem)) continue; nvn_hm_put(&g_seen_pool, &a.mem, (void *)1);
-        mtl_pool_add((void *)(uintptr_t)a.mem, a.size); nvn_dirty_add_range((void *)(uintptr_t)a.mem, a.size); rp_pools_added++;
+        gpb_pool_add((void *)(uintptr_t)a.mem, a.size); nvn_dirty_add_range((void *)(uintptr_t)a.mem, a.size); rp_pools_added++;
     }
 }
 // A TPIX chunk: the image made as the replay makes it (vka_tex_get), then its levels and slices copied in from the captured bytes
@@ -197,7 +196,7 @@ extern uint64_t vka_n_rp;
 __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) {
     const char *path = NULL, *png = NULL, *maxpx_arg = "0", *dump = NULL, *outdir = NULL; int repeat = 1, warm = 1, index = 1, nopng = 0, list = 0, dump_rt = 0, dump_gpu = 0, flip = -1, sync = 0;
     setvbuf(stdout, NULL, _IOLBF, 0); crash_install();
-#ifdef DM_RUNTIME_PROFILE   // PEANUTS: the generic host's nxreplay needs a profile too - the DM_GAME_ID check below reads it
+#ifdef DM_RUNTIME_PROFILE   // the generic host's nxreplay needs a profile too - the DM_GAME_ID check below reads it
     { const char *pp = getenv("DM_PROFILE_PATH");
       if (!pp || !*pp) { fprintf(stderr, "DM_RUNTIME_PROFILE build with no DM_PROFILE_PATH: nxreplay has no game profile to load\n"); return 2; }
       const char *err = profile_rt_load(pp);
@@ -293,8 +292,8 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     }
     if (!vka_init()) RFAIL("no Vulkan device");
     int origin_ll = head_get(stat, sn, "origin_ll", v, sizeof v) ? atoi(v) : 1;
-    mtl_set_origin_lower_left(origin_ll);
-    if (head_get(stat, sn, "depth_zero", v, sizeof v)) mtl_set_depth_zero(atoi(v));
+    gpb_set_origin_lower_left(origin_ll);
+    if (head_get(stat, sn, "depth_zero", v, sizeof v)) gpb_set_depth_zero(atoi(v));
     if (head_get(stat, sn, "nvn2", v, sizeof v)) vka_set_nvn2(atoi(v));   // the replayer loads no sdk module, so dm_sdk_ounce() cannot tell
     int qll = head_get(stat, sn, "queue_origin_ll", v, sizeof v) ? atoi(v) : 1;
     if (flip < 0) flip = origin_ll;
@@ -341,7 +340,7 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
         nvn_dpool_base_set(&rp_dp[p.index], p.tex_base, p.samp_base); }
     uint64_t ncpu = 0, ntreg_bad = 0;
     for (size_t i = 0; i < rp_nch; i++) if (rp_ch[i].c.tag == CAP_TKND) for (size_t o = 0; o + sizeof(cap_tknd) <= rp_ch[i].c.raw; o += sizeof(cap_tknd)) {
-        cap_tknd *k = (cap_tknd *)(rp_ch[i].d + o); uint64_t b0 = rp_bad; cap_tex_fields(&k->t, &rp_dec, NULL); if (rp_bad != b0) { rp_bad = b0; continue; } if (k->kind & CAP_TK_CPU) { mtl_tex_cpu_written(&k->t); ncpu++; } }
+        cap_tknd *k = (cap_tknd *)(rp_ch[i].d + o); uint64_t b0 = rp_bad; cap_tex_fields(&k->t, &rp_dec, NULL); if (rp_bad != b0) { rp_bad = b0; continue; } if (k->kind & CAP_TK_CPU) { gpb_tex_cpu_written(&k->t); ncpu++; } }
     for (size_t i = 0; i < rp_nch; i++) if (rp_ch[i].c.tag == CAP_TREG) for (size_t o = 0; o + sizeof(cap_treg) <= rp_ch[i].c.raw; o += sizeof(cap_treg)) {
         cap_treg *e = (cap_treg *)(rp_ch[i].d + o); if (!e->ok) continue;
         uint64_t b0 = rp_bad, m0 = (uint64_t)(uintptr_t)e->t.mem; cap_tex_fields(&e->t, &rp_dec, NULL);
@@ -381,8 +380,8 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
                 else if (c->tag == CAP_PDIF) for (size_t o = 0; o + 24 <= c->raw;) { uint32_t r; uint64_t off, len; memcpy(&r, d + o, 4); memcpy(&off, d + o + 8, 8); memcpy(&len, d + o + 16, 8);
                     if (r >= rp_nrg || off + len > rp_rg[r].size || o + 24 + len > c->raw) RFAIL("a pool change outside its region"); dm_guest_write_prepare(rp_rg[r].mem + off, (size_t)len); memcpy(rp_rg[r].mem + off, d + o + 24, (size_t)len); o += 24 + (size_t)len; }
                 else if (c->tag == CAP_TREG) for (size_t o = 0; o + sizeof(cap_treg) <= c->raw; o += sizeof(cap_treg)) { cap_treg *e = (cap_treg *)(d + o); if (!e->ok) continue;
-                    if (e->pad) mtl_reg_image(e->tid, &e->t, e->has_v ? &e->v : NULL); else mtl_reg_tex(e->tid, &e->t, e->has_v ? &e->v : NULL); }
-                else if (c->tag == CAP_SREG) for (size_t o = 0; o + sizeof(cap_sreg) <= c->raw; o += sizeof(cap_sreg)) { cap_sreg e; memcpy(&e, d + o, sizeof e); mtl_reg_samp(e.sid, &e.p); }
+                    if (e->pad) gpb_reg_image(e->tid, &e->t, e->has_v ? &e->v : NULL); else gpb_reg_tex(e->tid, &e->t, e->has_v ? &e->v : NULL); }
+                else if (c->tag == CAP_SREG) for (size_t o = 0; o + sizeof(cap_sreg) <= c->raw; o += sizeof(cap_sreg)) { cap_sreg e; memcpy(&e, d + o, sizeof e); gpb_reg_samp(e.sid, &e.p); }
                 else if (c->tag == CAP_TPIX) fill_tex(d, c->raw);
             }
             uint32_t nh = 0; const uint32_t *top = NULL; rp_nseg = 0;
@@ -401,23 +400,23 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
             setup_ns += mono() - t0;
             if (s == 1) {   // untimed: what the captured state makes the replay do before it records (images of the registered textures made and uploaded, descriptors written)
                 uint64_t tp = mono();
-                mtl_set_frame(fno - 1); mtl_sub_begin(); mtl_sub_commit(); mtl_finish();
+                gpb_set_frame(fno - 1); gpb_sub_begin(); gpb_sub_commit(); gpb_finish();
                 prep_ns = mono() - tp;
                 vka_draw_stats(&d0, &s0, &p0, &n0); tw0 = mono();
             }
             uint64_t t1 = mono();
-            mtl_set_frame(fno); mtl_set_queue_origin_lower_left(qll);
-            mtl_sub_begin(); nvn_ft_poll(); mtl_sub_index(hs, (int)nh);
-            for (uint32_t i = 0; i < nh; i++) { mtl_exec_rest(hs + i + 1, (int)(nh - i - 1)); mtl_exec((const uint8_t *)(uintptr_t)hs[i]); }
-            mtl_exec_rest(NULL, 0); mtl_sub_commit();
+            gpb_set_frame(fno); gpb_set_queue_origin_lower_left(qll);
+            gpb_sub_begin(); gpb_sub_index(hs, (int)nh);
+            for (uint32_t i = 0; i < nh; i++) { gpb_exec_rest(hs + i + 1, (int)(nh - i - 1)); gpb_exec((const uint8_t *)(uintptr_t)hs[i]); }
+            gpb_exec_rest(NULL, 0); gpb_sub_commit();
             exec_ns += mono() - t1;
-            if (sync || s == nsub || has_state[s + 1]) mtl_finish();   // the capture read the next submit's inputs after the GPU finished this one
+            if (sync || s == nsub || has_state[s + 1]) gpb_finish();   // the capture read the next submit's inputs after the GPU finished this one
             free(hs); for (uint32_t i = 0; i < rp_nseg; i++) { free(rp_seg[i]); rp_seg[i] = NULL; }
         }
         double wall = (mono() - tw0) / 1e6;
         uint64_t d1, s1, p1, n1; vka_draw_stats(&d1, &s1, &p1, &n1); dd = d1 - d0; ds = s1 - s0;
-        mtl_set_frame(fno + 1); mtl_sub_begin(); mtl_sub_commit(); mtl_finish();   // collects the frame's GPU timestamps
-        double gpu = mtl_gpu_ms(fno), cpu = exec_ns / 1e6;
+        gpb_set_frame(fno + 1); gpb_sub_begin(); gpb_sub_commit(); gpb_finish();   // collects the frame's GPU timestamps
+        double gpu = gpb_gpu_ms(fno), cpu = exec_ns / 1e6;
         tex_t pt; uint64_t pv = pres->tex; if (!dec_obj(NULL, CAP_K_TEX, &pv, NULL, 0)) RFAIL("the presented texture is not in the capture"); pt = *(const tex_t *)(uintptr_t)pv;
         uint8_t md[32]; uint64_t bytes; uint32_t w, h, pf; char out[65], pngp[1200]; cap_buf mine = {0};
         if (png) snprintf(pngp, sizeof pngp, "%s", png); else if (nopng) pngp[0] = 0; else snprintf(pngp, sizeof pngp, "%s/%s.replay%d.png", outdir, cname, index + rep);
@@ -499,4 +498,3 @@ __attribute__((visibility("default"))) int nxhost_replay(int argc, char **argv) 
     fflush(stdout);
     _exit(ok_all ? 0 : 1);   // no destructors: the device and placed memory go with the process
 }
-#endif

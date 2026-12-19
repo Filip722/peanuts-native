@@ -1,4 +1,4 @@
-# PEANUTS(upstream-candidate): regression test for patch_nso.py reserving the 16K frame-step state page
+# regression test for patch_nso.py reserving the 16K frame-step state page
 """patch_nso.py reserves the frame-step state page when KEY_PAGE_OFF lands 16 KiB before a 64 KiB boundary."""
 import os
 from pathlib import Path

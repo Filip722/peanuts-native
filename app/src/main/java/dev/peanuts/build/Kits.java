@@ -405,7 +405,7 @@ public final class Kits {
     }
 
     /**
-     * PEANUTS: the other programs of a multi-program application (the application's title ID + n, n 1-15: peanuts-docs/development/android/NUP.md, Programs)
+     * the other programs of a multi-program application (the application's title ID + n, n 1-15: peanuts-docs/development/android/NUP.md, Programs)
      * that this app version has a build kit for. Their builds follow the game's own (PackService.nextProgram) in the packer's process, after the build that asked
      * for downloads, so BuildService.stepKit gets their kits with the game's (SONIC X SHADOW GENERATIONS: Sonic Generations, program 1, has a kit of its own)
      */

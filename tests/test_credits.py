@@ -1,4 +1,4 @@
-"""The README's features and credits (scripts/credits.py): both READMEs and CONTRIBUTORS.md are what the script writes, everyone who brought a game is named, and a row
+"""The contributors page (scripts/credits.py): CONTRIBUTORS.md is what the script writes, everyone who brought a game is named, and a row
 that the script cannot use is refused."""
 import importlib.util
 import re
@@ -13,10 +13,11 @@ spec.loader.exec_module(credits_mod)
 
 
 class Credits(unittest.TestCase):
-    def test_readmes_are_current(self):
-        for name in credits_mod.READMES:
-            text = (REPO / name).read_text(encoding='utf-8')
-            self.assertEqual(credits_mod.readme(text), text, f'{name}: run python3 scripts/credits.py')
+    def test_the_readme_links_the_page(self):   # the list and the features table were in the README until it linked CONTRIBUTORS.md
+        text = (REPO / 'README.md').read_text(encoding='utf-8')
+        self.assertIn(f']({credits_mod.LIST})', text)
+        self.assertIn(f']({credits_mod.LIST}#features)', text)
+        self.assertNotIn('<!-- PEANUTS begin', text, 'no script writes a part of the README')
 
     def test_contributors_md_is_whole(self):
         text = (REPO / credits_mod.LIST).read_text(encoding='utf-8')

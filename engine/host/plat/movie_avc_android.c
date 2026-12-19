@@ -5,7 +5,7 @@
 // asynchronous inside: mavc_decode waits briefly for a picture while none is held, and a flush sends end-of-stream and drains. A new SPS / PPS makes a new decoder, as on Apple
 #include "../dm.h"
 #include "../hle_movie_avc.h"
-#include "../movie_vui.h"   // PEANUTS(upstream-candidate): mavc_colour
+#include "../movie_vui.h"   // mavc_colour
 #include "../android/av_android.h"
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
@@ -21,8 +21,8 @@ struct mavc {
     int pending, eos_sent, eos_done;
     uint8_t *au; size_t aucap;
     int red, red_fmt, rgba;
-    int reorder;   // PEANUTS(upstream-candidate): the max_num_reorder_frames the decoder's SPS was given 
-    int in_order, wait_misses;   // PEANUTS(upstream-candidate): in_order: the SPS allows no reordering (avc_sps_in_order): the decoder runs in low latency and each packet waits for its picture; wait_misses: waits that ended without it
+    int reorder;   // the max_num_reorder_frames the decoder's SPS was given 
+    int in_order, wait_misses;   // in_order: the SPS allows no reordering (avc_sps_in_order): the decoder runs in low latency and each packet waits for its picture; wait_misses: waits that ended without it
     // The measured reorder bound (av_android.h avc_rm_*): rm_state RM_HOLD while the first pictures are held back and measured, RM_BOUND while the decoder has the measured
     // bound and each picture is checked against it; rm_over: a picture went past it (the decoder is made again without it at the next IDR); rm_failed: that happened for this SPS
     avc_rmeter rm; int rm_state, rm_over, rm_failed;
@@ -34,10 +34,10 @@ enum { RM_NONE, RM_HOLD, RM_BOUND };
 #define HOLD_BYTES_MAX (48u << 20)   // packets held while measuring, at most: past it the stream keeps the decoder's default
 // DM_AVC_REORDER_AUTO=0: no stream is measured, the decoder gets the stream's SPS as before
 static int reorder_auto(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_AVC_REORDER_AUTO"); v = !(e && e[0] == '0'); } return v; }
-#ifndef DM_GAME_AVC_LOW_LATENCY   // PEANUTS: a hand-written test profile; the profile's avc_low_latency (game.py), on unless a game.tsv turns it off
+#ifndef DM_GAME_AVC_LOW_LATENCY   // a hand-written test profile; the profile's avc_low_latency (game.py), on unless a game.tsv turns it off
 #define DM_GAME_AVC_LOW_LATENCY 1
 #endif
-#define WAIT_MISSES_MAX 3   // PEANUTS(upstream-candidate): a decoder that ignores low latency keeps a picture back however long a packet waits: after this many, packets stop waiting
+#define WAIT_MISSES_MAX 3   // a decoder that ignores low latency keeps a picture back however long a packet waits: after this many, packets stop waiting
 
 mavc *mavc_new(void) { mavc *a = calloc(1, sizeof *a); if (!a) die("movie: AVC decoder allocation failed"); return a; }
 static void close_codec(mavc *a) { if (a->c) { AMediaCodec_stop(a->c); AMediaCodec_delete(a->c); a->c = NULL; } a->pending = a->eos_sent = a->eos_done = 0; }
@@ -52,7 +52,7 @@ void mavc_drop(mavc *a) {
 void mavc_free(mavc *a) { if (!a) return; mavc_drop(a); close_codec(a); free(a->held); free(a->au); free(a); }
 int mavc_queued(const mavc *a) { return a->nq; }
 void mavc_set_rgba(mavc *a) { if (a) a->rgba = 1; }   // converted at mavc_take: the decoder stays as it is
-int mavc_colour(const mavc *a, int *bt709, int *full) { return a && a->nsps && h264_sps_colour(a->sps, (size_t)a->nsps, bt709, full); }   // PEANUTS(upstream-candidate): hle_movie.c's nv12-colorspace, from the SPS as the SDK's decoder reads it (movie_vui.h), not MediaCodec's default by size
+int mavc_colour(const mavc *a, int *bt709, int *full) { return a && a->nsps && h264_sps_colour(a->sps, (size_t)a->nsps, bt709, full); }   // hle_movie.c's nv12-colorspace, from the SPS as the SDK's decoder reads it (movie_vui.h), not MediaCodec's default by size
 
 static void keep_ps(mavc *a, const uint8_t *nal, size_t n) {
     int t = nal[0] & 31; uint8_t *dst = t == 7 ? a->sps : a->pps; int *dn = t == 7 ? &a->nsps : &a->npps;
@@ -95,21 +95,21 @@ static int open_codec(mavc *a, int bound) {   // bound: the measured reorder bou
     int w = 1920, h = 1080; if (!avc_sps_size(a->sps, (size_t)a->nsps, &w, &h) && !a->red++) LOG("[RED] movie: AVC SPS size not readable, configuring 1920×1080");
     a->c = AMediaCodec_createDecoderByType("video/avc");
     if (!a->c) { if (!a->red++) LOG("[RED] movie: the phone has no H.264 decoder (video/avc), no pictures"); return 0; }
-    uint8_t csd[2][4 + 600]; static const uint8_t sc[4] = {0, 0, 0, 1}; size_t nsps = (size_t)a->nsps;   // PEANUTS(upstream-candidate): room for the SPS with its reorder bound
+    uint8_t csd[2][4 + 600]; static const uint8_t sc[4] = {0, 0, 0, 1}; size_t nsps = (size_t)a->nsps;   // room for the SPS with its reorder bound
     memcpy(csd[0], sc, 4); memcpy(csd[0] + 4, a->sps, (size_t)a->nsps); memcpy(csd[1], sc, 4); memcpy(csd[1] + 4, a->pps, (size_t)a->npps);
-    // PEANUTS begin (upstream-candidate): an SPS without VUI bitstream_restriction lets the decoder keep the level's whole DPB before its first picture (av_android.h
+    // an SPS without VUI bitstream_restriction lets the decoder keep the level's whole DPB before its first picture (av_android.h
     // avc_sps_with_bound); a measured bound is set in the decoder's SPS. Only the csd: the stream's own SPS copies never reach MediaCodec (au_add keeps them out of the packets)
     a->reorder = 0;
     if (bound >= 0) { size_t m = avc_sps_with_bound(a->sps, (size_t)a->nsps, (unsigned)bound, avc_rm_decbuf(&a->rm, bound), csd[0] + 4, 600); if (m) nsps = m; else { bound = -1; snprintf(a->why, sizeof a->why, "as the stream's SPS gives it: the SPS could not take the measured bound"); } }
     a->rm_state = bound >= 0 ? RM_BOUND : RM_NONE; a->rm_over = 0; if (bound >= 0) a->reorder = bound;
-    // PEANUTS end
+
     AMediaFormat *f = AMediaFormat_new();
     AMediaFormat_setString(f, AMEDIAFORMAT_KEY_MIME, "video/avc");
     AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_WIDTH, w); AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_HEIGHT, h);
     AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_COLOR_FORMAT, 21);   // COLOR_FormatYUV420SemiPlanar: NV12 in the ByteBuffer, which Codec2 converts to when asked
     AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, w * h * 3 / 2 > (1 << 20) ? w * h * 3 / 2 : 1 << 20);
     AMediaFormat_setBuffer(f, "csd-0", csd[0], 4 + nsps); AMediaFormat_setBuffer(f, "csd-1", csd[1], 4 + (size_t)a->npps);
-    // PEANUTS(upstream-candidate): a stream whose output order is its decode order: MediaCodec's low latency (KEY_LOW_LATENCY, Android 11) hands each picture out as soon as it is decoded,
+    // a stream whose output order is its decode order: MediaCodec's low latency (KEY_LOW_LATENCY, Android 11) hands each picture out as soon as it is decoded,
     // as the Switch's decoder and VideoToolbox (depth 0) do; without it c2.qti.avc.decoder kept the last 2 pictures until end of stream (avc_sps_in_order)
     // On for every game (the profile's avc_low_latency, default on; DM_AVC_LOW_LATENCY=0 for one run, profile_rt_env_overrides): found on Donkey Kong Country Returns HD, whose
     // GI.mp4 waited on its last frame. A stream that can reorder (avc_sps_in_order 0) keeps the decoder as it was
@@ -122,7 +122,7 @@ static int open_codec(mavc *a, int bound) {   // bound: the measured reorder bou
     char *name = NULL; AMediaCodec_getName(a->c, &name); snprintf(a->name, sizeof a->name, "%s", name ? name : "AMediaCodec"); if (name) AMediaCodec_releaseName(a->c, name);
     a->cw = w; a->chh = h;
     a->L = (nx_yuv_layout){NXYUV_NV12, w, h, 0, 0, w, h}; a->bt709 = h >= 720; a->full = 0;
-    LOG("[movie] AVC: %s decoding %d×%d, profile %d%s", a->name, w, h, a->nsps > 1 ? a->sps[1] : 0, a->in_order ? ", output order = decode order: low latency" : avc_sps_in_order(a->sps, (size_t)a->nsps) ? ", output order = decode order: low latency off (avc_low_latency)" : "");   // PEANUTS(upstream-candidate)
+    LOG("[movie] AVC: %s decoding %d×%d, profile %d%s", a->name, w, h, a->nsps > 1 ? a->sps[1] : 0, a->in_order ? ", output order = decode order: low latency" : avc_sps_in_order(a->sps, (size_t)a->nsps) ? ", output order = decode order: low latency off (avc_low_latency)" : "");
     LOG("[movie] AVC: reorder %s", a->rm_state == RM_BOUND ? a->why : a->why[0] ? a->why : "as the stream's SPS gives it");
     a->why[0] = 0; a->dirty = 0; return 1;
 }
@@ -268,7 +268,7 @@ static int send_au(mavc *a, const uint8_t *au, size_t len, int64_t pts_us, int p
     if (picture) a->pending++;
     drain(a, a->nq ? 0 : 8000);
     for (int k = 0; k < 10 && a->pending > PENDING_MAX && !a->nq; k++) drain(a, 20000);
-    if (a->in_order && a->wait_misses < WAIT_MISSES_MAX && picture) {   // PEANUTS(upstream-candidate): this packet's picture before returning: the last packet's picture reaches the player too
+    if (a->in_order && a->wait_misses < WAIT_MISSES_MAX && picture) {   // this packet's picture before returning: the last packet's picture reaches the player too
         for (int k = 0; k < 4 && a->pending > 0; k++) drain(a, 10000);
         if (a->pending > 0 && ++a->wait_misses == WAIT_MISSES_MAX) LOG("[movie] AVC: %s keeps pictures back in low latency too: packets no longer wait for theirs", a->name);
         else if (!a->pending) a->wait_misses = 0;

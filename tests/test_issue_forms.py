@@ -1,4 +1,4 @@
-"""The game catalog (release/games.json and the README's Supported games table, scripts/games_catalog.py) and the GitHub issue forms
+"""The game catalog (release/games.json and the Supported games page, scripts/games_catalog.py) and the GitHub issue forms
 (.github/ISSUE_TEMPLATE, written by scripts/issue_forms.py).
 
 Fails on what is wrong in the scripts: a form GitHub would refuse, a catalog that misses a shipped game's versions, a problem form without its
@@ -72,7 +72,7 @@ class Catalog(unittest.TestCase):
         path = ROOT / 'release/games.json'
         self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['about'], self.catalog['about'])
         want = catalog_mod.outputs(warn=lambda m: None)
-        self.assertEqual(sorted(want), sorted(('release/games.json', catalog_mod.APP_COPY) + catalog_mod.READMES), 'a README lost its Supported games markers')
+        self.assertEqual(sorted(want), sorted(('release/games.json', catalog_mod.APP_COPY, catalog_mod.TABLE_PAGE)))
         stale = [n for n, t in want.items() if (ROOT / n).read_text(encoding='utf-8') != t]
         if stale:
             self.skipTest(f'out of date: {", ".join(stale)} (a game, a version or a companion changed): catalog.yml writes them on main, or '
@@ -105,16 +105,14 @@ class Catalog(unittest.TestCase):
         c['app_version'] = '0.1.10'   # numbers, not text: 0.1.10 is after 0.1.6
         self.assertNotIn('coming in', catalog_mod.table(c))
 
-    def test_only_the_table_is_written(self):
-        b, e = catalog_mod.TABLE_BEGIN, catalog_mod.TABLE_END
-        text = f'# Title\n\nbefore\n{b}\n\nold table\n\n{e}\n\nafter\n'
-        out = catalog_mod.readme(text, self.catalog)
-        self.assertTrue(out.startswith('# Title\n\nbefore\n' + b + '\n\n'))
-        self.assertTrue(out.endswith('\n\n' + e + '\n\nafter\n'))
-        self.assertNotIn('old table', out)
-        self.assertEqual(catalog_mod.readme(out, self.catalog), out)
-        self.assertIsNone(catalog_mod.readme('no markers', self.catalog))
-        self.assertIsNone(catalog_mod.readme(f'{e}\n{b}\n', self.catalog))
+    def test_the_page_is_the_table_whole(self):
+        out = catalog_mod.page(self.catalog)
+        self.assertTrue(out.startswith('# Supported games\n\n<!-- Written by scripts/games_catalog.py'))
+        self.assertTrue(out.endswith('-->\n\n' + catalog_mod.table(self.catalog) + '\n'))
+        self.assertEqual(catalog_mod.TABLE_PAGE, 'peanuts-docs/players/supported-games.md')
+        readme = (ROOT / 'README.md').read_text(encoding='utf-8')   # the issue forms link the heading, and the heading links the page
+        self.assertIn('\n## Supported games\n', readme)
+        self.assertIn(f']({catalog_mod.TABLE_PAGE})', readme)
 
     def test_refresh(self):
         import tempfile

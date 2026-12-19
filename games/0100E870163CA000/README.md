@@ -1,4 +1,5 @@
 # Batman: Arkham Asylum (`0100E870163CA000`)
+<!-- games table row: sdk=14.3.0 | engine=Unreal Engine 3 (Rocksteady), FMOD -->
 
 Base game 1.0.0 (v0), no update. SDK 14.3.0, the same `sdk` build as Batman: Arkham Knight's (`2aef2cff…`). Rocksteady's Unreal Engine 3 (package version 579, licensee 0x15) on NVN, with FMOD for the sound and Bink for the movies (`.bik`). Modules `main` and `sdk`.
 
@@ -73,4 +74,4 @@ No `patches.py` and no `shader_key_skip`: no shader was missing from the library
 - The app's own import and Prepare of the NSP (the runs used a pack made on a PC from the same tree).
 - `pso_manifest.tsv` and a prewarm seed (the runs' pipeline keys).
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

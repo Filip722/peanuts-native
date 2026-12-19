@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * PEANUTS: the overlay's top-right block as a label / value table (Overlay.tick hands its readings here). Built from spans only, because the upstream path draws a
+ * the overlay's top-right block as a label / value table (Overlay.tick hands its readings here). Built from spans only, because the upstream path draws a
  * CharSequence into a bitmap and redraws when Overlay.key (text and colours) changes: a row is a RowSpan (icon, label, right-aligned value, all rows one width) and
  * the frame-time histogram a ReplacementSpan over a placeholder whose chars encode the bars (so a new frame changes the key). The table is in the pill's look
  * (its background, colours and icons), its rows in groups set apart by room: the frames (fps, graph, 1% low, frame time, GPU, CPU clock), the phone (temperature,
@@ -73,7 +73,7 @@ public final class Hud {
     }
 
     /** The style: "table" until the player picked one */
-    static String style(SharedPreferences p) { return p.getString(STYLE, "table"); }   // PEANUTS: Table stays the default; the pill is a choice (#538)
+    static String style(SharedPreferences p) { return p.getString(STYLE, "table"); }   // Table stays the default; the pill is a choice (#538)
 
     /** Whether the overlay style is "classic" */
     public static boolean classic(Context c) { return "classic".equals(style(prefs(c))); }

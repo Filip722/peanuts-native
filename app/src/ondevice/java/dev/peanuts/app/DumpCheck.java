@@ -47,7 +47,7 @@ final class DumpCheck {
     static String versionPath(File dump, long version, String sub) { return DumpLayout.path(dump, version, sub); }
 
     /**
-     * PEANUTS: program n &gt; 0 of a .nup (NUP.md, Programs) as a job's game: its program ID (the application's title ID + n), the version of its newest package
+     * program n &gt; 0 of a .nup (NUP.md, Programs) as a job's game: its program ID (the application's title ID + n), the version of its newest package
      * (0 for its base) and its own work folder; an error when the .nup has no package of it or this app has no profile for it
      */
     static Result checkProgram(File dump, int n, boolean needFree) {
@@ -67,7 +67,7 @@ final class DumpCheck {
         return r;
     }
 
-    /** PEANUTS: a path inside program n's newest package of a .nup, as the tools take it (&lt;dump&gt;.nup:program/n/update/&lt;v&gt;/&lt;sub&gt;); its base's when that package lacks the part */
+    /** a path inside program n's newest package of a .nup, as the tools take it (&lt;dump&gt;.nup:program/n/update/&lt;v&gt;/&lt;sub&gt;); its base's when that package lacks the part */
     static String programPath(File dump, int n, String sub) throws IOException {
         Nup nup = Nup.open(dump);
         Nup.Pkg p = nup.newestOf(n);
@@ -114,7 +114,7 @@ final class DumpCheck {
         try {
             r.free = new StatFs(probe.getPath()).getAvailableBytes();
         } catch (IllegalArgumentException e) {
-            r.detail = "Cannot read the free space of " + probe + ".";   // PEANUTS: build text in the player's words (0.1.8)
+            r.detail = "Cannot read the free space of " + probe + ".";   // build text in the player's words (0.1.8)
             return "The app cannot check the free space next to the game files. Check that All files access is on for the app.";
         }
         if (needFree && r.free < NEED_BYTES) {

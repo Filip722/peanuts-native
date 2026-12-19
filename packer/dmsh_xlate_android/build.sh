@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds the Android translator (dmsh_xlate_android.csproj, android/ONDEVICE.md) on the Mac: .NET 10 SDK + the Android NDK (its clang links the NativeAOT output for bionic).
+# Builds the Android translator (dmsh_xlate_android.csproj, app/README.md, "Build the APK") on the Mac: .NET 10 SDK + the Android NDK (its clang links the NativeAOT output for bionic).
 # Usage: build.sh <output dir> [exe|lib|run|all]   (default all)   → <output dir>/exe/dmsh_xlate (an executable for adb shell tests), <output dir>/lib/libdmsh_xlate.so (the app's),
 #        <output dir>/run/xlate_run (xlate_run.c: calls the library from threads, as the app does), <output dir>/run/spv_val_run (spv_val_run.c: the same for SPIRV-Tools' validator,
 #        libSPIRV-Tools-shared.so from build_spirv_tools.sh)

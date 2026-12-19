@@ -1,5 +1,5 @@
 """MT Framework shader packages in synthetic ARC v7 and v9 archives."""
-# PEANUTS(upstream-candidate): nxnative c931e5843ee7's regressions, taken as they are; a later sync brings this file
+# nxnative c931e5843ee7's regressions, taken as they are; a later sync brings this file
 from pathlib import Path
 import struct
 import sys

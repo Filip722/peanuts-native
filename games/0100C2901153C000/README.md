@@ -1,4 +1,5 @@
 # Yoru, Tomosu (`0100C2901153C000`)
+<!-- games table row: build=v0 (base, Japanese release) | sdk=9.5.0 | engine=Nippon Ichi Software's engine on nn::gfx (NintendoWare Atk / Font) -->
 
 Base game v0 (the Japanese release, 夜、灯す; no update), SDK 9.5.0. Nippon Ichi Software's own adventure engine, rendering with **NVN** through nn::gfx, which is linked into `main`. NintendoWare plays the sound (Atk: one `.bfsar` and 4,703 `.bfstm` streams) and draws the text (Font); the sprites are SpriteStudio projects (`.ssbp`). Modules `main` and `sdk`.
 
@@ -37,11 +38,10 @@ This profile was written from a survey of the game files, with its memory keys g
 - The text is Japanese: the game brings its own font (`font/font.bntx`, a `.bffnt`); whether it also asks for the shared fonts was not checked.
 - No readiness rows (`readiness.tsv`): the game is not marked as supported on Android.
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on ? through 3 `aspect_plan` rows that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->
 
-- <!-- PEANUTS --> The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [24 observed RomFS files](shader_files.tsv) out of 5,255 on the profile's build. A full split took 1.8 s and the targeted one 0.3 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [24 observed RomFS files](shader_files.tsv) out of 5,255 on the profile's build. A full split took 1.8 s and the targeted one 0.3 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.

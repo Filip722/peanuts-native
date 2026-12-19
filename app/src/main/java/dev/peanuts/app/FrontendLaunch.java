@@ -27,7 +27,7 @@ public final class FrontendLaunch extends Activity {
         if (saved != null) { finish(); return; }   // recreated after it handed the game on
         Intent i = getIntent();
         String tid = Frontend.titleId(i.getStringExtra("title_id"));
-        if (tid == null) tid = dev.peanuts.launch.FrontendFolder.titleIdOf(this, i);   // PEANUTS: an entry of the Frontend folder (<name> [<title ID>].nutshell) starts as its title ID, as a shortcut (#475)
+        if (tid == null) tid = dev.peanuts.launch.FrontendFolder.titleIdOf(this, i);   // an entry of the Frontend folder (<name> [<title ID>].nutshell) starts as its title ID, as a shortcut (#475)
         Game pg = tid == null ? pickedGame(i) : null;   // a .nup used where it is, named by its document or by a path the app cannot open
         if (pg != null) { byGame(pg); return; }
         if (!Environment.isExternalStorageManager() && !copiedGame(tid)) {   // a game copied into the app (GameCopy) needs no All files access
@@ -116,7 +116,7 @@ public final class FrontendLaunch extends Activity {
         try {
             p = Pack.read(packDir);
             if (!p.titleId.equalsIgnoreCase(id)) return null;
-            if (Nup.isNup(game) || DumpLayout.Direct.is(game) ? p.romfsPath(game) == null : p.romfs(game) == null) return null;   // PEANUTS: direct NSP/XCI has no romfs/ directory
+            if (Nup.isNup(game) || DumpLayout.Direct.is(game) ? p.romfsPath(game) == null : p.romfs(game) == null) return null;   // direct NSP/XCI has no romfs/ directory
         } catch (IOException e) {
             return null;
         }
@@ -145,9 +145,9 @@ public final class FrontendLaunch extends Activity {
     }
 
     private void play(Game g) {
-        // PEANUTS: use Home's launch warning and per-game driver picker when a choice is needed.
+        // use Home's launch warning and per-game driver picker when a choice is needed.
         if (GpuDriver.launchesSystem(this, g.titleId)) { home(new File(g.gameDir)); return; }
-        // PEANUTS begin: a shortcut or a frontend plays the build with mods too, as Home's Play does (MainActivity.launch): it started the normal pack, so a game
+        // a shortcut or a frontend plays the build with mods too, as Home's Play does (MainActivity.launch): it started the normal pack, so a game
         // with code mods on ran without them (GitHub issue #12: a Luminescent Platinum save read by the unmodded game). The same rule as there: the variant when
         // it is built and fits. When it is not (not made yet, or made by another version of the app), Home's Play takes over (home: its question says when the
         // build is ready, issue #514), never a start of the normal pack, which wrote over the modded game's save at its start
@@ -162,11 +162,11 @@ public final class FrontendLaunch extends Activity {
             else notBuilt[0] = true;   // Home's Play asks, or says what is wrong with the pack
         }
         if (notBuilt[0]) { home(new java.io.File(g.gameDir)); return; }
-        // PEANUTS end
+
         Intent play = new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .putExtra("title_id", g.titleId).putExtra("name", g.name).putExtra("game", g.gameDir).putExtra("pack", pack).putExtra("frontend", true);   // PEANUTS: pack, not g.packDir
-        dev.peanuts.Screens.startGame(this, play);   // PEANUTS: Swap screens falls back to the current display if Android refuses the other one (#131)
-        dev.peanuts.GameReturn.remember(this, g.titleId, g.name, g.gameDir, pack);   // PEANUTS: the app's icon goes back to this game while it runs (GameReturn)
+                .putExtra("title_id", g.titleId).putExtra("name", g.name).putExtra("game", g.gameDir).putExtra("pack", pack).putExtra("frontend", true);   // pack, not g.packDir
+        dev.peanuts.screens.Screens.startGame(this, play);   // Swap screens falls back to the current display if Android refuses the other one (#131)
+        dev.peanuts.GameReturn.remember(this, g.titleId, g.name, g.gameDir, pack);   // the app's icon goes back to this game while it runs (GameReturn)
         finish();
     }
 

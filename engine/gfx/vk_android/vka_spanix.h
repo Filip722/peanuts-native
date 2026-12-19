@@ -1,4 +1,4 @@
-// PEANUTS: an address index over an array of [lo, hi) spans (vka_tex.c g_gw, the GPU writes into guest memory not yet done), so a lookup of a range visits the entries
+// an address index over an array of [lo, hi) spans (vka_tex.c g_gw, the GPU writes into guest memory not yet done), so a lookup of a range visits the entries
 // near it instead of the whole array. Each 2^shift-byte cell holds the array positions of the spans that touch it; a span over max_cells cells or more (or an empty one) is
 // kept in a list every lookup returns. Positions are the array's: the caller removes a position before its entry moves or changes its range, and inserts it again after.
 // A lookup marks its candidates (every overlapping entry, and maybe others) in a bitset over the array, so the caller walks them in array order, oldest or newest first,

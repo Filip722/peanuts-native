@@ -96,7 +96,7 @@ public final class CheatImportUi {
         }, "peanuts-cheats-save").start();
     }
 
-    /** LibrarySettings.result (PEANUTS: Mods & Cheats' pickers, asked before CheatsBridge's): true when the request was Add's or Save's, the ones this page started */
+    /** LibrarySettings.result (Mods & Cheats' pickers, asked before CheatsBridge's): true when the request was Add's or Save's, the ones this page started */
     public static boolean result(Activity a, int request, int result, Intent data) {
         if (request == REQ_SAVE) {
             if (result == Activity.RESULT_OK && data != null && data.getData() != null) save(a, data.getData());

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# PEANUTS: generates the generic host's runtime profile data from games/game.py's own header() output - never from game.tsv directly, so this stays
+# generates the generic host's runtime profile data from games/game.py's own header() output - never from game.tsv directly, so this stays
 # coupled only to header()'s public text contract, not to game.py's internal variable names (which churn, found in review:
 # upstream added DM_GAME_* macros 56->62 across 73 commits). games/game.py is upstream and must not be edited for this (PEANUTS.md rule 4).
 #
@@ -47,23 +47,23 @@ SCALAR = {
     'ROMFS_SUBST': ('romfs_subst', 'str'), 'NWINDOW_FN': ('nwindow_fn', 'int'), 'NSUBGROUP_ONE_LANE': ('nsubgroup_one_lane', 'int'),
     'NMESH_VEGETATION_CUT': ('nmesh_vegetation_cut', 'int'), 'NMESH_PREPASS_CUT': ('nmesh_prepass_cut', 'int'), 'NFPS_STEPS': ('nfps_steps', 'int'),
     'NDRS_CTL': ('ndrs_ctl', 'int'), 'PUSH_DESC_QCOM_OLD_OFF': ('push_desc_qcom_old_off', 'int'),
-    'AVC_LOW_LATENCY': ('avc_low_latency', 'int'),   # PEANUTS: movie_avc_android.c (game.tsv avc_low_latency)
-    'MOVIE_NV12_COLORSPACE': ('movie_nv12_colorspace', 'int'),   # PEANUTS: hle_movie.c (game.tsv movie_nv12_colorspace)
-    'SB_GW': ('sb_gw', 'int'),   # PEANUTS: vka_draw.c stage_writes (game.tsv sb_gw)
-    'IMAGE_RAW32': ('image_raw32', 'int'),   # PEANUTS: vka_tex.c id_view (game.tsv image_raw32)
-    'TBUF_COPY_OFF': ('tbuf_copy_off', 'int'),   # PEANUTS: vka_draw.c tbuf_view (game.tsv tbuf_copy)
-    'SPARSE_PLAIN_ALL': ('sparse_plain_all', 'int'),   # PEANUTS: vka_tex.c storage_mode / vka_tex_mirror_mip (game.tsv sparse_plain_all)
-    'BASELINE': ('baseline', 'int'),   # PEANUTS: vka_ctl.c gate_default (game.tsv baseline, the default-gate epoch the game was checked at)
+    'AVC_LOW_LATENCY': ('avc_low_latency', 'int'),   # movie_avc_android.c (game.tsv avc_low_latency)
+    'MOVIE_NV12_COLORSPACE': ('movie_nv12_colorspace', 'int'),   # hle_movie.c (game.tsv movie_nv12_colorspace)
+    'SB_GW': ('sb_gw', 'int'),   # vka_draw.c stage_writes (game.tsv sb_gw)
+    'IMAGE_RAW32': ('image_raw32', 'int'),   # vka_tex.c id_view (game.tsv image_raw32)
+    'TBUF_COPY_OFF': ('tbuf_copy_off', 'int'),   # vka_draw.c tbuf_view (game.tsv tbuf_copy)
+    'SPARSE_PLAIN_ALL': ('sparse_plain_all', 'int'),   # vka_tex.c storage_mode / vka_tex_mirror_mip (game.tsv sparse_plain_all)
+    'BASELINE': ('baseline', 'int'),   # vka_ctl.c gate_default (game.tsv baseline, the default-gate epoch the game was checked at)
     'ADDRESS_SPACE': ('address_space', 'int'),   # hle_svc.c mem_init_once, guest_layout.h (game.tsv address_space, the NPDM's address space type)
-    'IKB_APPEAR_DELAY': ('ikb_appear_delay', 'int'),   # PEANUTS: hle_swkbd.c h_ikb_Appear (game.tsv ikb_appear_delay)
-    'IKB_WORD_GUARD': ('ikb_word_guard', 'int'),   # PEANUTS: hle_swkbd.c h_ikb_UnsetWords (game.tsv ikb_word_guard)
-    'AUDIO_CLOCK_OWN': ('audio_clock_own', 'int'),   # PEANUTS: peanuts.c peanuts_tick, the audio follower (game.tsv audio_clock own)
-    'DEPTH_MODE': ('depth_mode', 'int'),   # PEANUTS: vka_pso.c pcl_open (game.tsv depth_mode: 0 not set, 1 gl, 2 zero)
+    'IKB_APPEAR_DELAY': ('ikb_appear_delay', 'int'),   # hle_swkbd.c h_ikb_Appear (game.tsv ikb_appear_delay)
+    'IKB_WORD_GUARD': ('ikb_word_guard', 'int'),   # hle_swkbd.c h_ikb_UnsetWords (game.tsv ikb_word_guard)
+    'AUDIO_CLOCK_OWN': ('audio_clock_own', 'int'),   # peanuts.c peanuts_tick, the audio follower (game.tsv audio_clock own)
+    'DEPTH_MODE': ('depth_mode', 'int'),   # vka_pso.c pcl_open (game.tsv depth_mode: 0 not set, 1 gl, 2 zero)
     'MEM_FILEBACK': ('mem_fileback', 'int'),   # vka_mem.c fb_kinds (game.tsv mem_fileback)
     'POOL_GIVEBACK_ASYNC': ('pool_giveback_async', 'int'),   # vka_mem.c giveback_async (game.tsv pool_giveback)
 }
 # PRESENCE: macros header() emits only when the game.tsv key is set (optional; absent means "the host decides some other way", e.g. by SDK version).
-PRESENCE = {}   # none today: the NVN API version (once device_api) follows the game's SDK for every game (hle_nvn.c nvn_api)
+PRESENCE = {}   # none today: the NVN API version (once device_api) follows the game's SDK for every game (nvn_device.c nvn_api)
 # ARRAY: macros used upstream only as a `static const T x[] = DM_GAME_FOO;` initializer - the eight sites game_profile_generic.h leaves undefined
 # on purpose (see its header comment). Each needs its own literal parser (the C-literal shapes are fixed by game.py, checked against game.py's own
 # tests by check-all below) and a fixed-capacity encoder matching profile_rt.h.
@@ -91,18 +91,18 @@ LAYOUT = [
     ('nmesh_vegetation_cut', 'u32'), ('mesh_vegetation_cut', 'u64[128]'), ('nmesh_prepass_cut', 'u32'), ('mesh_prepass_cut', 'row[64]:u64x4'),
     ('nfps_steps', 'u32'), ('fps_steps', 'row[8]:char[48]+u64+u32+u32+u32+u64[3]'), ('ndrs_ctl', 'u32'), ('drs_ctl', 'row[8]:char[48]+u64x4'),
     ('push_desc_qcom_old_off', 'u32'),
-    ('avc_low_latency', 'u32'),   # PEANUTS
-    ('movie_nv12_colorspace', 'u32'),   # PEANUTS
-    ('sb_gw', 'u32'),   # PEANUTS
-    ('image_raw32', 'u32'),   # PEANUTS
-    ('tbuf_copy_off', 'u32'),   # PEANUTS
-    ('sparse_plain_all', 'u32'),   # PEANUTS
-    ('baseline', 'u32'),   # PEANUTS
+    ('avc_low_latency', 'u32'),
+    ('movie_nv12_colorspace', 'u32'),
+    ('sb_gw', 'u32'),
+    ('image_raw32', 'u32'),
+    ('tbuf_copy_off', 'u32'),
+    ('sparse_plain_all', 'u32'),
+    ('baseline', 'u32'),
     ('address_space', 'u32'),
-    ('ikb_appear_delay', 'u32'),   # PEANUTS
-    ('ikb_word_guard', 'u32'),   # PEANUTS
-    ('audio_clock_own', 'u32'),   # PEANUTS
-    ('depth_mode', 'u32'),   # PEANUTS
+    ('ikb_appear_delay', 'u32'),
+    ('ikb_word_guard', 'u32'),
+    ('audio_clock_own', 'u32'),
+    ('depth_mode', 'u32'),
     ('mem_fileback', 'u32'),
     ('pool_giveback_async', 'u32'),
 ]
@@ -412,19 +412,19 @@ FIELD_NOTES = {
     'magic': 'DM_PROFILE_MAGIC: a file of another kind is refused',
     'schema': 'DM_PROFILE_MAGIC, DM_PROFILE_SCHEMA_VERSION (gen_runtime_profile.py): a mismatch is refused, never silently defaulted',
     'push_desc_qcom_old_off': 'game.tsv push_desc_qcom_old off (vka_pso.c layout_slow)',
-    'avc_low_latency': 'PEANUTS: game.tsv avc_low_latency (movie_avc_android.c)',
-    'movie_nv12_colorspace': 'PEANUTS: game.tsv movie_nv12_colorspace (hle_movie.c)',
-    'sb_gw': 'PEANUTS: game.tsv sb_gw on (vka_draw.c stage_writes)',
-    'image_raw32': 'PEANUTS: profile image_raw32 (vka_tex.c id_view)',
-    'tbuf_copy_off': 'PEANUTS: game.tsv tbuf_copy off (vka_draw.c tbuf_view)',
-    'sparse_plain_all': "PEANUTS: profile sparse_plain_all: 0 not set (the replay's default, on), 1 on, 2 off (vka_sparse_plain.h; vka_tex.c storage_mode / vka_tex_mirror_mip)",
-    'baseline': 'PEANUTS: game.tsv baseline (vka_ctl.c gate_default: below a default gate\'s epoch the game keeps its old default)',
+    'avc_low_latency': 'game.tsv avc_low_latency (movie_avc_android.c)',
+    'movie_nv12_colorspace': 'game.tsv movie_nv12_colorspace (hle_movie.c)',
+    'sb_gw': 'game.tsv sb_gw on (vka_draw.c stage_writes)',
+    'image_raw32': 'profile image_raw32 (vka_tex.c id_view)',
+    'tbuf_copy_off': 'game.tsv tbuf_copy off (vka_draw.c tbuf_view)',
+    'sparse_plain_all': "profile sparse_plain_all: 0 not set (the replay's default, on), 1 on, 2 off (vka_sparse_plain.h; vka_tex.c storage_mode / vka_tex_mirror_mip)",
+    'baseline': 'game.tsv baseline (vka_ctl.c gate_default: below a default gate\'s epoch the game keeps its old default)',
     'gpu_ts_segment': "game.tsv gpu_timestamps: 0 not set (the host's default, segment), 1 segment, 2 submission (engine/gfx/nvn/nvn_gpu_ts.h)",
     'address_space': "game.tsv address_space, the NPDM's address space type: 39 = the Switch's 64 GB alias region (hle_svc.c mem_init_once, guest_layout.h)",
-    'ikb_appear_delay': 'PEANUTS: game.tsv ikb_appear_delay (hle_swkbd.c h_ikb_Appear)',
-    'ikb_word_guard': 'PEANUTS: game.tsv ikb_word_guard (hle_swkbd.c h_ikb_UnsetWords)',
-    'audio_clock_own': 'PEANUTS: game.tsv audio_clock own (peanuts.c peanuts_tick: the audio follower counts no frames)',
-    'depth_mode': 'PEANUTS: game.tsv depth_mode: 0 not set, 1 gl (near = -w), 2 zero (near = 0) (vka_pso.c pcl_open, the first launch\'s shader parts)',
+    'ikb_appear_delay': 'game.tsv ikb_appear_delay (hle_swkbd.c h_ikb_Appear)',
+    'ikb_word_guard': 'game.tsv ikb_word_guard (hle_swkbd.c h_ikb_UnsetWords)',
+    'audio_clock_own': 'game.tsv audio_clock own (peanuts.c peanuts_tick: the audio follower counts no frames)',
+    'depth_mode': 'game.tsv depth_mode: 0 not set, 1 gl (near = -w), 2 zero (near = 0) (vka_pso.c pcl_open, the first launch\'s shader parts)',
     'mem_fileback': 'game.tsv mem_fileback on (vka_mem.c fb_kinds)',
     'pool_giveback_async': 'game.tsv pool_giveback async (vka_mem.c giveback_async)',
 }
@@ -545,7 +545,7 @@ def c_regions(write):
 def schema_stamp_h():
     # A header, not a .c (G-2/G-3 fix): both are compile-time constants (DM_PROFILE_SCHEMA_VERSION for the schema check, DM_PROFILE_LAYOUT_SIZE for
     # profile_rt.h's _Static_assert against sizeof(dm_game_profile_t)), generated once per generic host build, not per title.
-    return (f'// PEANUTS: generated by engine/peanuts/profile/gen_runtime_profile.py schema-stamp. One per generic host build, not per title. Do not edit.\n'
+    return (f'// generated by engine/peanuts/profile/gen_runtime_profile.py schema-stamp. One per generic host build, not per title. Do not edit.\n'
             f'#pragma once\n#define DM_PROFILE_SCHEMA_VERSION {schema_version()}u\n#define DM_PROFILE_LAYOUT_SIZE {layout_size()}\n')
 
 

@@ -1,4 +1,4 @@
-// PEANUTS(upstream-candidate): movie_vui.h, the colour space an H.264 SPS declares, by the SDK decoder's rule (nv12-colorspace): SPS built here bit by bit
+// movie_vui.h, the colour space an H.264 SPS declares, by the SDK decoder's rule (nv12-colorspace): SPS built here bit by bit
 #include "../movie_vui.h"
 #include <assert.h>
 #include <stdio.h>

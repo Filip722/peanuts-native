@@ -1,4 +1,4 @@
-package dev.peanuts.mods;   // PEANUTS: a mod port's file formats and extra cups (ModPort, Msbt, Bntx, Bflan, Bflyt)
+package dev.peanuts.mods;   // a mod port's file formats and extra cups (ModPort, Msbt, Bntx, Bflan, Bflyt)
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;

@@ -1,4 +1,4 @@
-// PEANUTS: a test of the fork's own classes (Peanuts Local: the room lines the host reports)
+// a test of the fork's own classes (Peanuts Local: the room lines the host reports)
 package dev.peanuts.local;
 
 /** RoomState on the JVM (no argument; prints "ok" or throws) */

@@ -31,7 +31,7 @@ class EncoderWait(unittest.TestCase):
             return v;
         }
         ''' + ring[b:]
-        # PEANUTS(upstream-candidate): include the worker's real tail batching and statistics, with a portable counter.
+        # include the worker's real tail batching and statistics, with a portable counter.
         start = src.index("static _Atomic uint32_t g_tail_every")
         worker = src[start:src.index("// ---------- Interface", start)]
         counter = worker.index("static inline uint64_t enc_cnt(")

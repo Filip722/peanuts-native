@@ -10,7 +10,6 @@
 // Lifetime: as before, an image's memory is given back in img_destroy, which runs once the GPU is done with the image (vka_after), after vkDestroyImage. A block with no image
 // left is freed, except one empty block a memory type keeps for the next images. The 64 MiB vkAllocateMemory runs outside the lock (other threads' allocations and frees go on).
 // Large never-written GPU-content images instead alias one zeroed allocation per create info (vka_imem_bind_zero; vka_tex.c "Zero-shared images")
-#if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_extents.h"
 #include "vka_zshare.h"
@@ -233,4 +232,3 @@ void vka_imem_stats(char *o, size_t n) {
     pthread_mutex_unlock(&g_imu);
 }
 uint64_t vka_imem_allocations(void) { pthread_mutex_lock(&g_imu); uint64_t c = S.blocks + S.ded + (uint64_t)Z.n + (uint64_t)F.n; pthread_mutex_unlock(&g_imu); return c; }
-#endif

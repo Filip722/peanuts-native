@@ -1,5 +1,5 @@
 #!/bin/sh
-# Peanuts Native: builds libdmsh_spvn (spvn.c: vk_android_spv.py's module and post-passes in C, which vk_android_spvn.py loads through ctypes; android/SHADERS.md,
+# Peanuts Native: builds libdmsh_spvn (spvn.c: vk_android_spv.py's module and post-passes in C, which vk_android_spvn.py loads through ctypes; peanuts-docs/development/android/SHADERS.md,
 # Native post-passes). The library carries spvn.c's SHA-256 (spvn_source), which vk_android_spvn.py and build.gradle check against the tree's spvn.c.
 # Usage: build.sh <output .so / .dylib> [compiler and its flags...]   (default: cc, the host's; the phone's: packer/android/build.sh passes
 #        <NDK>/clang --target=aarch64-linux-android33). A computer needs no build: vk_android_spvn.py compiles spvn.c into its cache folder itself.

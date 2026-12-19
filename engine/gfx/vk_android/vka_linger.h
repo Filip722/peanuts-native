@@ -1,4 +1,4 @@
-// PEANUTS: whether a texture object's image outlives the object (vka_tex.c linger_keep, "a GPU-drawn image outlives its texture object for two frames")
+// whether a texture object's image outlives the object (vka_tex.c linger_keep, "a GPU-drawn image outlives its texture object for two frames")
 // A finalized texture object's image lingers for two frames so a texture of the same storage and shape initialized again takes it over: on the Switch the storage keeps
 // its bytes. Before, only an image the GPU had already drawn (gpu_owned) lingered. The game thread runs ahead of the replay: Cult of the Lamb (issue #1499) finalizes and
 // initializes again its dynamic-resolution scene targets in the frame that draws them, before the replay has recorded those draws, so the image was not GPU-drawn yet, went

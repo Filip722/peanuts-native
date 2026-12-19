@@ -17,7 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Upstream's launcher classes (dev.peanuts.app, package-private) read through reflection, as dev.peanuts.Games does, so no upstream file needs a hook: the APK's
+ * Upstream's launcher classes (dev.peanuts.app, package-private) read through reflection, as dev.peanuts.companion.Games does, so no upstream file needs a hook: the APK's
  * profiles (BuildConfig.NX_PROFILES, public, with a remote APK's build kit index over it: dev.peanuts.build.Kits.index), a dump's or .nup's title ID (Pack.titleIdOf), a .nup's packages (Nup.open().packages), SAF URIs → paths (PathUtil),
  * the game list and its readiness (Game.load, Game.ready). Everything that reads files runs off the main thread.
  */

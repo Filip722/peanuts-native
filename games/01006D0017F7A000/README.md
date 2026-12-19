@@ -1,5 +1,6 @@
-<!-- PEANUTS: adapted from nxnative's Brothership profile at 2f959ed. -->
+<!-- adapted from nxnative's Brothership profile at 2f959ed. -->
 # Mario & Luigi: Brothership (`01006D0017F7A000`)
+<!-- games table row: build=1.0.1 (Android unverified) | sdk=12.3.2 | engine=Unreal Engine 4.27 | comment=PEANUTS: Android profile -->
 
 ## Status
 
@@ -105,7 +106,7 @@ General change first needed here:
 
 - **More than one audio renderer** (`hle_audren.c`): [A game with more than one renderer](../../peanuts-docs/reference/audio.md#a-game-with-more-than-one-renderer).
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Open
 

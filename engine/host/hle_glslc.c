@@ -24,7 +24,7 @@ static void capture(const void *obj) {
 }
 
 // The GPU code version the game's own GLSLC writes (glslcGetVersion returns GLSLCversion {apiMajor, apiMinor, gpuCodeVersionMajor, gpuCodeVersionMinor, package, …}, 0x34 bytes, through x8),
-// 0 when the game carries no GLSLC. nvnDeviceGetInteger reports at least this as the driver's newest supported GPU code version (hle_nvn.c): a game's driver, in the same SDK, runs that code
+// 0 when the game carries no GLSLC. nvnDeviceGetInteger reports at least this as the driver's newest supported GPU code version (nvn_device.c): a game's driver, in the same SDK, runs that code
 int dm_glslc_gpu_code(int *major, int *minor) {
     static int v[2] = {-1, -1};
     if (v[0] < 0) {

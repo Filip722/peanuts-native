@@ -1,4 +1,4 @@
-// PEANUTS: CheckDue (issue #120) on the JVM: a due full check that cannot be made is dropped (with the records and the kept copy), one that fails counts its
+// CheckDue (issue #120) on the JVM: a due full check that cannot be made is dropped (with the records and the kept copy), one that fails counts its
 // tries, and the notification after one that replaced a library; tests/test_reuse_check.py compiles and runs it
 package dev.peanuts.build;
 

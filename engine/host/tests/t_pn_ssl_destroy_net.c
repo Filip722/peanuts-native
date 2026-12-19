@@ -1,4 +1,4 @@
-// PEANUTS: t_pn_ssl_destroy.c's sockets: engine/peanuts/net/pn_net.c with its hooks as plain functions, and the two the test calls
+// t_pn_ssl_destroy.c's sockets: engine/peanuts/net/pn_net.c with its hooks as plain functions, and the two the test calls
 #include "../../peanuts/net/pn_net.h"
 #include <sys/types.h>
 #include <sys/socket.h>

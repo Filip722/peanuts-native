@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""The README's features and credits (README.md and peanuts-docs/project/README.github.md) and the whole list in peanuts-docs/project/CONTRIBUTORS.md, written from:
+"""The contributors page, peanuts-docs/project/CONTRIBUTORS.md: everyone with what they made, and the features table. The README links it. Written from:
 
 - release/contributors.tsv: one row for each thing a contributor made (login, area, feature, text, pull requests), the people in the
   order they are listed in. A row with a feature is also a row of the features table. Pull requests only where they matter. A row whose
   area is Role gives a person's role in its text, written beside the name as "@login | role";
 - release/games.json (scripts/games_catalog.py): the games each contributor brought.
 
-    python3 scripts/credits.py            # write the parts between the markers of both READMEs, and CONTRIBUTORS.md
-    python3 scripts/credits.py --check    # exit 1 if one of them differs from what this script writes
+    python3 scripts/credits.py            # write CONTRIBUTORS.md
+    python3 scripts/credits.py --check    # exit 1 if it differs from what this script writes
 
 To add someone, or something: a row in release/contributors.tsv, then run this. A game needs no row, its contributor is in release/games.tsv.
 
@@ -19,13 +19,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = 'release/contributors.tsv'
-READMES = ('README.md', 'peanuts-docs/project/README.github.md')
 LIST = 'peanuts-docs/project/CONTRIBUTORS.md'   # everyone and everything, nothing folded
 MAIN = ('intermission88', 'davdxpx', 'tapionallanaire', 'g0giberry')   # shown; everyone else is in the folded part
-OPEN = MAIN[:3]   # written out in the README, as on 2026-12-01; everyone else folded on their own
+OPEN = MAIN[:3]   # written out in the folded list (the README's until it linked CONTRIBUTORS.md), as on 2026-12-01; everyone else folded on their own
 ROLE = 'Role'   # the area of a row that names a person's role, not something they made
-FROM = 'written by scripts/credits.py from release/contributors.tsv. Edit that file, not this part -->'
-PARTS = {name: (f'<!-- PEANUTS begin: the {name}, {FROM}', f'<!-- PEANUTS end: the {name} -->') for name in ('features', 'contributors')}
 
 
 def rows(root=ROOT):
@@ -95,16 +92,6 @@ def contributors(root=ROOT, fold=True):
     return '\n\n'.join(parts)
 
 
-def readme(text, root=ROOT):
-    """text with the parts between the markers written anew; ValueError when a marker is missing"""
-    for name, write in (('features', features), ('contributors', contributors)):
-        begin, end = PARTS[name]
-        if text.count(begin) != 1 or text.count(end) != 1 or text.index(begin) > text.index(end):
-            raise ValueError(f'the markers of the {name} are missing')
-        text = f'{text[:text.index(begin)]}{begin}\n\n{write(root)}\n\n{text[text.index(end):]}'
-    return text
-
-
 def document(root=ROOT):
     """CONTRIBUTORS.md, whole"""
     return f"""# Contributors
@@ -112,7 +99,7 @@ def document(root=ROOT):
 <!-- Written by scripts/credits.py from release/contributors.tsv and the game catalog. To add someone, or something: a row in
 contributors.tsv, then run the script. A game needs no row, its contributor is in release/games.tsv. -->
 
-Everyone who brought code, games and tools to Peanuts Native, with what they made. The README has the same list under
+Everyone who brought code, games and tools to Peanuts Native, with what they made. The README links this page under
 [Credits](../../README.md#credits-and-license). What they made is also listed [by feature](#features).
 
 ## People
@@ -127,10 +114,10 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 
 def main(argv, root=ROOT):
     stale = []
-    for name in (*READMES, LIST):
+    for name in (LIST,):
         path = root / name
         now = path.read_text(encoding='utf-8')
-        want = document(root) if name == LIST else readme(now, root)
+        want = document(root)
         if want != now:
             stale.append(name)
             if '--check' not in argv:

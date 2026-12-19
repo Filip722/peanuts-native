@@ -1,4 +1,4 @@
-// The shader-code pool lookup's remembered answers (hle_nvn.c shp_find): each thread keeps the pool a range hit, or the gap between two pools a range fell in, each
+// The shader-code pool lookup's remembered answers (nvn_shpool.c shp_find): each thread keeps the pool a range hit, or the gap between two pools a range fell in, each
 // with the table's sequence count then. While the count is the same (no Initialize or Finalize of a shader-code pool since), a range inside that pool or gap has the
 // same answer without the search. 64 answers, one slot per 64 KB of address (direct-mapped). Free of NVN and of locks, so engine/host/tests/t_nvn_shpcache.c can check it
 #ifndef NVN_SHPCACHE_H

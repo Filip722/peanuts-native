@@ -20,7 +20,7 @@ NAMES = ('ResultCut', 'Stored', 'stored_bytes', 'result_path', 'result_file', 'r
 
 def vk_functions(res):
     src = (TOOLS / 'vk_android_build.py').read_text()
-    # PEANUTS(upstream-candidate): retain the statement list type accepted by ast.Module.
+    # retain the statement list type accepted by ast.Module.
     keep: list[ast.stmt] = [n for n in ast.parse(src).body if isinstance(n, (ast.FunctionDef, ast.ClassDef)) and n.name in NAMES
             or isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'RESULT_MAGIC' for t in n.targets)]
     ns = {'os': os, 'sys': sys, 'json': json, 'struct': struct, 'RES': str(res), 'TOOLS': 'vk0', 'INPUTS': 'in0', 'RAW': False, 'VAL_ID': 'val0',
@@ -127,7 +127,7 @@ class Results(unittest.TestCase):
         self.assertLess(body.index('os.fsync('), body.index('os.replace('))
 
 
-    # PEANUTS: run_batch flushes and renames once per batch via sync_results instead of an fsync per shader.
+    # run_batch flushes and renames once per batch via sync_results instead of an fsync per shader.
     def test_run_batch_syncs_once_per_batch(self):
         keys = [f'{i:016x}' for i in range(1, 5)]
         for k in keys:

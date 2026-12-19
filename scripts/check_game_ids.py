@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ALLOWLIST = 'release/game-ids-allowlist.tsv'
 SHARED = re.compile(r'^((?:engine/(?:host|gfx|peanuts)|packer|tools)/|scripts/|app/src/main/)')
 NOT_SHARED = re.compile(r'(^|/)(tests?|fuzz|third_party|rewriter_equiv)/|(^|/)test_[^/]*$|Test\.(java|kt)$|_test\.(c|cc|cpp)$'
-                        r'|^games/|^packer/ios_metal\.py$|\.(m|mm|metal)$'
+                        r'|^games/|\.(m|mm|metal)$'
                         r'|^packer/docs_patches\.py$|^scripts/repo_move\.py$')   # docs_patches.py: the ledger's prose cites builds it documents
 CODE = re.compile(r'\.(c|h|cc|cpp|hpp|py|java|kt|sh|gradle|cmake)$|(^|/)CMakeLists\.txt$')
 TITLE = re.compile(r'(?<![0-9A-Fa-f])0[14]00[0-9A-Fa-f]{12}(?![0-9A-Fa-f])')

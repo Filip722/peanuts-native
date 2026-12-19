@@ -1,4 +1,5 @@
 # Japanese Rural Life Adventure (`0100ECB027316000`)
+<!-- games table row: sdk=20.5.21 | engine=Unity 6000.0.60f1 IL2CPP, FMOD | comment=PEANUTS: Peanuts-only profile -->
 
 Update 1.2.0 (v524288) over the base game. SDK 20.5.21, the same `sdk` and `subsdk0` builds as Hollow Knight's (`c668ae02…`, `a870a783…`). Unity 6000.0.60f1 (IL2CPP) on NVN, with FMOD for the sound. Modules `main`, `subsdk0` (`NintendoSDK_movie`) and `sdk`.
 

@@ -1,4 +1,5 @@
 # Stardew Valley (`0100E65002BB8000`)
+<!-- games table row: sdk=20.5.27 | engine=MonoGame (C# → C++ by BRUTE) -->
 
 Update 1.6.15.13 (v1310720; the base game v0 is not extracted), SDK 20.5.27. MonoGame for the Switch, as Celeste ([01002B30028F6000](../01002B30028F6000/README.md)): MonoGame's and the game's C# compiled to C++ by Sickhead's BRUTE into `main` (124 MB of code, 230 MB with its data and bss) with a Boehm collector; XACT sound (`Content/XACT`, 0.48 GB of wave banks) through the audio renderer; NVN. Modules `main` and `sdk` only. It links Pia and NPLN for online co-op and LDN for local co-op. Plays on the iPhone (IPA 0.6 GB); no host change in this profile's change.
 

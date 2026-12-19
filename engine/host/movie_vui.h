@@ -1,4 +1,4 @@
-// PEANUTS(upstream-candidate): the colour space an H.264 stream declares in its SPS's VUI, by the rule of the SDK's own decoder, for the movie key nv12-colorspace
+// the colour space an H.264 stream declares in its SPS's VUI, by the rule of the SDK's own decoder, for the movie key nv12-colorspace
 // (hle_movie.c md_colorspace). Read in Kirby Star Allies 4.0.0a's subsdk0 (NintendoSDK_movie, SDK 4.4.1): NVMM's decoder picks an NvColorSpace in cbBeginSequence
 // (+0x62f80): BT.709 only when the stream declares matrix_coefficients 1, colour_primaries 1 and transfer_characteristics 1 or 13, BT.2020 for matrix 9, else BT.601;
 // full range from video_full_range_flag; no rule by picture size. ACodec::sendFormatChange passes it on as hw-buf-ColorSpace and movie::convertMessageToMediaData

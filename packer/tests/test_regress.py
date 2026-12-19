@@ -7,7 +7,7 @@ from types import SimpleNamespace as NS
 from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[2]
-# PEANUTS: regress.py runs the Mac builds and loads /usr/lib/libproc.dylib as it is imported, so off macOS the module is skipped, not an import error
+# regress.py runs the Mac builds and loads /usr/lib/libproc.dylib as it is imported, so off macOS the module is skipped, not an import error
 if sys.platform != 'darwin': raise unittest.SkipTest('scripts/regress.py is for the Mac builds (it loads libproc.dylib)')
 spec = importlib.util.spec_from_file_location('regress', REPO / 'scripts/regress.py')
 assert spec is not None and spec.loader is not None

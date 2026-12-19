@@ -1,4 +1,4 @@
-// PEANUTS: a test of the fork's own classes (Peanuts Local: the mods value, CONTRACT C6)
+// a test of the fork's own classes (Peanuts Local: the mods value, CONTRACT C6)
 package dev.peanuts.local;
 
 import dev.peanuts.mods.ModStore;

@@ -1,6 +1,7 @@
 # Kirby's Return to Dream Land Deluxe (`01006B601380E000`)
+<!-- games table row: sdk=13.3.5 | engine=HAL Laboratory's engine (NintendoWare) | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: a Peanuts Native profile and note (Banana Native has none for this title). -->
+<!-- a Peanuts Native profile and note (Banana Native has none for this title). -->
 
 Base game 1.0.0 (v0), no update known. SDK 13.3.5. HAL Laboratory's own engine on NintendoWare (G3d, Font, Ui2d, Vfx2, Fxt 1.57.0) with NVN graphics. Same engine family as [Kirby and the Forgotten Land](../01004D300C5AE000/README.md), whose note covers the engine. Modules `main`, `subsdk0` (NintendoSDK_movie, the WebM movie module) and `sdk`.
 
@@ -52,7 +53,7 @@ Not measured yet. In the first stage on the Thor the app used 3.9 GiB (the overl
 
 - **Resolved: startup crash without firmware fonts (Android).** With no firmware in the app, the host serves Android's fallback font for every shared font type, which lacks U+25A1; right after nnMain the game dereferences a null glyph and crashes (`CRASH sig=11 addr=0x38 pc=main+0x4a78c8`, `x1=0x25a1`), as [Echoes of Wisdom](../01008CF01BAAC000/README.md) does. The game's own fault, not the host's: the fix is the firmware's shared fonts, and the launcher's font gate (`dev.peanuts.ui.FontGate`, `NEED_FONTS`) now holds this title back without them.
 
-<!-- PEANUTS: on-device shader preparation and retained validation. -->
+<!-- on-device shader preparation and retained validation. -->
 
 ## Missing effects in on-device builds (issue #78)
 
@@ -77,14 +78,13 @@ below remain a separate open rendering question.
 
 ## Open
 
-- PEANUTS: A repaired-pack system-driver run on the Thor (Qualcomm driver ID 8) rendered the ship and character as black silhouettes while its world map and stage-selection screen rendered correctly. Turnip V39 rendered the ship correctly with the same library. The system run had no missing-shader errors or pipeline-creation failures and no native crash during its 195-second window; the rendering cause is not established.
+- A repaired-pack system-driver run on the Thor (Qualcomm driver ID 8) rendered the ship and character as black silhouettes while its world map and stage-selection screen rendered correctly. Turnip V39 rendered the ship correctly with the same library. The system run had no missing-shader errors or pipeline-creation failures and no native crash during its 195-second window; the rendering cause is not established.
 - `[RED] vk: … texture ID … has no view of shape …: it reads as unbound` on both drivers: a 16x16 cube texture (6 layers) sampled through a view of another target, from two shaders; what it draws, and whether anything looks wrong, is not checked.
 - Frame pacing (above), memory layout and pool sizes (the sibling's, not checked against this game).
 - Only the title, the file select and the first stage were played: later worlds, movies, the Magolor Epilogue, Merry Magoland and saves over several sessions are untested.
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on 1.0.0 through 2 `aspect_plan` rows that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->

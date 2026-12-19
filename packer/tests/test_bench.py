@@ -5,6 +5,8 @@ from pathlib import Path
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / 'scripts'))
+import tables   # noqa: E402  the large tables of the games (scripts/tables.py): need() for a test that reads them
 spec = importlib.util.spec_from_file_location('bench', REPO / 'scripts/bench.py'); bench = importlib.util.module_from_spec(spec); spec.loader.exec_module(bench)
 
 
@@ -87,6 +89,7 @@ pathlib.Path('paths.json').write_text(json.dumps(paths))
                 os.chdir(cwd)
 
     def test_failed_launch_releases_lock(self):
+        tables.need('01007EF00011E000')   # run_one hands the host its shader_map.tsv
         with tempfile.TemporaryDirectory() as d:
             root = Path(d); build = root / 'build'; (build / 'patched_v0').mkdir(parents=True); (build / 'extract/v0/RomFS').mkdir(parents=True)
             save = root / 'source-save'; save.mkdir(); lock = root / 'bench.lock'

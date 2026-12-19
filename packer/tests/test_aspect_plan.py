@@ -1,4 +1,4 @@
-"""PEANUTS: aspect rows (engine/host/aspect_plan.h): the shape rule, each kind's word, and the all-or-nothing write."""
+"""aspect rows (engine/host/aspect_plan.h): the shape rule, each kind's word, and the all-or-nothing write."""
 import pathlib
 import re
 import subprocess

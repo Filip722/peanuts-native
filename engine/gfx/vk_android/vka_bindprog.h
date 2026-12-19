@@ -1,4 +1,4 @@
-// PEANUTS: the graphics stages a BindProgram record replaces at replay (vka_draw.c vka_state_op OP_BIND_PROGRAM), apart from the device state so a host test can run it
+// the graphics stages a BindProgram record replaces at replay (vka_draw.c vka_state_op OP_BIND_PROGRAM), apart from the device state so a host test can run it
 // (engine/host/tests/t_android_bindprog.c).
 // NVN's BindProgram(program, stageBits) binds the program's shader for each stage in stageBits and disables a stage the program has no shader for. On Maxwell the vertex
 // stage (VertexB) cannot be disabled: its enable bit is ignored and the vertex shader bound before stays (Ryujinx / yuzu treat VertexB as always enabled). nn::gfx binds a

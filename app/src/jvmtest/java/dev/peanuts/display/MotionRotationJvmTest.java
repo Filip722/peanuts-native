@@ -1,4 +1,4 @@
-// PEANUTS: a test of the fork's own classes (GitHub issue #811); upstream has no dev.peanuts tests
+// a test of the fork's own classes (GitHub issue #811); upstream has no dev.peanuts tests
 package dev.peanuts.display;
 
 import java.util.ArrayList;

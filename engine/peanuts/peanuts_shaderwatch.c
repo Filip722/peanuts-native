@@ -8,7 +8,7 @@
 // switch to vka_pso_watch_learn.
 #include <stdint.h>
 
-// engine/gfx/vk_android/vka_pso.c (PEANUTS): weak, so a host without the Vulkan replay (the Mac's unit tests) links and answers "not known"
+// engine/gfx/vk_android/vka_pso.c: weak, so a host without the Vulkan replay (the Mac's unit tests) links and answers "not known"
 void vka_pso_watch(int out[4]) __attribute__((weak));
 void vka_pso_watch_learn(int on) __attribute__((weak));
 

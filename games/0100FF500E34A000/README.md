@@ -1,4 +1,5 @@
 # Xenoblade Chronicles: Definitive Edition (`0100FF500E34A000`)
+<!-- games table row: sdk=9.3.1 | engine=Monolith's engine -->
 
 Base title ID `0100FF500E34A000`, update 1.1.2 (`v196608`), SDK 9.3.1,
 Monolith's engine, NVN. Modules: `main`, `subsdk0` (NintendoSDK_movie), `sdk`.
@@ -12,7 +13,7 @@ the opening battle take about 33 ms. The unsigned 1.1.2 IPA builds successfully
 (13.2 GiB), with all 15,129 shader libraries and a complete CRC check. Further
 story progression, saving / reloading and iPhone validation remain open.
 
-<!-- PEANUTS begin: Android -->
+<!-- Android -->
 ## Android (AYN Thor, Turnip v27.0.0-R1, 2026-11-25)
 
 On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row; the Colony 9 roads stay open below.
@@ -67,7 +68,6 @@ first fights, the road into Colony 9 and the Commercial District, day to evening
   1,300-1,700 draws, as every frame there. With `TU_DEBUG=flushall` (`DM_VK_TU_FLUSHALL`) the Fold played the same save
   for 44 min at 30 fps without a hang, at the same GPU time. The option is recommended on that GPU and driver build only;
   the cause in the driver is not found.
-<!-- PEANUTS end -->
 
 ## Memory
 

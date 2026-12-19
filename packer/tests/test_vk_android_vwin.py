@@ -1,4 +1,4 @@
-"""PEANUTS: a storage buffer across several runs of an NVN virtual pool is bound as one sparse buffer (vka_draw.c ssbo_desc, vka_mem.c vka_vwin_run), and only such a
+"""a storage buffer across several runs of an NVN virtual pool is bound as one sparse buffer (vka_draw.c ssbo_desc, vka_mem.c vka_vwin_run), and only such a
 buffer: one outside any virtual pool that is bound short (or not placed at all) keeps the old binding of its first run, and an unplaced one is still counted.
 
 The two functions are taken from the sources as they are and compiled against small stubs, so the test follows the code without a device."""

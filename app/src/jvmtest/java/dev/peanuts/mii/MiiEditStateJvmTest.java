@@ -1,4 +1,4 @@
-// PEANUTS: the Mii editor's edits when Android builds it again (Settings › Users, Miis)
+// the Mii editor's edits when Android builds it again (Settings › Users, Miis)
 package dev.peanuts.mii;
 
 import java.util.ArrayDeque;

@@ -1,6 +1,7 @@
 # My Time at Sandrock (`0100B63016916000`)
+<!-- games table row: build=1.4.2.0 (provisional, packed on a PC, not run on a device) | sdk=16.2.0 | engine=Unity 2021.3.26f1 IL2CPP, Wwise | comment=PEANUTS: Peanuts-only profile, provisional -->
 
-<!-- PEANUTS: a Peanuts Native profile and note (Banana Native has none for this title). -->
+<!-- a Peanuts Native profile and note (Banana Native has none for this title). -->
 
 Update 1.4.2.0 (v851968) over the base game, with 27 small DLC packages, SDK 16.2.0. **Unity 2021.3.26f1** (IL2CPP) with Wwise, rendering with **NVN**. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`. The closest profile is [Sea of Stars](../01008C0016544000/README.md) (Unity 2021.3.25f1): it has the very same `sdk` and `subsdk0` builds.
 
@@ -73,11 +74,10 @@ The rewriter took all three modules without an error.
 - Minimum memory sizes have not been established. The tested layout fixes the observed opening pool exhaustion; no `mem_used` adjustment or allocator patch was needed for that scene.
 - `bf_want.tsv`, `pso_pairs.tsv` and `pso_manifest.tsv` are empty. No `patches.py`.
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on 1.4.2.0 through 1 `aspect_plan` row that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->
 
-- <!-- PEANUTS --> The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [11 observed RomFS files](shader_files.tsv) out of 103,413 on 1.4.2.0. A full split took 41.8 s and the targeted one 3.7 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [11 observed RomFS files](shader_files.tsv) out of 103,413 on 1.4.2.0. A full split took 41.8 s and the targeted one 3.7 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.

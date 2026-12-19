@@ -53,7 +53,7 @@ class Workers(unittest.TestCase):
         self.assertEqual(got['workers'], '3')
 
     def test_service_sets_it(self):
-        text = SERVICE.read_text()   # PEANUTS: the count is CpuCores.shaderWorkers() sized down for the phone's memory (BuildMemory)
+        text = SERVICE.read_text()   # the count is CpuCores.shaderWorkers() sized down for the phone's memory (BuildMemory)
         self.assertIn("CpuCores.shaderWorkers()", text)
         self.assertIn('PackEngine.setenv("DMSH_VK_PROCS", String.valueOf(shaderWorkers))', text)
 

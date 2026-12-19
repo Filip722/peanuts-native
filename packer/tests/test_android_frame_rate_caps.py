@@ -1,4 +1,4 @@
-"""Saved frame-limit values and opt-in high-rate choices, using the production Java policy (FrameRateCaps.java with Profile.java). PEANUTS: also the rules of the
+"""Saved frame-limit values and opt-in high-rate choices, using the production Java policy (FrameRateCaps.java with Profile.java). also the rules of the
 fps cap audit fixes (2026-11-24): saved caps moved between the two lists (migrate), caps above the display (B5), the fps_target list's 40 and 45 and the host's answer,
 the profile's fps_target as the default (B3), opt-in present pacing up to 60 (B1). And before a first run (GitHub issue #2238): the rates the host will hold by the
 profile's fps_lock rows and the pack's main.fixups.tsv (startRates), unknown without them. Per release game: test_android_frame_rate_games.py."""

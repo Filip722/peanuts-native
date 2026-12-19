@@ -21,7 +21,7 @@ import dev.peanuts.PeanutsPrefs;
 import java.util.Random;
 
 /**
- * The themes' backgrounds, drawn by Banana's PeanutBackgroundView (four PEANUTS lines: {@link #draw}, {@link #moves}, {@link #frameNs}, {@link #taps}), so every place
+ * The themes' backgrounds, drawn by Banana's PeanutBackgroundView (four hook lines: {@link #draw}, {@link #moves}, {@link #frameNs}, {@link #taps}), so every place
  * that shows the peanut field shows the theme's instead without being touched. Classic answers draw false and the peanuts draw as before.
  * One field over both screens: the view finds its place in BackgroundFlow's field (on one screen the view is the field). Everything is in dp of
  * that field. Still themes draw once per layout; Aurora and Horizon's stars move with the view's own frames, and stand still under reduced motion.

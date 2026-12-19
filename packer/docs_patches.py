@@ -72,7 +72,7 @@ HOST_BINDING = [
     ('', '', '39adb54619956c8e93d3a37777f32ece', {'what': 'DRAGON BALL FighterZ window, camera and UI picture-shape callback in main 1.33', 'now': 'build', 'goal': 'engine', 'purpose': 'rendering',
      'why': "the callback writes the width r.SetRes's sink just parsed and the view info's aspect fields at fixed offsets, and its two gates sit at fixed addresses of this build; the UI part keys on Slate's vertex shaders, not on the build",
      'blocked': "one build on hand; the sink and CalculateProjectionMatrixGivenView are plain Unreal Engine 4 code a function fingerprint could find in other Unreal Engine 4 games"}),
-    # PEANUTS: Document the two exact builds with reviewed clock hooks.
+    # Document the two exact builds with reviewed clock hooks.
     ('', '', '4b159f0f7a360669738390ee8657b4f0', {'what': 'ASTRAL CHAIN elapsed-time step on Android', 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
      'why': 'the elapsed-time hook and its cinematic flag are verified for this build', 'blocked': 'a new build needs its clock and timer hooks checked'}),
     ('', '', '277178b7dba1b6d4949a84778d4abc58', {'what': 'Tears of the Kingdom elapsed-time step on Android', 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
@@ -105,7 +105,7 @@ HOST_BINDING = [
      'why': "the studio's engine, which its other games ship", 'blocked': 'one game on that engine here'}),
     ('fps_lock', 'FIFA', '', {'what': "Frostbite's frame regulator at a fixed pointer", 'now': 'build', 'goal': 'engine', 'purpose': 'frame rate',
      'why': "engine code other Frostbite games ship (the simulation's own rate is already set by name)", 'blocked': 'one Frostbite game here'}),
-    # PEANUTS begin: the fork's fps_lock rows (formerly hle_fpslock.c k_locks)
+    # the fork's fps_lock rows (formerly hle_fpslock.c k_locks)
     ('fps_lock', 'Grezzo frame controller', '', {'what': "Grezzo's frame controller least and most extra vsyncs behind a fixed global (Link's Awakening)", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
      'checked': "main 909e904af78ac1b8 (1.1.0), where the row was found; another project describes the same bytes for 1.0.1",
      'why': "the game's own frame controller: its clamp to the two bytes and the game manager's pointer are plain code a function fingerprint could find",
@@ -130,7 +130,6 @@ HOST_BINDING = [
      'checked': 'main e7d2cd194bd65809 (1.03), verified at 30 fps and 60 fps on AYN Odin 2',
      'why': "Visual Concepts engine display object present-interval field set by VCScreen_SetFrameLock",
      'blocked': 'one Visual Concepts title and build on hand'}),
-    # PEANUTS end
 ]
 # NieR:Automata 1.0.3's frame interval (fps_lock interval rows) and dynamic-resolution floor (drs_floor rows), formerly hle_fpslock.c k_nier_dr: one entry, as before
 NIER = {'what': "NieR's frame interval and dynamic-resolution floor at fixed addresses", 'now': 'build', 'goal': 'game', 'purpose': 'frame rate',
@@ -156,7 +155,7 @@ SWITCH_BINDING = [
      'why': "a game with graphics_scale rows whose start is not Phone 1080p keeps that start as its default (Mario Tennis Fever: console scale 1, 2048x1152), so adding the rows changes no player's picture"}),
     ('android_window', '', {'what': "the Android launcher's default Game resolution", 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
      'why': "a workaround while the game's upscaler is too slow on Adreno with Turnip at 1080p: the faster upscaler makes it unneeded"}),
-    ('core_preempt', 'lock', {'what': "one core's guest threads take turns, a core's lock held in guest code and given up at SVCs, for the first 20 s (DM_CORE_PREEMPT=lock; hle_thread.c)", 'now': 'game', 'goal': 'game', 'purpose': 'race',   # PEANUTS: #641
+    ('core_preempt', 'lock', {'what': "one core's guest threads take turns, a core's lock held in guest code and given up at SVCs, for the first 20 s (DM_CORE_PREEMPT=lock; hle_thread.c)", 'now': 'game', 'goal': 'game', 'purpose': 'race',   # #641
      'checked': "Xenoblade Chronicles: Definitive Edition 1.1.2 on the AYN Thor, 2026-12-08 (no lock 3 of 12 boots crashed, a lock of each core with Horizon's own scheduling points 1 of 25)",
      'why': "a timing guard against the game's own cross-core race, not a host gap: every crash, with and without a lock, is the same memset (sdk+0xc9e24, a size read from a resource block, the same wild size in different boots) on thread CPU(3), the only thread pinned to core 2 (mask 0x4), while the main thread and resource_creater are pinned to core 0 (mask 0x1) and DevFileThread to core 1 (mask 0x2). Horizon runs those cores at the same moment, so no scheduling of one core's threads can keep them apart: a lock given up only where Horizon switches threads (DM_CORE_PREEMPT=lock, held for good) still crashed 1 boot of 25. This row's lock gives core 0 up at every SVC for the first 20 s, which slows the main thread's boot enough that 0 of 60 boots crashed. The evidence is the game's own core masks, so the class is compat; the row goes when a cut of the read on core 2 (a compat patch) replaces it"}),
     ('mem_fileback', '', {'what': 'shader-code pools not file-backed by default', 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
@@ -167,15 +166,15 @@ SWITCH_BINDING = [
      'why': "Horizon's limit, on for every game, now at the larger of the profile's app_pool and the Switch's 3285 MiB (engine/host/map_limit.h, since 0.1.11; DM_MEM_MAP_LIMIT=2 turns it on over a row): the pool a profile chose for address room no longer caps the game's maps, so an `off` row goes once the phone A/B is done"}),
     ('alloc_big_align', '', {'what': "StandardAllocator blocks of 64 KB and more aligned to 64 KB", 'now': 'game', 'goal': 'host', 'purpose': 'memory',
      'why': "on for every game (host default, engine/host/sa_align.h: a memory pool's GPU address is big-page aligned on hardware and is the CPU address here, so large blocks get that alignment; DM_ALLOC_BIG_ALIGN=0 turns it off for one run): the rows repeat the default and go once 8 GB and 12 GB phone runs show no memory cost"}),
-    ('avc_low_latency', '', {'what': 'MediaCodec low latency for H.264 movies in decode order', 'now': 'game', 'goal': 'host', 'purpose': 'runtime',   # PEANUTS
+    ('avc_low_latency', '', {'what': 'MediaCodec low latency for H.264 movies in decode order', 'now': 'game', 'goal': 'host', 'purpose': 'runtime',
      'why': "on for every game (c2.qti.avc.decoder keeps the last pictures of such a stream until end of stream, which Donkey Kong Country Returns HD's player never sends; DM_AVC_LOW_LATENCY=0 turns it off for one run): `off` only for a game whose movies a decoder plays worse in low latency, none known"}),
-    ('audio_clock', 'own', {'what': "the audio follower counts presented frames by real time, as for an elapsed-time step or an Unreal main: the sound keeps real time", 'now': 'game', 'goal': 'host', 'purpose': 'runtime',   # PEANUTS
+    ('audio_clock', 'own', {'what': "the audio follower counts presented frames by real time, as for an elapsed-time step or an Unreal main: the sound keeps real time", 'now': 'game', 'goal': 'host', 'purpose': 'runtime',
      'why': "whether a game steps by frames or by measured time is in its code, not its frames: a host that measured the game's own clock (a timer it reads each update) could follow either kind"}),
-    ('ikb_appear_delay', '', {'what': 'delay ticks between InlineKeyboard Appear and Calc text delivery (DM_SWKBD_INLINE_DELAY)', 'now': 'game', 'goal': 'host', 'purpose': 'runtime',   # PEANUTS
+    ('ikb_appear_delay', '', {'what': 'delay ticks between InlineKeyboard Appear and Calc text delivery (DM_SWKBD_INLINE_DELAY)', 'now': 'game', 'goal': 'host', 'purpose': 'runtime',
      'why': "a host gap, not the game's: the host asks for the text on a fixed Calc tick after Appear, while the applet on hardware answers once its own appear sequence has run, and some games (Monster Hunter Stories 2) miss the callbacks on the first tick; defaults to 0 (1 tick). The key goes once hle_swkbd.c times the text after Appear as the applet does, for every game"}),
-    ('ikb_word_guard', 'on', {'what': 'InlineKeyboard UnsetUserWordInfo and empty SetUserWordInfo fire the released callback only when words were set', 'now': 'game', 'goal': 'host', 'purpose': 'runtime',   # PEANUTS
+    ('ikb_word_guard', 'on', {'what': 'InlineKeyboard UnsetUserWordInfo and empty SetUserWordInfo fire the released callback only when words were set', 'now': 'game', 'goal': 'host', 'purpose': 'runtime',
      'why': "a host gap, not the game's: the host does not follow the applet's release semantics for user words (whether UnsetUserWordInfo, or an empty SetUserWordInfo, calls the released callback when no words were registered), so off keeps the old behavior Monster Hunter Rise was checked with. The key goes once hle_swkbd.c follows the applet's release semantics for every game"}),
-    ('movie_nv12_colorspace', '', {'what': 'per-game nv12-colorspace override for movie decoders (1..5)', 'now': 'game', 'goal': 'game', 'purpose': 'rendering',   # PEANUTS
+    ('movie_nv12_colorspace', '', {'what': 'per-game nv12-colorspace override for movie decoders (1..5)', 'now': 'game', 'goal': 'game', 'purpose': 'rendering',
      'why': "for games whose movie shader expects a fixed nv12-colorspace (e.g. 2 for Devil May Cry 3 SE) even when the H.264 stream has no VUI"}),
     ('vconv_range', '', {'what': 'CPU vertex conversion over the vertices a draw reads', 'now': 'game', 'goal': 'host', 'purpose': 'power',
      'why': "the same vertices as the whole range, for less work (DM_NVN_VCONV_CHECK checks it), now the host's default for every game (nvn_mtl.m vc_on, since 0.1.11; DM_NVN_VCONV_RANGE=0 for one run): an `on` row repeats the default; an `off` row still converts the whole range"}),
@@ -183,17 +182,17 @@ SWITCH_BINDING = [
      'why': 'unified memory semantics: on Android the replay now tracks GPU writes and takes these textures for every game (texture follow, DM_VK_TEX_FOLLOW, default since 0.1.11), so a row is redundant there and goes once the rule covers its game; the Metal host still reads only the key'}),
     ('tex_dirty_upload', '', {'what': 'CPU-written textures uploaded without a flush', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
      'why': 'as tex_flush_upload, for pools the CPU writes without a flush (texture follow takes these at their first use for every game on Android)'}),
-    ('push_desc_qcom_old', 'off', {'what': "draw and compute layouts without push descriptors on Qualcomm's driver before 512.800", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS: #888, #907
+    ('push_desc_qcom_old', 'off', {'what': "draw and compute layouts without push descriptors on Qualcomm's driver before 512.800", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # #888, #907
      'why': "a rule of the driver now serves every game on those drivers: descriptor writes one thread at a time (DM_VK_DESC_LOCK), push descriptors kept; the key still forces descriptor sets there (about 45 % more replay CPU in Breath of the Wild on 512.676), so the profiles that set it drop it"}),
-    ('sb_gw', 'on', {'what': "a sized storage buffer's stores counted as pending writes for buffer textures", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS: #936
+    ('sb_gw', 'on', {'what': "a sized storage buffer's stores counted as pending writes for buffer textures", 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # #936
      'why': "the replay's default for every game (DM_VK_SB_GW, default 1), so the key changes nothing and the profiles that set it drop it"}),
-    ('tbuf_copy', 'off', {'what': 'aligned read-only texel buffers viewed in place instead of copied per submission', 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',   # PEANUTS
+    ('tbuf_copy', 'off', {'what': 'aligned read-only texel buffers viewed in place instead of copied per submission', 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
      'why': "Hogwarts Legacy binds over 1,600 static UE4 skinning texel buffers a frame; copying them every submission burns 4-5 ms of replay CPU and bloats scratch memory, while other titles still need per-submission copies for CPU-refilled particle buffers. The replay now tells them apart for every game (DM_VK_TBUF_STATIC, a buffer left alone for 8 submissions viewed in place, default 1 since 0.1.11): an `off` row is no longer needed for static buffers and still views every aligned buffer in place"}),
     ('tex_soft', '', {'what': 'large block-compressed textures kept without their finest level', 'now': 'game', 'goal': 'game', 'purpose': 'memory',
      'why': 'a loss of detail chosen for a game that does not fit a device otherwise'}),
-    ('image_raw32', '', {'what': 'integer-class shader images over 4-byte textures viewed as raw R32', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS
+    ('image_raw32', '', {'what': 'integer-class shader images over 4-byte textures viewed as raw R32', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
      'why': f'what the translator declares for raw surface loads and what the Switch gives the shader; per game only until more games have run with it: {DEFAULT_SOON}'}),
-    ('sparse_plain_all', '', {'what': 'uncompressed SPARSE textures in CPU-accessible plain pools tracked and 2D_ARRAY / SPARSE plain mip copies mirrored', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS
+    ('sparse_plain_all', '', {'what': 'uncompressed SPARSE textures in CPU-accessible plain pools tracked and 2D_ARRAY / SPARSE plain mip copies mirrored', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
      'why': "UE4 RHIAsyncReallocateTexture2D streams BGRA8 heightmaps and 2D_ARRAY materials into SPARSE plain-pool textures; the replay's default for every game since 0.1.11 (a profile without the key, DM_VK_SPARSE_PLAIN_ALL default on), so `on` changes nothing and the profile that set it drops it; `off` keeps a game on block-compressed tracking and 2D-only mirroring"}),
     ('feedback_snap', '', {'what': 'draws that sample their own colour attachment read a snapshot', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
      'why': 'the replay could find such draws itself, at the cost of a pass split each'}),
@@ -213,11 +212,11 @@ SWITCH_BINDING = [
     ('fps_hold', '', {'what': 'no frame held past the cap', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': "the game's pacing", 'checked': 'key test 2026-12-06, Hyrule Warriors: Age of Calamity on an AYN Thor (Turnip), the same battle for 3 minutes: with the key 0 of 34 frame groups at 30 fps, without it 14 of 27'}),
     ('fps_target', '', {'what': 'frame rate target', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': 'a choice per game'}),
     ('fps_modes', '', {'what': 'reviewed supported frame rates', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': 'restrict the launcher to rates reviewed for this game'}),
-    # PEANUTS: Document the opt-in profile switch for elapsed game time.
+    # Document the opt-in profile switch for elapsed game time.
     ('fps_step_elapsed', '', {'what': 'launch with elapsed-time frame-step hooks enabled', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': 'keep the game clock active while display pacing selects the frame rate', 'checked': 'key test 2026-12-05, Tears of the Kingdom on an AYN Thor (Turnip), two runs: without the key the game clock ran 1.90 to 1.94 times real time'}),
-    # PEANUTS: Document the Game owned default for a game whose elapsed-time plan is opt-in.
+    # Document the Game owned default for a game whose elapsed-time plan is opt-in.
     ('fps_owned_default', '', {'what': 'the frame limit list covers the game and its Default row names 60 fps (30 without 60) where Game owned used to start it (Android, Game owned a choice)', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': "the game's own pacing where its elapsed-time plan collapses on slower phones"}),
-    # PEANUTS: Document the opt-in thermal cap (Hogwarts Legacy).
+    # Document the opt-in thermal cap (Hogwarts Legacy).
     ('thermal_cap', '', {'what': 'hold 30 fps while the phone is hot (Android)', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': "a choice per game: one whose frame limits heat a phone into its GPU throttle"}),
     ('fps_limit', '', {'what': "the host's frame limit by default (Android)", 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': 'a choice per game: steady frames and less heat where its own rate wanders below 60'}),
     ('ue_fps_cvar', '', {'what': "the game's own Unreal frame-limit variable", 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': "the game's own variable, which its settings apply to t.MaxFPS; the rewriter finds it by name (ue_cvar.py)", 'checked': 'key test 2026-12-06, SHIN MEGAMI TENSEI V: Vengeance on an AYN Thor (Turnip): without the row the host lifts t.MaxFPS and the game stayed at 60 fps, also after an Options change applied from the title screen; an Options change during play is not checked yet'}),
@@ -270,7 +269,7 @@ OPTION_LEDGER = [   # (title ID, row, entry)
      'why': "a player option since 2026-12-08, no longer recommended on Turnip: #1738 made SAMPLES_PASSED cumulative from the first report for games that never reset the counter, as UE3 does (the End minus Start = 0 reads); on Turnip 27.0.0-R2 with the option off the game runs as with it (AYN Thor, opening scene, same [RED] lines, occlusion reports live, p50 33.44 ms both)"}),
     ('01004BC0166CC000', 'DM_VK_NO_OCCLUSION', {'class': 'choice', 'what': 'occlusion queries off: every samples-passed report writes 1 (vka_exec.c oq_on, DM_VK_OCCLUSION=0)',
      'why': "a player option since 2026-12-09, no longer recommended on Turnip: #1738 made SAMPLES_PASSED cumulative from the first report, which retired the same recommend for Batman: Arkham Knight (#2316). Not rerun on a phone (owner decision 2026-12-09); the game note says to turn the option on if characters vanish"}),
-    ('0100B1A00D8CE000', 'DM_NVN_REPORT_VALUE_TS', {'class': 'repair', 'what': "value reports (nvnCommandBufferReportValue) also carry the GPU time at +8, as a timestamp counter report lays it out (hle_nvn.c, nvn_gpu_ts.h)",
+    ('0100B1A00D8CE000', 'DM_NVN_REPORT_VALUE_TS', {'class': 'repair', 'what': "value reports (nvnCommandBufferReportValue) also carry the GPU time at +8, as a timestamp counter report lays it out (nvn_record.c, nvn_gpu_ts.h)",
      'why': "the game times its GPU work as [end+8] - [start+8] of two value reports and its dynamic resolution reads 0 ms without it, so it never lowers its resolution (README.md, Dynamic resolution and game clock); recommended on every phone",
      'retire': "value reports carry the GPU time at +8 for every game (DM_NVN_REPORT_VALUE_TS on by default once no profile packs value reports 4 bytes apart); the option and recommend rows go then"}),
     ('0100B1A00D8CE000', 'DM_VK_NO_OCCLUSION', {'class': 'choice', 'what': 'occlusion queries off: every samples-passed report writes 1 (vka_exec.c oq_on, DM_VK_OCCLUSION=0)',
@@ -296,7 +295,7 @@ OPTION_LEDGER = [   # (title ID, row, entry)
      'why': "the arena's one-time light-probe bake samples bindless texture pool slots on their first frame; without the uploads they read empty black and the players and crowd stay unlit",
      'retire': "replay: an image made and uploaded for a pool slot before the first draw or dispatch that samples it, for every game, so no profile needs every registered texture made"}),
     ('0100CBF022E18000', 'DM_NBA_MYCAREER_OFFLINE', {'class': 'choice', 'what': "option_patch words that keep MyCAREER on the game's own offline code: the menu, save, build editor and save-load stops go through, and the chapter that would enter the online City plays the career's next scheduled game instead (MyCareer_PlayNextGame)",
-     'why': "a player option, off by default: without a network the game refuses MyCAREER and a loaded career waits for the City's world server for good; the option trades the City, its story scenes and online rewards for an offline season"}),  # PEANUTS
+     'why': "a player option, off by default: without a network the game refuses MyCAREER and a loaded career waits for the City's world server for good; the option trades the City, its story scenes and online rewards for an offline season"}),
 ]
 _TSB_CHECK = ("a check, not a fix and no repair: the rewriter's Unity 2018 ThreadedStreamBuffer rule makes the load-acquires for every Unity 2018 module (patch_nso.py unity_tsb_sites), "
               "and the profile's `rule unity_tsb <count>` row only makes a rewrite where it changes fewer loads than the cut rows it listed until 2026-12-07 a [RED] line")
@@ -709,5 +708,5 @@ if __name__ == '__main__':
         if OUT.read_text(encoding='utf-8') != text: sys.exit(f'{rel(OUT)} is out of date: run packer/docs_patches.py')
         print(f'{rel(OUT)} is current')
     else:
-        OUT.write_text(text, encoding='utf-8', newline='\n')   # PEANUTS(upstream-candidate): LF on every host (Windows' default translation wrote CR LF, a diff of every line)
+        OUT.write_text(text, encoding='utf-8', newline='\n')   # LF on every host (Windows' default translation wrote CR LF, a diff of every line)
         print(f'{rel(OUT)}: {text.count("### ")} games')

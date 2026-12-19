@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Requests for new games are not accepted.** Issues are for problems with the games and versions the app already supports (the [Supported games](https://github.com/igawa6/peanuts-native#supported-games) list). An issue asking for a game, another version or DLC is closed.
+        **Requests for new games are not accepted.** Issues are for problems with the games and versions the app already supports (the [Supported games](https://github.com/igawa6/peanuts-native/blob/main/peanuts-docs/players/supported-games.md) list). An issue asking for a game, another version or DLC is closed.
 
         Thanks for the report. A build is traced with its **build log**, so that field matters most. Most other fields are a pick from a list.
         **The game was built and then misbehaves** when you play? Use **Game problem**. **The game is not listed, has no Build button, or says Wrong version, File gone or Not Supported Yet**? Use **Setup or app problem**.

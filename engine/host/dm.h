@@ -56,7 +56,7 @@ typedef struct {
     unsigned ue_malloc_slot;   // the slot of its name getter, which names the slot layout
     uint64_t ue_malloc_self, ue_malloc_self_ptr;   // GMalloc, and the GOT slot of the variable that holds its address, which the cut constructor would have set (ue_malloc.py self_stores); 0 = none
     uint64_t ue_tls_alloc, ue_tls_free;   // the thread-local allocator pair over the cut FMallocBinned3 object (ue_malloc.py tls_pair; hle_uemalloc.c); 0 = none
-    uint64_t ue3_gmalloc_obj, ue3_gmalloc_vt, ue3_gmalloc_cut;   // PEANUTS: Unreal Engine 3's GMalloc setup cut by the rewriter (patch_nso.py ue3_gmalloc_sites): its object, vtable and cut; 0 = none
+    uint64_t ue3_gmalloc_obj, ue3_gmalloc_vt, ue3_gmalloc_cut;   // Unreal Engine 3's GMalloc setup cut by the rewriter (patch_nso.py ue3_gmalloc_sites): its object, vtable and cut; 0 = none
     uint64_t fps_target_ptr;   // a target frame rate the game steps by, an int32 at [main + fps_target_ptr] + fps_target_field (patch_nso.py, fps_target.py; hle_fpslock.c); 0 = none
     uint32_t fps_target_field;
     struct { char name[32]; uint64_t off; } ue_cvar[8];   // Unreal console variables found by their registered names (patch_nso.py, ue_cvar.py; UE_CVAR:<name>): each one's TAutoConsoleVariable
@@ -85,7 +85,7 @@ typedef struct {
     uint32_t nro_size;         // an NRO's file size (header +0x18), the bytes the hash covers
     uint8_t *pristine; size_t pristine_len;   // an NRO's initialized data as rewritten; reload restores this and zeroes its bss
     unsigned loads;            // how many times the game loaded it
-    int hook;                  // PEANUTS: the exlaunch-style hook module of a hook run (loader.c hook_pack): the only module svcSetProcessMemoryPermission may change
+    int hook;                  // the exlaunch-style hook module of a hook run (loader.c hook_pack): the only module svcSetProcessMemoryPermission may change
 } module_t;
 
 extern module_t *g_mod;         // allocated once from the NSO list and NRO manifest; module addresses stay stable
@@ -114,9 +114,9 @@ int dm_sdk_nvn2_item(unsigned item, int *out);   // a constant NVN2's own nvnDev
 #define DM_SDK_OLD(major) ((major) > 0 && (major) <= 10)   // SDK 10 and older: NVN API 53, the shared-font address points at the TTF itself
 int dm_game_imports(const char *prefix);   // main or an NRO imports a symbol whose name starts with prefix (loader.c)
 void *guest_sym(const char *name);
-void *guest_sym_next(const void *caller, const char *name);   // PEANUTS(upstream-candidate): RTLD_NEXT lookup after caller's module (nn::ro::LookupNextSymbol)
+void *guest_sym_next(const void *caller, const char *name);   // RTLD_NEXT lookup after caller's module (nn::ro::LookupNextSymbol)
 module_t *module_of(const void *p);
-// PEANUTS: a run with an exlaunch-style hook module (loader.c hook_pack): the module arena is shared memory, so svcMapProcessMemory can make a writable view of code; a stand-in rtld
+// a run with an exlaunch-style hook module (loader.c hook_pack): the module arena is shared memory, so svcMapProcessMemory can make a writable view of code; a stand-in rtld
 // stands before main; svcQueryMemory answers whole free spans (hle_svc.c). 0 in every other run, which maps and answers as before
 extern int g_hook_pack;
 extern uint8_t *g_rtld;   // the stand-in rtld's three pages before main (code, read-only, data; RTLD_PAGE bytes each), or NULL
@@ -133,11 +133,11 @@ enum { OBS_UE_MALLOC = 21,                                       // Unreal's FMa
        OBS_STDALLOC_INIT = 25,                                         // StandardAllocator::Initialize's entry, the same way: its callback writes the size (hle_svc.c)
        OBS_UE_REGION = 26,                                             // the store of Unreal's engine region size before nninitStartup reserves it: the register its upper bits name (packer/ue_region.py, hle_svc.c)
        OBS_SEAD_RATE = 27,                                             // sead's frame-rate controller's sdiv of 60 by its interval: dividend, divisor and controller registers in its upper bits (packer/nso_code.py sead_find, hle_fpslock.c)
-       // PEANUTS: 28-34 were Switch 2 games' gates (Pokopia, Ocarina of Time, Donkey Kong Bananza, Mario Kart World, Mario Tennis Fever), removed with
+       // 28-34 were Switch 2 games' gates (Pokopia, Ocarina of Time, Donkey Kong Bananza, Mario Kart World, Mario Tennis Fever), removed with
        // their profiles and host files (Switch 1 only; scripts/dropped.py). The numbers stay taken: a rewritten module may still name them
        // 35, 36 and 37 are mod libraries' (engine/mods/ctgp, engine/mods/dbfz; release/obs-gates.tsv): each registers its callbacks by name and number when the host opens it (hle_mod.c, dm_mod.h)
-       OBS_GUEST_LOCK = 38,                                            // PEANUTS: a lock the game's own code lacks, around a function two of its threads run at once (hle_thread.c guest_lock): bit 8 = leave (0 = enter), bits 9-12 the lock
-       OBS_MAX = 39 };   // PEANUTS: 28-34 have no callback here (the Switch 2 games' gates, above)
+       OBS_GUEST_LOCK = 38,                                            // a lock the game's own code lacks, around a function two of its threads run at once (hle_thread.c guest_lock): bit 8 = leave (0 = enter), bits 9-12 the lock
+       OBS_MAX = 39 };   // 28-34 have no callback here (the Switch 2 games' gates, above)
 // A gate number's bits from 8 up are a parameter for its callback (OBS_REGION_GOT: the register that holds the address). Callbacks read the registers; a write to x0–x29 takes
 // effect when the gate returns (entry.S restores them from the frame), which OBS_STDALLOC_INIT and OBS_UE_REGION do
 void gate_obs_set(int id, void (*fn)(uint64_t *regs, int param));
@@ -163,7 +163,7 @@ void dm_guest_suspend_wait(void);      // where a guest thread stops while suspe
 int dm_guest_suspended(void);
 int dm_is_guest_thread(void);          // hle_thread.c: the calling thread has a guest thread record (host threads running guest code do not stop at the suspend gate)
 void crash_watch_hold(int on);         // crash.c: the watchdog counts no stall while the app is suspended (paused, background)
-void dm_guest_frame_tick(void);        // Called on every present (hle_nvn.c): when DM_DETCLOCK is on, advances the guest clock by one fixed step
+void dm_guest_frame_tick(void);        // Called on every present (nvn_present.c): when DM_DETCLOCK is on, advances the guest clock by one fixed step
 uint64_t dm_nvn_frame_count(void);
 uint64_t dm_nvn_sub_cpu_ns(void);     // Cumulative CPU nanoseconds of submit (excluding present)
 void dm_backtrace(uint64_t fp);
@@ -199,7 +199,7 @@ uint64_t dm_guest_unmapped(uintptr_t a, size_t n);   // hle_svc.c: 4 KiB pages o
 uint64_t dm_guest_read_mapped(void *dst, uintptr_t a, size_t n);   // hle_svc.c: [a, a+n) into dst, pages the guest has not mapped as zeros (they are inaccessible: never read); → those pages
 // Cheats (hle_cheats.c): Atmosphère-format cheat code files applied to the running game (peanuts-docs/development/development.md "Cheats")
 void dm_cheats_init(void);            // Called once in host_preload after loading the modules (main.c): reads DM_CHEATS and friends, loads the build's file
-void dm_cheats_present(void);         // Per presented frame (hle_nvn.c presents): applies the enabled cheats once
+void dm_cheats_present(void);         // Per presented frame (nvn_present.c presents): applies the enabled cheats once
 // The Cheats submenu's rows (front_mac.m, Mac window only). Readers of the list of cheats; the front end copies the strings out immediately
 int dm_cheats_found(void);            // A cheat file is loaded (this build's, or another build's on DM_CHEATS_ANY_BUILD)
 int dm_cheats_ncheats(void);          // The loaded file's cheats, in file order
@@ -240,10 +240,10 @@ const char *dm_cheats_skipped_why(int i);
 int dm_cheats_nsources(void);         // anchored sources (*.cheats.toml) in the cheats folder
 const char *dm_cheats_source(int i);
 void dm_cheats_exit(void);            // a clean exit (hle_lifecycle.c, atexit): removes the safe-mode flag
-// Graphics lifecycle (hle_nvn.c): on=1 suspends (afterwards submit / present block, and in-flight GPU work is drained before returning), on=0 resumes; called by the iOS front end when entering and leaving the background
+// Graphics lifecycle (nvn_present.c): on=1 suspends (afterwards submit / present block, and in-flight GPU work is drained before returning), on=0 resumes; called by the iOS front end when entering and leaving the background
 void dm_gfx_suspend(int on);
-void dm_gfx_enter(void); void dm_gfx_leave(void);   // hle_nvn.c: the gate dm_gfx_suspend closes, for graphics layers other than NVN (engine/gfx/vk)
+void dm_gfx_enter(void); void dm_gfx_leave(void);   // nvn_present.c: the gate dm_gfx_suspend closes, for graphics layers other than NVN (engine/gfx/vk)
 void dm_gfx_shot_at(long k, const char *path);
 void dm_shot_written(const char *path, int ok);   // The graphics side finished writing a screenshot to disk (diag.c: DM_TICK_HOLD=E:SHOT unfreezes on this)
-void diag_flush_repeats(int try_only);   // PEANUTS: #976, prints the game log's pending "(last message repeated N times)" (hle_sdk16.c; crash.c holds a weak no-op for builds without it); try_only: skip if its lock is held
+void diag_flush_repeats(int try_only);   // #976, prints the game log's pending "(last message repeated N times)" (hle_sdk16.c; crash.c holds a weak no-op for builds without it); try_only: skip if its lock is held
 void dm_host_shutdown(const char *why);   // Graceful exit (crash.c): stop background threads and audio, drain graphics, then _exit(0); used by SIGTERM and the iOS App termination callback   // graphics side: screenshot of the k-th frame after the current presented frame (nvn_mtl.m)

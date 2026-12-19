@@ -48,13 +48,13 @@ int nxin_pad_axis(nxin_pad *p, int axis, float v);                     // 1 when
 // One MotionEvent's axes (only those the device has: InputDevice.getMotionRange). A device that has Z / RZ has its right stick there (Android's key layouts put it there,
 // with the triggers on LTRIGGER / RTRIGGER), and its RX / RY are left out, so a pad that also reports RX / RY as idle or as triggers does not pull the stick back. Returns 1 when any is used
 int nxin_pad_axes(nxin_pad *p, const int *axes, const float *values, int n);
-// PEANUTS(upstream-candidate) begin
+
 // Buttons and sticks for dm_pad_set_player: stick y up, ±DM_STICK_MAX, a radial dead zone (0..0.9) rescaled to the full range, and optional anti-deadzone (0..0.9)
 void nxin_pad_out(nxin_pad *p, float deadzone, uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry);
 void nxin_pad_out_ex(nxin_pad *p, float deadzone, float anti_l, float anti_r, uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry);
 void nxin_stick(float x, float y, float deadzone, int32_t *ox, int32_t *oy);   // one stick, Android axes in (y down), Switch axes out (y up)
 void nxin_stick_ex(float x, float y, float deadzone, float anti_deadzone, int32_t *ox, int32_t *oy);
-// PEANUTS(upstream-candidate) end
+
 // Each stick its own dead zone, anti-dead zone and range (the launcher's Controllers page, per controller): range < 1 reaches full tilt before the edge
 // (a worn stick), > 1 needs more than the edge's travel; 0.5..1.5, 1 is Android's own. [0] the left stick, [1] the right
 typedef struct { float dz[2], anti[2], range[2]; } nxin_sticks;

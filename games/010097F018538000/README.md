@@ -1,5 +1,6 @@
-<!-- PEANUTS: Android profile and validation for DAVE THE DIVER. -->
+<!-- Android profile and validation for DAVE THE DIVER. -->
 # DAVE THE DIVER (`010097F018538000`)
+<!-- games table row: sdk=20.5.29 | engine=Unity 6000.0.52f1 IL2CPP, FMOD | comment=PEANUTS: Peanuts-only profile -->
 
 The Peanuts Android profile targets update 1.0.6.1267 (`v3080192`). Its main build ID is `f74b633e480e4e161f80a7c16a467f2a`. The update uses Unity 6000.0.52f1 IL2CPP, FMOD and Nintendo SDK 20.5.29 on NVN. The Android pack loads `main`, the Nintendo SDK movie module (`subsdk0`) and `sdk`.
 
@@ -29,11 +30,10 @@ The Peanuts Android profile targets update 1.0.6.1267 (`v3080192`). Its main bui
 - The NPDM declares 16 MiB of system resource. The profile uses a 5 GiB guest reservation with 4.375 GiB for virtual address regions and the standard Switch application pool.
 - The shared SDK rewriter matches this build's `AddressRegionManager` constructor. The two edits at `sdk+0x145d0c` and `sdk+0x145d78` reduce the reserved node area from 1,022 MiB to 62 MiB.
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on 1.0.6.1267 through 14 `aspect_plan` rows that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the width,height pairs in data, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->
 
-- <!-- PEANUTS --> The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [88 observed RomFS files](shader_files.tsv) out of 4,004 on 1.0.6.1267. A full split took 8.4 s and the targeted one 4.2 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [88 observed RomFS files](shader_files.tsv) out of 4,004 on 1.0.6.1267. A full split took 8.4 s and the targeted one 4.2 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.

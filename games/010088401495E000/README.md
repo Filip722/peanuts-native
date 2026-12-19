@@ -1,11 +1,12 @@
-<!-- PEANUTS: a Peanuts Native profile (Banana Native has none for this title) -->
+<!-- a Peanuts Native profile (Banana Native has none for this title) -->
 # THE HOUSE OF THE DEAD: Remake (`010088401495E000`)
+<!-- games table row: build=1.1.0 | sdk=13.3.2 | engine=Unity 2020.3.25f1 IL2CPP, FMOD | comment=PEANUTS: Peanuts-only profile -->
 
 Update 1.1.0 (`v131072`) over the base game (`v0`, 1.0.0). SDK 13.3.2, Unity 2020.3.25f1 IL2CPP with FMOD and Addressables on NVN. Modules `main`, `subsdk0` (`NintendoSDK_movie`) and `sdk`.
 
 ## Status
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 Plays on Samsung Galaxy Tab S8+ (`SM-X800`, Snapdragon 8 Gen 1 / Adreno 730) with Mesa Turnip T30 (`driver=18`) at ~59.7 FPS median (`1920x1080`, 1080p H.264 movies + FMOD audio, 0 missing shaders, 0 crashes).
 

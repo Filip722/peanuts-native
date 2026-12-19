@@ -1,4 +1,5 @@
 # Atelier Ryza: Ever Darkness & the Secret Hideout DX (Asia) (01003B7023A12000)
+<!-- games table row: name=Atelier Ryza: Ever Darkness & the Secret Hideout DX, Asian release | sdk=18.3.2 | engine=Gust's engine on Koei Tecmo's KTGL -->
 
 ## Status
 

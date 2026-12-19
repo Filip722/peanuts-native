@@ -1,4 +1,5 @@
 # Pokémon Shield (`01008DB008C2C000`)
+<!-- games table row: sdk=7.3.2 | engine=Game Freak's engine (before Trinity) -->
 
 Update 1.3.2 (`v458752`) over the base game, SDK 7.3.2. Pokémon Sword's twin ([0100ABF008968000](../0100ABF008968000/README.md)): the same engine, and the same `sdk`, `subsdk0` (movie) and `subsdk1` (GLSLC) builds; only `main` is a build of its own (`a1680262…`, Sword's is `a3b75bcd…`). Everything in Sword's note about the engine, its services, files, shaders and rendering holds here; this note gives only what differs or was checked again. The profile is Sword's with Shield's title, name, IPA name, build row and shader tables. Plays on the iPhone (IPA 12.4 GB, user, 2026-10-26) and on the Mac at 30 fps, as on the Switch.
 
@@ -18,12 +19,11 @@ The same keys as Sword's profile, for the same reasons ([Sword, What it needs](.
 
 - On the Mac: 30 fps as on the Switch (frame time p50 33.3 ms, p95 34–35 ms in the house and outside in Postwick), no red line in 10 minutes from a fresh save.
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on 1.3.2 through 4 `aspect_plan` rows that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->
 
 ## Mac routes
 
@@ -34,7 +34,7 @@ The same keys as Sword's profile, for the same reasons ([Sword, What it needs](.
 
 ## Android (Peanuts Native)
 
-PEANUTS: packed on Linux with both add-on contents (41,516 shaders, all valid) and played on an AYN Thor (Adreno 740, Turnip) from a shared save at the Isle of Armor station: 60 fps by the frame time row, the companion's town map and live party on the second screen. With a Chinese save most characters drew as "?" until the firmware's Chinese shared fonts were served (`engine/host/hle_sdk16.c`, the importer's `cjk_*.ttf`).
+packed on Linux with both add-on contents (41,516 shaders, all valid) and played on an AYN Thor (Adreno 740, Turnip) from a shared save at the Isle of Armor station: 60 fps by the frame time row, the companion's town map and live party on the second screen. With a Chinese save most characters drew as "?" until the firmware's Chinese shared fonts were served (`engine/host/hle_sdk16.c`, the importer's `cjk_*.ttf`).
 
 - Cold first-boot route on **AYN Thor** (Snapdragon 8 Gen 2, Adreno 740, 12 GB RAM, Android 13) on `dev` (`07cc0805`, `main` `a16802625e7826bf83b6f9708e475b91`, `DM_VK_PREWARM_SEED=0` with `temp/01008DB008C2C000` empty) from a fresh save through the language, photo and name choices, the stadium opening, Postwick indoors (the living room, Hop's visit, the bedroom and the Bag), Hop and Wooloo outside, the Postwick river bridge and the pause menu:
   - **Turnip `27.0.0-R2`** (Mesa `27.0.0-devel`, `git-2648b2059f`, driver ID `18`): **60.1 fps**, `1,610` graphics + `72` compute pipelines (`0` failed, `359` on the frame path, `30,465` draws skipped waiting), `935` pipeline keys written (`935` vertex, layout `3710792d`).
@@ -47,5 +47,5 @@ PEANUTS: packed on Linux with both add-on contents (41,516 shaders, all valid) a
 interval at `main+0x203eeb0` (u64: 16666667, 33333334, 50000000, 66666667, 83333334; the same offset in Sword's and Shield's mains). The game runs in mode 1 (interval 2, 33333334 ns) and
 divides the measured frame time by its entry (Sword `main+0x680fc4`, `main+0x687fc8`). The community's 60 fps patch for 1.3.2 passes 1 to the present interval call (Sword `main+0x18a2c88`,
 Shield `main+0x18a2d18`) and makes the interval-2 entry 16666667; the row writes the entry's low word (the high word is 0, the scale is ns a second) and, being an engine row, makes
-presentation follow the cap instead of the game's interval 2 (`hle_nvn.c` `fps_present_cap`). Whole vsyncs only: at a 45 or 40 cap the game made 33.4 ms frames, as at 30 (AYN Thor,
+presentation follow the cap instead of the game's interval 2 (`nvn_present.c` `fps_present_cap`). Whole vsyncs only: at a 45 or 40 cap the game made 33.4 ms frames, as at 30 (AYN Thor,
 2026-11-24), so those caps are not offered.

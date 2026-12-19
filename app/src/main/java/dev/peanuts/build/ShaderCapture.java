@@ -40,7 +40,7 @@ public final class ShaderCapture {
     public static void environment(Activity a, List<String> env) {
         if (!active(a)) return;
         // A preparation boot gets no player's save, companion or sound, and no scripted input but the profile's own capture_keys.
-        // PEANUTS: use the host's single default account; a multi-user selector would wait for input during Build.
+        // use the host's single default account; a multi-user selector would wait for input during Build.
         env.removeIf(s -> s.startsWith("DM_KEYS=") || s.startsWith("DM_SAVE=") || s.startsWith("DM_GLSLC_CAPTURE=")
                 || s.startsWith("DM_AUDIO=") || s.startsWith("PN_COMPANION=")
                 || s.startsWith("DM_USERS=") || s.startsWith("DM_USER="));

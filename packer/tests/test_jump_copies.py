@@ -3,14 +3,14 @@ import ast
 import os
 from pathlib import Path
 import re
-import shutil  # PEANUTS(upstream-candidate): ScheduledOffsetsRewrite
+import shutil  # ScheduledOffsetsRewrite
 import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 
-# PEANUTS(upstream-candidate): instruction groups for scheduled dispatch checks.
+# instruction groups for scheduled dispatch checks.
 from capstone import (Cs, CS_ARCH_ARM64, CS_MODE_ARM, CS_GRP_CALL, CS_GRP_INT, CS_GRP_IRET, CS_GRP_JUMP, CS_GRP_RET)
 from capstone.arm64 import ARM64_OP_IMM
 
@@ -22,10 +22,10 @@ from nso_asm import ADRP, ADDI, ADDR, B, BEQ, BLR, BR, NOP
 # Compile its actual recognition functions without executing that driver.
 tree = ast.parse((TOOLS / 'patch_nso.py').read_text())
 IMG = bytearray(0x5000); tabjumps = {}; jumps = {}   # the globals the recognizers read: the module image and the jump tables resolved so far in the function
-# PEANUTS(upstream-candidate): load the scheduled resolver and its instruction groups.
+# load the scheduled resolver and its instruction groups.
 scope = {'re': re, 'struct': struct, 'ARM64_OP_IMM': ARM64_OP_IMM, 'IMG': IMG, 'tabjumps': tabjumps, 'jumps': jumps,
          **{name: value for name, value in globals().items() if name.startswith('CS_GRP_')}}
-exec(compile(ast.Module(body=[n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('num', 'copied_base', 'table_base', 'table_cands', 'forward_table_base', 'check_before_copy', 'jump_offsets', 'jump_adr_offsets', 'jump_zero_extended', 'jump_masked_pred', 'jump_masked_not', 'jump_scheduled_offsets', 'jump_guarded_paths')], type_ignores=[]), str(TOOLS / 'patch_nso.py'), 'exec'), scope)   # PEANUTS: jump_guarded_paths
+exec(compile(ast.Module(body=[n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ('num', 'copied_base', 'table_base', 'table_cands', 'forward_table_base', 'check_before_copy', 'jump_offsets', 'jump_adr_offsets', 'jump_zero_extended', 'jump_masked_pred', 'jump_masked_not', 'jump_scheduled_offsets', 'jump_guarded_paths')], type_ignores=[]), str(TOOLS / 'patch_nso.py'), 'exec'), scope)   # jump_guarded_paths
 
 
 def mov(dst, src, wide=True): return (0xaa0003e0 if wide else 0x2a0003e0) | src << 16 | dst
@@ -190,7 +190,7 @@ class IndexCopiedBeforeCheck(unittest.TestCase):
         actual, expected = self.run_site([NOP] * 75)
         self.assertEqual(actual, expected)
 
-    def test_adrp_add_between_check_and_load(self):   # PEANUTS(upstream-candidate)
+    def test_adrp_add_between_check_and_load(self):
         table = 0x4040
         words = [mov(18, 17, False)] + [NOP] * 4
         at = len(words) * 4
@@ -201,7 +201,7 @@ class IndexCopiedBeforeCheck(unittest.TestCase):
         ins = [p for i, w in enumerate(words) for p in md.disasm(struct.pack('<I', w), 4 * i)]
         j = next(i for i, p in enumerate(ins) if p.mnemonic == 'br')
         self.assertEqual(scope['jump_offsets'](ins, j, copy_first=True, far_base=True), [at + 28] * 5)
-        # PEANUTS(upstream-candidate): only adrp rb, #page and add rb, rb, #imm come between the check and the load; another write of rb does not
+        # only adrp rb, #page and add rb, rb, #imm come between the check and the load; another write of rb does not
         for slot, word in ((8, ADDR(9, 9, 10)), (8, ADDI(9, 10, table & 0xfff)), (7, mov(9, 10)), (8, ADDI(9, 9, 1, sh=1))):   # add x9,x9,x10; add x9,x10,#imm; mov x9,x10; add x9,x9,#1,lsl #12
             with self.subTest(slot=slot, word=hex(word)):
                 changed = list(words); changed[slot] = word
@@ -505,7 +505,7 @@ class MaskedComplement(unittest.TestCase):
         self.assertEqual(self.run_site(self.words()), [8] + self.TARGETS[1:])
 
 
-# PEANUTS(upstream-candidate): synthetic delayed offset-table dispatch and proof failures.
+# synthetic delayed offset-table dispatch and proof failures.
 class ScheduledOffsets(unittest.TestCase):
     def setUp(self):
         self.words = [
@@ -561,7 +561,7 @@ class ScheduledOffsets(unittest.TestCase):
                 struct.pack_into('<i', self.image, self.table, target - self.table)
                 self.assertIsNone(self.resolve())
 
-    # PEANUTS(upstream-candidate): table base copied to another register between ldrsw and add (Persona 5 Strikers 1.0.0 main+0x496f20).
+    # table base copied to another register between ldrsw and add (Persona 5 Strikers 1.0.0 main+0x496f20).
     def test_copied_table_base_between_load_and_add(self):
         # Replace ADDR(18, 18, 7) with: mov x12, x7; mov w7, wzr; add x18, x18, x12 (keeping br at pc 92).
         self.words[8:11] = [mov(12, 7), mov(7, 31, False), ADDR(18, 18, 12)]
@@ -619,7 +619,7 @@ class ScheduledOffsetsRewrite(unittest.TestCase):
         run, _ = self.rewrite([0xb4000000 | ((self.F - 0x400) >> 2 & 0x7ffff) << 5, RET], 2)   # the dispatch's first instruction: its setup runs whole
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
-# PEANUTS begin: jump_guarded_paths (Spyro Reignited Trilogy 1.01 main+0x22eb86c)
+# jump_guarded_paths (Spyro Reignited Trilogy 1.01 main+0x22eb86c)
 def bls(frm, to): return 0x54000009 | (((to - frm) >> 2) & 0x7ffff) << 5
 def cmp_w(reg, imm): return 0x7100001f | imm << 10 | reg << 5
 
@@ -672,6 +672,5 @@ class GuardedPaths(unittest.TestCase):
     def test_other_switches_must_have_known_targets(self):
         self.assertIsNone(self.run_site(self.words(w8=BR(3))))   # br x3 of no known table: it may lead anywhere
 
-# PEANUTS end
 
 if __name__ == '__main__': unittest.main()

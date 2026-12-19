@@ -1,6 +1,5 @@
-// PEANUTS: Direct ARM64 Vulkan imports for a build with a verified embedded shader bank.
+// Direct ARM64 Vulkan imports for a build with a verified embedded shader bank.
 // The Android loader owns dispatch; the VI surface is presented through the current game window.
-#if defined(__ANDROID__)
 #include "vka.h"
 #include "vk_android.h"
 #include "vka_guest_ext.h"
@@ -18,7 +17,7 @@ static PFN_vkCreateGraphicsPipelines compile_pipelines __attribute__((used));  /
 // KH2 draws on a 72 KiB nn::os fiber. A cold Android pipeline compile may use
 // more stack than the entire fiber. All six Vulkan arguments are in x0-x5;
 // use the same guarded host stack as the Metal backend, without copying them.
-// PEANUTS (Hades): every entry the guest gets for a call that can reach the driver's compiler, device creation or WSI runs on the big
+// Hades: every entry the guest gets for a call that can reach the driver's compiler, device creation or WSI runs on the big
 // host stack (dm_bigstack_enter carries x0-x7) with the host's FPCR (vka_fpenv.h, as vka_gl.c's HOOK): the driver's compiler and the threads it starts at
 // device creation must not inherit the game's flush-to-zero FPCR. Hades creates ~1,900 pipelines a minute on game threads.
 #define GUEST_BIGSTACK(fn) extern const char fn##_bs[];                                              \
@@ -46,7 +45,7 @@ GUEST_BIGSTACK(fp_vkCreateGraphicsPipelines)
     GUEST_BIGSTACK(fp_##f)
 GUEST_FP(FP_WRAP)
 #undef FP_WRAP
-// PEANUTS (Hades): submissions and queue waits hold their queue's lock (queue_lock below): the host's present copy may go on another queue than the
+// Hades: submissions and queue waits hold their queue's lock (queue_lock below): the host's present copy may go on another queue than the
 // present's (Hades presents on Turnip's queue family 1, which runs no commands), one the game may be submitting to from another thread
 static pthread_mutex_t *queue_lock(VkQueue q);
 static PFN_vkQueueSubmit fpreal_vkQueueSubmit; static PFN_vkQueueWaitIdle fpreal_vkQueueWaitIdle;
@@ -131,7 +130,7 @@ static VkResult create(const VkInstanceCreateInfo *in, const VkAllocationCallbac
     return r;
 }
 
-// PEANUTS (Hades): the guest's swapchain outlives the Android window. On the Switch the VI layer never goes away, so a Switch game has no path for a lost
+// Hades: the guest's swapchain outlives the Android window. On the Switch the VI layer never goes away, so a Switch game has no path for a lost
 // surface: Hades given VK_ERROR_SURFACE_LOST_KHR after the Home button ... (see the game's README). The guest gets handles of the host's own:
 //  - a surface (GSurf) whose Android surface is made again on the window Android gives back;
 //  - a swapchain (GSwap) whose images are plain images of the host's (proxies). Each present copies the proxy into an image of the real Android
@@ -440,7 +439,7 @@ void dm_guest_frame_tick(void);
 void dm_vi_layer_crop(int c[4]);
 __attribute__((weak)) void peanuts_tick(void);
 void dm_fps_lock_tick(void);
-// PEANUTS (Hades): frame times between the guest's presents, as the NVN path's summary: every 30 s one line with the window's p50 / p95 / max and the same
+// Hades: frame times between the guest's presents, as the NVN path's summary: every 30 s one line with the window's p50 / p95 / max and the same
 // over the whole run (0.25 ms bins up to 250 ms, longer frames in the last bin and in the max). Called under the present statistics lock
 static int float_order(const void *a, const void *b) { float x = *(const float *)a, y = *(const float *)b; return (x > y) - (x < y); }
 static void guest_frame_times(uint64_t t) {
@@ -517,7 +516,7 @@ static VkResult copy_submit(GSwap *s, VkQueue q, uint32_t i, uint32_t j, const V
 }
 
 static VkResult guest_vkQueuePresentKHR(VkQueue q, const VkPresentInfoKHR *info) {
-    // PEANUTS (Hades): the host's frame limit (game.tsv fps_limit, DM_FPS_LIMIT, the in-game panel; hle_fpslock.c fps_limit_wait) waits here on the game's
+    // Hades: the host's frame limit (game.tsv fps_limit, DM_FPS_LIMIT, the in-game panel; hle_fpslock.c fps_limit_wait) waits here on the game's
     // thread before the present, as nvnQueuePresentTexture does, and before the window is held (a wait must not hold off surfaceDestroyed)
     dm_fps_lock_tick();
     pthread_mutex_lock(&present_mu);
@@ -601,7 +600,7 @@ done:
     return r;
 }
 
-// PEANUTS (Hades): the guest's VkAllocationCallbacks never reach the driver. Hades passes its own allocator; Turnip then placed a command
+// Hades: the guest's VkAllocationCallbacks never reach the driver. Hades passes its own allocator; Turnip then placed a command
 // buffer over a live command pool's memory (vkResetCommandPool read a COMMAND_BUFFER object, SIGSEGV in libvulkan_freedreno.so, 2026-11-30).
 // Every driver object is allocated by the driver itself. Create-shaped: (dispatchable, info, allocator, out); destroy-shaped: (dispatchable, handle, allocator).
 #define NA_CREATE(X) X(vkAllocateMemory) X(vkCreateBuffer) X(vkCreateBufferView) X(vkCreateImage) X(vkCreateImageView) X(vkCreateSampler) \
@@ -623,7 +622,7 @@ NA_CREATE(NA_C) NA_DESTROY(NA_D) NA_DESTROY_SELF(NA_S)
 #undef NA_C
 #undef NA_D
 #undef NA_S
-// PEANUTS (Hades): Hades' renderer passes a VkCommandBuffer to vkResetCommandPool (after its first frames; NVIDIA's driver ignores it, Turnip
+// Hades: Hades' renderer passes a VkCommandBuffer to vkResetCommandPool (after its first frames; NVIDIA's driver ignores it, Turnip
 // dereferences it as a pool: SIGSEGV). Pools and command buffers are tracked; a command buffer given as a pool is reset on its own, an unknown handle is ignored.
 typedef struct { uint64_t key; int kind; } track_slot;   // kind 1 = pool, 2 = command buffer
 #define TRACK_N 65536
@@ -691,7 +690,7 @@ static void load_noalloc(void) {
 #undef NA_L
 }
 
-// PEANUTS (Hades): the WSI entries, the instance and the VI surface run on the big host stack too (loader and driver code, deep on a fiber).
+// Hades: the WSI entries, the instance and the VI surface run on the big host stack too (loader and driver code, deep on a fiber).
 #define BS_WSI(f) GUEST_BIGSTACK(guest_##f)
 GUEST_WSI(BS_WSI)
 #undef BS_WSI
@@ -722,7 +721,7 @@ static const char *const direct[] = {
     "vkGetPhysicalDeviceFeatures", "vkGetPhysicalDeviceMemoryProperties", "vkGetPhysicalDeviceProperties", "vkGetPhysicalDeviceQueueFamilyProperties",
     "vkGetQueryPoolResults", "vkGetSwapchainImagesKHR", "vkMapMemory",
     "vkResetFences", "vkUnmapMemory", "vkUpdateDescriptorSets",
-    // PEANUTS (Hades): the rest of the Vulkan 1.0 / 1.1 core the Android loader exports (Hades imports 100 vk* names, ~72 called in a minute).
+    // Hades: the rest of the Vulkan 1.0 / 1.1 core the Android loader exports (Hades imports 100 vk* names, ~72 called in a minute).
     // vkQueueBindSparse and the sparse queries stay out: no Switch game is known to use them.
     "vkCreateBufferView", "vkDestroyBufferView", "vkEnumerateDeviceLayerProperties", "vkEnumerateInstanceLayerProperties", "vkEnumerateInstanceVersion",
     "vkGetFenceStatus", "vkResetCommandPool", "vkResetCommandBuffer", "vkResetDescriptorPool", "vkResetEvent", "vkSetEvent", "vkGetEventStatus",
@@ -780,7 +779,7 @@ static int is_direct(const char *name) {
     return 0;
 }
 
-// PEANUTS (Hades): the game looks functions up itself (26 vkGetInstanceProcAddr calls in Hades' first minute). Wrapped names get the host's
+// Hades: the game looks functions up itself (26 vkGetInstanceProcAddr calls in Hades' first minute). Wrapped names get the host's
 // entry; any other goes to the driver's own lookup, with a KHR name retried as its core 1.1 name. Each name is logged once per lookup kind.
 static void *proc_lookup(const char *kind, const char *name, void *(*real)(const char *)) {
     if (!name) return NULL;
@@ -824,4 +823,3 @@ void *vka_guest_import(const char *name) {
     if (!fn) VRED("guest Vulkan: the selected Android loader does not export %s (named stub)", name);
     return fn;
 }
-#endif

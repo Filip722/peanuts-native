@@ -69,7 +69,7 @@ public final class LauncherJvmTest {
         edges(new File(t, "edges"));
         review3(new File(t, "review3"));
         migrate(new File(t, "migrate"));
-        beforeNewBuild(new File(t, "before-new-build"));   // PEANUTS: issue #514
+        beforeNewBuild(new File(t, "before-new-build"));   // issue #514
         System.out.println("ok " + n);
     }
 
@@ -147,8 +147,8 @@ public final class LauncherJvmTest {
                 && !Profile.parse("04007EF01F8AE000\tF\t0\tx\t\t\t\t\t\t\t\t\t\t\t\t1\t").get(0).dlss, "dlss column");
         check(Profile.versionName(0).equals("the base game") && Profile.versionName(458752).equals("update 458752"), "versionName");
         check(Profile.of("040074A01BF12000") != null && Profile.of("0100000000010000") == null, "Profile.of over BuildConfig.NX_PROFILES");
-        check(Profile.missing("0100000000010000", "Mario").startsWith("This app version does not include Mario.") && Profile.missing("040074A01BF12000", null) == null, "Profile.missing");   // PEANUTS: build text in the player's words (0.1.8)
-        // PEANUTS: C4, a game a build kit adds: op_mode handheld (column 47) and code (48) are columns, and only a game the APK's table lacks counts as added
+        check(Profile.missing("0100000000010000", "Mario").startsWith("This app version does not include Mario.") && Profile.missing("040074A01BF12000", null) == null, "Profile.missing");   // build text in the player's words (0.1.8)
+        // C4, a game a build kit adds: op_mode handheld (column 47) and code (48) are columns, and only a game the APK's table lacks counts as added
         // (ScreenMode reads the handheld column for those only; the APK's games keep NX_PEANUTS_HANDHELD)
         String apk = "0100000000010000\tA\t1\tx\t\t" + "\t".repeat(42) + "handheld\t1";
         String kit = "0100AAAAAAAAA000\tB\t1\tx\t\t" + "\t".repeat(42) + "handheld\t";
@@ -178,7 +178,7 @@ public final class LauncherJvmTest {
         try { SaveStore.backup(new File(t, "nothing"), bk, "x"); check(false, "no save folder is refused"); } catch (IOException e) { n++; }
     }
 
-    // PEANUTS begin: the backup before the first start of a new build (issue #514: SaveStore.beforeNewBuild), taken under the save's lock as GameActivity does
+    // the backup before the first start of a new build (issue #514: SaveStore.beforeNewBuild), taken under the save's lock as GameActivity does
     static void beforeNewBuild(File t) throws Exception {
         File s = save(t, "lp"), bk = new File(t, "save-backups/040074A01BF12000"), stamp = new File(t, "files/save-starts/040074A01BF12000.txt");
         File other = new File(s.getPath() + SaveStore.USER_SUFFIX + "0123456789abcdef0123456789abcdef");
@@ -219,7 +219,7 @@ public final class LauncherJvmTest {
             catch (IOException e) { check(!stamp3.exists(), "no backup made: the start is not noted, the next start tries again"); }
         }
     }
-    // PEANUTS end
+
 
     static void restore(File t) throws Exception {
         File s = save(t, "old"), bk = new File(t, "save-backups/040074A01BF12000");
@@ -541,7 +541,7 @@ public final class LauncherJvmTest {
         before = snapshot(old5.getParentFile());
         new File(app5, "stuck").mkdirs();
         check(app5.setWritable(false), "set up: a folder that cannot be cleared");   // the move of the main save fails after the device save went in
-        // PEANUTS: the superuser clears a read-only folder all the same (a container, WSL's default user): the failure cannot be set up, and is checked as any other user
+        // the superuser clears a read-only folder all the same (a container, WSL's default user): the failure cannot be set up, and is checked as any other user
         if (app5.canWrite()) { app5.setWritable(true); System.err.println("not checked as this user (it may write to a read-only folder): a copy that fails part way"); }
         else {
             r = SaveMigrate.migrate(old5, app5);

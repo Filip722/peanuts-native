@@ -110,7 +110,7 @@ class Unoodle(unittest.TestCase):
 
 
 class UnoodleLibrary(Unoodle):
-    """PEANUTS (issue #120): the same worker as the phone runs it, libunoodle.so (build.sh <output>.so) loaded by ctypes in a Python worker process
+    """issue #120: the same worker as the phone runs it, libunoodle.so (build.sh <output>.so) loaded by ctypes in a Python worker process
     (packer/ooz_split.py CODE; on the phone the process is nxpack_worker under the linker), every protocol and fail-closed test again"""
     @classmethod
     def setUpClass(cls):

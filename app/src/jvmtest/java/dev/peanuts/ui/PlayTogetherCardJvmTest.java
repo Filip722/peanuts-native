@@ -1,4 +1,4 @@
-// PEANUTS: a test of the fork's own classes (Peanuts Local: the lines under Play together on Home's game card)
+// a test of the fork's own classes (Peanuts Local: the lines under Play together on Home's game card)
 package dev.peanuts.ui;
 
 /** PlayTogetherCard on the JVM (no argument; prints "ok" or throws) */

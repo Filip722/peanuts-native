@@ -85,8 +85,8 @@ class Wiring(unittest.TestCase):
 
     def test_ways_in(self):
         main = read(UP / 'MainActivity.java')
-        self.assertIn('else if (dev.peanuts.ui.BuildsPage.lay(this, content)) { gameBox = null; overlayRow = null; }   // PEANUTS:', main)
-        self.assertIn('dev.peanuts.ui.BuildsPage.fromIntent(this, i);   // PEANUTS:', main)
+        self.assertIn('else if (dev.peanuts.ui.BuildsPage.lay(this, content)) { gameBox = null; overlayRow = null; }', main)
+        self.assertIn('dev.peanuts.ui.BuildsPage.fromIntent(this, i);', main)
         self.assertIn('if (BuildsPage.onBack(a)) return true;', read(UI / 'SettingsPage.java'), 'Back from the Builds page: Home')
         lib = read(UI / 'Library.java')
         self.assertIn('if (k.building) { k.tap = () -> BuildsPage.open(a, r.id());', lib, 'a cover that builds, waits or stopped: Builds')
@@ -168,7 +168,7 @@ class Wiring(unittest.TestCase):
         pipe = read(BUILD / 'BuildPipeline.java')
         self.assertIn('if (!BuildService.alive) { resume(ctx); return; }', pipe, 'a changed switch starts a parked queue again')
         self.assertIn('if (ok && !BuildService.alive) BuildService.unpark(ctx);', pipe)
-        self.assertIn('<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />   <!-- PEANUTS:', read(APP / 'main/AndroidManifest.xml'))
+        self.assertIn('<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />', read(APP / 'main/AndroidManifest.xml'))
         lib = read(UI / 'LibrarySettings.java')
         self.assertIn('"Only while charging", null).value("A new build starts only while the phone charges")', lib)
         self.assertIn('"Overnight", null).value("Builds start from " + dev.peanuts.build.BuildQueue.nightHours())', lib)

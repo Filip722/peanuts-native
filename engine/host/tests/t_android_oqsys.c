@@ -1,4 +1,4 @@
-// PEANUTS: unit tests for vka_oq_sysmem_aspect (vka_oqsys.h, DM_VK_OQ_SYSMEM).
+// unit tests for vka_oq_sysmem_aspect (vka_oqsys.h, DM_VK_OQ_SYSMEM).
 #include "../../gfx/vk_android/vka_oqsys.h"
 
 #include <assert.h>

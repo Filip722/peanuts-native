@@ -51,18 +51,18 @@ final class ScreensCard {
             if (d != null && !d.isVirtual() && !d.isExternal() && (d.getSources() & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) pad = true;
         }
         android.content.res.Configuration c = a.getResources().getConfiguration();
-        return DeviceScreens.kind(dev.peanuts.Companion.hasSecondDisplay(a), hinge, pad, c.smallestScreenWidthDp, Math.max(c.screenWidthDp, c.screenHeightDp));
+        return DeviceScreens.kind(dev.peanuts.companion.Companion.hasSecondDisplay(a), hinge, pad, c.smallestScreenWidthDp, Math.max(c.screenWidthDp, c.screenHeightDp));
     }
 
     /** The settings and the TV as they are now */
     private static DeviceScreens.State state(Activity a) {
         DeviceScreens.State s = new DeviceScreens.State();
         s.swap = PeanutsPrefs.swapScreens(a);
-        s.tv = dev.peanuts.Screens.tvConnected(a);
+        s.tv = dev.peanuts.screens.Screens.tvConnected(a);
         s.tvPlay = PeanutsPrefs.tvPlay(a);
         s.tvCompanion = PeanutsPrefs.tvCompanion(a);
         s.beside = PeanutsPrefs.beside(a);
-        s.clipOn = dev.peanuts.Screens.clipOn(a);
+        s.clipOn = dev.peanuts.screens.Screens.clipOn(a);
         return s;
     }
 

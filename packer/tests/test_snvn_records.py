@@ -1,4 +1,4 @@
-# PEANUTS(upstream-candidate): nxnative Retro SNVN reader regression fixtures.
+# nxnative Retro SNVN reader regression fixtures.
 """shader_split.snvn_records: the program records of Retro Studios' SNVN chunks. A record is u32 code length, u32 control length, a byte, u32 stream length and a stream that
 inflates to the code areas and then the control sections: zlib in Tropical Freeze and Metroid Prime Remastered, zstd (the program's frame and an empty one) in Metroid Prime 4: Beyond.
 A stage's 12-byte entries (+0x7e8) follow its section, and the next section starts on 16 bytes, so a control length need not be a multiple of 0x40: such records were once skipped

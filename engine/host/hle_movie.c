@@ -75,12 +75,12 @@ typedef struct {
     struct { int in, off, size; int64_t pts; uint32_t flags; } pend[MD_NIN]; int npend;   // input packets waiting to be decoded (in arrival order)
     // Decoding: dmu lets only one guest thread take and decode packets at a time (packets enter libvpx in order); wmu / wcv hand one job to the host thread and wait for it
     pthread_mutex_t dmu, wmu; pthread_cond_t wcv; pthread_t wk;
-    pthread_mutex_t pkm; pthread_cond_t pkc; pthread_t pk; int pk_go, pk_quit, pk_on; // PEANUTS: nxnative 75c1a8cf (video decoder on its own thread); // the decoder's own thread: the SDK decodes on a codec thread, not on the caller's
+    pthread_mutex_t pkm; pthread_cond_t pkc; pthread_t pk; int pk_go, pk_quit, pk_on; // nxnative 75c1a8cf (video decoder on its own thread); // the decoder's own thread: the SDK decodes on a codec thread, not on the caller's
     int job; const uint8_t *jp; int jn, jslot, jgot; int64_t jpts, jpts_out; int jflush;
     mavc *avc; int avc_drain; int64_t drain_pts; // H.264 (hle_movie_avc.c); avc_drain: the end-of-stream packet's output had a picture; the pictures still queued leave one per free slot, then an empty output with the
                                                  // end-of-stream flag and the packet's time (drain_pts)
     vpx_codec_ctx_t vpx; int vpx_on, red_dec, red_img;
-    int cs709, csfull, cs_known, cs_said;        // PEANUTS: the colour space (0 BT.601, 1 BT.709, 2 BT.2020) and range the stream declares (md_colorspace); cs_known 0: none read yet; cs_said: the key last logged
+    int cs709, csfull, cs_known, cs_said;        // the colour space (0 BT.601, 1 BT.709, 2 BT.2020) and range the stream declares (md_colorspace); cs_known 0: none read yet; cs_said: the key last logged
     uint8_t *bgra; size_t bgra_cap;              // native-texture mode: the picture with red and blue swapped, for a BGRA8 / BGRX8 client texture (md_out_tex)
     // Vorbis: the identification and setup headers from Configure's MediaData ("csd-0", "csd-1", as with Android's MediaCodec), the decoder (opened at the first packet), channels / rate, Ogg page sequence
     uint8_t *vhdr[2]; int vhdr_n[2]; stb_vorbis *vb; int ch, rate; uint32_t ogg_seq; int64_t ogg_gran; int red_vb;
@@ -88,7 +88,7 @@ typedef struct {
     // AAC (Monster Hunter Rise's movies): AudioToolbox's converter, opened at the first packet from the AudioSpecificConfig (Configure's csd-0, kept in vhdr[0]); the packet being fed
     maac *aac;   // AMediaCodec (android/aac_android.c), opened at the first packet as on the Mac
     uint64_t dec_n, dec_ns, dec_max;            // decode timing (on the host thread, per packet)
-    unsigned long avc_ahead;                     // PEANUTS(upstream-candidate): H.264 pictures handed out with no packet waiting (md_pump)
+    unsigned long avc_ahead;                     // H.264 pictures handed out with no packet waiting (md_pump)
     unsigned long ncall[24];
 } mdec_t;
 
@@ -106,7 +106,7 @@ static struct {
     void *(*nvn_sync)(const void *buf);   // used only by the native texture mode; Engage's subsdk0 has it too, but it is not required
 } G;
 
-// A movie is playing while a video decoder hands out pictures. The frame step (hle_nvn.c fps_step_cap) then holds 30 fps, the rate the games it steps run at on the Switch:
+// A movie is playing while a video decoder hands out pictures. The frame step (nvn_present.c fps_step_cap) then holds 30 fps, the rate the games it steps run at on the Switch:
 // their players take one picture per game frame rather than by its time. Breath of the Wild's movies (VP9 1080p, 30 fps) went at twice their speed at 60 and left their sound
 // behind (GitHub issue #636: 3,507 pictures in about 3,300 presents); Tears of the Kingdom's, from the same SDK build, had rewriter stubs at its movie start and end for this.
 // Half a second without a picture ends it (a 30 fps movie gives one every 33 ms), as does stopping or destroying the decoder
@@ -114,20 +114,20 @@ static struct {
 static _Atomic uint64_t g_movie_pic_ns;   // when a video decoder last handed out a picture (0 = stopped since)
 int dm_movie_playing(void) { uint64_t t = atomic_load_explicit(&g_movie_pic_ns, memory_order_relaxed); return t && now_ns() - t < MD_PLAYING_NS; }
 static void *msym(const char *n) { void *p = guest_sym(n); if (!p) die("movie: missing SDK symbol %s", n); return p; }
-// PEANUTS: SDK 1.3.1's movie module (LEGO CITY UNDERCOVER, subsdk4 ad84f543…) declares movie::Buffer's getters without const (_ZN5movie6Buffer4DataEv, not _ZNK…): the same
+// SDK 1.3.1's movie module (LEGO CITY UNDERCOVER, subsdk4 ad84f543…) declares movie::Buffer's getters without const (_ZN5movie6Buffer4DataEv, not _ZNK…): the same
 // functions and calling convention, another mangled name. The const name first, then the older one; neither stops the game as before
 static void *msym2(const char *n, const char *old) { void *p = guest_sym(n); if (!p) p = guest_sym(old); if (!p) die("movie: missing SDK symbol %s (nor %s)", n, old); return p; }
 static void md_syms(void) {
     if (G.signal) return;
     G.set_data = msym("_ZN5movie6Buffer18SetDataAndCapacityEPvm");
     G.set_range = msym("_ZN5movie6Buffer8SetRangeEii");
-    G.data = msym2("_ZNK5movie6Buffer4DataEv", "_ZN5movie6Buffer4DataEv");   // PEANUTS: msym2
+    G.data = msym2("_ZNK5movie6Buffer4DataEv", "_ZN5movie6Buffer4DataEv");   // msym2
     G.cap = msym2("_ZNK5movie6Buffer8CapacityEv", "_ZN5movie6Buffer8CapacityEv");
     G.set_i32 = msym("_ZN5movie9MediaData8SetInt32EPKci");
     G.set_rect = msym("_ZN5movie9MediaData7SetRectEPKciiii");
     G.find_i32 = msym("_ZNK5movie9MediaData9FindInt32EPKcPi");
     G.find_buf = msym("_ZNK5movie9MediaData10FindBufferEPKcPPNS_6BufferE");
-    G.size = msym2("_ZNK5movie6Buffer4SizeEv", "_ZN5movie6Buffer4SizeEv");   // PEANUTS: SDK 1.3.1 movie::Buffer getters (0.1.8)
+    G.size = msym2("_ZNK5movie6Buffer4SizeEv", "_ZN5movie6Buffer4SizeEv");   // SDK 1.3.1 movie::Buffer getters (0.1.8)
     G.signal = msym("_ZN2nn2os11SignalEventEPNS0_9EventTypeE");
 }
 static mdec_t *md_of(void **self) { return self ? (mdec_t *)self[1] : NULL; }
@@ -242,12 +242,8 @@ void md_nv12(const vpx_image_t *im, uint8_t *dst, int w, int h) {
         for (; x < cw2 && 2 * x + 1 < w; x++) { o[2 * x] = u[x]; o[2 * x + 1] = v[x]; }
     }
 }
-#ifdef __ANDROID__   // the Vulkan replay's (vka_present.c), when it is linked in: 1 when the swapchain is BGRA
-__attribute__((weak)) int vka_swap_rb(void);
+__attribute__((weak)) int vka_swap_rb(void);   // the Vulkan replay's (vka_present.c), when it is linked in: 1 when the swapchain is BGRA
 #define MD_SWAP_RB() (&vka_swap_rb && vka_swap_rb())
-#else
-#define MD_SWAP_RB() 0
-#endif
 
 // I420 → RGBA (native texture mode): by the colour space and range the picture declares (VP9 colour config; when undeclared BT.709 from 720 lines up, else BT.601), 16-bit fixed point; a smaller picture is padded with black, a larger one cropped
 static int g_rgba_neon = -1;   // DM_MOVIE_RGBA_NEON=0: the scalar loop only (A/B)
@@ -355,7 +351,7 @@ static int md_vpx(mdec_t *d, const uint8_t *p, int n, int slot) {
     size_t need = (size_t)d->w * d->h * (rgba ? 4 : 3) / (rgba ? 1 : 2);
     if (d->out[slot].cap < need) { free(d->out[slot].frm); d->out[slot].frm = malloc(need); d->out[slot].cap = need; }   // a Configure after Reset may change the size
     if (rgba) md_rgba(last, d->out[slot].frm, d->w, d->h); else md_nv12(last, d->out[slot].frm, d->w, d->h);
-    if (last->cs != VPX_CS_UNKNOWN) { d->cs709 = last->cs == VPX_CS_BT_2020 ? 2 : last->cs == VPX_CS_BT_709; d->csfull = last->range == VPX_CR_FULL_RANGE; d->cs_known = 1; }   // PEANUTS: for nv12-colorspace (md_colorspace)
+    if (last->cs != VPX_CS_UNKNOWN) { d->cs709 = last->cs == VPX_CS_BT_2020 ? 2 : last->cs == VPX_CS_BT_709; d->csfull = last->range == VPX_CR_FULL_RANGE; d->cs_known = 1; }   // for nv12-colorspace (md_colorspace)
     return 1;
 }
 // ---------- Vorbis ----------
@@ -455,7 +451,7 @@ static int md_avc(mdec_t *d, const uint8_t *p, int n, int slot, int take_only) {
     size_t need = (size_t)d->w * d->h * (d->fmt == MD_FMT_ABGR ? 4 : 3) / (d->fmt == MD_FMT_ABGR ? 1 : 2);
     if (d->out[slot].cap < need) { free(d->out[slot].frm); d->out[slot].frm = malloc(need); d->out[slot].cap = need; }
     int got = mavc_take(d->avc, d->jflush, d->out[slot].frm, d->w, d->h, &d->jpts_out);
-    if (got) d->cs_known = mavc_colour(d->avc, &d->cs709, &d->csfull);   // PEANUTS: for nv12-colorspace (md_colorspace): the SPS's colour space
+    if (got) d->cs_known = mavc_colour(d->avc, &d->cs709, &d->csfull);   // for nv12-colorspace (md_colorspace): the SPS's colour space
     return got;
 }
 static void md_close(mdec_t *d) { if (d->vpx_on) { vpx_codec_destroy(&d->vpx); d->vpx_on = 0; } if (d->vb) { stb_vorbis_close(d->vb); d->vb = NULL; } if (d->aac) md_aac_close(d); if (d->avc) { mavc_free(d->avc); d->avc = NULL; } }
@@ -499,12 +495,12 @@ static void md_job(mdec_t *d, int job) {
 // lock, so none is delivered after Stop. Open: 2 runs in 12 still crashed on one Mac (none in 30 on another), both after GetOutputBuffer, which in texture mode still writes
 // the whole frame on the caller (md_out_tex) where the SDK starts a GPU copy and returns (peanuts-docs/reference/movies.md). Audio decoders decode on the caller and signal at once:
 // their players feed one packet per signal and a packet decodes quickly
-// PEANUTS: nxnative 75c1a8cf
+// nxnative 75c1a8cf
 static void md_pump_ev(mdec_t *d, int ev) { if (MD_AUDIO(d)) md_event(d, ev); else md_defer_at(d, ev, now_ns()); }
 static void md_pump(mdec_t *d);
 static void *md_pump_thread(void *arg) {
     mdec_t *d = arg;
-    pthread_setname_np(pthread_self(), "dm movie pump");   // PEANUTS: Linux/Android take the thread as well
+    pthread_setname_np(pthread_self(), "dm movie pump");   // Linux/Android take the thread as well
     pthread_mutex_lock(&d->pkm);
     for (;;) {
         while (!d->pk_go && !d->pk_quit) pthread_cond_wait(&d->pkc, &d->pkm);
@@ -534,10 +530,10 @@ static void md_pump(mdec_t *d) {
             d->out[s].pic = got; d->out[s].pts = got ? d->jpts_out : d->drain_pts; d->out[s].flags = got ? 0 : 4; d->outq[d->noutq++] = s;
             if (!got) d->avc_drain = 0;
             pthread_mutex_unlock(&d->mu);
-            md_pump_ev(d, 1); // PEANUTS: nxnative 75c1a8cf (video decoder on its own thread)
+            md_pump_ev(d, 1); // nxnative 75c1a8cf (video decoder on its own thread)
             continue;
         }
-        // PEANUTS begin (upstream-candidate): H.264 pictures ready without a packet of their own. A packet took at most one picture, so pictures MediaCodec gave late
+        // H.264 pictures ready without a packet of their own. A packet took at most one picture, so pictures MediaCodec gave late
         // (none for a stream's first packets, then several at once) stayed queued behind the packets for the rest of the stream: Metroid Prime Remastered's menu
         // movie (1600x900, 60 fps, B-frames, c2.qti.avc.decoder) reached its player 7-10 pictures behind the newest packet, in bursts of 2-4 a player round, and the
         // player showed one picture of each burst (24 new pictures a second). With no packet waiting, each free slot takes a picture the decoder already has, as the
@@ -555,7 +551,7 @@ static void md_pump(mdec_t *d) {
             if (got) { md_pump_ev(d, 1); continue; }
             break;
         }
-        // PEANUTS end
+
         int slot = -1;
         if (d->npend) for (int k = 0; k < d->nout; k++) if (!d->out[k].used) { slot = k; break; }
         if (slot < 0) { pthread_mutex_unlock(&d->mu); break; }
@@ -580,7 +576,7 @@ static void md_pump(mdec_t *d) {
         if (more) { d->avc_drain = 1; d->drain_pts = pk.pts; }
         int ineos = d->in_eos;
         pthread_mutex_unlock(&d->mu);
-        if (!ineos) md_pump_ev(d, 0);   // PEANUTS: nxnative 75c1a8cf; no input is announced after an end-of-stream packet (h_movie_AcqIn)
+        if (!ineos) md_pump_ev(d, 0);   // nxnative 75c1a8cf; no input is announced after an end-of-stream packet (h_movie_AcqIn)
         if (ready) md_pump_ev(d, 1);
     }
     pthread_mutex_unlock(&d->dmu);
@@ -616,7 +612,7 @@ HLE_FORCE("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11De
     d->nout = !audio ? MD_NOUT_VIDEO : type == MD_TYPE_AAC ? MD_NOUT_AAC : MD_NOUT;
     for (int i = 0; i < MD_NIN; i++) { d->in[i] = malloc(MD_INCAP); d->infree[i] = i; }
     d->ninfree = MD_NIN;
-    /*PEANUTS 75c1a8cf*/ pthread_mutex_init(&d->pkm, NULL); pthread_cond_init(&d->pkc, NULL);
+    /*75c1a8cf*/ pthread_mutex_init(&d->pkm, NULL); pthread_cond_init(&d->pkc, NULL);
     if (!audio) { if (pthread_create(&d->pk, NULL, md_pump_thread, d)) die("movie: failed to create the decoder's thread"); d->pk_on = 1; }
     pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 1 << 20);
     if (pthread_create(&d->wk, &a, md_worker, d)) die("movie: failed to create the decoder thread");
@@ -627,7 +623,7 @@ HLE_FORCE("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11De
 // SDK 4's constructor has no priority argument (Dark Souls Remastered, NintendoSDK_movie 4.5.0). Without this take-over the SDK built its own decoder and the host's Configure read it as a host one (a call through a null pointer)
 HLE_FORCE("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11DecoderModeE", "movie decoder (SDK 4, no priority): host implementation", void, h_movie_Decoder4,
           void **self, int type, int fmt, int mode) { h_movie_Decoder(self, type, fmt, mode, 0); }
-// PEANUTS(upstream-candidate): a game that constructs its decoder through the base-object constructor (C2) never reaches the C1 hook above, so the SDK built its own decoder and Configure called the host's never-initialised MediaData accessor (a call through a null pointer). Found on Mario Tennis Aces (NintendoSDK_movie 4.5.0), whose main imports Decoder::C2(Type, Format, Mode).
+// a game that constructs its decoder through the base-object constructor (C2) never reaches the C1 hook above, so the SDK built its own decoder and Configure called the host's never-initialised MediaData accessor (a call through a null pointer). Found on Mario Tennis Aces (NintendoSDK_movie 4.5.0), whose main imports Decoder::C2(Type, Format, Mode).
 HLE_FORCE("_ZN5movie7DecoderC2ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11DecoderModeE", "movie decoder (SDK 4, no priority, base-object constructor): host implementation", void, h_movie_Decoder4_c2,
           void **self, int type, int fmt, int mode) { h_movie_Decoder(self, type, fmt, mode, 0); }
 // The same base-object constructor with SDK 11's priority argument: a boot-stub game's NRO imports Decoder::C2(Type, Format, Mode, int) (Mario Golf: Super Rush 4.0.0, SDK 11.4.0;
@@ -648,20 +644,20 @@ static void md_free(void **self) {
     mdec_t *d = md_of(self); if (!d) return;
     // The pump thread first, before its pending signals are dropped, the decoder thread is told to quit and any buffer is freed: a pump still running queues signals for
     // this decoder (md_defer_at), and one queued after the drop would reach the deferred thread after free(d)
-    // PEANUTS: nxnative 75c1a8cf
+    // nxnative 75c1a8cf
     if (d->pk_on) { pthread_mutex_lock(&d->pkm); d->pk_quit = 1; pthread_cond_signal(&d->pkc); pthread_mutex_unlock(&d->pkm); pthread_join(d->pk, NULL); }
     md_defer_drop(d);
     if (!MD_AUDIO(d)) atomic_store_explicit(&g_movie_pic_ns, 0, memory_order_relaxed);
     self[1] = NULL;
     LOG("[movie] decoder %p destroyed: %lu packets in, %lu frames out; decoded %llu packets, average %.2f ms per packet, longest %.2f ms", (void *)self, d->ncall[7], d->ncall[8],
         (unsigned long long)d->dec_n, d->dec_n ? d->dec_ns / 1e6 / d->dec_n : 0.0, d->dec_max / 1e6);
-    if (d->avc_ahead) LOG("[movie] decoder %p: %lu H.264 pictures handed out with no packet waiting", (void *)self, d->avc_ahead);   // PEANUTS(upstream-candidate)
+    if (d->avc_ahead) LOG("[movie] decoder %p: %lu H.264 pictures handed out with no packet waiting", (void *)self, d->avc_ahead);
     dm_host_lock(&d->dmu); md_job(d, MDJ_QUIT); pthread_mutex_unlock(&d->dmu);
     pthread_join(d->wk, NULL);
     for (int i = 0; i < MD_NIN; i++) free(d->in[i]);
     for (int k = 0; k < MD_NOUT; k++) free(d->out[k].frm);
     free(d->bgra); free(d->vhdr[0]); free(d->vhdr[1]); free(d->hold);
-    /*PEANUTS*/ pthread_mutex_destroy(&d->pkm); pthread_cond_destroy(&d->pkc);
+    pthread_mutex_destroy(&d->pkm); pthread_cond_destroy(&d->pkc);
     pthread_mutex_destroy(&d->mu); pthread_mutex_destroy(&d->dmu); pthread_mutex_destroy(&d->wmu); pthread_cond_destroy(&d->wcv); free(d);
 }
 HLE_FORCE("_ZN5movie7DecoderD2Ev", "movie decoder destructor: frees the host object", void, h_movie_DecD2, void **self) { md_free(self); }
@@ -685,7 +681,7 @@ HLE_FORCE("_ZN5movie7Decoder9ConfigureEPNS_9MediaDataE", "movie decoder configur
         MD_TRACE(d, 0, "Configure (%s): %d channels %d Hz, headers %d + %d bytes", d->type == MD_TYPE_AAC ? "AAC" : "Vorbis", ch, rate, d->vhdr_n[0], d->vhdr_n[1]);
         return 0;
     }
-    d->cs_known = 0;   // PEANUTS(upstream-candidate): a new stream declares its own colour space (md_colorspace)
+    d->cs_known = 0;   // a new stream declares its own colour space (md_colorspace)
     if (d->type == MD_TYPE_AVC && md) {   // SPS / PPS: csd-0 / csd-1 (Annex B, as Android's MediaCodec takes them) or, from this SDK's MP4 demuxer (Super Mario Odyssey), "avcc" = the avcC box
         md_avc_open(d);
         void *b = NULL;
@@ -788,7 +784,7 @@ HLE_FORCE("_ZN5movie7Decoder24SendInputBufferForDecodeEiiilj", "movie decoder: s
     if (i < 0 || i >= MD_NIN || off < 0 || size < 0 || (uint32_t)off + (uint32_t)size > MD_INCAP) return 0x100b;
     dm_host_mutex_lock(&d->mu);
     for (int k = 0; k < d->npend; k++) if (d->pend[k].in == i) { pthread_mutex_unlock(&d->mu); if (!d->red_dec++) LOG("[RED] movie: input index %d sent twice, the second packet is dropped (first case)", i); return 0x100b; }
-    // PEANUTS: nxnative 637f3fa7
+    // nxnative 637f3fa7
     // ACodec::BaseState::onInputBufferFilled takes ownership of a client buffer but keeps it once mPortEOS[input] is set; MediaCodec's queueInputBuffer still succeeds.
     // Inputs already acquired before EOS can arrive afterwards, with or without the flag. Tied Together's Unity player submits all four held indices as EOS: decoding
     // each one produced four completion callbacks, and the first freed the event list still being traversed. Return only a client's buffer, once, without another decode or signal.
@@ -810,18 +806,18 @@ HLE_FORCE("_ZN5movie7Decoder24SendInputBufferForDecodeEiiilj", "movie decoder: s
         break;
     }
     d->inown[i] = d->instale[i] = 0;
-    // PEANUTS: nxnative 637f3fa7: the duplicate and full-queue checks are made above, before any state change, and in_eos is set below, for an accepted packet only
+    // nxnative 637f3fa7: the duplicate and full-queue checks are made above, before any state change, and in_eos is set below, for an accepted packet only
     int fmt_now = 0;
     if (d->type == MD_TYPE_VP9 && !d->w && size > 0 && vp9_size(d->in[i] + off, size, &d->w, &d->h)) LOG("[movie] VP9 key frame: %d×%d", d->w, d->h);
     if (d->type == MD_TYPE_VP8 && !d->w && size > 0 && vp8_size(d->in[i] + off, size, &d->w, &d->h)) LOG("[movie] VP8 key frame: %d×%d", d->w, d->h);
     if (!d->fmt_sent) { d->fmt_sent = 1; fmt_now = 1; if (!d->w && !MD_AUDIO(d)) { d->w = 1920; d->h = 1080; } }   // the size is fixed from here on (slots are allocated by it)
     d->pend[d->npend].in = i; d->pend[d->npend].off = off; d->pend[d->npend].size = size; d->pend[d->npend].pts = pts; d->pend[d->npend].flags = flags; d->npend++;
-    if (flags & 4) d->in_eos = 1; // PEANUTS: nxnative 637f3fa7 (inputs kept after end of stream); commit only an accepted EOS: no more input until Flush / Stop
+    if (flags & 4) d->in_eos = 1; // nxnative 637f3fa7 (inputs kept after end of stream); commit only an accepted EOS: no more input until Flush / Stop
     int queued = d->npend;
     pthread_mutex_unlock(&d->mu);
     MD_TRACE(d, 7, "SendInputBufferForDecode index %d offset %d length %d time %lld µs flags %#x (%d packets queued)", i, off, size, (long long)pts, flags, queued);
     if (fmt_now) md_event(d, 2);
-    md_pump_async(d); // PEANUTS: nxnative 75c1a8cf (video decoder on its own thread)
+    md_pump_async(d); // nxnative 75c1a8cf (video decoder on its own thread)
     return 0;
 }
 
@@ -840,7 +836,7 @@ HLE_FORCE("_ZN5movie7Decoder24AcquireOutputBufferIndexEPiPlPjS1_", "movie decode
     if (!r) MD_TRACE(d, 8, "AcquireOutputBufferIndex → index %d time %lld flags %#x left %d", *idx, (long long)*pts, *flags, *left);
     return r;
 }
-// PEANUTS(upstream-candidate): nv12-colorspace, the YUV → RGB matrix of an NV12 output, as the SDK sets it (movie_vui.h): 1 BT.601 limited range, 2 BT.601 full, 3 BT.709 limited,
+// nv12-colorspace, the YUV → RGB matrix of an NV12 output, as the SDK sets it (movie_vui.h): 1 BT.601 limited range, 2 BT.601 full, 3 BT.709 limited,
 // 4 BT.709 full, 5 BT.2020 (the first four are the matrices of Kirby Star Allies' movie player, main+0x1529d8 on 4.0.0a, which indexes them by the key minus 1). Without the key
 // FindInt32 leaves 0, and that player takes its default matrix, all zeros: every movie drew black, its sound playing. The stream's declared colour space and range (the
 // SPS's VUI for H.264, the VP9 header); a stream that declares none is BT.601 limited, as with the SDK's decoder, whatever its size
@@ -860,10 +856,10 @@ static void md_format(mdec_t *d, void *md) {
     // every chroma row was read from the first one (a grey movie with vertical bands). The picture size again, as the SDK's DecoderImpl::GetOutputBufferFormatFromDecoder
     // (SDK 19 subsdk0+0x121f50) also sets it
     G.set_i32(md, "nv12-uv-stride", stride); G.set_i32(md, "nv12-width", w); G.set_i32(md, "nv12-height", h);
-    if (!d->cs_known && d->avc) d->cs_known = mavc_colour(d->avc, &d->cs709, &d->csfull);   // PEANUTS(upstream-candidate): an SPS from Configure, before the first picture
-    int ov = DM_GAME_MOVIE_NV12_COLORSPACE;   // PEANUTS: game.tsv movie_nv12_colorspace
-    int cs = ov ? ov : md_colorspace(d); G.set_i32(md, "nv12-colorspace", cs);   // PEANUTS(upstream-candidate): md_colorspace
-    if (cs != d->cs_said) { d->cs_said = cs; LOG("[movie] nv12-colorspace %d (%s)", cs, ov ? "from profile movie_nv12_colorspace" : d->cs_known ? "as the stream declares" : "the stream declares none: BT.601 limited"); }   // PEANUTS(upstream-candidate)
+    if (!d->cs_known && d->avc) d->cs_known = mavc_colour(d->avc, &d->cs709, &d->csfull);   // an SPS from Configure, before the first picture
+    int ov = DM_GAME_MOVIE_NV12_COLORSPACE;   // game.tsv movie_nv12_colorspace
+    int cs = ov ? ov : md_colorspace(d); G.set_i32(md, "nv12-colorspace", cs);   // md_colorspace
+    if (cs != d->cs_said) { d->cs_said = cs; LOG("[movie] nv12-colorspace %d (%s)", cs, ov ? "from profile movie_nv12_colorspace" : d->cs_known ? "as the stream declares" : "the stream declares none: BT.601 limited"); }
 }
 HLE_FORCE("_ZN5movie7Decoder15GetOutputFormatEPNS_9MediaDataE", "movie decoder: output format (NV12)", int, h_movie_OutFmt, void **self, void *md) {
     mdec_t *d = md_of(self); if (!d) return 0x1000;
@@ -943,7 +939,7 @@ static int md_out_tex(mdec_t *d, int i, void *buf) {
     int n = md_rendered(d, i), queued = d->npend, drain = d->avc_drain;
     pthread_mutex_unlock(&d->mu);
     if (n) MD_TRACE(d, 13, "GetOutputBuffer index %d: %d earlier rendered output%s returned (%d packets queued%s)", i, n, n > 1 ? "s" : "", queued, drain ? ", H.264 pictures draining" : "");
-    if (n && (queued || drain)) md_pump_async(d); // PEANUTS: nxnative 75c1a8cf (video decoder on its own thread)
+    if (n && (queued || drain)) md_pump_async(d); // nxnative 75c1a8cf (video decoder on its own thread)
     return 0;
 }
 HLE_FORCE("_ZN5movie7Decoder15GetOutputBufferEiPNS_6BufferE", "movie decoder: get a frame", int, h_movie_GetOut, void **self, int i, void *buf) {
@@ -999,7 +995,7 @@ static int md_rel(mdec_t *d, int i) {
     MD_TRACE(d, 13, "release output index %d%s (%d packets queued%s)", i, held ? "" : ": not held by the client, nothing to release", queued, drain ? ", H.264 pictures draining" : "");
     // An H.264 drain waits for a free slot too: AI: THE SOMNIUM FILES (Unity 2017.4) held all 16 video slots when its logo movie's end-of-stream packet came, the drain stopped
     // with no packet queued, the last pictures and the end-of-stream flag never came out, and the game waited for the movie's end for good
-    if (held && (queued || drain)) md_pump_async(d); // PEANUTS: nxnative 75c1a8cf (video decoder on its own thread)
+    if (held && (queued || drain)) md_pump_async(d); // nxnative 75c1a8cf (video decoder on its own thread)
     return held;
 }
 HLE_FORCE("_ZN5movie7Decoder24ReleaseOutputBufferIndexEi", "movie decoder: release an output index (decodes queued packets again)", int, h_movie_RelOut, void **self, int i) {

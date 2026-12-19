@@ -1,4 +1,4 @@
-// Texture follow (engine/gfx/vk_android/vka_texfollow.h; vka_tex.c storage_mode, mtl_tex_flushed, the prepare's scan): the modes and which profile key keeps its old path,
+// Texture follow (engine/gfx/vk_android/vka_texfollow.h; vka_tex.c storage_mode, gpb_tex_flushed, the prepare's scan): the modes and which profile key keeps its old path,
 // the first-use shape tex_dirty_upload tracked, the GPU-written range set (overlap, edges, owners moving and leaving, owners that do not count), the re-upload decision, and the block-linear write-back of rendered mips, the same in every mode.
 #include <stdio.h>
 #include "../../gfx/vk_android/vka_texfollow.h"
@@ -12,7 +12,7 @@ static uint64_t ep(const void *o, void *ctx) { const own *w = o; return (o == ct
 #define CP (NVN_MEMORY_POOL_FLAGS_CPU_CACHED | NVN_MEMORY_POOL_FLAGS_GPU_CACHED)
 
 // An image as vka_tex.c keeps it, through the decisions that use the header: its first use (vka_tex_get / storage_mode), a flush over it once it exists
-// (mtl_tex_flushed), a CPU write the prepare re-uploads or declines (tf_skip_locked) and the block-linear write-back of a GPU write into it (tiled_wb_kind)
+// (gpb_tex_flushed), a CPU write the prepare re-uploads or declines (tf_skip_locked) and the block-linear write-back of a GPU write into it (tiled_wb_kind)
 typedef struct { int track, tf, tf_key; } img_m;
 // first use. base: the mode-0 decisions track it (data in the storage, a key in force: tex_dirty_upload's first use, tex_flush_upload's mark); first / mark: the rule's first-use
 // track or its flush mark before the first use; key: the profile key the rule stands in for is set (mode 2)
@@ -24,7 +24,7 @@ static img_m first_use(int base, int first, int mark, int key) {
     return im;
 }
 static void flushed(img_m *im, int mode, int key) {   // a flush over a texture with an image (no GPU content over it)
-    if (vka_tf_key(mode, key)) { im->track = 1; im->tf = 0; return; }   // mtl_tex_cpu_written: uploaded again, then followed through mode 0's path
+    if (vka_tf_key(mode, key)) { im->track = 1; im->tf = 0; return; }   // gpb_tex_cpu_written: uploaded again, then followed through mode 0's path
     if (!vka_tf_follow(mode, key)) return;                   // mode 0, no key: nothing
     if (vka_tf_flush_takes(im->track)) im->tf = 1;
     if (im->tf && key) im->tf_key = 1;

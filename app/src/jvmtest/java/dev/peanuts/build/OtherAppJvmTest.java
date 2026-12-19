@@ -1,4 +1,4 @@
-// PEANUTS: OtherApp on the JVM (tests/test_other_app_job.py); prints "ok <n>" or throws
+// OtherApp on the JVM (tests/test_other_app_job.py); prints "ok <n>" or throws
 package dev.peanuts.build;
 
 public final class OtherAppJvmTest {

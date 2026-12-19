@@ -1,4 +1,4 @@
-// PEANUTS: the panel's refresh grid (engine/gfx/vk_android/vka_panel.h): the period estimate from actual present times (jitter, frames held for several refreshes,
+// the panel's refresh grid (engine/gfx/vk_android/vka_panel.h): the period estimate from actual present times (jitter, frames held for several refreshes,
 // readings off the grid, pauses, a mode change, a period that jumps), a pacing period as whole refreshes, and the chain of desired present times
 #include <stdio.h>
 #include <stdint.h>
@@ -23,7 +23,7 @@ static uint64_t run(vkpanel *p, uint64_t t, uint64_t r, int frames, int *lost) {
     return t;
 }
 
-// PEANUTS: exercise the compositor's actual queue deadline, including a producer stall and metadata-free fallback.
+// exercise the compositor's actual queue deadline, including a producer stall and metadata-free fallback.
 static void deadline_grid_cases(uint64_t r, uint64_t deadline, const char *mode) {
     const uint64_t anchor = 11000000000ull, period = vkpanel_fit(33333333, r);
     const uint64_t hold = vkpanel_hold(33333333, r);
@@ -88,7 +88,7 @@ int main(void) {
     CHECK(vkpn_absdiff(p.last, t) <= 30000, "the phase is the newest reading");
     vkpanel_seed(&p, SIXTY + 20000);
     CHECK(p.period, "the driver's figure wandering under 1 %% keeps the estimate");
-    // PEANUTS: the driver's figure alternating between a mode's nominal refresh and the panel's measured one is the same mode (an AYN Thor at 120 Hz: 120.00 Hz and
+    // the driver's figure alternating between a mode's nominal refresh and the panel's measured one is the same mode (an AYN Thor at 120 Hz: 120.00 Hz and
     // 117.92-118.40 Hz, 1.35-1.76 %): the estimate stays. With the old 1 % bound each alternation dropped it
     { const uint64_t nominal = 8333333, panel = 8478000;   // 120.00 Hz, 117.95 Hz
       vkpanel a = {0}; int l = 0; vkpanel_seed(&a, nominal);
@@ -102,7 +102,7 @@ int main(void) {
       CHECK(!vkpanel_same_mode(nominal, 11111111) && !vkpanel_same_mode(11111111, nominal) && !vkpanel_same_mode(SIXTY, nominal) && !vkpanel_same_mode(nominal, 6944444)
             && !vkpanel_same_mode(20000000, 20833333) && !vkpanel_same_mode(0, nominal), "90 / 120, 60 / 120, 120 / 144, 50 / 48 Hz are other modes; no earlier reading is none");
       vkpanel_seed(&a, 11111111); CHECK(!a.period && a.seed == 11111111, "a change to 90 Hz still starts over"); }
-    // PEANUTS: a nominal first seed (120.00 Hz) on a 117.95 Hz panel, frames held four refreshes (30 fps at 120 Hz), the driver alternating nominal / measured:
+    // a nominal first seed (120.00 Hz) on a 117.95 Hz panel, frames held four refreshes (30 fps at 120 Hz), the driver alternating nominal / measured:
     // without an estimate a same-mode reading replaces the seed, so the measured one gives a grid the four-refresh intervals fall on and the estimate forms
     { const uint64_t nominal = 8333333, panel = 8478000;
       vkpanel h = {0}; vkpanel_seed(&h, nominal); uint64_t th = 3000000000ull; int formed = 0;
@@ -159,7 +159,7 @@ int main(void) {
     CHECK(vkpanel_fit(22222222, THOR) == 22222222 && vkpanel_fit(25000000, THOR) == 25000000, "45 and 40 on 59.83 Hz stay");
     CHECK(vkpanel_fit(SIXTY, 11111111) == SIXTY && vkpanel_fit(8333333, THOR) == 8333333, "60 on 90 Hz, 120 on 60 Hz stay");
     CHECK(vkpanel_fit(SIXTY, 0) == SIXTY && vkpanel_fit(0, THOR) == 0, "nothing measured, no pacing");
-    // PEANUTS: nominal display modes can differ from the measured panel by more than 1 %.
+    // nominal display modes can differ from the measured panel by more than 1 %.
     // Thor's 120 Hz mode measures 8.4375 ms (118.52 Hz). Producer clocks and the four-refresh
     // present grid must share that period; 33.333 ms against 33.75 ms accumulates phase error.
     { const uint64_t r = 8437500, nominal = 8333333;
@@ -249,7 +249,7 @@ int main(void) {
       CHECK(vkpanel_cap_vote(1.0 / 30, 45, hz240) == 1.0 / 30, "slower than the cap: the period");
       CHECK(vkpanel_cap_vote(1.0 / 45, 45, 0) == 1.0 / 45 && vkpanel_cap_vote(1.0 / 60, 0, hz240) == 1.0 / 60, "no refresh known, or no cap: the period"); }
 
-    // PEANUTS: the measured Thor grids and Android-reported queue deadlines at nominal 120/60 Hz.
+    // the measured Thor grids and Android-reported queue deadlines at nominal 120/60 Hz.
     deadline_grid_cases(8437500, 11333333, "Thor 118.52 Hz");
     deadline_grid_cases(16710000, 16666666, "Thor 59.84 Hz");
 

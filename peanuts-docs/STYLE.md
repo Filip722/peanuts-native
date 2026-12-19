@@ -52,8 +52,8 @@ These are written by a script from their sources. Change the source, then run th
 |---|---|---|
 | `agents/symptoms.md` | the entries of `reference/*.md` | `python3 packer/docs_symptoms.py` |
 | `agents/game-patches.md` | the patch files, host tables and profiles | `python3 packer/docs_patches.py` |
-| `project/CONTRIBUTORS.md`, the contributors in `README.md` and `project/README.github.md` | `release/contributors.tsv` | `python3 scripts/credits.py` |
-| the Supported games tables in `README.md` and `project/README.github.md` | `release/games.tsv` | `python3 scripts/games_catalog.py` |
+| `project/CONTRIBUTORS.md` | `release/contributors.tsv` | `python3 scripts/credits.py` |
+| `players/supported-games.md`, the Supported games table | `release/games.tsv` | `python3 scripts/games_catalog.py` |
 | the gallery in `reference/nxnative.md` | `images/gallery.tsv` | `python3 tools/docs_gallery.py` |
 | the fix table in `players/troubleshooting/start-and-crashes.md` | `packer/advanced_fix.tsv` | `python3 packer/advanced_fix.py --write` |
 

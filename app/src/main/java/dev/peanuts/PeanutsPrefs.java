@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 
 import dev.peanuts.ui.StatsConfig;
+import dev.peanuts.companion.Companion;
 
 /**
  * Peanuts Native's own settings (SharedPreferences "peanuts", never upstream's "prefs"): the setup (keys, firmware, the library's folders) and what the user chose per
@@ -24,7 +25,7 @@ public final class PeanutsPrefs {
 
     // ---- Setup ----
 
-    /** files/keys/prod.keys: where LibrarySettings copies the picked prod.keys (never shipped) — PEANUTS: fixed a stale comment naming the deleted SetupActivity */
+    /** files/keys/prod.keys: where LibrarySettings copies the picked prod.keys (never shipped): fixed a stale comment naming the deleted SetupActivity */
     public static File keysFile(Context c) { return new File(new File(c.getFilesDir(), "keys"), "prod.keys"); }
     /** files/firmware/fonts: the shared fonts extracted from the user's firmware (standard.ttf, nintendo_ext.ttf) */
     public static File fontsDir(Context c) { return new File(new File(c.getFilesDir(), "firmware"), "fonts"); }
@@ -218,7 +219,7 @@ public final class PeanutsPrefs {
         of(c).edit().remove("setup_step").remove("setup_furthest").remove("setup_keys_later").remove("setup_firmware_later").remove("setup_addons_skipped").apply();
     }
 
-    /** Off by default: dev.peanuts.Companion only shows the chains/scan developer readout on the second display (instead of leaving it free) when this is on -
+    /** Off by default: dev.peanuts.companion.Companion only shows the chains/scan developer readout on the second display (instead of leaving it free) when this is on -
      * a long press on Settings › Screens › Companions toggles it (LibrarySettings). A title with no companion package normally gets no second-screen window at
      * all, so the AYN Thor's own launcher stays on Screen-2, exactly as without Peanuts. */
     public static boolean developerReadout(Context c) { return of(c).getBoolean("developer_readout", false); }
@@ -312,7 +313,7 @@ public final class PeanutsPrefs {
     public static boolean mixAudio(Context c) { return of(c).getBoolean("mix_audio", false); }
     public static void mixAudio(Context c, boolean on) { of(c).edit().putBoolean("mix_audio", on).commit(); }
     /** Settings > Library > Swap screens: false (default) = the game on the built-in screen and the companion on the other display, true = the other way round
-     *  (a clip-on top screen that Android lists as the external display, GitHub issue #131). dev.peanuts.Screens applies it */
+     *  (a clip-on top screen that Android lists as the external display, GitHub issue #131). dev.peanuts.screens.Screens applies it */
     public static boolean swapScreens(Context c) { return of(c).getBoolean("swap_screens", false); }
     public static void swapScreens(Context c, boolean on) { of(c).edit().putBoolean("swap_screens", on).apply(); }
     /** Home's Sort: "last" (default: last played, then A–Z), "az", "added" (newest game file first) or "time" (most play time first) */
@@ -329,7 +330,7 @@ public final class PeanutsPrefs {
     public static int homeZoom(Context c, String view) { return of(c).getInt("home_zoom_" + view, 0); }
     public static void homeZoom(Context c, String view, int d) { of(c).edit().putInt("home_zoom_" + view, d).apply(); }
 
-    /** Settings › TV and monitors (dev.peanuts.Screens, #358): true a game plays on a connected TV or monitor; false (the default) the system decides what the TV
+    /** Settings › TV and monitors (dev.peanuts.screens.Screens, #358): true a game plays on a connected TV or monitor; false (the default) the system decides what the TV
      *  shows (Android mirrors the screen, a handheld's firmware may turn its own screens off), and Peanuts only keeps its pages off the TV */
     public static boolean tvPlay(Context c) { return of(c).getBoolean("tv_play", false); }
     public static void tvPlay(Context c, boolean on) { of(c).edit().putBoolean("tv_play", on).apply(); }

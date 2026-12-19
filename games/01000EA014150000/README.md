@@ -1,5 +1,6 @@
-<!-- PEANUTS: new profile, provisional -->
+<!-- new profile, provisional -->
 # FINAL FANTASY (Pixel Remaster) (`01000EA014150000`)
+<!-- games table row: sdk=19.2.2 | engine=Unity 2022.3.30f1 | comment=PEANUTS: Peanuts-only profile, provisional -->
 
 SQUARE ENIX CO., LTD. **Unity 2022.3.30f1**, 164 managed assemblies, rendering with **NVN**, 64-bit (`check-arch` printed `RESULT: ARCH64 programs=1`). SDK 19.2.2, build 9661, read from the NPDM. Modules `main`, `subsdk0` and `sdk`.
 

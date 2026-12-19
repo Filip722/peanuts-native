@@ -1,5 +1,5 @@
 """tools/pr_risk.py: the lines of a contributor's diff a reviewer must read and say in the report (peanuts-docs/agents/07-pr-review.md)"""
-import os  # PEANUTS: GIT_ENV
+import os  # GIT_ENV
 import pathlib
 import subprocess
 import sys
@@ -10,7 +10,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'tools'))
 import pr_risk  # noqa: E402
 
-# PEANUTS: Every git and sh call here gets this environment: no GIT_* variable, so an inherited GIT_DIR or GIT_WORK_TREE (a hook, a tool) cannot point
+# Every git and sh call here gets this environment: no GIT_* variable, so an inherited GIT_DIR or GIT_WORK_TREE (a hook, a tool) cannot point
 # it at the real repository, and the test identity per call instead of `git config`, which would land in that repository's config.
 GIT_ENV = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
 GIT_ENV.update(GIT_AUTHOR_NAME='Tester', GIT_AUTHOR_EMAIL='tester@example.org', GIT_COMMITTER_NAME='Tester', GIT_COMMITTER_EMAIL='tester@example.org')
@@ -54,7 +54,7 @@ class PrRisk(unittest.TestCase):
 
     def test_git_range_and_exit_codes(self):
         with tempfile.TemporaryDirectory() as t:
-            g = lambda *a: subprocess.run(['git', '-C', t, *a], env=GIT_ENV, check=True, capture_output=True, text=True)  # PEANUTS: GIT_ENV
+            g = lambda *a: subprocess.run(['git', '-C', t, *a], env=GIT_ENV, check=True, capture_output=True, text=True)  # GIT_ENV
             g('init', '-q')
             (pathlib.Path(t) / 'a.c').write_text('int a;\n'); g('add', '.'); g('commit', '-qm', 'base'); g('branch', 'base')
             (pathlib.Path(t) / 'a.c').write_text('int a;\nint b = popen("x", "r") != 0;\n'); g('commit', '-qam', 'pr')

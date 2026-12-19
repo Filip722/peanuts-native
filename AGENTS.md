@@ -24,13 +24,13 @@ The project lives at `github.com/igawa6/peanuts-native`. Pull requests go to `de
 | `packer` | the tools a build, a script or the phone runs, with the tool tests (`packer/tests`); `packer/formats` holds the shader split's container readers (`ssr_<name>.py`) |
 | `tools/` | dev and diagnostic tools run by hand (`sdis.py`, `gpuprof.py`, `lint_python.py`); no Android build and no phone uses them |
 | `engine/mods`, `third_party` | mod libraries; vendored code |
-| `kits/` | the notes of every build kit and mod kit, and the signing key's public half |
+| `kits/` | the notes of every build kit and mod kit, the signing key's public half, and `kits/tables` ([tables.md](peanuts-docs/development/tables.md)) |
 | `release/` | the lists a release is made from: games, release titles, contributors, seed checksums, gate numbers |
 | `scripts/` | every script a person runs: the PC packer (`peanuts-packer.*`), `pr_ready.py`, `check-publish.sh`, `kits.py` |
 | `tests/` | the repository's tests; `packer/tests` and `engine/host/tests` stay beside their code |
 | `peanuts-docs/` | every doc: `players/`, `multiplayer/`, `development/`, `reference/`, `agents/`, `project/` |
 
-`PEANUTS.md` is the status log: what was built and checked, by date. `VERSION` is the app's version.
+`peanuts-docs/project/status-log.md` is the status log: what was built and checked, by date. `VERSION` is the app's version.
 
 ## Where to start
 
@@ -70,8 +70,8 @@ The project lives at `github.com/igawa6/peanuts-native`. Pull requests go to `de
   never runs on a build it was not found in: carry it over with `tools/nso_fnmap.py` and check it by disassembly.
 - **The shader chain is one chain.** `DMSH_VK_CHAIN` (`engine/gfx/nvn/dmsh_chain_vk.h`) covers `DMSH_CHAIN`, so a change
   to any `packer/dmsh_*` or `vk_android_*` file makes every phone translate every game again. Never touch one
-  without the procedure in [CONTRIBUTING.md](CONTRIBUTING.md#the-shader-chain-is-one-thing-not-two): regenerate,
-  compare the bytes, run `--header`. Check `python3 packer/vk_android_build.py --digest` before and after any
+  without the procedure in [shader-chain.md](peanuts-docs/development/shader-chain.md): regenerate
+  with `--header`, then byte-compare a known game's library. Check `python3 packer/vk_android_build.py --digest` before and after any
   change that could reach the chain.
 - **Some old names stay on purpose.** The application IDs `dev.nxnative.android[.<app>]` (updates, saves and
   permissions depend on them), the aliases `dev.nxnative.android.MainActivity` and `.FrontendLaunch` (the launcher
@@ -81,8 +81,8 @@ The project lives at `github.com/igawa6/peanuts-native`. Pull requests go to `de
   the compiler then catches a rename.
 - **Where a finding goes, once.** A fact about one game goes in its note, in its section, marked current or
   resolved. A general mechanism gets an entry in `peanuts-docs/reference/<subsystem>.md` (Symptom, Cause, Fix, Found
-  on), then `python3 packer/docs_symptoms.py`. A new game takes its profile, its note and its row in the games
-  table. Link findings; do not repeat them. A new doc goes into its section of `peanuts-docs/`
+  on), then `python3 packer/docs_symptoms.py`. A new game takes its profile and its note (the games table is
+  generated). Link findings; do not repeat them. A new doc goes into its section of `peanuts-docs/`
   ([STYLE.md](peanuts-docs/STYLE.md)).
 - **Scripts a person runs** live in `scripts/` and exit non-zero on an error; tools that a build or a script calls
   live in `packer`, dev and diagnostic tools in `tools/`.
@@ -94,7 +94,7 @@ The project lives at `github.com/igawa6/peanuts-native`. Pull requests go to `de
 ## Checking a change
 
 - The tests: `python3 -m unittest discover -s tests`, `DM_GAME=<title ID> python3 -m unittest discover -s packer/tests`
-  (it runs the app's JVM tests and the docs check), and `make -C engine/host/tests GAME=<title ID> run` for host code.
+  (it runs the app's JVM tests and the docs check), and for host code `make -C engine/host/tests GAME=<title ID> build/t_<name>`, then run it.
 - Phone runs use a test app, never the release app `dev.nxnative.android.peanuts` and never a player's own install.
   About 20 s of play past the level load is enough ([Fast test runs](peanuts-docs/development/android/TESTING.md#fast-test-runs)).
   Run the system driver and a Turnip driver. Use a copied save, never the only one

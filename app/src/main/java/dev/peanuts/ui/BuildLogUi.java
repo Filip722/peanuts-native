@@ -40,11 +40,11 @@ import java.util.function.Supplier;
  * Share build log's screens: the sheet that makes one game's bundle ({@link BuildLogShare#make}) and offers Share or Save to a folder, Share log's choice
  * between the newest game run and the newest build ({@link #shareLog}, its words in {@link LogChoice}), and the button on upstream's Prepare card. Every place
  * that shares a log asks which when there are both: Settings › Share log and the game's Storage tab (MainActivity), Home's build card (Library), the Prepare
- * card and its Manage sheet (Ondevice), the "Game stopped" notice (ExitWatch), each an upstream line marked PEANUTS. The control interface's share_build_log
+ * card and its Manage sheet (Ondevice), the "Game stopped" notice (ExitWatch), each one hook line in an upstream file. The control interface's share_build_log
  * makes the same bundle (no screen).
  */
 public final class BuildLogUi {
-    /** Save to a folder's file picker; its result comes through LibrarySettings.result (MainActivity's one PEANUTS line for every picker) */
+    /** Save to a folder's file picker; its result comes through LibrarySettings.result (MainActivity's one hook line for every picker) */
     public static final int REQ_SAVE = 71;
     private static final String TAG = "peanuts.build", PREFS = "peanuts_buildlog", SAVE = "_save";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -336,7 +336,7 @@ public final class BuildLogUi {
         }
     }
 
-    // ---- The Prepare card (Ondevice, one PEANUTS line) ----
+    // ---- The Prepare card (Ondevice, one hook line) ----
 
     /**
      * Share log under upstream's Prepare card, shown while its job has failed or is paused. job gives {title ID, name, state} of the card's job, or null

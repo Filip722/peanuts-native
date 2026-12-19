@@ -1,4 +1,4 @@
-// PEANUTS: the services of plat_android.c that hle_cheats.c calls, for t_cheats.c built as if for Android on a Linux PC (make GAME=<id> peanuts-cheats). The copies
+// the services of plat_android.c that hle_cheats.c calls, for t_cheats.c built as if for Android on a Linux PC (make GAME=<id> peanuts-cheats). The copies
 // through the kernel are plat_android.c's (process_vm_readv / process_vm_writev on this process, which fail on a page that is not mapped or not writable instead of
 // faulting); the mapping lookup reads /proc/self/maps as it does; the files queue runs each job at once (the test drains before it reads a file anyway); there is no
 // alias of main, as on Android (but for make peanuts-cheats-alias, below), and the instruction cache of this PC needs no flush.

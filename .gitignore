@@ -6,7 +6,7 @@ engine/**/*.bin
 packer/**/*.bin
 games/**/*.bin
 third_party/**/*.bin
-# PEANUTS: ship the recorded Vulkan pipeline keys for DAVE THE DIVER.
+# ship the recorded Vulkan pipeline keys for DAVE THE DIVER.
 !games/010097F018538000/vk_prewarm.bin
 engine/**/*.pkl
 packer/**/*.pkl

@@ -23,6 +23,8 @@ APP = REPO / 'app'
 SRC = APP / 'src/main/java/dev/peanuts/build/ProfilePairs.java'
 TEST = APP / 'src/jvmtest/java/dev/peanuts/build/ProfilePairsJvmTest.java'
 GAMES = REPO / 'games'
+sys.path.insert(0, str(REPO / 'scripts'))
+import tables   # the large tables of the games (scripts/tables.py): the lookup, and need() for a test that reads them
 TABLES = ('shader_pairs.tsv', 'pso_pairs.tsv')
 KEY = re.compile('[0-9a-fA-F]{16}')
 LINES = re.compile(r'\r\n|\r|\n')   # BufferedReader.readLine
@@ -36,7 +38,7 @@ def gradle_rule(game):
     (peanuts_build.pairs_bytes, for a pack made on a computer) is checked against it below"""
     seen, out = set(), bytearray()
     for t in TABLES:
-        f = game / t
+        f = tables.game.table_path(game, t)   # a large table of a game of this tree as the tools read it
         if not f.is_file():
             continue
         text = f.read_bytes().decode('utf-8')
@@ -68,7 +70,8 @@ class PairsJvm(unittest.TestCase):
             self.assertEqual(r.stdout.strip(), 'ok')
 
     def test_every_profile_as_gradle_wrote_it(self):
-        games = sorted(g for g in GAMES.iterdir() if g.is_dir() and any((g / t).is_file() for t in TABLES))
+        tables.need()
+        games = sorted(g for g in GAMES.iterdir() if g.is_dir() and any(tables.game.table_path(g, t).is_file() for t in TABLES))
         self.assertGreater(len(games), 50)
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
@@ -79,8 +82,8 @@ class PairsJvm(unittest.TestCase):
             with zipfile.ZipFile(tools, 'w', zipfile.ZIP_DEFLATED) as z:
                 for g in games:
                     for t in ('game.tsv',) + TABLES:
-                        if (g / t).is_file():
-                            z.write(g / t, f'games/{g.name}/{t}')
+                        if tables.game.table_path(g, t).is_file():
+                            z.write(tables.game.table_path(g, t), f'games/{g.name}/{t}')
             apk = d / 'app.apk'
             with zipfile.ZipFile(apk, 'w') as z:
                 z.writestr('AndroidManifest.xml', b'\0' * 1000, zipfile.ZIP_DEFLATED)

@@ -1,4 +1,4 @@
-// PEANUTS: exact-build, expected-byte-checked Warehouse code plans, applied
+// exact-build, expected-byte-checked Warehouse code plans, applied
 // only before code is sealed.
 #ifndef DM_FPSLOCKER_PLAN_H
 #define DM_FPSLOCKER_PLAN_H
@@ -6,8 +6,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#define FPW_PLAN_ROWS 512   // PEANUTS: NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS 1.70 frame-skip plan = 283 rows
-#define FPW_PLAN_TEXT 65536   // PEANUTS: 512 rows of about 60 characters
+#define FPW_PLAN_ROWS 512   // NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS 1.70 frame-skip plan = 283 rows
+#define FPW_PLAN_TEXT 65536   // 512 rows of about 60 characters
 #define FPW_AUX_PAGE 0x4000u
 struct fpw_insn {
   char where, op;

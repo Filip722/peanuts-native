@@ -1,4 +1,5 @@
 # AI: THE SOMNIUM FILES (`010089B00D09C000`)
+<!-- games table row: sdk=6.4.2 | engine=Unity 2017.4.17f1 IL2CPP -->
 
 Update 1.0.1 (v65536) over the base game, SDK 6.4.2. Unity 2017.4.17f1 IL2CPP with FMOD, on NVN. Modules `main`, `subsdk0` (the movie module) and `sdk`. Plays on the iPhone; 60 fps (present interval 1). The README lists its IPA at about 8.3 GB.
 

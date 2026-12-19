@@ -1,5 +1,6 @@
-<!-- PEANUTS: Peanuts-only profile, provisional -->
+<!-- Peanuts-only profile, provisional -->
 # Crash Bandicoot 4: It's About Time (`010073401175E000`)
+<!-- games table row: build=1.2 (provisional) | sdk=10.4.0 | engine=Unreal Engine 4, Wwise | comment=PEANUTS: Peanuts-only profile, provisional -->
 
 Switch update 1.2 (`v131072`) over the base game (`v0`), SDK 10.4.0. Toys for Bob's game (project `Lava`) on Unreal Engine 4 with NVN and Wwise. The registered modules are `main`, `subsdk0` (NintendoSDK_movie) and `sdk`. The base game alone is not registered.
 
@@ -54,4 +55,4 @@ Fast Prepare, on a Windows PC from the `.nup` with the decoded archives: the ful
 - A prewarm seed from the fresh-cache pipeline keys of both Turnip runs (in the pull request).
 - The base game alone (`v0`).
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

@@ -1,4 +1,4 @@
-// PEANUTS: nn::ssl for Nextendo Network (PN_ONLINE=1), on Mbed TLS (third_party/mbedtls). Replaces hle_net.c's offline answers.
+// nn::ssl for Nextendo Network (PN_ONLINE=1), on Mbed TLS (third_party/mbedtls). Replaces hle_net.c's offline answers.
 //
 // The game's Context and Connection objects are only keys here: each is found by its address, and nothing of the SDK's own layout is read or written. That also makes
 // the C interface the same code: the SDK's nnssl* functions are wrappers that pass their arguments unchanged to the C++ methods (nnsslConnectionRead ->

@@ -99,7 +99,7 @@ public final class ProgramSwitchActivity extends Activity {
         final Game game;
         final int display;
         final boolean noPause, showWhenLocked;
-        final int fromProgram;   // PEANUTS: the program that asked (oe::GetPreviousProgramIndex, DM_PREV_PROGRAM), -1 unknown
+        final int fromProgram;   // the program that asked (oe::GetPreviousProgramIndex, DM_PREV_PROGRAM), -1 unknown
 
         Handoff(String token, Game game, String paramFile, String who, int display, boolean noPause, boolean showWhenLocked, int fromProgram) {
             this.token = token; this.game = game; this.paramFile = paramFile; this.who = who; this.display = display; this.noPause = noPause; this.showWhenLocked = showWhenLocked;

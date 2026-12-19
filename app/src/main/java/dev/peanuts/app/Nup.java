@@ -33,7 +33,7 @@ import java.util.regex.Pattern;
  * names a game; nothing exists at that path.
  */
 final class Nup {
-    // PEANUTS: #639: the control.nacp record's SupportedLanguageFlag (Nacp.languages, kept here so Nup builds without Nacp); 0 when the record is too short
+    // #639: the control.nacp record's SupportedLanguageFlag (Nacp.languages, kept here so Nup builds without Nacp); 0 when the record is too short
     private static int nacpLanguages(byte[] b, int at, int len) { return len < 0x3030 || at < 0 || at + 0x3030 > b.length ? 0 : (b[at + 0x302C] & 0xff) | (b[at + 0x302D] & 0xff) << 8 | (b[at + 0x302E] & 0xff) << 16 | (b[at + 0x302F] & 0xff) << 24; }
 
     static final int BASE = 0, UPDATE = 1, ADDON = 2;
@@ -66,8 +66,8 @@ final class Nup {
             this.flags = flags;
         }
 
-        /** PEANUTS: the program of a base or update package: its title ID's low nibble (program N of a multi-program application is title ID + N; NUP.md, Programs) */
-        int own;   // PEANUTS: the file's own program, the lowest among its base and update packages (open): a .nup of one program alone reads as a game
+        /** the program of a base or update package: its title ID's low nibble (program N of a multi-program application is title ID + N; NUP.md, Programs) */
+        int own;   // the file's own program, the lowest among its base and update packages (open): a .nup of one program alone reads as a game
         int program() { int n = (int) (titleId & 0xF); return (kind == BASE || kind == UPDATE) && n != own ? n : 0; }
 
         /** This package's selector: base, update/&lt;version&gt;, addon/&lt;title ID, lower case&gt;, program/&lt;n&gt;/ before another program's (null for another kind) */
@@ -197,7 +197,7 @@ final class Nup {
 
     // ---- Naming ----
 
-    private static final Pattern SEL = Pattern.compile("((?:program/(?:[1-9]|1[0-5])/)?(?:base|update/[0-9]+)|addon/[0-9a-fA-F]{16})(/.*)?");   // PEANUTS: program/<n>/
+    private static final Pattern SEL = Pattern.compile("((?:program/(?:[1-9]|1[0-5])/)?(?:base|update/[0-9]+)|addon/[0-9a-fA-F]{16})(/.*)?");   // program/<n>/
 
     /** A parsed name: the .nup's path, its selector (null: none, the default package) and the path after it ("" when none; no leading '/') */
     static final class Ref {
@@ -326,7 +326,7 @@ final class Nup {
                 if (mo != 0 && ms != 0 && ms <= META_MAX && mo + ms <= len) { p.metaOffset = mo; p.metaSize = ms; }   // a block that doesn't fit is just ignored, it's only used for display
                 pk.add(p);
             }
-            int own = 15;   // PEANUTS: the file's own program (Pkg.own), and one base package a program
+            int own = 15;   // the file's own program (Pkg.own), and one base package a program
             for (Pkg p : pk) if (p.kind == BASE || p.kind == UPDATE) own = Math.min(own, (int) (p.titleId & 0xF));
             boolean[] based = new boolean[16];
             for (Pkg p : pk) {
@@ -399,14 +399,14 @@ final class Nup {
         return null;
     }
 
-    /** The packages of a kind; a base's or an update's of program 0 (PEANUTS: another program's are newestOf's) */
+    /** The packages of a kind; a base's or an update's of program 0 (another program's are newestOf's) */
     List<Pkg> of(int kind) {
         List<Pkg> out = new ArrayList<>();
         for (Pkg p : packages) if (p.kind == kind && p.program() == 0) out.add(p);
         return out;
     }
 
-    /** PEANUTS: program N's highest-version update, else its base (null when the file has no package of it); 0 is newest() */
+    /** program N's highest-version update, else its base (null when the file has no package of it); 0 is newest() */
     Pkg newestOf(int program) {
         Pkg best = null, base = null;
         for (Pkg p : packages) {
@@ -603,7 +603,7 @@ final class Nup {
     static final class Meta {
         byte[] icon;
         String version, title, publisher;
-        int languages;   // the control.nacp record's (type 2) SupportedLanguageFlag, 0 without one   // PEANUTS: #639
+        int languages;   // the control.nacp record's (type 2) SupportedLanguageFlag, 0 without one   // #639
 
         /**
          * Reads a meta block: a list of records, each a type, a size and the data. In the spec the icon is type 3, the version 4, the title 5 and the publisher 6.
@@ -632,7 +632,7 @@ final class Nup {
                 if (n > b.length - o - 8) break;
                 int at = o + 8, len = (int) n;
                 switch (t) {
-                    case 2: m.languages = nacpLanguages(b, at, len); break;   // PEANUTS: #639
+                    case 2: m.languages = nacpLanguages(b, at, len); break;   // #639
                     case 3: if (len > 4 && (b[at] & 0xff) == 0xFF && (b[at + 1] & 0xff) == 0xD8 || len > 8 && (b[at] & 0xff) == 0x89 && b[at + 1] == 'P') m.icon = Arrays.copyOfRange(b, at, at + len); break;   // the spec asks to check the image's first bytes rather than trust the type
                     case 4: m.version = text(b, at, len); break;
                     case 5: m.title = text(b, at, len); break;
@@ -665,7 +665,7 @@ final class Nup {
     Meta gameMeta() throws IOException {
         Pkg app = null, upd = null;
         for (Pkg p : packages) {
-            if (p.program() != 0) continue;   // PEANUTS: the game's card is program 0's
+            if (p.program() != 0) continue;   // the game's card is program 0's
             if (p.kind == BASE && app == null) app = p;
             if (p.kind == UPDATE && (upd == null || p.version > upd.version)) upd = p;
         }
@@ -680,7 +680,7 @@ final class Nup {
             if (out.publisher == null) out.publisher = m.publisher;
         }
         out.version = u != null && u.version != null ? u.version : a != null ? a.version : null;
-        out.languages = u != null && u.languages != 0 ? u.languages : a != null ? a.languages : 0;   // PEANUTS: #639
+        out.languages = u != null && u.languages != 0 ? u.languages : a != null ? a.languages : 0;   // #639
         return out;
     }
 

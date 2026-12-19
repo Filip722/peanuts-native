@@ -1,4 +1,4 @@
-// PEANUTS: which server certificates nn::ssl's connections trust (pn_ssl.c). No host code here, so the PC can test it against the live servers.
+// which server certificates nn::ssl's connections trust (pn_ssl.c). No host code here, so the PC can test it against the live servers.
 #ifndef PN_TRUST_H
 #define PN_TRUST_H
 #include <mbedtls/ssl.h>

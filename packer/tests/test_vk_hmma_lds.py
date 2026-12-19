@@ -1,7 +1,7 @@
 """The Vulkan library's lowering of the translator's HMMA.16816 helper at its call sites (vk_android_spv.py hmma_lds): the rewrite of a compute shader whose helper has
 the translator's shape (straight-line GLSL written as HelperFunctionManager.GenerateHmma16816F16 emits it, compiled with glslang), the gathers shared by calls with the same
 fragments, spirv-val of the result, a helper of another shape left alone, and on this Mac's GPU (spirv-cross to MSL) the lowered module bit for bit against the translator's
-body on four dependent calls, and against the CPU reference of PTX mma.m16n8k16 (test_dmsh_hmma.py's runner) on one."""
+body on four dependent calls, and against the CPU reference of PTX mma.m16n8k16 (REFERENCE_RUNNER) on one."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -46,7 +46,7 @@ layout(set = 0, binding = 0, std430) readonly buffer In { uint w[]; } src;
 layout(set = 0, binding = 1, std430) writeonly buffer Out { uint w[]; } dst;
 shared uint scr[1024];
 '''
-# one call, as test_dmsh_hmma.py's runner reads it: 8 words in (A, B, C), 2 out
+# one call, as REFERENCE_RUNNER reads it: 8 words in (A, B, C), 2 out
 ONE = HEAD + helper_glsl() + '''
 void main()
 {
@@ -158,6 +158,55 @@ class HmmaLdsRewrite(unittest.TestCase):
             self.assertEqual(m.data(), before)
 
 
+# The GPU check: 64 threadgroups of 128 lanes, random halves in [-1, 1]; the reference sums in float and rounds once; the matrix hardware rounds the f16 accumulator as
+# it goes, as Ampere's f16 accumulator does, so the tolerance is 0.01 + 0.4 % of the value
+REFERENCE_RUNNER = r'''#import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
+static float h2f(uint16_t h) { __fp16 v; memcpy(&v, &h, 2); return (float)v; }
+static uint16_t f2h(float f) { __fp16 v = (__fp16)f; uint16_t h; memcpy(&h, &v, 2); return h; }
+int main(int argc, char **argv) {
+    @autoreleasepool {
+        id<MTLDevice> dev = MTLCreateSystemDefaultDevice(); NSError *e = nil;
+        if (!dev) { printf("no Metal device\n"); return 2; }
+        NSData *lib_data = [NSData dataWithContentsOfFile:@(argv[1])];
+        id<MTLLibrary> lib = [dev newLibraryWithData:dispatch_data_create(lib_data.bytes, lib_data.length, nil, DISPATCH_DATA_DESTRUCTOR_DEFAULT) error:&e];
+        if (!lib) { printf("library: %s\n", e.localizedDescription.UTF8String); return 1; }
+        id<MTLComputePipelineState> ps = [dev newComputePipelineStateWithFunction:[lib newFunctionWithName:@"check"] error:&e];
+        if (!ps) { printf("pipeline: %s\n", e.localizedDescription.UTF8String); return 1; }
+        const int groups = 64, tg = 128, n = groups * tg;
+        id<MTLBuffer> in = [dev newBufferWithLength:n * 32 options:MTLResourceStorageModeShared], out = [dev newBufferWithLength:n * 8 options:MTLResourceStorageModeShared];
+        uint32_t *w = in.contents; srand(11);
+        for (int i = 0; i < n * 8; i++) w[i] = f2h((rand() % 2001 - 1000) / 1000.0f) | (uint32_t)f2h((rand() % 2001 - 1000) / 1000.0f) << 16;
+        id<MTLCommandQueue> q = [dev newCommandQueue]; id<MTLCommandBuffer> cb = [q commandBuffer]; id<MTLComputeCommandEncoder> ce = [cb computeCommandEncoder];
+        [ce setComputePipelineState:ps]; [ce setBuffer:in offset:0 atIndex:0]; [ce setBuffer:out offset:0 atIndex:1];
+        [ce dispatchThreadgroups:MTLSizeMake(groups, 1, 1) threadsPerThreadgroup:MTLSizeMake(tg, 1, 1)]; [ce endEncoding]; [cb commit]; [cb waitUntilCompleted];
+        uint32_t *o = out.contents; long bad = 0; double worst = 0;
+        for (int warp = 0; warp < n / 32; warp++) {
+            float A[16][16], B[16][8], C[16][8];
+            for (int L = 0; L < 32; L++) {
+                const uint32_t *f = w + (warp * 32 + L) * 8; int g = L / 4, t = L % 4;
+                for (int r = 0; r < 4; r++) { int row = g + 8 * (r & 1), k = 2 * t + 8 * (r >> 1); A[row][k] = h2f(f[r] & 0xffff); A[row][k + 1] = h2f(f[r] >> 16); }
+                for (int r = 0; r < 2; r++) { int k = 2 * t + 8 * r; B[k][g] = h2f(f[4 + r] & 0xffff); B[k + 1][g] = h2f(f[4 + r] >> 16); }
+                for (int r = 0; r < 2; r++) { int row = g + 8 * r; C[row][2 * t] = h2f(f[6 + r] & 0xffff); C[row][2 * t + 1] = h2f(f[6 + r] >> 16); }
+            }
+            for (int L = 0; L < 32; L++) {
+                int g = L / 4, t = L % 4; const uint32_t *r = o + (warp * 32 + L) * 2;
+                for (int q2 = 0; q2 < 2; q2++) for (int j = 0; j < 2; j++) {
+                    int row = g + 8 * q2, col = 2 * t + j; float ref = C[row][col];
+                    for (int k = 0; k < 16; k++) ref += A[row][k] * B[k][col];
+                    double d = fabs(h2f((r[q2] >> (16 * j)) & 0xffff) - ref);
+                    if (d > worst) worst = d;
+                    bad += d > 0.01 + fabs(ref) * 0.004;
+                }
+            }
+        }
+        printf("%d SIMD-groups, max abs error %.4g, %ld outputs over tolerance\n", n / 32, worst, bad);
+        return bad != 0;
+    }
+}
+'''
+
+
 @unittest.skipUnless(shutil.which('glslangValidator') and shutil.which('xcrun') and shutil.which('clang') and SPIRV_CROSS.exists(), 'needs glslang, Xcode and spirv-cross')
 class HmmaLdsOnGpu(unittest.TestCase):
     def metallib(self, d, name, data):
@@ -191,11 +240,10 @@ class HmmaLdsOnGpu(unittest.TestCase):
                 self.assertEqual(diff, 0, f'keep {keep}: {diff} of {len(ref.stdout) // 4} words differ')
 
     def test_matches_reference(self):
-        import test_dmsh_hmma
         with tempfile.TemporaryDirectory() as d:
             d = Path(d); m = compile_module(d, ONE)
             self.assertEqual(spv.hmma_lds(m), 1)
-            r = subprocess.run([str(self.tool(d, 'run', test_dmsh_hmma.RUNNER)), str(self.metallib(d, 'lds', m.data()))], capture_output=True, text=True)
+            r = subprocess.run([str(self.tool(d, 'run', REFERENCE_RUNNER)), str(self.metallib(d, 'lds', m.data()))], capture_output=True, text=True)
             if r.returncode == 2: self.skipTest(r.stdout.strip())
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 

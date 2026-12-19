@@ -7,7 +7,7 @@
 // inputs, the vertex module is rewritten: those inputs become uvec4 / ivec4 (Input variables of the integer vector type), and each load of one, or of a component through an
 // access chain, is followed by an OpBitcast back to the float type the body expects. The bits are then Maxwell's, and the attribute keeps its own integer format.
 // nvn_mtl.m reaches the same bits by converting such attributes on the CPU into float32 bits (vconv_int); the Apple chain's dmsh_vin is the reverse case (integer inputs fed float formats).
-// PEANUTS: bit 16 + n of either mask (VKA_VIN_CVT) converts location n's loads to float (OpConvertUToF / OpConvertSToF) instead of bit-casting them: an integer read as float
+// bit 16 + n of either mask (VKA_VIN_CVT) converts location n's loads to float (OpConvertUToF / OpConvertSToF) instead of bit-casting them: an integer read as float
 // (NVN *_UI2F / *_I2F) fetched through its integer format where the driver's USCALED / SSCALED vertex formats are not used (vka_draw.c vin_format, DM_VK_VIN_SCALED_CVT).
 #include "vka_spvpatch.h"
 #include <stdlib.h>
@@ -68,12 +68,12 @@ static int put_n(vec_t *v, const uint32_t *x, size_t n) { for (size_t i = 0; i <
 uint32_t *vka_spv_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint32_t smask, size_t *out_nw, char *err, size_t errn) {
 #define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
     uint32_t *cls = NULL; vec_t o = {0};   // cls[id]: 0 untouched, 1 a retyped input or a chain into one, as uint, 2 as int (bit 4: the id is a pointer to a vec4; bit 5: converted)
-    uint32_t cvt = (umask | smask) >> 16; umask &= 0xffff; smask &= 0xffff;   // PEANUTS: VKA_VIN_CVT
+    uint32_t cvt = (umask | smask) >> 16; umask &= 0xffff; smask &= 0xffff;   // VKA_VIN_CVT
     if (nw < 5 || w[0] != 0x07230203) { snprintf(err, errn, "not SPIR-V"); return NULL; }
     uint32_t bound = w[3];
     if (!(cls = calloc(bound, 4))) { snprintf(err, errn, "out of memory"); return NULL; }
     if ((umask | smask) == 0 || (umask & smask)) FAIL("no input, or an input both uint and int");
-    if (cvt & ~(umask | smask)) FAIL("inputs %#x converted but not retyped", cvt & ~(umask | smask));   // PEANUTS
+    if (cvt & ~(umask | smask)) FAIL("inputs %#x converted but not retyped", cvt & ~(umask | smask));
     // Pass 1: locations, the types, the Input variables
     uint32_t *loc = calloc(bound, 4); if (!loc) FAIL("out of memory");
     for (uint32_t i = 0; i < bound; i++) loc[i] = ~0u;
@@ -152,7 +152,7 @@ uint32_t *vka_spv_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint3
             uint32_t ft = w[i + 1], r = w[i + 2], tmp = nb++;
             if (!put_n(&o, in, len)) FAIL("out of memory");
             o.w[o.n - len + 1] = vec ? t_v[c] : t_s[c]; o.w[o.n - len + 2] = tmp;
-            uint32_t cop = !(cls[w[i + 3]] & 32) ? OpBitcast : c ? OpConvertSToF : OpConvertUToF;   // PEANUTS: VKA_VIN_CVT
+            uint32_t cop = !(cls[w[i + 3]] & 32) ? OpBitcast : c ? OpConvertSToF : OpConvertUToF;   // VKA_VIN_CVT
             uint32_t x[4] = {4u << 16 | cop, ft, r, tmp}; if (!put_n(&o, x, 4)) FAIL("out of memory");
             i += len; continue;
         }
@@ -204,46 +204,46 @@ int vka_spv_subgroup_rows(const uint32_t *w, size_t nw) {
 }
 uint32_t *vka_spv_subgroup_single(const uint32_t *w, size_t nw, size_t *out_nw, int *changed, char *err, size_t errn) {
 #define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
-    enum { CapOp = 17, CapGroupNonUniform = 61, CapGroupNonUniformQuad = 68, SGSubgroupMaxSize = 37, SGSubgroupId = 40 };   // PEANUTS
-    uint8_t *bi = NULL, *bi_keep = NULL, *chain = NULL; int32_t *cval = NULL; vec_t o = {0}; *changed = 0;   // PEANUTS: bi_keep
+    enum { CapOp = 17, CapGroupNonUniform = 61, CapGroupNonUniformQuad = 68, SGSubgroupMaxSize = 37, SGSubgroupId = 40 };
+    uint8_t *bi = NULL, *bi_keep = NULL, *chain = NULL; int32_t *cval = NULL; vec_t o = {0}; *changed = 0;   // bi_keep
     if (nw < 5 || w[0] != 0x07230203) { snprintf(err, errn, "not SPIR-V"); return NULL; }
     uint32_t bound = w[3], nb = bound;
-    bi = calloc(bound, 1); bi_keep = calloc(bound, 1); chain = calloc(bound, 1); cval = malloc((size_t)bound * 4);   // PEANUTS: bi_keep
-    if (!bi || !bi_keep || !chain || !cval) FAIL("out of memory");   // PEANUTS
+    bi = calloc(bound, 1); bi_keep = calloc(bound, 1); chain = calloc(bound, 1); cval = malloc((size_t)bound * 4);   // bi_keep
+    if (!bi || !bi_keep || !chain || !cval) FAIL("out of memory");
     for (uint32_t i = 0; i < bound; i++) cval[i] = -1;
-    uint32_t t_u32 = 0, t_v4u = 0, t_bool = 0; size_t first_fn = nw; int any = 0, keep_sg = 0;   // PEANUTS: keep_sg
+    uint32_t t_u32 = 0, t_v4u = 0, t_bool = 0; size_t first_fn = nw; int any = 0, keep_sg = 0;   // keep_sg
     for (size_t i = 5; i < nw;) {
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
         if (!len || i + len > nw) FAIL("bad instruction at word %zu", i);
-        // PEANUTS begin: track subgroup built-ins or unrewritten ops so GroupNonUniform* capabilities are kept only when still used
+        // track subgroup built-ins or unrewritten ops so GroupNonUniform* capabilities are kept only when still used
         if (op == OpDecorate && len >= 4 && w[i + 2] == DecBuiltIn && w[i + 1] < bound) {
             if (bi_kind(w[i + 3])) bi[w[i + 1]] = (uint8_t)bi_kind(w[i + 3]) | (w[i + 3] >= BIEq ? 4 : 0);   // bit 2: a vec4 mask
             else if (w[i + 3] >= SGSubgroupMaxSize && w[i + 3] <= SGSubgroupId) keep_sg = 1;
         }
-        // PEANUTS end
+
         else if (op == OpTypeInt && len >= 4 && w[i + 2] == 32 && !w[i + 3]) t_u32 = w[i + 1];
         else if (op == OpTypeBool && len >= 2) t_bool = w[i + 1];
         else if (op == OpTypeVector && len >= 4 && w[i + 3] == 4 && w[i + 2] == t_u32 && t_u32) t_v4u = w[i + 1];
         else if (op == OpConstant && len >= 4 && w[i + 2] < bound) cval[w[i + 2]] = (int32_t)w[i + 3];
         else if (op == OpFunction && first_fn == nw) first_fn = i;
         else if (op >= OpGNUElect && op <= OpGNUShuffleDown) any = 1;
-        // PEANUTS begin
+
         else if ((op >= 340 && op <= 344) || (op >= 349 && op <= 366)) keep_sg = 1;
         if (i >= first_fn && op != OpLoad && op != OpAccessChain && op != OpInBoundsAccessChain) {
             for (uint32_t k = 1; k < len; k++) if (w[i + k] < bound && bi[w[i + k]]) bi_keep[w[i + k]] = 1;
         }
-        // PEANUTS end
+
         i += len;
     }
     for (uint32_t i = 0; i < bound && !any; i++) any = bi[i] != 0;
-    if (!any) { free(bi); free(bi_keep); free(chain); free(cval); return NULL; }   // nothing to do // PEANUTS
+    if (!any) { free(bi); free(bi_keep); free(chain); free(cval); return NULL; }   // nothing to do //
     if (!t_u32) FAIL("no 32-bit unsigned type");
     uint32_t mk_v4 = t_v4u ? 0 : nb++, mk_bool = t_bool ? 0 : nb++; if (!t_v4u) t_v4u = mk_v4; if (!t_bool) t_bool = mk_bool;
     uint32_t c0 = nb++, c1 = nb++, cv0 = nb++, cv1 = nb++, ctrue = nb++;   // uint 0, uint 1, uvec4(0), uvec4(1, 0, 0, 0), true
     if (!put_n(&o, w, 5)) FAIL("out of memory");
     for (size_t i = 5; i < nw;) {
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16; const uint32_t *in = w + i;
-        // PEANUTS begin: strip GroupNonUniform* capabilities and dead rewritten subgroup built-in variable / decorations / entry-point interface IDs
+        // strip GroupNonUniform* capabilities and dead rewritten subgroup built-in variable / decorations / entry-point interface IDs
         if (!keep_sg && op == CapOp && len >= 2 && w[i + 1] >= CapGroupNonUniform && w[i + 1] <= CapGroupNonUniformQuad) { i += len; continue; }
         if (i < first_fn) {
             if ((op == OpName || op == OpDecorate || op == OpDecorateId || op == OpDecorateString) && len >= 2 && w[i + 1] < bound && bi[w[i + 1]] && !bi_keep[w[i + 1]]) { i += len; continue; }
@@ -258,7 +258,7 @@ uint32_t *vka_spv_subgroup_single(const uint32_t *w, size_t nw, size_t *out_nw, 
                 i += len; continue;
             }
         }
-        // PEANUTS end
+
         if (i == first_fn) {
             if (mk_bool) { uint32_t x[2] = {2u << 16 | OpTypeBool, mk_bool}; if (!put_n(&o, x, 2)) FAIL("out of memory"); }
             if (mk_v4) { uint32_t x[4] = {4u << 16 | OpTypeVector, mk_v4, t_u32, 4}; if (!put_n(&o, x, 4)) FAIL("out of memory"); }
@@ -300,10 +300,10 @@ uint32_t *vka_spv_subgroup_single(const uint32_t *w, size_t nw, size_t *out_nw, 
         i += len;
     }
     o.w[3] = nb;
-    free(bi); free(bi_keep); free(chain); free(cval);   // PEANUTS
+    free(bi); free(bi_keep); free(chain); free(cval);
     *out_nw = o.n; return o.w;
 fail:
-    free(bi); free(bi_keep); free(chain); free(cval); free(o.w);   // PEANUTS
+    free(bi); free(bi_keep); free(chain); free(cval); free(o.w);
     return NULL;
 #undef FAIL
 }
@@ -738,7 +738,7 @@ uint32_t *vka_spv_img_retype(const uint32_t *w, size_t nw, uint32_t base, uint64
             o.w[o.n - len + 1] = cls[v] & 32 ? stwin[vimg[k]][c] : twin[vimg[k]][c];
             i += len; continue;
         }
-        // PEANUTS: a copy of a loaded image is the same image under another id (the dynamic slot arrays' select chains copy the element they load, 71e82538): it takes the twin type too.
+        // a copy of a loaded image is the same image under another id (the dynamic slot arrays' select chains copy the element they load, 71e82538): it takes the twin type too.
         // Octopath Traveler 0's 43 particle vertex shaders stopped here and read their integer textures through float views, which convert the values: the boost effect's particles
         // took garbage positions and sizes and covered the battle
         if (op == OpCopyObject && len == 4 && w[i + 3] < bound && cls[w[i + 3]] && !(cls[w[i + 3]] & 16) && limg[w[i + 3]] && w[i + 2] < bound) {
@@ -789,7 +789,7 @@ fail:
 #undef FAIL
 }
 
-// PEANUTS begin: vka_spv_img_floatize, the other direction of vka_spv_img_retype. Without a format for a surface access the translator types it as an integer image: a raw
+// vka_spv_img_floatize, the other direction of vka_spv_img_retype. Without a format for a surface access the translator types it as an integer image: a raw
 // access (SULD.B / SUST.B) as R32Uint / R32G32Uint / R32G32B32A32Uint by its size, a formatted one (SULD.D) through a handle the shader facts do not answer as R32G32B32A32Uint.
 // Bound to a float texture, such a binding asks for an integer view of the same texel layout (vka_tex.c class_twin: R16G16B16A16_UINT for RGBA16F), and both kinds read
 // garbage: a raw 64-bit access wants the texel's 64 bits as two 32-bit words (Eden binds an R32G32_UINT view, ImageView::StorageView), a formatted one the texel converted to
@@ -954,7 +954,7 @@ fail:
     return NULL;
 #undef FAIL
 }
-// PEANUTS end
+
 
 // vka_spv_instance: an instanced variant of a vertex or pixel shader (vka_draw.c's instanced runs, DM_VK_INSTANCE). Draws that repeat one mesh with only one uniform
 // block's offset changed become one instanced draw: every read of the block at `binding` (the translator's vec4 data[4096] constant buffer) goes to data[i + d],
@@ -1130,28 +1130,28 @@ uint32_t *vka_spv_gs_link(const uint32_t *gw, size_t gn, const uint32_t *vw, siz
     // gl_in: the Input array of a block whose member 0 is BuiltIn Position; its length; constant ids (indexes taken from its access chains)
     uint32_t glin = 0, nvert = 0, ep_at = 0, first_fn = 0, first_annot = 0;
     if (!(isconst = calloc(G.bound, 1))) FAIL("out of memory");   // first: the blocks with a Position member 0 (gl_PerVertex in and out), then the integer constants
-    // PEANUTS begin: track existing GS Input array locations and components so vka_spv_gs_link can reuse them
+    // track existing GS Input array locations and components so vka_spv_gs_link can reuse them
     uint32_t *gloc = malloc(G.bound * 4); uint8_t *gcomp = calloc(G.bound, 1);
     if (!gloc || !gcomp) { free(gloc); free(gcomp); FAIL("out of memory"); }
     for (uint32_t i = 0; i < G.bound; i++) gloc[i] = ~0u;
-    // PEANUTS end
+
     for (size_t i = 5; i < gn;) {
         uint32_t op = gw[i] & 0xffff, len = gw[i] >> 16;
         if (op == OpFunction) { first_fn = (uint32_t)i; break; }
         if (op == OpEntryPoint) ep_at = (uint32_t)i;
         if (is_annot(op) && !first_annot) first_annot = (uint32_t)i;
         if (op == OpMemberDecorateL && len >= 5 && gw[i + 2] == 0 && gw[i + 3] == DecBuiltIn && gw[i + 4] == BIPositionL && gw[i + 1] < G.bound) isconst[gw[i + 1]] = 2;
-        if (op == OpDecorate && len >= 4 && gw[i + 1] < G.bound) { if (gw[i + 2] == DecLocation) gloc[gw[i + 1]] = gw[i + 3]; else if (gw[i + 2] == DecComponentL) gcomp[gw[i + 1]] = 1; }   // PEANUTS
+        if (op == OpDecorate && len >= 4 && gw[i + 1] < G.bound) { if (gw[i + 2] == DecLocation) gloc[gw[i + 1]] = gw[i + 3]; else if (gw[i + 2] == DecComponentL) gcomp[gw[i + 1]] = 1; }
         i += len;
     }
-    if (!first_fn || !ep_at || !first_annot) { free(gloc); free(gcomp); FAIL("no function, entry point or decoration"); }   // PEANUTS
+    if (!first_fn || !ep_at || !first_annot) { free(gloc); free(gcomp); FAIL("no function, entry point or decoration"); }
     for (uint32_t v = 0; v < G.bound; v++) {
         if (G.op[v] != OpVariable || G.a2[v] != SCInput) continue;
         uint32_t pt = G.a1[v], at = pt < G.bound ? G.a2[pt] : 0;
         if (at < G.bound && G.op[at] == OpTypeArrayL && G.a1[at] < G.bound && isconst[G.a1[at]] == 2 && G.a2[at] < G.bound && G.op[G.a2[at]] == OpConstant) { glin = v; nvert = G.a2[G.a2[at]]; }
     }
-    if (!glin || !nvert || nvert > 6) { free(gloc); free(gcomp); FAIL("no gl_in array"); }   // PEANUTS
-    // PEANUTS begin: existing GS input arrays by Location (reuse instead of declaring a second Input variable at the same location)
+    if (!glin || !nvert || nvert > 6) { free(gloc); free(gcomp); FAIL("no gl_in array"); }
+    // existing GS input arrays by Location (reuse instead of declaring a second Input variable at the same location)
     uint32_t gin[32] = {0}; uint8_t gin_sig[32] = {0};
     for (uint32_t v = 0; v < G.bound; v++) {
         if (G.op[v] != OpVariable || G.a2[v] != SCInput || gloc[v] >= 32 || gcomp[v]) continue;
@@ -1162,14 +1162,14 @@ uint32_t *vka_spv_gs_link(const uint32_t *gw, size_t gn, const uint32_t *vw, siz
         }
     }
     free(gloc); free(gcomp);
-    // PEANUTS end
+
     for (uint32_t v = 0; v < G.bound; v++) isconst[v] = G.op[v] == OpConstant && G.a1[v] < G.bound && G.op[G.a1[v]] == OpTypeInt;
     // Types: reused when the module has them (a second declaration of a scalar, vector or pointer type is invalid), else declared before the first function
     uint32_t nb = G.bound;
     #define FIND(cond) ({ uint32_t _r = 0; for (uint32_t _t = 1; _t < G.bound && !_r; _t++) if (cond) _r = _t; _r; })
     uint32_t sc_t[4] = {0}, vec_t_[4][5] = {{0}};
     uint32_t mkp_sc[64], mkp_pt[64], mkp_id[64]; int nmkp = 0;   // pointer types made here
-    uint32_t outv[32] = {0}, inv[32] = {0}, pin[32] = {0}, nul[32] = {0}, ty[32] = {0}; uint8_t inv_new[32] = {0};   // PEANUTS: inv_new
+    uint32_t outv[32] = {0}, inv[32] = {0}, pin[32] = {0}, nul[32] = {0}, ty[32] = {0}; uint8_t inv_new[32] = {0};   // inv_new
     for (int l = 0; l < 32; l++) if (need >> l & 1) {
         uint32_t s = fin[l], k = s >> 4, n = s & 15;
         if (!sc_t[k]) {
@@ -1194,7 +1194,7 @@ uint32_t *vka_spv_gs_link(const uint32_t *gw, size_t gn, const uint32_t *vw, siz
         }
         uint32_t d[4] = {4u << 16 | OpDecorate, outv[l], DecLocation, (uint32_t)l}; if (!put_n(&annot, d, 4)) FAIL("out of memory");
         if (pin[l]) {
-            // PEANUTS begin: reuse an existing GS Input array at Location l when its type matches
+            // reuse an existing GS Input array at Location l when its type matches
             if (gin[l] && gin_sig[l] == s) {
                 inv[l] = gin[l];
             } else {   // uint length, the array type, its Input pointer, the variable
@@ -1205,7 +1205,7 @@ uint32_t *vka_spv_gs_link(const uint32_t *gw, size_t gn, const uint32_t *vw, siz
                 if (!put_n(&decl, x, sizeof x / 4)) FAIL("out of memory");
                 uint32_t y[4] = {4u << 16 | OpDecorate, inv[l], DecLocation, (uint32_t)l}; if (!put_n(&annot, y, 4)) FAIL("out of memory");
             }
-            // PEANUTS end
+
             *copied |= 1u << l;
         } else { nul[l] = nb++; uint32_t x[3] = {3u << 16 | OpConstantNullL, t, nul[l]}; if (!put_n(&decl, x, 3)) FAIL("out of memory"); *nulled |= 1u << l; }
     }
@@ -1223,7 +1223,7 @@ uint32_t *vka_spv_gs_link(const uint32_t *gw, size_t gn, const uint32_t *vw, siz
         if (i == first_fn && !put_n(&o, decl.w, decl.n)) FAIL("out of memory");
         if (i == ep_at) {
             size_t at = o.n; if (!put_n(&o, in, len)) FAIL("out of memory");
-            for (int l = 0; l < 32; l++) { if (outv[l] && !put(&o, outv[l])) FAIL("out of memory"); if (inv_new[l] && !put(&o, inv[l])) FAIL("out of memory"); }   // PEANUTS: inv_new
+            for (int l = 0; l < 32; l++) { if (outv[l] && !put(&o, outv[l])) FAIL("out of memory"); if (inv_new[l] && !put(&o, inv[l])) FAIL("out of memory"); }   // inv_new
             o.w[at] = (uint32_t)(o.n - at) << 16 | OpEntryPoint; i += len; continue;
         }
         if (op == OpFunction) vtx = zero;
@@ -1714,7 +1714,7 @@ fail:
     return NULL;
 }
 
-// PEANUTS begin: vka_spv_table_pool: arrays of sampled images over a table of handles in a uniform buffer, read through the texture pool.
+// vka_spv_table_pool: arrays of sampled images over a table of handles in a uniform buffer, read through the texture pool.
 // The translator turns a texture picked at run time from a table of 64-bit handles in a uniform buffer (Ryujinx BindlessToArray; binding kind TEX_UBO with a count) into
 // a fixed array of 32 combined image samplers and clamps the index to 31 (dmsh_xlate Program.cs QueryTextureArrayLengthFromBuffer), while the game's tables are longer:
 // Hogwarts Legacy's reflection captures have 512 entries (two per capture, handed out in load order), its light probe volumes 784, its shadow maps 640. Every entry past
@@ -1733,7 +1733,7 @@ enum { TP_Capability = 17, TP_Extension = 10, TP_ExtInstImport = 11, TP_TypeSamp
 uint32_t *vka_spv_table_pool(const uint32_t *w, size_t nw, const vka_tabpool *t, int nt, uint32_t pool_set, uint32_t pool_binding, uint32_t max_id, size_t *out_nw, int *sites, char *err, size_t errn) {
     vec_t o = {0}; *sites = 0; err[0] = 0;
 #define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
-    uint32_t *dset = NULL, *dbind = NULL, *a1 = NULL, *a2 = NULL, *rty = NULL, *cval = NULL; uint16_t *dop = NULL; uint8_t *role = NULL, *nu = NULL;   // nu: ids the module already decorates NonUniform (PEANUTS); role: 1 + j an array's variable, TP_MAX + 1 + j a chain into it, 2 TP_MAX + 1 + j its loaded element
+    uint32_t *dset = NULL, *dbind = NULL, *a1 = NULL, *a2 = NULL, *rty = NULL, *cval = NULL; uint16_t *dop = NULL; uint8_t *role = NULL, *nu = NULL;   // nu: ids the module already decorates NonUniform; role: 1 + j an array's variable, TP_MAX + 1 + j a chain into it, 2 TP_MAX + 1 + j its loaded element
     if (nw < 5 || w[0] != 0x07230203) { snprintf(err, errn, "not SPIR-V"); return NULL; }
     if (nt <= 0) return NULL;
     if (nt > TP_MAX) nt = TP_MAX;
@@ -1755,7 +1755,7 @@ uint32_t *vka_spv_table_pool(const uint32_t *w, size_t nw, const vka_tabpool *t,
             if (op == TP_Capability && len >= 2) { cap_nu |= in[1] == TP_CapShaderNonUniform; cap_si |= in[1] == TP_CapSampledImageArrayNonUniform; cap_rt |= in[1] == TP_CapRuntimeDescriptorArray; }
             else if (op == TP_Extension && len >= 8 && !memcmp(in + 1, "SPV_EXT_descriptor_indexing", 28)) has_ext = 1;
             else if (op == TP_ExtInstImport && len >= 6 && !memcmp(in + 2, "GLSL.std.450", 13)) glsl = in[1];
-            else if (op == OpDecorate && len == 3 && in[1] < bound && in[2] == TP_DecNonUniform) nu[in[1]] = 1;   // PEANUTS: (not decorated twice below)
+            else if (op == OpDecorate && len == 3 && in[1] < bound && in[2] == TP_DecNonUniform) nu[in[1]] = 1;   // (not decorated twice below)
             else if (op == OpDecorate && len >= 4 && in[1] < bound) { if (in[2] == DecDescriptorSet) dset[in[1]] = in[3]; else if (in[2] == DecBinding) dbind[in[1]] = in[3]; }
             else if (op == OpTypeInt && len >= 4 && in[1] < bound) { dop[in[1]] = OpTypeInt; if (in[2] == 32 && !in[3] && !t_u32) t_u32 = in[1]; }
             else if (op == OpTypeFloat && len >= 3 && in[1] < bound) { dop[in[1]] = OpTypeFloat; if (in[2] == 32 && !t_f32) t_f32 = in[1]; }
@@ -1827,7 +1827,7 @@ uint32_t *vka_spv_table_pool(const uint32_t *w, size_t nw, const vka_tabpool *t,
                 EMIT(TP_OP(4, OpDecorate), spool, DecDescriptorSet, pool_set, TP_OP(4, OpDecorate), spool, DecBinding, sbinding);
                 for (int q = 0; q < nsload; q++) EMIT(TP_OP(3, OpDecorate), sp0 + (uint32_t)q, TP_DecNonUniform, TP_OP(3, OpDecorate), sm0 + (uint32_t)q, TP_DecNonUniform);
             }
-            // PEANUTS: and the pool element's pointer (a chain's id, kept) and the sampled image (a load's id, now the OpSampledImage), the operands that reach the
+            // and the pool element's pointer (a chain's id, kept) and the sampled image (a load's id, now the OpSampledImage), the operands that reach the
             // pool at a non-uniform index (VUID-RuntimeSpirv-NonUniform-06274)
             for (uint32_t q = 1; q < bound; q++) if (role[q] > TP_MAX && !nu[q]) EMIT(TP_OP(3, OpDecorate), q, TP_DecNonUniform);
         }
@@ -1909,9 +1909,9 @@ none:
     return NULL;
 }
 #undef TP_OP
-// PEANUTS end
 
-// PEANUTS(upstream-candidate): a later EQUAL pass may compare this depth with a value calculated by a different shader.
+
+// a later EQUAL pass may compare this depth with a value calculated by a different shader.
 // Preserve the guest's separate arithmetic instructions as well as its explicit fused multiply-add. Follow the
 // scalar SSA expression feeding a direct FragDepth store. Sampling coordinates and unrelated colour math stay fast.
 uint32_t *vka_spv_precise_depth(const uint32_t *w, size_t nw, size_t *out_count) {
@@ -1990,7 +1990,7 @@ done:
     return out;
 }
 
-// PEANUTS begin: warp shuffles of a pixel shader inside a quad as quad operations (vka_spv_quad_shfl; peanuts-docs/reference/shaders.md "Warp shuffles inside a quad read ended
+// warp shuffles of a pixel shader inside a quad as quad operations (vka_spv_quad_shfl; peanuts-docs/reference/shaders.md "Warp shuffles inside a quad read ended
 // helper lanes on Turnip"). The translator calls a helper of its own for SHFL (HelperFunctionManager.GenerateShuffleXor / GenerateShuffle: 4 parameters, value / index /
 // mask / valid pointer, one OpGroupNonUniformShuffle of lane ^ index (BFLY) or of (index & ~segment) | (lane & segment) (IDX)). With a constant index and a constant mask
 // whose segment and clamp keep every lane's source inside its own quad (Maxwell's 0x1c03, a game's own derivatives), a BFLY of 1, 2 or 3 is exactly a quad swap
@@ -2459,9 +2459,9 @@ done:
     if (!npatch) { free(o.w); return NULL; }
     return o.w;
 }
-// PEANUTS end
 
-// PEANUTS begin: vka_spv_ids, the ids an instruction names, by the grammar's operand layouts (vka_spv_operands.h, made by packer/spv_operands.py); and
+
+// vka_spv_ids, the ids an instruction names, by the grammar's operand layouts (vka_spv_operands.h, made by packer/spv_operands.py); and
 // vka_spv_lower_addr64, 64-bit integers that only carry a buffer address taken out (peanuts-docs/reference/shaders.md "Shaders with 64-bit integers on a driver without
 // shaderInt64"). The translator reads and writes global memory through a physical storage buffer pointer made from the address's two 32-bit words: a uvec2 (low word
 // first), OpBitcast to a 64-bit integer, OpConvertUToPtr. That 64-bit type is all that asks for the Int64 capability, which a device without shaderInt64 need not
@@ -2592,4 +2592,4 @@ done:
     if (why) { snprintf(lo->why, sizeof lo->why, "%s", why); free(o.w); lo->lowered = 0; lo->nwords = 0; return NULL; }
     return o.w;   // NULL when the module declares no Int64
 }
-// PEANUTS end
+

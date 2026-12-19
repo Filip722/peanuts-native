@@ -1,4 +1,4 @@
-# PEANUTS: exercise the production present scheduling block with controlled queue delays.
+# exercise the production present scheduling block with controlled queue delays.
 """A present deadline must use readiness after GPU and queue waits."""
 from pathlib import Path
 import shutil

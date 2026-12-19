@@ -1,4 +1,4 @@
-// PEANUTS: touch history unit test (hle_touch.c touch_history, the host's GetTouchScreenStates). A fake read numbers its reads; the test checks, by layout, that every entry
+// touch history unit test (hle_touch.c touch_history, the host's GetTouchScreenStates). A fake read numbers its reads; the test checks, by layout, that every entry
 // asked for is written (at most 16), newest first, that entries older than the kept reads carry a lower sampling number and no touch point, that the count returned is the
 // count written, and that nothing past the entries asked for is touched. Brotato reads all 16 entries whatever the count returned (hle_touch.c).
 #include <stdio.h>

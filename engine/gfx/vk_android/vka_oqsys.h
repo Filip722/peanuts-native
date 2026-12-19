@@ -1,4 +1,4 @@
-// PEANUTS: occlusion queries in system memory on a tiler (DM_VK_OQ_SYSMEM, vka_draw.c draw_body, vka_exec.c vka_oq_will_begin). Header only, no Vulkan headers:
+// occlusion queries in system memory on a tiler (DM_VK_OQ_SYSMEM, vka_draw.c draw_body, vka_exec.c vka_oq_will_begin). Header only, no Vulkan headers:
 // engine/host/tests/t_android_oqsys.c tests it.
 // On Adreno 7xx (the sample-count events of CP_EVENT_WRITE7) Turnip's autotuner counts each render pass's samples with its own pair of ZPASS_DONE events around the
 // pass, and an occlusion query begun inside the pass puts its pair inside that one. Mesa's current tu_autotune.cc and tu_query_pool.cc add a closing event to each pair

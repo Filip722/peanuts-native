@@ -293,7 +293,7 @@ static int nca_readv(NxNca *n, const NxIov *v, int nv, uint64_t off) {
 }
 
 // Plain CTR bytes of the NCA at absolute offset abs (whole file positions), counter template tmpl, into buf; ctr_read_at: the bytes at file position abs decrypted with the
-// counter of position cabs (PEANUTS: a sparse section's data lies elsewhere in the body than the virtual position its counter counts; the two differ by a multiple of 16)
+// counter of position cabs (a sparse section's data lies elsewhere in the body than the virtual position its counter counts; the two differ by a multiple of 16)
 static int ctr_read_at(NxNca *n, const uint8_t tmpl[16], uint64_t abs, uint64_t cabs, uint8_t *buf, size_t len) {
     if ((abs ^ cabs) & 15) { nx_err("%s: data at %#llx with the counter of %#llx: not 16-byte aligned to each other", n->id, (unsigned long long)abs, (unsigned long long)cabs); return -1; }
     if (!len) return 0;
@@ -324,7 +324,7 @@ static const NxReloc *find_reloc_in(const NxReloc *r, uint32_t nr, uint64_t v) {
     return lo ? &r[lo - 1] : NULL;
 }
 
-// PEANUTS: a sparse section's bytes (NxSparse): each entry's range from the body (encrypted as the section, with its virtual position's counter) or zeros
+// a sparse section's bytes (NxSparse): each entry's range from the body (encrypted as the section, with its virtual position's counter) or zeros
 static int sparse_read(NxNca *n, int s, uint64_t off, uint8_t *buf, size_t len) {
     NxSection *S = &n->sec[s]; const NxSparse *sp = S->sparse;
     while (len) {
@@ -344,7 +344,7 @@ static int sparse_read(NxNca *n, int s, uint64_t off, uint8_t *buf, size_t len) 
     return 0;
 }
 
-// PEANUTS: the sparse table (SparseInfo @0x148: table offset (8) and size (8) from physical_offset, BucketTree header (0x10), physical_offset (8) @0x168, generation (2) @0x170).
+// the sparse table (SparseInfo @0x148: table offset (8) and size (8) from physical_offset, BucketTree header (0x10), physical_offset (8) @0x168, generation (2) @0x170).
 // The table is AES-CTR with the section's counter whose generation half is the sparse generation << 16, at its own body position; its layout is the BKTR relocation
 // table's (a 0x4000 header node: set count @4, end offset @8; then 0x4000 entry sets: count @4, end @8, entries @0x10 of 0x14: virtual (8), physical (8), storage index (4))
 static int sparse_load(NxNca *n, int s, const uint8_t *fh) {
@@ -385,7 +385,7 @@ fail:
 static int sec_read_plain(NxNca *n, int s, uint64_t off, uint8_t *buf, size_t len) {   // non-BKTR section bytes
     NxSection *S = &n->sec[s];
     if (off > S->size || len > S->size - off) { nx_err("%s: read past section %d (%llu + %zu > %llu)", n->id, s, (unsigned long long)off, len, (unsigned long long)S->size); return -1; }
-    if (S->sparse) return sparse_read(n, s, off, buf, len);   // PEANUTS
+    if (S->sparse) return sparse_read(n, s, off, buf, len);
     if (S->crypt_type == 1) return nca_read(n, buf, len, S->off + off);
     if (S->crypt_type == 3 || S->crypt_type == 4) { if (!n->key_ok) { nx_err("%s: %s", n->id, n->key_why); return -1; } return ctr_read(n, S->ctr, S->off + off, buf, len); }
     nx_err("%s: section %d uses encryption type %d (not supported)", n->id, s, S->crypt_type); return -1;
@@ -684,7 +684,7 @@ uint64_t nx_sec_chunk_end(NxNca *n, int s, uint64_t off, uint64_t want_end, uint
 }
 int nx_bktr_maps_to_base(const NxNca *n, int s, uint64_t off, uint64_t size, uint64_t *base_off) {
     const NxSection *S = &n->sec[s]; if (S->crypt_type != 4 || !S->bktr || !size) return 0;
-    if (!S->base) return 0;   // PEANUTS: a patch over a base with no RomFS reads only its own data (nximport.c)
+    if (!S->base) return 0;   // a patch over a base with no RomFS reads only its own data (nximport.c)
     if (S->compressed || S->base->sec[S->base_sec].compressed) return 0;   // the relocations map compressed bytes, not the files' (which the reader decompresses)
     const NxReloc *r = find_reloc(S->bktr, off); if (!r || r->patch) return 0;
     uint64_t p0 = r->phys + (off - r->virt), end = off + size, cur = off;
@@ -711,7 +711,7 @@ static const char *leaf_name(const char *path) {
     return s ? s + 1 : path;
 }
 
-// PEANUTS: the size bytes at off of fd hash to an SHA-256 that starts as name says (a console's NCA is named by the first half of its SHA-256) → 1
+// the size bytes at off of fd hash to an SHA-256 that starts as name says (a console's NCA is named by the first half of its SHA-256) → 1
 static int named_by_sha(int fd, uint64_t off, uint64_t size, const char *name) {
     uint8_t id[16], sha[32], *b; NxSha256 h;
     if (nx_hex_prefix(name, id) || !(b = malloc(NX_CHUNK))) return 0;
@@ -728,7 +728,7 @@ int nx_nca_open_store(NxNca *n, const NxContainer *c, const NxEntry *e, NxStore 
     if (!nx_keys.loaded) { nx_err("keys not loaded (nximport_keys)"); return -1; }
     if (n->size < 0xC00) { nx_err("%s: too small for an NCA", n->id); return -1; }
     // A container shorter than the NCAs its table lists was cut off when it was copied (issues #488, #674): the message starts with the container's file name,
-    // which the app's card names to the player (dev.peanuts.build.Compressed.failure). PEANUTS (#1408): an entry can also run past the file's end while the
+    // which the app's card names to the player (dev.peanuts.build.Compressed.failure). #1408: an entry can also run past the file's end while the
     // NCA in it is whole, its table's size larger than the NCA (NARUTO X BORUTO's US DLC Pack 5: its meta NCA's entry 19968 bytes, 10816 past the end; Eden
     // reads it). The NCA's own header gives its size: when that fits in the file and the bytes hash to the NCA's name, the NCA is taken at that size, else cut off
     uint64_t file_size = 0, avail = UINT64_MAX; int past = 0;
@@ -766,7 +766,7 @@ int nx_nca_open_store(NxNca *n, const NxContainer *c, const NxEntry *e, NxStore 
         S->fs_type = fh[2]; S->hash_type = fh[3]; S->crypt_type = fh[4];
         for (int j = 0; j < 8; j++) S->ctr[j] = fh[0x140 + 7 - j];
         static const uint8_t zero48[0x58];
-        if (memcmp(fh + 0x148, zero48, 0x30) && sparse_load(n, i, fh)) { nx_nca_close(n); return -1; }   // PEANUTS: a sparse section (sparse_load; was "not supported")
+        if (memcmp(fh + 0x148, zero48, 0x30) && sparse_load(n, i, fh)) { nx_nca_close(n); return -1; }   // a sparse section (sparse_load; was "not supported")
         // A section lies inside its NCA (media units of 0x200: no sum here can wrap). A sparse section's range is virtual, larger than the NCA: its table and
         // data are checked where they are read (sparse_load, sparse_read)
         if (me < ms || (!S->sparse && me * 0x200 > n->size)) { nx_err("%s: section %d (%#llx..%#llx) lies outside the NCA (%#llx bytes)", n->id, i, (unsigned long long)(ms * 0x200), (unsigned long long)(me * 0x200), (unsigned long long)n->size); nx_nca_close(n); return -1; }
@@ -782,7 +782,7 @@ int nx_nca_open_store(NxNca *n, const NxContainer *c, const NxEntry *e, NxStore 
 
 void nx_nca_close(NxNca *n) { for (int i = 0; i < 4; i++) { if (n->sec[i].check) { n->sec[i].check->free(n->sec[i].check); n->sec[i].check = NULL; } if (n->sec[i].bktr) { free(n->sec[i].bktr->r); free(n->sec[i].bktr->s); free(n->sec[i].bktr); n->sec[i].bktr = NULL; } comp_free(n->sec[i].comp); n->sec[i].comp = NULL; if (n->sec[i].sparse) { free(n->sec[i].sparse->r); free(n->sec[i].sparse); n->sec[i].sparse = NULL; } } }
 
-// PEANUTS: a sparse section with no entries holds no data (Castlevania: Belmont's Curse's base: its ExeFS is in the update only) and counts as absent
+// a sparse section with no entries holds no data (Castlevania: Belmont's Curse's base: its ExeFS is in the update only) and counts as absent
 int nx_nca_find_section(const NxNca *n, int fs_type) { for (int i = 0; i < 4; i++) if (n->sec[i].present && n->sec[i].fs_type == fs_type && !(n->sec[i].sparse && !n->sec[i].sparse->nr)) return i; return -1; }
 
 // ---------------------------------------------------------------- trees
@@ -927,7 +927,7 @@ int nx_title_control(const NxTitle *t, NxNca *ctl) {
     return nx_nca_open(ctl, t->c, e);
 }
 
-// PEANUTS (#1697, #1745, #1750): 1 when the first 0x400 bytes of the NCA at e decrypt to an NCA's header with prod.keys' header_key, as nx_nca_open_store
+// #1697, #1745, #1750: 1 when the first 0x400 bytes of the NCA at e decrypt to an NCA's header with prod.keys' header_key, as nx_nca_open_store
 // reads them; 0 when they do not; -1 when they cannot be read. Quiet: a read that fails leaves the error the caller had
 static int header_reads(const NxContainer *c, const NxEntry *e) {
     uint8_t h[0x400]; NxAes a1, a2;
@@ -937,7 +937,7 @@ static int header_reads(const NxContainer *c, const NxEntry *e) {
     return !memcmp(h + 0x200, "NCA3", 4) || !memcmp(h + 0x200, "NCA2", 4);
 }
 
-// PEANUTS (#1697, #1745, #1750): a title's meta NCA whose header does not decrypt to an NCA's said only "<nca>: not an NCA (wrong header key?)", and the app's
+// #1697, #1745, #1750: a title's meta NCA whose header does not decrypt to an NCA's said only "<nca>: not an NCA (wrong header key?)", and the app's
 // card "Tap Retry", which can never help. Three players saw it on a base game while the probe of their update file, with the same keys, read its meta NCA:
 // their keys were right. The rest of the file tells the cases apart, and the message says which, starting with the file's name, which the card names
 // (dev.peanuts.build.Compressed): a header in the clear (a tool decrypted the NCA); one damaged NCA in a file whose other NCAs read with the same keys; or a
@@ -962,7 +962,7 @@ static void meta_not_nca(const NxContainer *c, const NxEntry *e) {
            others == 0 ? "is there another NCA in the file to try" : others == 1 ? "does the file's other NCA" : "do any of the file's other NCAs");
 }
 
-int nx_program, nx_program_max;   // nximport_set_program; PEANUTS: nx_program_max, the highest program index 1-15 the CNMTs read name (nx_internal.h)
+int nx_program, nx_program_max;   // nximport_set_program; nx_program_max, the highest program index 1-15 the CNMTs read name (nx_internal.h)
 int nx_container_titles(NxContainer *c, NxTitle **out, int *count) {
     NxTitle *ts = NULL; int n = 0;
     for (int i = 0; i < c->n; i++) {
@@ -988,7 +988,7 @@ int nx_container_titles(NxContainer *c, NxTitle **out, int *count) {
             uint64_t sz = 0; for (int q = 5; q >= 0; q--) sz = sz << 8 | r[0x30 + q];
             // a multi-program application (Hotline Miami Collection: a picker and two games) has one Program and one Control record per program index (0x37);
             // a base's and an update's are read for one index (nx_program), an add-on's are its own
-            if (t.kind != 2) { if (ct == 1 && r[0x37] < 32) t.programs |= 1u << r[0x37]; if (r[0x37] > nx_program_max && r[0x37] < 16) nx_program_max = r[0x37];   // PEANUTS: nx_program_max
+            if (t.kind != 2) { if (ct == 1 && r[0x37] < 32) t.programs |= 1u << r[0x37]; if (r[0x37] > nx_program_max && r[0x37] < 16) nx_program_max = r[0x37];   // nx_program_max
                                if (r[0x37] != nx_program) continue; }
             if (ct == 1 && !t.program[0]) { hexid(t.program, r + 0x20); memcpy(t.program_sha, r, 32); t.program_size = sz; }
             else if (ct == 3 && !t.control[0]) { hexid(t.control, r + 0x20); memcpy(t.control_sha, r, 32); t.control_size = sz; }

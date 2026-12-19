@@ -1,4 +1,4 @@
-// PEANUTS: the preparing step guard (vka_psoguard.h)
+// the preparing step guard (vka_psoguard.h)
 // The preparing step's guard (vka_pso.c pp_prepare), free of Vulkan so the unit tests (engine/host/tests/t_android_psoguard.c) can check it.
 // One program's compile in the driver can take the process from 1 GB to 8 GB in seconds (Super Mario Odyssey's program 5641 on 12 GB Adreno 740 phones), and nothing
 // in the process can end a compile once it has started: the low-memory killer ends the game first, and the next start resumes at the same program. So:

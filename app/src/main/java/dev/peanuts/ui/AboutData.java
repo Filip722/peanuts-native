@@ -21,7 +21,7 @@ final class AboutData {
     };
 
     /** The contributors named on the page, ten at most, from release/contributors.tsv; "Everyone on GitHub" has the rest */
-    static final String[] CONTRIBUTED = {"davdxpx", "intermission88", "tapionallanaire", "g0giberry", "rossmessing", "zeedif", "Alliance-Sky", "Sed-El"};   // PEANUTS: release/contributors.tsv
+    static final String[] CONTRIBUTED = {"davdxpx", "intermission88", "tapionallanaire", "g0giberry", "rossmessing", "zeedif", "Alliance-Sky", "Sed-El"};   // release/contributors.tsv
 
     /** Built on: name, what it is, its license, its page */
     static final String[][] BUILT_ON = {

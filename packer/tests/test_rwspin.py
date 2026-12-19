@@ -1,4 +1,4 @@
-"""PEANUTS(upstream-candidate): the spin wait search in C (rwspin_native/rwspin.c, patch_nso.py spin_native) against the Python's, without game files: the
+"""the spin wait search in C (rwspin_native/rwspin.c, patch_nso.py spin_native) against the Python's, without game files: the
 decoder against capstone (spin_word_make, spin_rw) on random and generated words, spin_rmw and spin_lock on generated lock sequences, and which heads have a
 region on generated loops. peanuts-docs/reference/rewriter.md "The spin wait search in C" has the runs over whole modules."""
 import ast

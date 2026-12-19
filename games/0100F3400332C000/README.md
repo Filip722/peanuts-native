@@ -1,5 +1,6 @@
-<!-- PEANUTS: Xenoblade Chronicles 2 (Japan), update 3.0.1 -->
+<!-- Xenoblade Chronicles 2 (Japan), update 3.0.1 -->
 # Xenoblade Chronicles 2 (Japan)
+<!-- games table row: build=3.0.1 (Android tested with Turnip) | sdk=3.5.0 | engine=Monolith's engine | comment=PEANUTS: Japanese release -->
 
 ## Status
 

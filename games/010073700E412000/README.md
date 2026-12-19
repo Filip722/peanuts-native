@@ -1,4 +1,5 @@
 # Doraemon Story of Seasons
+<!-- games table row: sdk=5.5.0 | engine=Unity 2017.4.10f1 IL2CPP -->
 
 Switch update 1.1.0, SDK 5.5.0, Unity 2017.4.10f1 IL2CPP and NVN graphics. Modules: `main`, `subsdk0` and `sdk`.
 
@@ -32,4 +33,4 @@ The loaded modules take 68 MiB, so the profile reports 72 MiB in use and the gam
 
 Later seasons, extended play on Qualcomm and companion support were not tested.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

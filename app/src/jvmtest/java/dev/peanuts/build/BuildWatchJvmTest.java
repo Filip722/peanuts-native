@@ -1,4 +1,4 @@
-// PEANUTS: the build's watchdog (BuildWatch, issue #348) on the JVM; tests/test_build_queue.py compiles and runs it
+// the build's watchdog (BuildWatch, issue #348) on the JVM; tests/test_build_queue.py compiles and runs it
 package dev.peanuts.build;
 
 import java.io.ByteArrayInputStream;
@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * <li>CPU time: a little (the service's messages) is idle, a new process starts the count over, none readable leaves the job's changes alone;</li>
  * <li>a stop: paused, ended, then paused again, so a save of the packer between the two is undone; without kill only paused;</li>
  * <li>the packer's processes and their CPU time from a /proc of files, its forked processes counted, others not;</li>
- * <li>its process tree (PEANUTS: #348): the workers below it at any depth counted and ended, the app's main process's not, and a worker left after its parent;</li>
+ * <li>its process tree (#348): the workers below it at any depth counted and ended, the app's main process's not, and a worker left after its parent;</li>
  * <li>the import's watch: progress keeps it quiet, a hang asks it to stop, a stop that does not return is given up, a return in time is not;</li>
  * <li>a tombstone's crashed thread, and which ends stop a game at once (a native crash in the import's thread, or one the record does not name);</li>
  * <li>a full disk in the importer's and the packer's words, and a process's end in the player's words.</li>
@@ -43,7 +43,7 @@ public final class BuildWatchJvmTest {
         cpu();
         end();
         proc(new File(dir, "proc"));
-        tree(new File(dir, "tree"));   // PEANUTS: #348
+        tree(new File(dir, "tree"));   // #348
         importWatch();
         tombstone();
         full();
@@ -111,7 +111,7 @@ public final class BuildWatchJvmTest {
         same(BuildWatch.NONE, w.verdict(200_000, false, 100_000), "the job changed after it went: Android started it again and it went on");
         check(w.verdict(1_000_000, true, 0) != BuildWatch.GONE, "never gone without a time it went");
 
-        // PEANUTS: a heat or battery pause (paused): no hang or stall while the packer holds the job; once its process went, or nothing runs it, the pause is no change,
+        // a heat or battery pause (paused): no hang or stall while the packer holds the job; once its process went, or nothing runs it, the pause is no change,
         // so it ends as a packer that ended or stalled (found in review: the heat hold with its process gone waited for good)
         w = new BuildWatch.Watch(0, HANG, BUSY, BACK, STALL);
         for (long t = 1_000; t <= 20_000; t += 1_000) { w.paused(t, true); same(BuildWatch.NONE, w.verdict(t, true, 0), "a held pause is no hang, at " + t); }
@@ -203,10 +203,10 @@ public final class BuildWatchJvmTest {
 
     /** A stat line: pid, the command in parentheses, then the fields from 3 on with utime, stime, cutime, cstime as fields 14 to 17 */
     private static String stat(int pid, String comm, long utime, long stime, long cutime, long cstime) {
-        return stat(pid, comm, 'S', 40, utime, stime, cutime, cstime, 22);   // PEANUTS: #348, the parent and the start as before
+        return stat(pid, comm, 'S', 40, utime, stime, cutime, cstime, 22);   // #348, the parent and the start as before
     }
 
-    /** A stat line with the state and the parent (fields 3 and 4) and the start (field 22) too. PEANUTS: #348, the packer's process tree */
+    /** A stat line with the state and the parent (fields 3 and 4) and the start (field 22) too. #348, the packer's process tree */
     private static String stat(int pid, String comm, char state, int parent, long utime, long stime, long cutime, long cstime, long start) {
         StringBuilder b = new StringBuilder().append(pid).append(" (").append(comm).append(") ").append(state).append(' ').append(parent);
         for (int field = 5; field <= 13; field++) b.append(' ').append(field * 10);
@@ -247,7 +247,7 @@ public final class BuildWatchJvmTest {
         same(-1L, BuildWatch.statTicks(new File(proc, "104/stat")), "a stat cut short");
     }
 
-    /** PEANUTS: #348, the packer's process tree: the workers the split and the shader library start through the linker, found by their parent */
+    /** #348, the packer's process tree: the workers the split and the shader library start through the linker, found by their parent */
     private static void tree(File proc) throws IOException {
         delete(proc);
         String pack = "dev.example.app:pack", worker = "/system/bin/linker64\0/data/app/python/bin/nxpack_worker\0";

@@ -2,7 +2,7 @@
 // Not cut: the getters of Friend / Profile / FriendPresence and the constructors of Friend / Profile / UserPresence (they only read and write the game's own objects and do not go through the service).
 // Return convention: Result returns RES_FAIL; bool returns false; event pointers get a SystemEvent that is bound to a kernel event and never fires.
 #include "hle.h"
-#include "hle_coop.h"   // PEANUTS(upstream-candidate): the play history key while a co-op node exists
+#include "hle_coop.h"   // the play history key while a co-op node exists
 
 // Notification event that never fires (GetSystemEvent-style calls return a pointer; bound on the guest thread on first use)
 static _Alignas(16) uint8_t g_ev_notify[0x100], g_ev_invite[0x100];
@@ -38,7 +38,7 @@ HLE_FORCE("_ZN2nn7friends14GetProfileListEPNS0_12AsyncContextEPNS0_7ProfileERKNS
           Result, h_fr_GetProfileList, void *ctx, void *out, const void *uid, const void *ids, int n) { (void)ctx; (void)out; (void)uid; (void)ids; (void)n; return RES_FAIL; }
 HLE_FORCE("_ZN2nn7friends16UpdateFriendInfoEPNS0_6FriendERKNS_7account3UidEPKNS3_23NetworkServiceAccountIdEi", "friend info update fails (cut)",
           Result, h_fr_UpdateFriendInfo, void *f, const void *uid, const void *ids, int n) { (void)f; (void)uid; (void)ids; (void)n; return RES_FAIL; }
-// PEANUTS(upstream-candidate) begin: local play's play history. Pia's CreateMeshJob (Mario Kart 8 Deluxe 4.0.1, main+0x989cb0) takes each local player's
+// local play's play history. Pia's CreateMeshJob (Mario Kart 8 Deluxe 4.0.1, main+0x989cb0) takes each local player's
 // PlayHistoryRegistrationKey, and the peers register it with AddPlayHistory; a key that cannot be had ended the session (0x6c65, "data transmission error") right after the
 // LDN network came up. On a console the key is made by the friends service from local data, with no network, so while a co-op node exists (DM_COOP) the host makes one and
 // AddPlayHistory succeeds (it keeps nothing); without a node both still fail. The key, 0x40 bytes (Ryujinx's FriendService, command 10700): u16 type 0x101, u8 key index,
@@ -61,7 +61,7 @@ HLE_FORCE("_ZN2nn7friends14AddPlayHistoryERKNS0_26PlayHistoryRegistrationKeyERKN
           Result, h_fr_AddPlayHistory, const void *k, const void *a, const void *b) { (void)k; (void)a; (void)b; return dm_coop_node() ? RES_OK : RES_FAIL; }
 HLE_FORCE("_ZN2nn7friends29GetPlayHistoryRegistrationKeyEPNS0_26PlayHistoryRegistrationKeyERKNS_7account3UidEb", "play history key: a local one while a co-op node exists, else cut",
           Result, h_fr_GetPHKey, void *k, const void *uid, int local) { return fr_play_history_key(k, uid, local); }
-// PEANUTS(upstream-candidate) end
+
 // The overload with no Uid (SDK 12: Hotline Miami Collection calls it at start), for the user the game starts with; unhooked, the SDK connects to friend:u itself
 // and aborts (Result 0xe15). hle_account.c dm_account_start_uid; without it (a build with no account HLE) no user, so it is cut
 __attribute__((weak)) int dm_account_start_uid(void *out) { (void)out; return 0; }

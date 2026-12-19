@@ -130,7 +130,7 @@ class LauncherDigest(unittest.TestCase):
         lines += ['title_key = 0123456789abcdef0123456789abcdef', '[dm] [RED] ' + 'long line ' * 40, '[dm] [RED] naïve ünïcode ' + 'é' * 300]
         py, _ = self.same(lines, RUN, 1, 0)
         self.assertIn('  +7 more groups', py['-- [RED] / error lines'])
-        # PEANUTS(upstream-candidate): flatten groups without repeated list copies.
+        # flatten groups without repeated list copies.
         self.assertNotIn('0123456789abcdef', ''.join(line for group in py.values() for line in group))
 
     def test_long_log_tail(self):
@@ -264,14 +264,14 @@ class LauncherDigest(unittest.TestCase):
         self.assertEqual([k1, k2], [L.KEY_LINE.pattern.replace("\\'", "'"), L.KEY_LINE2.pattern])
 
     def test_redact_is_the_tools(self):
-        # PEANUTS: construct the synthetic home path so the publish scan can distinguish this redaction fixture.
+        # construct the synthetic home path so the publish scan can distinguish this redaction fixture.
         lines = ['[dm] [RED] at 0x7a8d5de3b0 in /system/lib64/libc.so', '/storage/emulated/0/Android/data/dev.nxnative.android/files/logs/a.log', '/data/user/0/dev.x/cache/y',
                  '/data/app/~~a==/dev.nxnative.android-b==/base.apk', '/sdcard/Switch2/x', '/storage/1234-ABCD/g', '/'.join(('', 'home', 'someone', 'x')), 'abc' * 80,
                  'f' * 40, 'é' * 250]
         out = self.java('redact', self.file('\n'.join(lines))).split('\n')
         self.assertEqual(out[:len(lines)], [L.redact(x) for x in lines])
 
-    # PEANUTS(upstream-candidate) begin: the log stays over the picture only for a host failure, not for a game's own FATAL text (Dead Cells' first start)
+    # the log stays over the picture only for a host failure, not for a game's own FATAL text (Dead Cells' first start)
     def test_game_fatal_text_is_not_a_failure(self):
         cases = [
             ('[dm] [game] src/tool/File.hx:91: FATAL : Could not read save file.\n[dm] [nvn] frame 60', '0'),
@@ -292,7 +292,6 @@ class LauncherDigest(unittest.TestCase):
         for text, want in cut:
             with self.subTest(cut=text):
                 self.assertEqual(self.java('failed-cut', self.file(text)).strip(), want)
-    # PEANUTS(upstream-candidate) end
 
 
 class Packaging(unittest.TestCase):

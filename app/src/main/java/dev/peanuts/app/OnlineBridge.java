@@ -1,6 +1,6 @@
 package dev.peanuts.app;
 
-/** PEANUTS: online play's way into the running host from dev.peanuts.online (Native is package-private here) */
+/** online play's way into the running host from dev.peanuts.online (Native is package-private here) */
 public final class OnlineBridge {
     private OnlineBridge() {}
 

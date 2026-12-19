@@ -1,4 +1,4 @@
-// PEANUTS: which shader image bindings are viewed as their texel's raw bits (engine/gfx/vk_android/vka_raw32.h; vka_tex.c id_view): an integer-class shader image over a
+// which shader image bindings are viewed as their texel's raw bits (engine/gfx/vk_android/vka_raw32.h; vka_tex.c id_view): an integer-class shader image over a
 // 4-byte colour texture, with the profile's image_raw32 on, is R32_UINT / R32_SINT (FIFA 18's GPU texture compressors read RGBA8 kits with SULD.D .B32); nothing else is
 #include <stdio.h>
 #include "../../gfx/vk_android/vka_raw32.h"

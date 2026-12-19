@@ -1,12 +1,12 @@
 package dev.peanuts.app;
-// PEANUTS: new file. Console mode (docked / handheld) for the games whose Resolution does not already set the operation mode: every Switch 1 game.
+// new file. Console mode (docked / handheld) for the games whose Resolution does not already set the operation mode: every Switch 1 game.
 // The host has both modes (hle_oe.c dm_opmode: DM_OPMODE, else the profile's op_mode), but the Android launcher had no row for it outside the
 // graphics_scale games, so a game started as its profile says: docked, a 1080p picture, for nearly all of them. It lives in this package because
 // Ui.Setting, Prefs.of and Profile are package-private; the hooks are one line each (Prefs.GAME_SETTINGS, GameActivity.settingsEnv, GameSettings' Picture,
 // MainActivity's Settings, the card Performance and picture: "Game defaults" before Banana Native v0.3.22).
 
 import android.content.Context;
-import android.view.InputDevice;   // PEANUTS: builtInPad (the Handheld default skips handhelds)
+import android.view.InputDevice;   // builtInPad (the Handheld default skips handhelds)
 
 import java.util.Arrays;
 import java.util.HashSet;
@@ -67,7 +67,7 @@ final class ScreenMode {
 
     static int mode(Context c, String id) {
         int g = global(c);
-        return Prefs.of(c).getInt(Prefs.gameKey(KEY, id), g < 0 ? ownMode(c, id) : g) == 1 ? 1 : 0;   // PEANUTS: ownMode (12 GB or less)
+        return Prefs.of(c).getInt(Prefs.gameKey(KEY, id), g < 0 ? ownMode(c, id) : g) == 1 ? 1 : 0;   // ownMode (12 GB or less)
     }
 
     static void set(Context c, String id, Integer v) {
@@ -90,7 +90,7 @@ final class ScreenMode {
         if (fx != null && fx.isEmpty()) return null;
         if (fx != null) return new Ui.Setting(a, "📺", "Console mode", null).value(fx);
         Ui.Setting s = new Ui.Setting(a, "📺", "Console mode", v -> {
-            String[] labels = {"Default (" + (global(a) < 0 ? "this game: " + SHORT[ownMode(a, id)] /* PEANUTS: ownMode */ : "Settings: " + SHORT[global(a)]) + ")", NAMES[0], NAMES[1]};
+            String[] labels = {"Default (" + (global(a) < 0 ? "this game: " + SHORT[ownMode(a, id)] /* ownMode */ : "Settings: " + SHORT[global(a)]) + ")", NAMES[0], NAMES[1]};
             new dev.peanuts.ui.Sheet(a).setTitle("Console mode \u00b7 " + g.name).setSingleChoiceItems(labels, own(a, id) ? mode(a, id) + 1 : 0, (x, w) -> {
                 set(a, id, w == 0 ? null : w - 1);
                 x.dismiss();

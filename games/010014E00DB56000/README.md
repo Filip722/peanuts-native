@@ -1,4 +1,5 @@
 # Digimon Story Cyber Sleuth: Complete Edition (`010014E00DB56000`)
+<!-- games table row: sdk=6.4.0 | engine=Media.Vision MVGL | graphics=OpenGL -->
 
 Update 1.0.3 (v196608), SDK 6.4.0. Media.Vision's MVGL engine (the PC version's), rendering with **OpenGL**, not NVN: NVIDIA's desktop GL 4.5 core profile through EGL, which the host implements on Metal (`engine/gfx/gl/hle_gl.m`). CRI middleware plays the sound (one 6-channel AudioOut) and the USM movies. Modules `main`, `subsdk1` (the SDK's movie library) and `sdk`; `subsdk0` is NVIDIA's OpenGL driver and is never loaded. Plays on the iPhone.
 

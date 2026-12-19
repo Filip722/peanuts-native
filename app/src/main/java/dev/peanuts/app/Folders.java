@@ -87,14 +87,14 @@ final class Folders {
         return GameFile.saveGone(s, s != null && new File(s).isDirectory(), readable) ? new File(s) : null;
     }
 
-    /** PEANUTS: why the saves folder of Settings › Library cannot be used for this game now (AppStorage.saveFolderProblem), null when it can or the game has
+    /** why the saves folder of Settings › Library cannot be used for this game now (AppStorage.saveFolderProblem), null when it can or the game has
      *  a save folder of its own: the card says it before Play, as for a picked save folder that is gone */
     static String savesFolderProblem(Context a, Game g) {
         if (g == null || Prefs.folder(a, "save_" + g.titleId) != null) return null;
         return AppStorage.saveFolderProblem(a, g.titleId);
     }
 
-    /** PEANUTS: the saves folder out of reach (savesFolderProblem): try again once it is back; for a game whose own folder in it is gone, the app's own copy
+    /** the saves folder out of reach (savesFolderProblem): try again once it is back; for a game whose own folder in it is gone, the app's own copy
      *  (or a new save) put there instead, the player's choice */
     static void savesFolderDialog(MainActivity a, Game g, String why) {
         String root = dev.peanuts.PeanutsPrefs.saveDir(a);
@@ -130,7 +130,7 @@ final class Folders {
     /** PackFind over this game's candidates, with PackCheck.blocking as the judge of the code */
     static PackFind.Found find(Context a, File picked, File game, String id) {
         List<File> c = PackFind.candidates(picked, AppStorage.pack(a, id), game, id, PackFind.volumeRoot(game));
-        for (File dir : dev.peanuts.PeanutsPrefs.buildGameDirs(a, id)) {   // PEANUTS: look for existing packs in all configured Build folders
+        for (File dir : dev.peanuts.PeanutsPrefs.buildGameDirs(a, id)) {   // look for existing packs in all configured Build folders
             File pack = new File(dir, "pack");
             if (!c.contains(pack) && new File(pack, "pack.tsv").isFile()) c.add(pack);
         }
@@ -157,7 +157,7 @@ final class Folders {
      */
     static File save(Context a, Game g) { return g == null ? null : save(a, g.titleId, g.gameDir); }
 
-    static File save(Context a, String titleId, String gameDir) {   // PEANUTS: the control interface's status file names it too (GamePagePort.saveFolder)
+    static File save(Context a, String titleId, String gameDir) {   // the control interface's status file names it too (GamePagePort.saveFolder)
         String s = Prefs.folder(a, "save_" + titleId);
         if (s != null) return new File(s);
         File app = AppStorage.save(a, titleId), old = Prefs.oldSaveDefault(new File(gameDir), titleId);
@@ -169,7 +169,7 @@ final class Folders {
         File app = AppStorage.save(a, g.titleId);
         if (!SaveStore.same(save, app)) return " (default: your save from an earlier version, beside the game. The game's next start copies it into the app's storage, "
                 + app + ", and plays it from there; this folder is never changed)";
-        if (!SaveStore.same(app, AppStorage.appSave(a, g.titleId)))   // PEANUTS: Settings › Library › Saves folder (DefaultSaves)
+        if (!SaveStore.same(app, AppStorage.appSave(a, g.titleId)))   // Settings › Library › Saves folder (DefaultSaves)
             return " (default: in the saves folder set in Settings › Library)";
         String from = Prefs.migratedFrom(a, g.titleId);
         if (dev.peanuts.PeanutsPrefs.saveDir(a) != null)
@@ -277,7 +277,7 @@ final class Folders {
         pickedPack(a, p.titleId, dir.getPath());
         setPack(a, p.titleId, dir);
         String lp = Pack.libraryProblem(dir, p.titleId);
-        // PEANUTS: plain words first (build-text-style.md); the folder and the technical sentence behind Details
+        // plain words first (build-text-style.md); the folder and the technical sentence behind Details
         Ui.explain(a, "Build folder set", lp == null ? "It has this app version's shaders. The game is ready to play." : Pack.libraryText(dir, p.titleId),
                 "Build folder: " + dir + (lp == null ? "\nShaders: v-" + BuildConfig.NX_DMSH_VK_CHAIN : "\n" + lp))
                 .setPositiveButton("OK", (x, w) -> { if (g != null) dialog(a, g); }).show();

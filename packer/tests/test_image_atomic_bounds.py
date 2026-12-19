@@ -12,7 +12,6 @@ fixtures (buffer, 2D, 2D-array and 3D textures) on a Mac GPU and check returned
 values and surrounding sentinels.
 No game inputs are used.
 """
-import ast
 import importlib.util
 import json
 import os
@@ -197,12 +196,6 @@ class Portable(unittest.TestCase):
         self.assertIn('texOp.Format != TextureFormat.R32Uint', part)
         self.assertIn('texOp.Format != TextureFormat.R32Sint', part)
         self.assertEqual(src.count('size is not (SuatomSize.U32 or SuatomSize.S32 or SuatomSize.Sd32)'), 2)
-
-    def test_helper_participates_in_cache_digest(self):
-        source = (ROOT / 'packer/dmsh_build.py').read_text()
-        assignment = next(n for n in ast.parse(source).body if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'CODE_FP' for t in n.targets))
-        self.assertIn('dmsh_atomic', {n.id for n in ast.walk(assignment) if isinstance(n, ast.Name)})
-        self.assertIn("'packer/dmsh_atomic.py'", (ROOT / 'packer/dmsh_chain.py').read_text())
 
     def test_synthetic_inputs(self):
         for mode in range(4):

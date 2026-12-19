@@ -60,7 +60,7 @@ NXIMPORT_API int nximport_write_nup_take(const char *out_nup, const char **input
 // The writer's reader threads (decrypt + decompress run in parallel; the .nup is the same whatever the count): n <= 0 = automatic (the NXIMPORT_THREADS
 // environment variable if set, else the online CPUs capped at 6). Set before nximport_write_nup; about 256 MiB of buffers are in flight whatever n.
 NXIMPORT_API void nximport_set_threads(int n);
-// PEANUTS: the base package next to an update. An update's package holds a full RomFS (its BKTR patch applied), so once the newest update has its own
+// the base package next to an update. An update's package holds a full RomFS (its BKTR patch applied), so once the newest update has its own
 // exefs/main, exefs/main.npdm and a non-empty RomFS the base package is never read to play it: by default it is left out of the .nup (the base dump is
 // still read, as the update's BKTR base) and the updates are marked standalone. That halves a game whose data is one big archive the update touches
 // (Yoshi's Crafted World: one 5.6 GB .pak, 10.6 GiB with the base, 5.3 GiB without). on != 0 keeps the base package (to play version 0 from the .nup).
@@ -70,7 +70,7 @@ NXIMPORT_API void nximport_set_keep_base(int on);
 // (Hotline Miami Collection: 0 the picker, 1 and 2 the games, which it starts with nn::oe::ExecuteProgram). The .nup then holds that program as a game of its
 // own: its main.npdm carries the program's ID (the application's with n in the low byte), which the launcher and the packer go by. 0, the default, is the
 // game itself, as for any single-program title; add-ons are not affected. Set before nximport_probe / nximport_write_nup.
-// PEANUTS: with 0, every other program (1-15) of the application also goes into the same .nup, as program/<n>/ packages of title ID + n (peanuts-docs/development/android/NUP.md,
+// with 0, every other program (1-15) of the application also goes into the same .nup, as program/<n>/ packages of title ID + n (peanuts-docs/development/android/NUP.md,
 // Programs): one import, one file, one game in the library. A program n set here writes that program alone, as before.
 NXIMPORT_API void nximport_set_program(int n);
 // Stop: on != 0 makes a running nximport_write_nup end within about a second with -1 ("the import was stopped"), its partial output and temporary files

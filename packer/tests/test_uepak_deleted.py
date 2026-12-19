@@ -1,4 +1,4 @@
-"""PEANUTS: a version 11 patch pak's deletion records (uepak.DELETED): the directory index lists a path the update removes with the location INT32_MIN, not an offset into the
+"""a version 11 patch pak's deletion records (uepak.DELETED): the directory index lists a path the update removes with the location INT32_MIN, not an offset into the
 encoded entries. uepak.Pak keeps them in Pak.deleted, and shader_split.py ue_legacy_jobs drops the deleted path from its view of the paks, as the engine does (SD GUNDAM BATTLE ALLIANCE
 1.0.1: read as entries they stopped both of its patch paks). Synthetic paks, no game files or keys."""
 import os

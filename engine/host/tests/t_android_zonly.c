@@ -1,4 +1,4 @@
-// PEANUTS: draws that write no colour on Qualcomm's driver (engine/gfx/vk_android/vka_zonly.h): which colour targets DM_VK_DEPTH_ONLY_BLEND writes through blend ZERO, ONE
+// draws that write no colour on Qualcomm's driver (engine/gfx/vk_android/vka_zonly.h): which colour targets DM_VK_DEPTH_ONLY_BLEND writes through blend ZERO, ONE
 #include <stdio.h>
 #include "../../gfx/vk_android/vka_zonly.h"
 

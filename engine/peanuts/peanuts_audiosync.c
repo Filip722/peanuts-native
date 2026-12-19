@@ -1,4 +1,4 @@
-// PEANUTS: the audio renderer's output follows the game's pace (peanuts_audiosync.h has the why).
+// the audio renderer's output follows the game's pace (peanuts_audiosync.h has the why).
 //
 // Measuring (the render thread of renderer 0, every call, under g_mu):
 //   - game time: each presented frame adds 1 / fps (pn_as_frame, present thread);
@@ -99,7 +99,7 @@ static void cfg(void) {
     int on = e ? atoi(e) : 1;
     if (on < 0 || on > 2) on = 1;
     if (on) taps_init();
-    // PEANUTS (#600): a finding an earlier start kept in <DM_TEMP>/audio_follow no longer turns full following on. With a frame rate cap below the game's
+    // #600: a finding an earlier start kept in <DM_TEMP>/audio_follow no longer turns full following on. With a frame rate cap below the game's
     // own rate the game itself runs slower, and following it in full slowed and stretched the sound (Breath of the Wild, Tears of the Kingdom at a 30 fps cap)
     if (on == 2) atomic_store(&g_coupled, 1);
     AS_LOG("peanuts: the sound follows the game's pace: %s", on == 0 ? "off (PN_AUDIO_FOLLOW=0)" : on == 2 ? "in full (PN_AUDIO_FOLLOW=2)"
@@ -127,7 +127,7 @@ static void tempo_step(uint64_t now, double consumed_ns, int master) {
         g_q = dr ? (double)dg / (double)dr : 1.0;
         pace = g_q >= Q_LO && g_q <= Q_HI;
     } else g_q = 1.0;
-    int coupled = g_on == 2;   // PEANUTS (#600): automatic keeps to the inaudible part, whatever the game shows
+    int coupled = g_on == 2;   // #600: automatic keeps to the inaudible part, whatever the game shows
     if (coupled != was_coupled) { was_coupled = coupled; g_e = 0; }   // the lead built up while only the inaudible part followed is the game's to resync, not ours to take back
     if (master) {
         if (pace) { g_e += consumed_ns - (double)(game - g_prev_game); if (fabs(g_e) > LEAD_RESET_NS) g_e = 0; }
@@ -275,7 +275,7 @@ void pn_as_resync(uint64_t now_ns) {
     if (!qb || !(q < 0.98)) return;   // the game ran at 98 % of its pace or more over the last 2 s: the inaudible part keeps up, a resync then has another reason
     uint64_t last = atomic_exchange(&g_rs_t, now_ns);
     if (!last || now_ns - last > 60000000000ull) return;
-    atomic_store(&g_told, 1);   // PEANUTS (#600): only said, not acted on; the sound keeps its speed (a frame rate cap below the game's rate is the usual reason)
+    atomic_store(&g_told, 1);   // #600: only said, not acted on; the sound keeps its speed (a frame rate cap below the game's rate is the usual reason)
     AS_LOG("peanuts: the game paused and restarted its sound twice within %.1f s while it ran at %.3f of its pace: it may keep its sound in step with its frames; "
            "the sound keeps its speed (PN_AUDIO_FOLLOW=2 follows the game's pace in full)", (now_ns - last) / 1e9, q);
 }

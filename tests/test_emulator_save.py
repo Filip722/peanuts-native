@@ -45,7 +45,7 @@ class ImportGoesThroughIt(unittest.TestCase):
         self.assertIn('for (List<EmulatorSave.Node> p : s.found) copyTree(cr, tree, ', copy)
 
     def test_every_way_out_removes_the_staging_folder_once(self):
-        body = self.src[self.src.index('private static void emulator('):self.src.index('// PEANUTS end', self.src.index('private static void emulator('))]
+        body = self.src[self.src.index('private static void emulator('):self.src.index('private static String name(')]
         self.assertEqual(body.count('confirm(a, g, '), 3)   # the save itself, the one found, the one picked: confirm runs `after`
         self.assertEqual(body.count('after.run()'), 2)      # the refusal, and the list dismissed without a pick
 

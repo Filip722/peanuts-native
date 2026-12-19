@@ -1,4 +1,4 @@
-"""PEANUTS: Blobfish's .hvp archives (hvp.py, shader_split.py hvp_shaders): the entry table and its directories, LZO1X and stored entries, and the SERZ shader packages (.zfx)
+"""Blobfish's .hvp archives (hvp.py, shader_split.py hvp_shaders): the entry table and its directories, LZO1X and stored entries, and the SERZ shader packages (.zfx)
 whose {code length, control length, code area, control section} records pair vertex i with pixel i. Synthetic files; no game files."""
 import io
 import os

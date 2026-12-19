@@ -28,7 +28,7 @@ public final class FocusFrame extends Drawable {
     private static final java.util.Map<View, java.lang.ref.WeakReference<ViewTreeObserver.OnGlobalFocusChangeListener>> WATCHERS = new java.util.WeakHashMap<>();
 
     /**
-     * PadFocus.watch (PEANUTS hook): its focus watcher on a window, in place of the one an earlier activity left there. Android keeps the window when it
+     * PadFocus.watch (hook): its focus watcher on a window, in place of the one an earlier activity left there. Android keeps the window when it
      * makes an activity again for a change of look (Activity.recreate after a theme is chosen), so its decor still held the old activity's watcher.
      * Each watcher puts back the foreground it found, and the second one found the first one's frame: every view the focus passed kept its frame
      */
@@ -40,7 +40,7 @@ public final class FocusFrame extends Drawable {
         o.addOnGlobalFocusChangeListener(l);
     }
 
-    /** PadFocus.watch (PEANUTS hook): the frame for this view, drawn where the view shows */
+    /** PadFocus.watch (hook): the frame for this view, drawn where the view shows */
     public static Drawable at(View view, Drawable frame) {
         return frame == null ? null : new FocusFrame(view, frame);
     }

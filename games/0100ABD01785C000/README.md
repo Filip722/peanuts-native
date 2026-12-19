@@ -1,4 +1,5 @@
 # Portal 2 (`0100ABD01785C000`)
+<!-- games table row: sdk=13.3.0 | engine=Valve's Source engine (21 NROs) -->
 
 Update 1.0.3 (`v196608`) over the base game, SDK 13.3.0. Valve's Source engine as NVIDIA Lightspeed Studios ported it to the Switch, the same port as [Portal](../01007BB017812000/README.md): `main` is a 1.7 MB launcher with SDL, and the engine is 21 NRO modules (`nro/*.nro` in the RomFS, registered by `.nrr/launcher_main.nrr`) loaded with `nn::ro`. It renders with NVN, its D3D9 layer linked into `materialsystem.nro`. Modules `main`, `subsdk0` (GLSLC) and `sdk`, the same `sdk` and `subsdk0` builds as Portal's; `subsdk1` is NVIDIA's OpenGL driver and is never loaded. No movie module: the title menu's background is a still scene.
 

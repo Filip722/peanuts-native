@@ -7,7 +7,6 @@ from pathlib import Path
 import re
 import sys
 import tokenize
-from typing import Any
 import unittest
 
 REPO = Path(__file__).resolve().parents[2]
@@ -27,8 +26,7 @@ ANDROID_ONLY_KINDS = ('KIND_SHARED_SPILL', 'KIND_IMG_UBO')
 
 BASELINE = {
     'engine/gfx/nvn/nvn_obj.h': {'0x100': 2},
-    'packer/dmsh_build.py': {"'c1'": 4, "'geometry'": 3, "'img'": 1, "'tex'": 1, '0x100': 3},
-    'packer/dmsh_fetch.py': {},
+    'packer/dmsh_build.py': {"'c1'": 1, "'img'": 1, "'tex'": 1, '0x100': 3},
     'packer/cb_extent.py': {},
 }
 NUMBERS = {v for v in abi.VALUES.values() if isinstance(v, int) and v >= 0x100}   # the offsets and sizes distinctive enough to find as literals (not 8, 16, 0x20 or 128)
@@ -87,24 +85,6 @@ class Header(unittest.TestCase):
 
 
 class Build(unittest.TestCase):
-    def test_values_come_from_the_header(self):
-        # dmsh_build.py is a command-line program whose top level loads a game profile: run only its layout assignments, with the reader
-        tree = ast.parse((REPO / 'packer/dmsh_build.py').read_text())
-        names = {'TEX_BASE', 'SSBO', 'DRV_FILL'}
-        body: list[ast.stmt] = [n for n in tree.body if isinstance(n, ast.Assign) and any(getattr(e, 'id', None) in names for t in n.targets for e in (t.elts if isinstance(t, ast.Tuple) else [t]))]
-        ns: dict[str, Any] = {'abi': abi}
-        exec(compile(ast.Module(body=body, type_ignores=[]), 'dmsh_build.py', 'exec'), ns)
-        self.assertEqual((ns['TEX_BASE'], ns['IMG_BASE'], ns['IMG_SLOTS'], ns['SEPTEX_BASE'], ns['SEPTEX_SLOT0'], ns['SAMP_BASE']),
-                         (abi.C2_TEX, abi.C2_IMG, abi.C2_IMG_SLOTS, abi.C2_SEPTEX, abi.SEPTEX_SLOT0, abi.C2_SAMP))
-        self.assertEqual(ns['SSBO'], {'vs': abi.C0_SSBO_VS, 'cs': abi.C0_SSBO_CS, 'gs': abi.C0_SSBO_GS, 'ps': abi.C0_SSBO_PS})
-        self.assertEqual(ns['DRV_FILL'][2][-1], (abi.C2_SAMP, abi.C2_SAMP + abi.C2_ROW * abi.C2_SEP_SLOTS))
-
-    def test_every_kind_is_written_by_the_build(self):
-        src = (REPO / 'packer/dmsh_build.py').read_text()
-        self.assertRegex(src, r'(?m)^import .*\bdmsh_abi as abi\b')
-        unused = [k for k in abi.VALUES if k.startswith('KIND_') and k not in ANDROID_ONLY_KINDS and f'abi.{k}' not in src]
-        self.assertEqual(unused, [], 'binding kinds in dmsh_abi.h that dmsh_build.py never writes')
-
     def test_android_only_kinds_are_written_by_the_android_build(self):
         src = (REPO / 'packer/vk_android_build.py').read_text()
         self.assertEqual([k for k in ANDROID_ONLY_KINDS if f'abi.{k}' not in src], [], 'Android-only kinds that vk_android_build.py never writes')

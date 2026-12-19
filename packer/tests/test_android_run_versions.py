@@ -1,4 +1,4 @@
-"""PEANUTS: the run log's version lines (app/src/main/java/dev/peanuts/app/RunVersions.java, noted by GameActivity.versionNotes): the game file's
+"""the run log's version lines (app/src/main/java/dev/peanuts/app/RunVersions.java, noted by GameActivity.versionNotes): the game file's
 versions and the one the pack runs, the pack's version / main build / the app that made it, and each DLC's title ID, version, name and whether the game got it.
 The JVM part (RunVersionsJvmTest) is skipped without a JDK."""
 import re

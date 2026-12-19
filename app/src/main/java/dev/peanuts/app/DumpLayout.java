@@ -14,7 +14,7 @@ import java.util.Map;
  * "merged" dump), or both. A version is one that has an exefs/main of its own (the base is version 0); its ExeFS and its RomFS are its own when it has them, else
  * the base's (an update overrides the base, part by part). No Android classes: GameListJvmTest runs it on the Mac.
  */
-public final class DumpLayout {   // PEANUTS: the library previews the same snapshot as Prepare.
+public final class DumpLayout {   // the library previews the same snapshot as Prepare.
     private DumpLayout() {}
 
     /** The versions a dump holds (each with its own exefs/main), lowest first; the base is version 0. A one-version folder (exefs/ at its top) has none: it needs a pack made elsewhere */
@@ -76,7 +76,7 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
                 all.addAll(Nup.companions(dump));   // the DLC and other versions beside an NSP game, each an NSP of its own
                 for (Nup n : all)
                 for (Nup.Pkg p : n.packages) {
-                    if (p.program() != 0) continue;   // PEANUTS: another program of the game (NUP.md, Programs): its pack reads it
+                    if (p.program() != 0) continue;   // another program of the game (NUP.md, Programs): its pack reads it
                     if (p.kind == Nup.BASE) out.add(new Item("base", "Base game", p.exefsDir == Nup.NONE ? "no game code of its own" : null));
                     else if (p.kind == Nup.UPDATE)
                         out.add(new Item("update", "Update " + versionLabel(prof, p.version), "version " + p.version + (supported.contains(p.version) ? ", a build this app supports" : "")
@@ -88,7 +88,7 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
                         out.add(new Item("dlc", name != null ? name : "DLC " + tid, name != null ? tid : "add-on " + (p.titleId & 0xFFF)));
                     }
                 }
-            } else if (Direct.is(dump)) {   // PEANUTS begin: direct NSP/XCI dump folder
+            } else if (Direct.is(dump)) {   // direct NSP/XCI dump folder
                 Direct.Manifest m = Direct.read(dump);
                 out.add(new Item("base", "Base game", m.base.getName() + " (direct)" + (m.version == 0 && supported.contains(0L) ? ", a build this app supports" : "")));
                 if (m.version > 0)
@@ -96,7 +96,7 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
                             "version " + m.version + (m.update != null ? ", " + m.update.getName() : "") + (supported.contains(m.version) ? ", a build this app supports" : "")));
                 for (Direct.Aoc a : m.aoc.values())
                     out.add(new Item("dlc", "DLC " + a.titleId, a.file.getName() + " (add-on " + a.index + ")"));
-            // PEANUTS end
+
             } else {
                 for (long v : versions(dump))
                     out.add(v == 0 ? new Item("base", "Base game", supported.contains(0L) ? "a build this app supports" : null)
@@ -215,7 +215,7 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
     static String path(File dump, long v, String sub) {
         boolean romfs = sub.equals("romfs") || sub.startsWith("romfs/");
         if (Nup.isNup(dump)) { String sel = selector(dump, v, romfs); return Nup.spec(Nup.holder(dump, sel), sel, sub); }
-        if (romfs && Direct.is(dump)) return Direct.pythonRomfsPath(dump) + (sub.length() > 5 ? sub.substring(5) : "");   // PEANUTS: direct NSP/XCI RomFS
+        if (romfs && Direct.is(dump)) return Direct.pythonRomfsPath(dump) + (sub.length() > 5 ? sub.substring(5) : "");   // direct NSP/XCI RomFS
         File own = dir(dump, v), base = dir(dump, 0);
         if (v != 0 && own.isDirectory() && !has(own, romfs, sub) && has(base, romfs, sub)) return new File(base, sub).getPath();   // a version the dump does not have: its own path (missing)
         return new File(own, sub).getPath();
@@ -255,7 +255,7 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
                 Nup.Pkg p = n.find(sel);
                 return p != null && hasRomfs(n, p);
             }
-            if (Direct.is(dump)) return Direct.filesExist(dump);   // PEANUTS: direct NSP/XCI RomFS
+            if (Direct.is(dump)) return Direct.filesExist(dump);   // direct NSP/XCI RomFS
             return nonEmpty(new File(path(dump, v, "romfs")));
         } catch (IOException e) {
             return false;
@@ -317,12 +317,12 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
      */
     static Found find(File dump) { return find(dump, false); }
 
-    /** PEANUTS: whether an already recognized dump uses the plaintext NSP container. */
+    /** whether an already recognized dump uses the plaintext NSP container. */
     public static boolean plainNsp(File dump) {
         return Nup.isNup(dump) && Nup.EXT_NSP.equals(Nup.extOf(dump.getName()));
     }
 
-    /** PEANUTS: match the build IDs across the snapshot and its accessible companions before showing the version in the library. */
+    /** match the build IDs across the snapshot and its accessible companions before showing the version in the library. */
     public static long snapshotBuild(File dump) {
         Found found = find(dump, true);
         return found.build >= 0 ? found.build : found.version;
@@ -342,7 +342,7 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
     private static String find(Found f, File dump, boolean anyBuild) {
         String fn = dump.getName();
         boolean nup = Nup.isNup(dump);
-        if (Nup.wrongCase(dump)) {   // PEANUTS: build text in the player's words (0.1.8)
+        if (Nup.wrongCase(dump)) {   // build text in the player's words (0.1.8)
             f.detail = dump.getPath();
             return "Rename " + fn + " so that its name ends in .nup or .nsp in lower case. The app and the game read only those names.";
         }
@@ -376,7 +376,7 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
         try {
             f.titleId = Pack.titleIdOf(dump);
         } catch (IOException e) {
-            f.detail = e.getMessage();   // PEANUTS: build text in the player's words (0.1.8)
+            f.detail = e.getMessage();   // build text in the player's words (0.1.8)
             return "The app cannot tell which game these game files hold. Dump the game again.";
         }
         Profile prof = Profile.of(f.titleId);
@@ -416,7 +416,7 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
         }
         if (f.version < 0) {
             f.otherBuild = true;
-            long newest = have.get(have.size() - 1);   // PEANUTS: build text in the player's words (0.1.8)
+            long newest = have.get(have.size() - 1);   // build text in the player's words (0.1.8)
             String shown = shownVersion(dump, newest);
             f.detail = "The game files hold " + describe(dump) + ".\n" + prof.supported();
             return "These game files hold " + (shown != null ? prof.name + " " + shown + ", a version" : "a version of " + prof.name) + " this app has not been tested with. It is tested with "
@@ -424,18 +424,18 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
         }
         long v = f.version;
         String where = nup ? fn + ":" + selector(dump, v, false) : name(v);
-        if (!exists(dump, v, "exefs/main.npdm")) {   // PEANUTS: build text in the player's words (0.1.8)
+        if (!exists(dump, v, "exefs/main.npdm")) {   // build text in the player's words (0.1.8)
             f.detail = where + " has no exefs/main.npdm.";
             return "Part of the game's code is missing from these game files. Dump the game again.";
         }
         if (!hasRomfs(dump, v)) {
-            // PEANUTS begin: direct NSP/XCI source file moved or removed
+            // direct NSP/XCI source file moved or removed
             if (Direct.is(dump)) {
                 List<File> missing = Direct.missing(dump);
                 f.detail = "Missing source file(s) referenced by " + dump + "/" + Direct.MANIFEST + ": " + missing;
                 return "One of the game's original NSP/XCI files is missing. Put it back where it was, or build the game again.";
             }
-            // PEANUTS end
+
             f.detail = name(v) + " of " + fn + " has no RomFS with files, neither its own nor the base's.";
             return "The game data is missing from these game files. Dump the game again.";
         }
@@ -446,18 +446,18 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
                 return "These game files mix parts of two different games. Keep only one game's files together, then try again.";
             }
             if (nup) f.dlc = Nup.open(dump).of(Nup.ADDON).size();
-            else if (Direct.is(dump)) f.dlc = Direct.read(dump).aoc.size();   // PEANUTS: direct NSP/XCI add-ons
+            else if (Direct.is(dump)) f.dlc = Direct.read(dump).aoc.size();   // direct NSP/XCI add-ons
         } catch (IOException e) {
             f.detail = where + ": " + e.getMessage();
             return "The app cannot read part of these game files. Dump the game again.";
         }
-        if (!nup && !Direct.is(dump)) {   // PEANUTS: direct NSP/XCI sets f.dlc above
+        if (!nup && !Direct.is(dump)) {   // direct NSP/XCI sets f.dlc above
             File[] dlc = new File(dump, "dlc").listFiles(File::isDirectory);
             f.dlc = dlc == null ? 0 : dlc.length;
         }
         // the RomFS is this version's data (game.tsv romfs_check: a file line that differs between versions, where romfs_marker cannot tell)
         // (Try anyway: not checked, the rows are of the builds the profile lists)
-        if (f.untested) return null;   // PEANUTS: build text in the player's words (0.1.8)
+        if (f.untested) return null;   // build text in the player's words (0.1.8)
         RomfsCheck.Bad bad = RomfsCheck.check(prof, path(dump, v, "romfs"), f.buildIds.get("main"), v);
         if (bad == null) return null;
         f.detail = bad.detail;
@@ -551,7 +551,7 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
         }
     }
 
-    // PEANUTS begin: self-contained direct NSP/XCI manifest reader so upstream JVM tests compile DumpLayout/Pack/RomfsCheck without dev.peanuts.*
+    // self-contained direct NSP/XCI manifest reader so upstream JVM tests compile DumpLayout/Pack/RomfsCheck without dev.peanuts.*
     static final class Direct {
         static final String MANIFEST = "nsp-direct.tsv";
         static final class Aoc { final int index; final String titleId; final File file; Aoc(int i, String t, File f) { index = i; titleId = t; file = f; } }
@@ -608,5 +608,5 @@ public final class DumpLayout {   // PEANUTS: the library previews the same snap
             }
         }
     }
-    // PEANUTS end
+
 }

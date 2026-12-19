@@ -24,7 +24,7 @@ public class Activity extends android.content.Context {
     public android.view.Display getDisplay(){return display;}
     public boolean isFinishing(){return false;}
 }''',
-            'dev/peanuts/Screens.java': '''package dev.peanuts;
+            'dev/peanuts/screens/Screens.java': '''package dev.peanuts.screens;
 public class Screens {public static boolean tv; public static boolean onTv(android.app.Activity a){return tv;}}''',
             'android/view/WindowManager.java': '''package android.view;
 public class WindowManager {public static class LayoutParams {public int preferredDisplayModeId;}}''',
@@ -205,7 +205,7 @@ public class DisplayTest {
         for(float hz:new float[]{60,59.94f,120,119.88f,240})expect(RunningDisplayPolicy.tvMode(1920,1080,hz,tvModes),0);
         expect(RunningDisplayPolicy.tvMode(1920,1080,144,new Mode[]{new Mode(6,1920,1080,144),tvModes[1]}),2);
         expect(RunningDisplayPolicy.tvMode(3840,2160,30,new Mode[]{tvModes[0]}),0);
-        dev.peanuts.Screens.tv=true;
+        dev.peanuts.screens.Screens.tv=true;
         Activity tv=new Activity();
         android.view.Display.Mode k30=new android.view.Display.Mode(1,3840,2160,30), p60=new android.view.Display.Mode(2,1920,1080,60);
         tv.display=new android.view.Display(k30,new android.view.Display.Mode[]{k30,p60});
@@ -220,7 +220,7 @@ public class DisplayTest {
         window.update(tv,"0 0 60 0",0); expect(tv.window.attrs.preferredDisplayModeId,2);
         window.update(tv,"45 16 60 0",0); expect(tv.window.attrs.preferredDisplayModeId,2);   // nor for a 45 cap: 90 Hz is not asked of a TV
         tv.display=new android.view.Display(p60,new android.view.Display.Mode[]{k30,p60}); tv.window.attrs.preferredDisplayModeId=0;
-        dev.peanuts.Screens.tv=false;
+        dev.peanuts.screens.Screens.tv=false;
         window.update(tv,"60 0 60 60",0); expect(tv.window.attrs.preferredDisplayModeId,0);
         // frame generation asks for the rate it generates (shownRate, framegenMode): a 45 cap at a 90 fps target on a 144 Hz panel needs 90 Hz; while the
         // panel stays at its default 60 Hz the host has no refresh left for a generated frame and generates nothing
@@ -269,7 +269,7 @@ public class DisplayTest {
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_requested_frame_generation_state_precedes_rendering(self):
         text = (ROOT / 'engine/gfx/vk_android/vka_framegen.c').read_text()
-        init = text[text.index('static void settings_init(void) {'):text.index('// PEANUTS: let window display policy')]
+        init = text[text.index('static void settings_init(void) {'):text.index('// let window display policy')]
         requested = text[text.index('int nxhost_framegen_enabled(void) {'):text.index('void nxhost_framegen_set(')]
         setter = text[text.index('void nxhost_framegen_set('):text.index('int nxhost_framegen_status(')]
         harness = r'''

@@ -1,5 +1,5 @@
 """The repository's own Markdown stays navigable: every relative link and #anchor resolves (GitHub's heading anchors), every game profile has its note
-(games/<id>/README.md) and a row in the games table of games/README.md, the symptom index (peanuts-docs/agents/symptoms.md) is the one packer/docs_symptoms.py writes from
+(games/<id>/README.md) with its "games table row" line and every row of the games table in games/README.md names a profile, the symptom index (peanuts-docs/agents/symptoms.md) is the one packer/docs_symptoms.py writes from
 peanuts-docs/reference, the patch index (peanuts-docs/agents/game-patches.md) is the one packer/docs_patches.py writes from the patch files, host tables and profiles, and the entry points stay short: AGENTS.md at most 1,500 words, each numbered guide in peanuts-docs/agents at most 6,000 (a new finding goes into a game note or a
 reference, not into these), and the games gallery of peanuts-docs/reference/nxnative.md (upstream nxnative's README) is the one tools/docs_gallery.py writes from peanuts-docs/images/gallery.tsv. Third-party trees are left out. No game files needed."""
 import ast
@@ -18,8 +18,8 @@ sys.path.insert(0, str(REPO / 'packer')); sys.path.insert(0, str(REPO / 'tools')
 import docs_symptoms   # noqa: E402
 import docs_gallery   # noqa: E402
 import docs_patches   # noqa: E402
-sys.path.insert(0, str(REPO / 'scripts'))   # PEANUTS: upstream docs may link to what Peanuts does not carry (scripts/dropped.py, the Switch 2 profiles)
-import dropped   # noqa: E402   PEANUTS
+sys.path.insert(0, str(REPO / 'scripts'))   # upstream docs may link to what Peanuts does not carry (scripts/dropped.py, the Switch 2 profiles)
+import dropped   # noqa: E402
 
 SKIP = ('third_party', 'node_modules')
 AGENTS_WORDS, GUIDE_WORDS = 1500, 6000
@@ -86,7 +86,7 @@ def broken_links(root=REPO):   # every relative link or #anchor in root's Markdo
             file, _, anchor = t.partition('#')
             dest = (p.parent / unquote(file)).resolve() if file else p
             where = f'{p.relative_to(root).as_posix()}:{n}: {t}'
-            if not dest.exists() and dropped.dropped(dest): continue   # PEANUTS: a link into a dropped Switch 2 profile or hook (upstream's note, left as it is)
+            if not dest.exists() and dropped.dropped(dest): continue   # a link into a dropped Switch 2 profile or hook (upstream's note, left as it is)
             if not dest.exists(): bad.append(f'{where} (no such file)'); continue
             if anchor and dest.suffix == '.md' and unquote(anchor).lower() not in anchors(dest, symlinks): bad.append(f'{where} (no such heading)')
     return bad
@@ -124,18 +124,45 @@ class Links(unittest.TestCase):
                 self.assertEqual(broken_links(root), [])
 
 
+def game_note_problems(root=REPO):
+    """Every profile has a note whose "games table row" line scripts/games_table.py can read, and every row of the games table names a profile. A
+    profile's own row is not asked for: a new game's pull request leaves the table alone and a maintainer writes it on dev (games_table.py)"""
+    import games_table   # scripts/, on the path above
+    games, out = root / 'games', []
+    profiles = sorted(d.name for d in games.iterdir() if (d / 'game.tsv').is_file())
+    if not profiles: out.append('no profile under games/')
+    for g in profiles:
+        note = games / g / 'README.md'
+        if not note.is_file():
+            out.append(f'games/{g} has no README.md (its game note)'); continue
+        _, why = games_table.note_fields(note.read_text(encoding='utf-8'))
+        if why: out.append(f'games/{g}/README.md: {why} (games/README.md, "Games")')
+    rows = re.findall(r'^\| \[[^\]]+\]\(([0-9A-F]{16})/README\.md\) \| `([0-9A-F]{16})`', (games / 'README.md').read_text(encoding='utf-8'), re.M)
+    for g, _ in rows:
+        if dropped.dropped_title(g): continue   # upstream's table keeps its Switch 2 rows; Peanuts does not carry those profiles
+        if g not in profiles: out.append(f'the games table lists {g}, which has no profile')
+    return out
+
+
 class GameNotes(unittest.TestCase):
     def test_every_profile_has_a_note_and_a_row(self):
-        games = REPO / 'games'
-        profiles = sorted(d.name for d in games.iterdir() if (d / 'game.tsv').is_file())
-        rows = set(re.findall(r'^\| \[[^\]]+\]\(([0-9A-F]{16})/README\.md\) \| `([0-9A-F]{16})`', (games / 'README.md').read_text(encoding='utf-8'), re.M))
-        self.assertTrue(profiles)
-        for g in profiles:
-            self.assertTrue((games / g / 'README.md').is_file(), f'games/{g} has no README.md (its game note)')
-            self.assertIn((g, g), rows, f'games/{g} has no row in the games table of games/README.md')
-        for g, _ in rows:
-            if dropped.dropped_title(g): continue   # PEANUTS: upstream's table keeps its Switch 2 rows; Peanuts does not carry those profiles
-            self.assertIn(g, profiles, f'the games table lists {g}, which has no profile')
+        self.assertEqual(game_note_problems(), [])
+
+    def test_a_new_game_needs_its_note_line_not_its_row(self):
+        """A new game's pull request writes its note's line and leaves the table to the maintainer: no failure on it, nor on dev after it lands"""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'games/0100ACD0163D0000').mkdir(parents=True)
+            (root / 'games/README.md').write_text('# Game profiles\n\n| Game | Title ID |\n|---|---|\n', encoding='utf-8')
+            (root / 'games/0100ACD0163D0000/game.tsv').write_text('name\tGame\n', encoding='utf-8')
+            note = root / 'games/0100ACD0163D0000/README.md'
+            note.write_text('# Game\n<!-- games table row: sdk=12.3.0 | engine=Its own engine -->\n', encoding='utf-8')
+            self.assertEqual(game_note_problems(root), [])
+            note.write_text('# Game\n', encoding='utf-8')
+            self.assertEqual(game_note_problems(root), ['games/0100ACD0163D0000/README.md: no "<!-- games table row: sdk=<version> | engine=<engine> -->" line'
+                                                        ' (games/README.md, "Games")'])
+            (root / 'games/README.md').write_text('| [Gone](0100000000001000/README.md) | `0100000000001000` | 1.0.0 |\n', encoding='utf-8')
+            self.assertIn('the games table lists 0100000000001000, which has no profile', game_note_problems(root))
 
 
 class SymptomIndex(unittest.TestCase):

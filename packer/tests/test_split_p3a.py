@@ -1,4 +1,4 @@
-"""PEANUTS: read archived NVN shaders, not just GLSLC signatures in stored bytes."""
+"""read archived NVN shaders, not just GLSLC signatures in stored bytes."""
 import struct
 import tempfile
 import unittest

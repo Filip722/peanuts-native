@@ -1,18 +1,19 @@
 # Bluey: The Videogame
+<!-- games table row: sdk=19.3.14 | engine=Unity 2022.3.62f2 IL2CPP, FMOD | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: Android profile and bring-up notes for Bluey. -->
+<!-- Android profile and bring-up notes for Bluey. -->
 
 ## Status
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 On Turnip, continued in the Heeler house and played for at least 13 minutes through the rest of Episode 1, including the monkey, spider and shelf pickups, both indoor and outdoor Keepy Uppy, and the nursery puzzle. The episode completed and unlocked Keepy Uppy in free play. On stock Qualcomm, Continue restored the completed episode. Free roam and the unlocked minigame ran for about 2 minutes 45 seconds through the results screen.
 
-At Game owned pacing, three 10-second segments of the opening cutscene each took 10.00 s on the AYN Thor with Turnip 27.0.0-R2. The measurement matched the screen recording to frames in the 25-second source clip at 40 ms resolution. <!-- PEANUTS -->
+At Game owned pacing, three 10-second segments of the opening cutscene each took 10.00 s on the AYN Thor with Turnip 27.0.0-R2. The measurement matched the screen recording to frames in the 25-second source clip at 40 ms resolution.
 
-From the same Heeler house checkpoint, a three-second left-stick input ended at the same spot at measured 30 and 60 FPS. Game owned already reached about 60 FPS in that room, and the cap comparison covers one route, so the profile offers only Game owned pacing. <!-- PEANUTS -->
+From the same Heeler house checkpoint, a three-second left-stick input ended at the same spot at measured 30 and 60 FPS. Game owned already reached about 60 FPS in that room, and the cap comparison covers one route, so the profile offers only Game owned pacing.
 
-The slowest frame times in the table come from gameplay captures and exclude startup loading. The full Turnip sample includes the transition to free play. Peak memory is the highest game-process `TOTAL PSS` from `dumpsys meminfo`, sampled about every 12 seconds (85 Turnip samples and 21 stock Qualcomm samples). <!-- PEANUTS -->
+The slowest frame times in the table come from gameplay captures and exclude startup loading. The full Turnip sample includes the transition to free play. Peak memory is the highest game-process `TOTAL PSS` from `dumpsys meminfo`, sampled about every 12 seconds (85 Turnip samples and 21 stock Qualcomm samples).
 
 | Driver | Frames sampled | Median | Slowest | Peak sampled PSS |
 |---|---:|---:|---:|---:|
@@ -45,5 +46,5 @@ AYN Thor with Snapdragon 8 Gen 2, Adreno 740 and Android 13. The launcher report
 
 ## Open
 
-- Absolute gameplay speed against an in-game clock. Keepy Uppy shows lives and score. The timing result above covers the opening cutscene. <!-- PEANUTS -->
+- Absolute gameplay speed against an in-game clock. Keepy Uppy shows lives and score. The timing result above covers the opening cutscene.
 - Later episodes, local co-op, the standalone base build, other Android devices, macOS and iOS.

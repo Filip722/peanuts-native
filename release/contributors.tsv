@@ -1,4 +1,4 @@
-# PEANUTS: what each contributor made, for the README's features and credits (scripts/credits.py writes both READMEs from it).
+# what each contributor made, for the contributors page (scripts/credits.py writes peanuts-docs/project/CONTRIBUTORS.md from it).
 # Columns, tab-separated:
 #   login      the GitHub account. A person's rows stand together, and the people are listed in this order (credits.py MAIN: shown; the others folded)
 #   area       App, Mods, Games, Graphics, Speed, Import, ...: what the row is called when it has no feature

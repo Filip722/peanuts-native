@@ -1,4 +1,4 @@
-"""PEANUTS: the launcher's "Preparing graphics" notice (app/README.md, In-game notices; dev.peanuts.ui.WarmNotice with app/src/jvmtest's WarmNoticeJvmTest):
+"""the launcher's "Preparing graphics" notice (app/README.md, In-game notices; dev.peanuts.ui.WarmNotice with app/src/jvmtest's WarmNoticeJvmTest):
 when to show it, the text, and the wiring from the host (vka_warmnote.h, nxhost_warm_status) to the game screen. The JVM part is skipped without a JDK."""
 import shutil
 import subprocess

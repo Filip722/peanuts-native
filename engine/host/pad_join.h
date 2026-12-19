@@ -31,9 +31,9 @@ static void ctrl_arg_parse(ctrl_arg *a, const uint8_t *b) {   // b: the game's a
     if (!b) { a->max = 4; a->take_over = a->left_justify = a->permit_dual = 1; return; }
     a->min = (int8_t)b[0]; a->max = (int8_t)b[1];
     a->take_over = b[2] != 0; a->left_justify = b[3] != 0; a->permit_dual = b[4] != 0; a->single = b[5] != 0; a->color_on = b[6] != 0;
-    if (a->color_on) memcpy(a->color, b + 7, sizeof a->color);   // PEANUTS(upstream-candidate): guard past-the-end reads when older SDK ControllerSupportArg has text/color disabled
+    if (a->color_on) memcpy(a->color, b + 7, sizeof a->color);   // guard past-the-end reads when older SDK ControllerSupportArg has text/color disabled
     a->text_on = b[0x27] != 0;
-    if (a->text_on) for (int i = 0; i < DM_PLAYERS; i++) { memcpy(a->text[i], b + 0x28 + i * 0x81, 0x80); a->text[i][0x80] = 0; }   // PEANUTS(upstream-candidate): guard past-the-end reads when text is disabled
+    if (a->text_on) for (int i = 0; i < DM_PLAYERS; i++) { memcpy(a->text[i], b + 0x28 + i * 0x81, 0x80); a->text[i][0x80] = 0; }   // guard past-the-end reads when text is disabled
 }
 
 enum { JOIN_KEYS = 16 };   // controllers whose L / R the screen follows at once

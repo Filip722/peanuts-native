@@ -1,4 +1,5 @@
 # SteamWorld Heist: Ultimate Edition (`010016100A186000`)
+<!-- games table row: sdk=4.5.0 | engine=Image & Form's own engine (SteamWorld) -->
 
 Update 2.2.1 (v65536), SDK 4.5.0, on NVN (25 shaders, BNSH files). Modules `main` and `sdk`. Image & Form's own engine (the SteamWorld series' engine, an older version of the one [SteamWorld Heist II](../010089C01E9CA000/README.md) runs on), with its shaders in a zip `.impak` archive in RomFS. The standard host and rewriter run this build with no game-specific fix: no shader overrides, rewriter cuts or host changes. The profile is the NSP script's provisional one, unchanged apart from its names ([What it needs](#what-it-needs)). Only this update is registered in the profile.
 

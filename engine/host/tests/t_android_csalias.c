@@ -1,4 +1,4 @@
-// PEANUTS: Cross-format compute storage aliasing (engine/gfx/vk_android/vka_csalias.h; vka_draw.c cs_img_alias_prep, vka_tex.c vka_tex_alias_copy):
+// Cross-format compute storage aliasing (engine/gfx/vk_android/vka_csalias.h; vka_draw.c cs_img_alias_prep, vka_tex.c vka_tex_alias_copy):
 // verifies which read-only storage bindings alias a written storage binding on the same subresource through a different format or numeric class.
 #include <stdio.h>
 #include "../../gfx/vk_android/vka_csalias.h"

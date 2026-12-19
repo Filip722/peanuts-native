@@ -1,4 +1,5 @@
 # NBA 2K26 (`0100CBF022E18000`)
+<!-- games table row: build=1.03 / 1.10 | sdk=19.3.11 | engine=Visual Concepts engine, FMOD | comment=PEANUTS: Peanuts-only profile -->
 
 Updates 1.03 (`v196608`) and 1.10 (`v655360`) over the base game card (`v0`). Nintendo SDK 19.3.11, Visual Concepts engine on NVN with FMOD / `nn::audio` (`audren`). Modules `main`, `subsdk1` (`glslc.nss`, allocator hook only; no runtime `glslcCompile`), and `sdk` (`nnSdk`; `subsdk0` is `nnSdkEn`, identical `.text` and `.data` to `sdk`, left unloaded).
 
@@ -40,4 +41,4 @@ AYN Odin 2 (Snapdragon 8 Gen 2, Adreno 740, 14.9 GiB RAM, Android 13 / SDK 33):
 - **Update 1.10 not run yet**: import and Prepare of the base card with 1.10, play at 30 and 60 fps (the frame-limit rows) and Offline MyCAREER on and off are unchecked on a device. Other updates than 1.03 and 1.10 are not registered.
 - **Untranslated shaders**: 5 of 59,667 shaders did not translate offline (none hit during Quick Play gameplay).
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK); device runs by the author, owner decision 2026-12-10. <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK); device runs by the author, owner decision 2026-12-10. <!-- on the 0.2.0 release list -->

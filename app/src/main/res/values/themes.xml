@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- PEANUTS: Add mod (dev.peanuts.mods.ModShareActivity): only its dialogs show, over the app that shared the file -->
+    <!-- Add mod (dev.peanuts.mods.ModShareActivity): only its dialogs show, over the app that shared the file -->
     <style name="Theme.Peanuts.Share">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>

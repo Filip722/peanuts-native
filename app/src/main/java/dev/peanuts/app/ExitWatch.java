@@ -135,7 +135,7 @@ final class ExitWatch {
         return false;
     }
 
-    /** PEANUTS: shared by game exit notices and pack retries. A PID can be reused, so take the first matching exit since the saved run. */
+    /** shared by game exit notices and pack retries. A PID can be reused, so take the first matching exit since the saved run. */
     static ApplicationExitInfo exitInfo(Context c, String process, int pid, long start) {
         ActivityManager am = c.getSystemService(ActivityManager.class);
         if (am == null || pid <= 0 || start <= 0) return null;
@@ -181,7 +181,7 @@ final class ExitWatch {
         if (!ExitNotice.pending(rec)) return null;
         int pid = (int) num(rec.get("pid"));
         if (pid == android.os.Process.myPid() || pid > 0 && alive(c, pid)) return null;
-        ApplicationExitInfo e = exitInfo(c, c.getPackageName() + ":game", pid, num(rec.get("start")) - 1000);   // PEANUTS: process-specific lookup
+        ApplicationExitInfo e = exitInfo(c, c.getPackageName() + ":game", pid, num(rec.get("start")) - 1000);   // process-specific lookup
         if (e == null && waitForAndroid && !ExitNotice.selfExplained(rec)) return null;
         boolean bg = e != null && e.getImportance() > ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
         int reason = e == null ? ExitNotice.NONE : e.getReason(), status = e == null ? 0 : e.getStatus();
@@ -292,7 +292,7 @@ final class ExitWatch {
                 AlertDialog.Builder b = new dev.peanuts.ui.Sheet(a).setTitle(ExitNotice.TITLE).setMessage(text)
                         .setPositiveButton("OK", null);
                 FixOffer.add(a, b, fix, rec);
-                if (log != null) b.setNeutralButton("Share log", (d, w) -> dev.peanuts.ui.BuildLogUi.shareLog(a, rec.get("title"), rec.get("name"), log, () -> a.shareLog(log, dg != null && dg.isFile() ? dg : null)));   // PEANUTS: asks between this run and the game's build when it has one (dev.peanuts.ui.BuildLogUi.shareLog)
+                if (log != null) b.setNeutralButton("Share log", (d, w) -> dev.peanuts.ui.BuildLogUi.shareLog(a, rec.get("title"), rec.get("name"), log, () -> a.shareLog(log, dg != null && dg.isFile() ? dg : null)));   // asks between this run and the game's build when it has one (dev.peanuts.ui.BuildLogUi.shareLog)
                 if (v != null && (v.rule != null || err != null)) {
                     // What it means: the catalogue's cause with the technical line below it (small), or the log rule's meaning with its cause
                     String meaning = err != null ? err.cause : v.meaning, detail = err != null ? err.tech : v.cause;

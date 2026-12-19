@@ -41,8 +41,8 @@ typedef struct { uint64_t addr; uint64_t last; } cand_t;
 #include "peanuts_graph.h"
 #include "peanuts_audiosync.h"
 #include <time.h>
-__attribute__((weak)) int nvn_game_fps(void);   // engine/gfx/nvn/hle_nvn.c: the game's own frame rate (60, 30 on present interval 2, or the host's cap)
-// PEANUTS: a game that steps by measured time in a way the host cannot see (game.tsv audio_clock own; DM_AUDIO_CLOCK=own / frames overrides it): peanuts_tick counts
+__attribute__((weak)) int nvn_game_fps(void);   // engine/gfx/nvn/nvn_present.c: the game's own frame rate (60, 30 on present interval 2, or the host's cap)
+// a game that steps by measured time in a way the host cannot see (game.tsv audio_clock own; DM_AUDIO_CLOCK=own / frames overrides it): peanuts_tick counts
 // its frames by real time, as for an elapsed-time frame step or an Unreal main. Red Dead Redemption (RAGE TIME::Update adds the tick delta)
 static int audio_clock_own(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_AUDIO_CLOCK"); v = e && *e ? !strcmp(e, "own") : DM_GAME_AUDIO_CLOCK_OWN; } return v; }
 __attribute__((weak)) int dm_fps_lock_unreal(void);   // engine/host/hle_fpslock.c: an Unreal main, which steps by elapsed time; absent in this file's PC test
@@ -315,7 +315,7 @@ void peanuts_tick(void) {
         uint64_t given = 0; int plan = dm_fps_plan_step_take ? dm_fps_plan_step_take(&given) : 0;
         if (audio_clock_own() || dm_fps_elapsed_step() || (dm_fps_lock_unreal && dm_fps_lock_unreal())) { uint64_t dt = last && now > last ? now - last : 0; pn_as_frame_ns(now, dt < 66666667ull ? dt : 66666667ull); }
         else if (plan) pn_as_frame_ns(now, given);
-        else { int gfps = nvn_game_fps ? nvn_game_fps() : 60, lim = nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0; pn_as_frame(now, lim > 0 && lim < gfps ? lim : gfps); }   // PEANUTS: the effective host limit (FPSLocker cutscene caps too) when below the game's rate
+        else { int gfps = nvn_game_fps ? nvn_game_fps() : 60, lim = nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0; pn_as_frame(now, lim > 0 && lim < gfps ? lim : gfps); }   // the effective host limit (FPSLocker cutscene caps too) when below the game's rate
         last = now;
     }
     g_frames++;
@@ -671,7 +671,7 @@ static uint64_t rt_running_title(void) {
 // the app owns; and <title ID>-work/peanuts beside the dump, from DM_ROMFS's path), the one whose manifest names the title. Earlier builds took the first package in the first
 // root, so another title's companion loaded (Three Houses' for Echoes of Wisdom)
 //
-// PEANUTS (companion-versions work package): a root now holds exactly one *active* package folder per package name (dev.peanuts.Installer keeps every other installed
+// companion-versions work package: a root now holds exactly one *active* package folder per package name (dev.peanuts.Installer keeps every other installed
 // version archived outside these roots, under a dot-prefixed ".peanuts-versions" folder that readdir() already skips below via the leading-dot check) - so under normal
 // operation at most one entry per root ever has a manifest matching the running title. The one unsafe window is a process kill mid-install: Installer briefly has a
 // "<package>.new" (being extracted/verified) and/or a "<package>.old" (the previous active folder, about to be archived) sitting beside the real active folder, and a
@@ -679,7 +679,7 @@ static uint64_t rt_running_title(void) {
 // same title exist in one root and which one readdir() returns first is filesystem order, i.e. random. Skip both known transient suffixes explicitly so a stray never
 // competes with the real active folder.
 //
-// PEANUTS (round 3, "early recovery"): Installer.repair() only runs when the app itself next touches the package (opening a settings
+// round 3, "early recovery": Installer.repair() only runs when the app itself next touches the package (opening a settings
 // screen, starting another install) - a player who launches the game straight after a kill that landed between the two renames of a swap gets no companion at
 // all, because the active folder is genuinely missing and ".old"/".new" are both skipped. Rather than wait for the app side, a second pass here falls back to
 // a parked "<pkg>.old" (never ".new" - an extraction in progress has no business being loaded) when no root has an active folder for the title, logging that
@@ -697,9 +697,9 @@ static int rt_scan_root(const char *root, uint64_t want, int allow_old, char *di
     struct dirent *e;
     while ((e = readdir(d))) {
         if (e->d_name[0] == '.') continue;   // skips dotfiles and the ".peanuts-versions" archive, never the active package
-        if (rt_pkgdir_suffix(e->d_name, ".new")) continue;   // PEANUTS: never - an install/switch may still be writing into it
+        if (rt_pkgdir_suffix(e->d_name, ".new")) continue;   // never - an install/switch may still be writing into it
         int is_old = rt_pkgdir_suffix(e->d_name, ".old");
-        if (is_old && !allow_old) continue;   // PEANUTS: a stray from a killed swap - the first pass skips it, the fallback pass (below) accepts it
+        if (is_old && !allow_old) continue;   // a stray from a killed swap - the first pass skips it, the fallback pass (below) accepts it
         char manifest[768]; snprintf(manifest, sizeof manifest, "%s/%s/dualscreen/manifest.json", root, e->d_name);
         FILE *f = fopen(manifest, "r");
         if (!f) continue;
@@ -739,7 +739,7 @@ static int rt_find_package(char *dir, size_t n, uint64_t *title) {
         if (slash) snprintf(roots[nroots++], sizeof roots[0], "%.*s/%016" PRIX64 "-work/peanuts", (int)(slash - romfs), romfs, want);
     }
     for (int r = 0; r < nroots; r++) if (rt_scan_root(roots[r], want, /*allow_old=*/0, dir, n, title)) return 1;
-    for (int r = 0; r < nroots; r++) if (rt_scan_root(roots[r], want, /*allow_old=*/1, dir, n, title)) return 1;   // PEANUTS: fall back to ".old" before giving up, see comment above
+    for (int r = 0; r < nroots; r++) if (rt_scan_root(roots[r], want, /*allow_old=*/1, dir, n, title)) return 1;   // fall back to ".old" before giving up, see comment above
     return 0;
 }
 

@@ -23,7 +23,7 @@ static void t_keys(void) {
     uint64_t all = 0; for (int k = 0; k < 300; k++) { uint64_t b = nxin_key_button(k, 0); CHECK(!(all & b), "bit %#llx twice", (unsigned long long)b); all |= b; }
     CHECK(all == 0xffff, "all sixteen buttons: %#llx", (unsigned long long)all);
 }
-// PEANUTS(upstream-candidate) begin
+
 // anti-deadzone: inside dz stays 0, just past dz jumps to anti_dz, full tilt stays DM_STICK_MAX
 static void t_anti_dz(void) {
     int32_t ax, ay;
@@ -31,7 +31,7 @@ static void t_anti_dz(void) {
     nxin_stick_ex(0.03f, 0, 0.02f, 0.30f, &ax, &ay); CHECK(ax > DM_STICK_MAX * 0.29 && ax < DM_STICK_MAX * 0.33 && ay == 0, "anti-dz just past dz: %d %d", ax, ay);
     nxin_stick_ex(1.0f, 0, 0.02f, 0.30f, &ax, &ay); CHECK(ax == DM_STICK_MAX && ay == 0, "anti-dz full tilt: %d %d", ax, ay);
 }
-// PEANUTS(upstream-candidate) end
+
 // each stick its own dead zone and range (the Controllers page): a worn stick that stops at 0.9 reaches full tilt with range 0.9
 static void t_sticks(void) {
     nxin_pad p = {0}; uint64_t b; int32_t lx, ly, rx, ry;
@@ -387,7 +387,7 @@ static void t_fit(void) {
 }
 int main(void) {
     t_map(); t_map_over(); t_fit();
-    t_keys(); t_pad(); t_anti_dz(); t_sticks(); t_touch(); t_layout(); t_motion(); t_shake();   // PEANUTS(upstream-candidate)
+    t_keys(); t_pad(); t_anti_dz(); t_sticks(); t_touch(); t_layout(); t_motion(); t_shake();
     t_feel(); t_chord();
     if (fails) { printf("t_android_input: %d failures\n", fails); return 1; }
     printf("t_android_input: ok\n");

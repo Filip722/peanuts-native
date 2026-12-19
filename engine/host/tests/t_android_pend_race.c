@@ -1,5 +1,5 @@
 // Race between a pool's give-back and the host giving the same guest range back (#1334; vka_pend.h, vka_mem.c vka_mem_release and unplace).
-// Scene: thread F finalizes a pool (mtl_pool_del): its segment leaves the table under g_pl (detach: vkpd_add), g_pl is dropped, and unplace reads the range's pages and
+// Scene: thread F finalizes a pool (gpb_pool_del): its segment leaves the table under g_pl (detach: vkpd_add), g_pl is dropped, and unplace reads the range's pages and
 // maps anonymous pages with those bytes back over it; at its end holes_gone takes g_pl again, then vkpd_done. Thread R is the game's UnmapPhysicalMemory: with the
 // host's map lock held it calls vka_mem_release, which finds no segment (F took it out), and then the host maps inaccessible pages over the range (guest_release).
 // Old order: R returned at once and mapped the range PROT_NONE while F was still reading it: SIGSEGV (SEGV_ACCERR, a read) in unplace, the #1334 crash, or F's final
@@ -27,7 +27,7 @@ static _Atomic int detached, releasing, gave_back, seq, giveback_end, release_ma
 static void on_fault(int sig) { (void)sig; static const char m[] = "fault: the give-back read a page the host had made inaccessible\n"; write(1, m, sizeof m - 1); _exit(3); }
 static void on_alarm(int sig) { (void)sig; static const char m[] = "deadlock: the release waited with a lock the give-back needs\n"; write(1, m, sizeof m - 1); _exit(4); }
 
-static void *finalize(void *unused) {   // mtl_pool_del: uncover + detach under g_pl, then unplace_all without it
+static void *finalize(void *unused) {   // gpb_pool_del: uncover + detach under g_pl, then unplace_all without it
     (void)unused;
     uint64_t lo = (uintptr_t)range, hi = lo + NPG * PGSZ;
     pthread_mutex_lock(&g_pl); vkpd_add(&g_pend, lo, hi); pthread_mutex_unlock(&g_pl);

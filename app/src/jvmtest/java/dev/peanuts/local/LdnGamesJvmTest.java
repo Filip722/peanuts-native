@@ -1,4 +1,4 @@
-// PEANUTS: a test of the fork's own classes (Peanuts Local: which games get Play together)
+// a test of the fork's own classes (Peanuts Local: which games get Play together)
 package dev.peanuts.local;
 
 import java.io.File;

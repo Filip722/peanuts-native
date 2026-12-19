@@ -1,5 +1,6 @@
-<!-- PEANUTS: new profile, not on the release list -->
+<!-- new profile, not on the release list -->
 # The Legend of Heroes: Trails beyond the Horizon (`01007B102141A000`)
+<!-- games table row: build=1.0.6 (update over base 1.0.0; bring-up) | sdk=20.5.21 | engine=Nihon Falcom | comment=PEANUTS -->
 
 Nihon Falcom's engine (the one of Trails through Daybreak II), rendering with NVN. Update 1.0.6 (v131072) over the base 1.0.0 (v0), SDK 20.5.21. Modules `main`, `subsdk0` (NintendoSDK_movie, imported by `main`) and `sdk`. The NPDM declares 16 MiB of system resource.
 
@@ -79,4 +80,4 @@ The profile gives the alias region 16 GiB without changing the heap capacity, po
 - Frame rate: only 30 and 60 are offered and timed (the walk at both). Battle and cutscene speed at 60 were not timed separately; 40 / 45 are not offered.
 - Not played: save and load, play past the ruins, a fight on the Qualcomm driver, and 10 minutes on it. No memory peak at a heavy spot.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). Use Turnip: on Qualcomm's own driver tree shadows draw as squares. <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). Use Turnip: on Qualcomm's own driver tree shadows draw as squares. <!-- on the 0.2.0 release list -->

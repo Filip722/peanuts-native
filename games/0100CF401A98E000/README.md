@@ -1,5 +1,6 @@
-<!-- PEANUTS: new profile (not in Banana Native), added 2026-12-14 -->
+<!-- new profile (not in Banana Native), added 2026-12-14 -->
 # Contra: Operation Galuga (`0100CF401A98E000`)
+<!-- games table row: build=1.0.2 (provisional) | sdk=16.2.4 | engine=Unity 2021.3.29f1 IL2CPP, FMOD | comment=PEANUTS: Peanuts-only profile, provisional -->
 
 Update v131072 (the NACP's display version is 1.0.2); the base game was not brought up. Unity 2021.3.29f1 **IL2CPP**, **NVN**, FMOD, SDK 16.2.4. The ExeFS holds `main`, `subsdk0` and `sdk`, all three imported by `main`. The profile started from the NSP script's provisional one, whose survey ran on Linux, so the heap check did not run and the memory keys are still the survey's guess ([Memory](#memory)).
 

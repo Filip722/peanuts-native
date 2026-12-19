@@ -1,5 +1,5 @@
 package dev.peanuts.app;
-// PEANUTS: new file. Two saves of one game compared when Settings › Library › Saves folder changes (DefaultSaves): the place a game moves to may hold a save
+// new file. Two saves of one game compared when Settings › Library › Saves folder changes (DefaultSaves): the place a game moves to may hold a save
 // already, the app's own from before the folder was set (Turn off), or a folder's from an earlier pick. Without Android classes, so the JVM test
 // (SaveCompareJvmTest, run by tests/test_save_folder.py) runs it with SaveStore.
 

@@ -59,12 +59,12 @@ final class ExitNotice {
         return "java".equals(st) || "native".equals(st) || "host_exit".equals(st);
     }
 
-    /** PEANUTS: phones without low-memory kill reporting can record the kill as SIGKILL instead. */
+    /** phones without low-memory kill reporting can record the kill as SIGKILL instead. */
     static boolean reducePackWorkers(int reason, int status, boolean reportsMemoryKills) {
         return reducePackWorkers(reason, status, reportsMemoryKills, null);
     }
 
-    /** PEANUTS: also step down on a native allocator OOM abort (CRASH_NATIVE with an out-of-memory tombstone abort_message). */
+    /** also step down on a native allocator OOM abort (CRASH_NATIVE with an out-of-memory tombstone abort_message). */
     static boolean reducePackWorkers(int reason, int status, boolean reportsMemoryKills, String abortMessage) {
         if (reason == LOW_MEMORY || (reason == SIGNALED && status == 9 && !reportsMemoryKills)) return true;
         if (reason != CRASH_NATIVE || abortMessage == null) return false;

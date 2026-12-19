@@ -1,4 +1,4 @@
-// PEANUTS: online play's nn::ssl (engine/peanuts/net/pn_ssl.c, on the vendored Mbed TLS): a Connection destroyed while the game's other threads wait in it. A reader and
+// online play's nn::ssl (engine/peanuts/net/pn_ssl.c, on the vendored Mbed TLS): a Connection destroyed while the game's other threads wait in it. A reader and
 // a writer wait in the handshake to a server on 127.0.0.1 that never answers, and a Poll with no time limit beside them, which lets other calls on the
 // connection go on while it waits. Destroy ends all three (R_NO_SOCKET), and the connection is freed only after the last of them has left it. A second
 // writer waits while the first one's record is half sent, and the counters the quick menu's Online card reads count a failed handshake and a failed connect.

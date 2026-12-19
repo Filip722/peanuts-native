@@ -1,4 +1,4 @@
-// PEANUTS(upstream-candidate): depth feedback loop keep-pass decision without VK_EXT_attachment_feedback_loop_layout (vka_draw.c).
+// depth feedback loop keep-pass decision without VK_EXT_attachment_feedback_loop_layout (vka_draw.c).
 #ifndef VKA_DLOOP_H
 #define VKA_DLOOP_H
 

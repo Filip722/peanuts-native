@@ -153,7 +153,7 @@ OpReturn
 OpFunctionEnd
 '''
 
-# PEANUTS(upstream-candidate): a dual-source pixel shader as the translator writes one: two vec4 outputs (locations 0 and 1), each written by four component access chains and stores, one return
+# a dual-source pixel shader as the translator writes one: two vec4 outputs (locations 0 and 1), each written by four component access chains and stores, one return
 FS_DUAL = '''OpCapability Shader
 OpMemoryModel Logical GLSL450
 OpEntryPoint Fragment %main "main" %o0 %o1
@@ -282,7 +282,7 @@ OpFunctionEnd
 '''
 
 
-# PEANUTS(upstream-candidate): a vertex shader as the translator writes one that indexes its generic attributes at run time: one vec4[16] Input at location 0, read at a
+# a vertex shader as the translator writes one that indexes its generic attributes at run time: one vec4[16] Input at location 0, read at a
 # computed index (here the vertex index) and at a constant one
 VS_ARRAY = '''OpCapability Shader
 OpMemoryModel Logical GLSL450
@@ -324,7 +324,7 @@ OpFunctionEnd
 
 @unittest.skipUnless(shutil.which('spirv-as') and shutil.which('spirv-val'), 'SPIRV-Tools not installed')
 class Rewrites(unittest.TestCase):
-    def module(self, text, env='spv1.3'):   # PEANUTS(upstream-candidate): env for the SPIR-V 1.4 case
+    def module(self, text, env='spv1.3'):   # env for the SPIR-V 1.4 case
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / 'a.spvasm').write_text(text)
             subprocess.run(['spirv-as', '--target-env', env, str(Path(d) / 'a.spvasm'), '-o', str(Path(d) / 'a.spv')], check=True)
@@ -374,7 +374,7 @@ class Rewrites(unittest.TestCase):
         if text: self.assertIn('Index 1', text)
         self.assertEqual(spv.const_written_outputs(self.module(FS.replace('OpStore %p %bits', 'OpStore %p %f1').replace('OpStore %p %back', ''))), {0, 1})
 
-    def test_dual_source_whole_store(self):   # PEANUTS(upstream-candidate)
+    def test_dual_source_whole_store(self):
         # Qualcomm's driver 512.676 refuses a pipeline whose Index 1 output is written per component (measured on FINAL FANTASY XII THE ZODIAC AGE's target-ring
         # pipelines): the rewrite keeps the per-component stores on a Private copy and writes the output variable whole before every return
         m = self.module(FS_DUAL)
@@ -396,7 +396,7 @@ class Rewrites(unittest.TestCase):
         self.assertTrue(spv.dual_source(m3))
         self.valid(m3)
 
-    def test_split_input_arrays(self):   # PEANUTS(upstream-candidate)
+    def test_split_input_arrays(self):
         # The reflection sees such an array as location 0 alone (m.io); it covers 16 (vk_android_build.py io_locations spreads it with strip_arrays). The split gives one
         # Input vec4 per location, which the replay's vertex input retype (vka_spvpatch.c) can take one by one, and the computed index reads a Private copy filled first
         m = self.module(VS_ARRAY)
@@ -419,7 +419,7 @@ class Rewrites(unittest.TestCase):
         self.assertEqual(len(spv.split_input_arrays(m4)), 16)
         self.valid(m4)
 
-    def test_split_input_arrays_native(self):   # PEANUTS(upstream-candidate)
+    def test_split_input_arrays_native(self):
         # the native post-passes (vk_android_spvn.py, spvn.c list_io_locations) reflect the same locations and make the same bytes
         import vk_android_spvn as spvn
         if not spvn.available: self.skipTest(f'no libdmsh_spvn: {spvn.WHY}')

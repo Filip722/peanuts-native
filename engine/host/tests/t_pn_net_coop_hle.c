@@ -1,4 +1,4 @@
-// PEANUTS: upstream's side of t_pn_net_coop.c: hle_net.c (eventfds, the socket error code, Poll and Select for what is not Android's), hle_coop.c (the co-op node) and
+// upstream's side of t_pn_net_coop.c: hle_net.c (eventfds, the socket error code, Poll and Select for what is not Android's), hle_coop.c (the co-op node) and
 // hle_friends.c (the play history key, its hooks as plain functions of this file)
 #include "../hle.h"
 #pragma push_macro("HLE_FORCE")

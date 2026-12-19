@@ -88,7 +88,7 @@ class FrostbiteTests(unittest.TestCase):
         res = fb.resources(self.root, fb.COMPILED_BYTECODE)
         self.assertEqual(list(res.values()), [(len(self.shader), 'shaders/bytecode/0001')])
         (cas, off, stored), = res
-        self.assertTrue(cas.endswith(str(Path('superbundlelayout', 'installpackage_00', 'cas_01.cas'))))   # PEANUTS: the host's separator throughout (Windows)
+        self.assertTrue(cas.endswith(str(Path('superbundlelayout', 'installpackage_00', 'cas_01.cas'))))   # the host's separator throughout (Windows)
         self.assertEqual((off, stored), (len(self.man), len(self.items[0])))
 
     def test_read_and_nvn_shader(self):
@@ -114,7 +114,7 @@ class FrostbiteTests(unittest.TestCase):
         with self.assertRaises(ValueError): fb.read(block(b'abc', 0x22), 0, 11, 3, None)   # an unknown codec
         self.assertIsNone(fb.nvn_shader(b'not a shader' * 4))
 
-    # PEANUTS: files that do not fit their tables name the file (fb.Damaged), for the split's "the game file is damaged" line
+    # files that do not fit their tables name the file (fb.Damaged), for the split's "the game file is damaged" line
     def damaged(self, path_end, *words):
         with self.assertRaises(fb.Damaged) as e: fb.resources(self.root, fb.COMPILED_BYTECODE)
         self.assertTrue(e.exception.path.endswith(path_end), e.exception.path)

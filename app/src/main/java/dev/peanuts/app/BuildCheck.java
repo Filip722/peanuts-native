@@ -126,7 +126,7 @@ final class BuildCheck {
             File f = module(game, version, m);
             return new Mod(f, null, null, rel(game, f), null);
         }
-        if (version.startsWith("program/")) {   // PEANUTS: a program pack: program n's newest package of the .nup (NUP.md, Programs)
+        if (version.startsWith("program/")) {   // a program pack: program n's newest package of the .nup (NUP.md, Programs)
             int prog;
             try { prog = Integer.parseInt(version.substring(8)); } catch (NumberFormatException e) { prog = -1; }
             try {
@@ -234,7 +234,7 @@ final class BuildCheck {
         // its RomFS is the data of that version (RomfsCheck: game.tsv romfs_check), else the game takes another version's data and may crash
         String romfs;
         try { romfs = p.romfsPath(game); } catch (IOException e) { romfs = null; }
-        RomfsCheck.Bad bad = RomfsCheck.check(prof, romfs, want.get("main"), parse(gv));   // PEANUTS: build text in the player's words (0.1.8)
+        RomfsCheck.Bad bad = RomfsCheck.check(prof, romfs, want.get("main"), parse(gv));   // build text in the player's words (0.1.8)
         if (bad != null) return new Result(Kind.ROMFS, bad.text, bad.detail);
         return OK;
     }

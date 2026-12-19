@@ -1,4 +1,5 @@
 # The Great Ace Attorney Chronicles (`010036E00FB20000`)
+<!-- games table row: sdk=10.4.1 | engine=Capcom's MT Framework -->
 
 Base game 1.0.0 (v0), with its DLC `010036E00FB21001`. SDK 10.4.1. Capcom's MT Framework on NVN. Modules `main`, `subsdk0` (the SDK's movie module, NintendoSDK_movie, whose extractor runs natively while the host decodes the H.264 movies with VideoToolbox) and `sdk`; `subsdk0` and `sdk` are the same builds as Advance Wars 1+2: Re-Boot Camp's ([0100300012F2A000](../0100300012F2A000/README.md)). Plays on the iPhone; 30 fps, as the game paces itself.
 

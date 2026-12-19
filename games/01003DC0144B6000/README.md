@@ -1,4 +1,5 @@
 # Outer Wilds (`01003DC0144B6000`)
+<!-- games table row: sdk=14.3.0 | engine=Unity 2019.4.40f1 IL2CPP, FMOD -->
 
 Updates 1.1.14 (v65536) and 1.1.15.1027 (v327680) over the base game, SDK 14.3.0 (the same `sdk` build as the Batman: Arkham games'). Mobius Digital's Unity 2019.4.40f1 (IL2CPP) with FMOD, on NVN. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`.
 
@@ -108,4 +109,4 @@ For per-cap timings, discard the first timing report after each cap change. Cell
 - No full-process memory peak or memory-sampled soak. Qualcomm coverage of v327680 was short. The Odin 3 Turnip reference for v65536 used the original profile.
 - Verify the colour fix separately on v327680. This profile does not include #2699.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

@@ -1,4 +1,4 @@
-"""PEANUTS: shader_split reads South Park: The Fractured But Whole's bare zlib streams (the shader cache files camel/shadercache/nx/*.mcache in its SDF data
+"""shader_split reads South Park: The Fractured But Whole's bare zlib streams (the shader cache files camel/shadercache/nx/*.mcache in its SDF data
 slices): each cache file is one zlib stream, without the 20-byte record header the SNOWDROP reader expects; its decoded head is a 0xabcd00d4 record, then its kind,
 0 and twice the length of what follows its 20-byte header, and the shader objects inside have the same layout as in the c5 / c6 records (snowdrop_zlib).
 Synthetic cache records written from that layout. No game files needed."""

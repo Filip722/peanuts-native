@@ -68,7 +68,7 @@ public final class RuntimeShaderMap {
         return "";
     }
 
-    // PEANUTS begin: shaders still missing after Build's capture start (issue #1764)
+    // shaders still missing after Build's capture start (issue #1764)
     /**
      * After Build's capture start and the job's second run (BuildService.stepRuntimeShaders): how many shaders to stop the build for, 0 to keep the pack. need: the count
      * missing before the capture; before: the capture files an earlier build had made; have: the files there now; left: the job's missing count after the second run;
@@ -82,7 +82,7 @@ public final class RuntimeShaderMap {
         if (runtimeLeft > have) return runtimeLeft;
         return left > 0 && left >= need && before < need ? left : 0;
     }
-    // PEANUTS end
+
 
     /** Check the pack itself: an adopted job may have lost its shaders_missing count (issue #81). Reads only the library's entry table. */
     static int missing(InputStream tools, String titleId, File library) throws IOException {
@@ -110,7 +110,7 @@ public final class RuntimeShaderMap {
         return new java.util.ArrayList<>(new java.util.TreeSet<>(expected));
     }
 
-    // PEANUTS begin: a profile whose shaders are all compiled by the game at run time (The Binding of Isaac: Afterbirth+, 43 GLSLC outputs at boot)
+    // a profile whose shaders are all compiled by the game at run time (The Binding of Isaac: Afterbirth+, 43 GLSLC outputs at boot)
     /**
      * Whether every shader row of the profile's map (profileMap: games/&lt;title ID&gt;/shader_map.tsv) is a GLSLC run-time capture (/glslc_capture/ source), and it has
      * one at least. Its game files hold no shader, so the first pass of an on-device build splits none: that pass builds an empty library and Build's capture boot
@@ -128,7 +128,7 @@ public final class RuntimeShaderMap {
         }
         return any;
     }
-    // PEANUTS end
+
 
     /** The shipped shader map describes the package build, not every registered older game version. */
     static boolean matchesBuild(InputStream tools, String titleId, java.util.List<String> actual) throws IOException {

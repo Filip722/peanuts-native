@@ -21,9 +21,9 @@ import argparse, collections, hashlib, json, os, re, subprocess, sys, tarfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-# what can change a game's library: the translator and the chain's tools (DMSH_CHAIN, DMSH_VK_CHAIN: ios_metal.py is in its files, so it moves every library's
-# version), the ABI headers, and the split that makes its package. It holds every file pr_ready.py's chain guardrail counts (test_vk_impact checks it)
-CHAIN = re.compile(r'^(packer/(dmsh_|vk_android_|shader_split)|engine/gfx/nvn/dmsh_|third_party/ryujinx/|packer/(romfs|nup)\.py$|packer/ios_metal\.py$)')
+# what can change a game's library: the translator and the chain's tools (DMSH_CHAIN, DMSH_VK_CHAIN),
+# the ABI headers, and the split that makes its package. It holds every file pr_ready.py's chain guardrail counts (test_vk_impact checks it)
+CHAIN = re.compile(r'^(packer/(dmsh_|vk_android_|shader_split)|engine/gfx/nvn/dmsh_|third_party/ryujinx/|packer/(romfs|nup)\.py$)')
 TREE_PARTS = ('scripts', 'packer', 'games', 'engine/gfx/nvn', 'engine/peanuts', 'third_party/ryujinx')
 REPORT_HEAD = '# vk_impact.py: the Android shader library entries of the games built here, merge base against head (counts only)'
 
@@ -80,7 +80,7 @@ def in_tree(t, game_path, gwork, key, every, jobs, tag):
     keys = pa.selected_keys(g.dir)
     absent = pa.absent_optional(g, pkg, ver)
     if every > 1:   # a sample of the set the phone builds, without the keys this dump lacks
-        with open(g.dir / 'shader_map.tsv', encoding='utf-8') as f:
+        with open(g.table('shader_map.tsv'), encoding='utf-8') as f:
             every_key = {c[3] for c in (l.rstrip('\n').split('\t', 4) for l in f if l.strip() and not l.startswith(('#', 'package\t'))) if len(c) > 3}
         keys = sorted(set(keys if keys is not None else every_key) - absent)[::every]
     swork.mkdir(parents=True, exist_ok=True)
@@ -194,8 +194,12 @@ def main(argv):
     base, _, head = a.range.partition('..')
     mb, h = revs(base, head or 'HEAD')
     sys.path.insert(0, str(REPO / 'scripts')); sys.path.insert(0, str(REPO / 'packer'))
-    import pack_dump, vk_android_delta as delta
+    import pack_dump, tables, vk_android_delta as delta
     trees = {mb: tree(work, mb), h: tree(work, h)}
+    # the trees are no checkouts: they read the large tables their kits/tables names from this clone's store (scripts/tables.py), filled from its objects
+    os.environ.setdefault('DM_TABLES_STORE', str(tables.game.tables_store(REPO)))
+    for t in trees.values():
+        if tables.get(t, urls=[str(REPO)]): return 1
     rows, versions = {}, ['', '']
     for gp in a.game:
         app = pack_dump.scan(Path(gp))[0]
@@ -211,7 +215,7 @@ def main(argv):
             info.append(json.loads((gwork / f'{tag}.json').read_text()))
             versions[i] = info[-1]['version']
         old, new = (delta.parse_manifest((gwork / f'{sha[:12]}-{a.every}.tsv').read_text()) for sha in (mb, h))
-        rows[gid] = (a.every, compare(old, new, stages_of((trees[h] / 'games' / gid / 'shader_map.tsv').read_text(encoding='utf-8'))))
+        rows[gid] = (a.every, compare(old, new, stages_of(tables.tree_table(trees[h], gid, 'shader_map.tsv').read_text(encoding='utf-8'))))
         c = rows[gid][1]
         print(f'vk_impact: {gid}: {c["changed"]} of {c["entries"]} entries change {c["stages"]}, {c["new"]} new, {c["gone"]} gone, {c["failing"]} no longer built', flush=True)
         if a.publish:

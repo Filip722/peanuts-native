@@ -1,4 +1,4 @@
-# PEANUTS: the fork's stats page frame rate cap (dev.peanuts.ui.StatsView, GameActivity's GameControls.Host)
+# the fork's stats page frame rate cap (dev.peanuts.ui.StatsView, GameActivity's GameControls.Host)
 """The frame rate cap picked on the second screen's stats page while a game runs (StatsView's pop-up, GameActivity's GameControls.Host, the same calls as adb's
 game do=fps_cap): it is stored for the game before any live change is tried, so a pick the game takes only at its next start (to or from Game owned, a limited
 game's 120) is kept for that start; the pop-up opens again after such a pick with its "Restart the game to apply" note; the game's log says what was picked
@@ -53,7 +53,7 @@ class Wiring(unittest.TestCase):
 
     def test_stats_page_pick(self):
         s = (UI / 'StatsView.java').read_text(encoding='utf-8')
-        pick = s[s.index('PUi.add(box, choices(c, labels, at, offered, i -> {'):]   # PEANUTS: the stats page's picker (StatsView) is Peanuts's
+        pick = s[s.index('PUi.add(box, choices(c, labels, at, offered, i -> {'):]   # the stats page's picker (StatsView) is Peanuts's
         pick = pick[:pick.index('}), 8);')]
         self.assertLess(pick.index('h.cap(caps[i]);'), pick.index('closeControl();'))
         self.assertRegex(pick, r'if \(h\.capRunning\(\) != h\.cap\(\)\) openControl\(from, CAP\);', 'a pick that waits for a restart shows the note again')
@@ -85,11 +85,11 @@ def tsv_rows(path):
 OWNED_BEFORE = {
     '01001B300B9BE000', '01002C9022770000', '01004D300C5AE000', '01006000040C2000', '010065301A2E0000', '010069401ADB8000', '01006AE02236C000',
     '01006F600FFC8000', '01006F8002326000', '01007A2027548000', '010085500130A000', '010097F018538000', '0100DAE01E4C8000', '0100F7E00C70E000',
-    '01008FE00E2F6000',   # PEANUTS: One Piece Pirate Warriors 4 (#714): 30 and 60 fps both at normal game speed on the contributor's runs
-    '010021C000B6A000',   # PEANUTS: The Binding of Isaac: Afterbirth+ (#1188): 20, 30 and 60 fps at normal game speed with Repentance on an AYN Thor; starts at 60
-    '0100C9302832C000',   # PEANUTS: K-Pop Rising 1.0.6962: Game owned and 60 fps verified on Thor.
-    '010029200B6AA000',   # PEANUTS: The Walking Dead: The Complete First Season: 30, 60 and 120 fps verified at normal 1x speed on OnePlus Pad 2 and AYN Thor; starts at 60
-    '0100E8B028B54000',   # PEANUTS: Trails in the Sky 2nd Chapter (Asia) (#1899): caps up to 60 with per-cap frame times on the contributor's runs; starts at 60
+    '01008FE00E2F6000',   # One Piece Pirate Warriors 4 (#714): 30 and 60 fps both at normal game speed on the contributor's runs
+    '010021C000B6A000',   # The Binding of Isaac: Afterbirth+ (#1188): 20, 30 and 60 fps at normal game speed with Repentance on an AYN Thor; starts at 60
+    '0100C9302832C000',   # K-Pop Rising 1.0.6962: Game owned and 60 fps verified on Thor.
+    '010029200B6AA000',   # The Walking Dead: The Complete First Season: 30, 60 and 120 fps verified at normal 1x speed on OnePlus Pad 2 and AYN Thor; starts at 60
+    '0100E8B028B54000',   # Trails in the Sky 2nd Chapter (Asia) (#1899): caps up to 60 with per-cap frame times on the contributor's runs; starts at 60
 }
 
 

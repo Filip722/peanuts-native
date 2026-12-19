@@ -1,5 +1,5 @@
 // Texture follow (DM_VK_TEX_FOLLOW): the rule behind the profile keys tex_flush_upload and tex_dirty_upload, for every game, as pure logic free of Android and Vulkan
-// so a unit test on Linux can check it (engine/host/tests/t_android_texfollow.c). vka_tex.c storage_mode, mtl_tex_flushed and the prepare's scan use it.
+// so a unit test on Linux can check it (engine/host/tests/t_android_texfollow.c). vka_tex.c storage_mode, gpb_tex_flushed and the prepare's scan use it.
 // On a Switch a texture is its storage. The replay keeps an image of its own and must know who wrote the storage last: the CPU (then the storage is the content and the
 // image is uploaded from it) or the GPU (then the image is the content, and an upload from the storage would replace what the GPU drew with stale bytes). The two keys
 // answered "the CPU" for every texture a game registered: tex_flush_upload at an nvnMemoryPoolFlushMappedRange over it, tex_dirty_upload at its first use as a sample or
@@ -9,7 +9,7 @@
 // gpu_owned) enters a set of guest ranges with the GPU-write epoch of its newest write (a counter of GPU writes, as the gw_t list's seq counts writes into guest memory).
 //   - a texture is taken into following (a flush mark, a first use tracked from its storage) only when no GPU-written image of a live pool lies over its storage;
 //   - a followed image is uploaded again after a CPU write only when no GPU-written image over its storage was written after its last upload (vka_tf_reupload_ok); else
-//     its following ends with no upload, as nvn_ft_poll (hle_nvn.c, Metal) drops a texture the GPU wrote.
+//     its following ends with no upload.
 // Modes (vka_tf_mode): 0 off (the profile keys as before), 1 (the default) follow for every game with a key in a profile forcing that key's old path (vka_tf_key), 2 follow
 // for every game and the profile keys ignored (the A/B arm that shows a key's users without it). Mode 1 became the default after A/B runs on the AYN Thor, and the release
 // profiles' rows of the two keys went with it; a profile that still sets a key keeps that key's path.

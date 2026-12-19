@@ -12,6 +12,8 @@ from pathlib import Path
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / 'scripts'))
+import tables   # noqa: E402  the large tables of the games (scripts/tables.py): need() for a test that reads them
 sys.path.insert(0, str(REPO / 'packer/fuzz'))
 import fuzz_shader_split as fz
 ss = fz.ss
@@ -83,6 +85,7 @@ class GzipSources(unittest.TestCase):
                 self.assertIn('expands beyond', extra[1]); self.assertIn('0x100000', log)
 
     def test_cli_matches_uncompressed_archive_outputs(self):
+        tables.need('0100C1F0051B6000')   # its run reads this game's profile tables (DM_GAME)
         with tempfile.TemporaryDirectory() as t:
             root = Path(t); rom = root / 'RomFS'; (rom / 'Shaders').mkdir(parents=True)
             source = rom / 'Shaders/Shaders.arc.gz'; main = root / 'main'; main.write_bytes(b'NSO0' + bytes(0xfc))

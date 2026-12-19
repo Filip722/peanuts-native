@@ -1,4 +1,4 @@
-// PEANUTS: Settings › Users (profile pictures, Who's playing?)
+// Settings › Users (profile pictures, Who's playing?)
 package dev.peanuts.users;
 
 import java.io.File;

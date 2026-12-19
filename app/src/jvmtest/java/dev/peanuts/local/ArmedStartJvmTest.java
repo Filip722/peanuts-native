@@ -1,4 +1,4 @@
-// PEANUTS: a test of the fork's own classes (Peanuts Local: the armed start and its start lines, CONTRACT C1)
+// a test of the fork's own classes (Peanuts Local: the armed start and its start lines, CONTRACT C1)
 package dev.peanuts.local;
 
 import java.util.ArrayList;

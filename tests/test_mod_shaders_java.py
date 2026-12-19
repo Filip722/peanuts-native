@@ -52,7 +52,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('ModRuntime.shadersEnv(', read(APP / 'main/java/dev/peanuts/app/GameActivity.java'))
         self.assertIn('ModShadersUi.before(a, s.titleId, s.pack, s.home, false', read(APP / 'main/java/dev/peanuts/settings/ModsSection.java'))
         svc = read(APP / 'ondevice/java/dev/peanuts/app/PackService.java')
-        self.assertRegex(svc, r'case MSG_MOD_SHADERS:\s+// PEANUTS[^\n]*\n\s+modShaders\(m\);')
+        self.assertRegex(svc, r'case MSG_MOD_SHADERS:[^\n]*\n\s+modShaders\(m\);')
         self.assertTrue(re.search(r'\{"DM_NUP_FD", ""\}', svc), 'a job\'s .nup descriptor is not passed to the tool\'s workers')
 
 

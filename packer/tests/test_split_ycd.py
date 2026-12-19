@@ -1,4 +1,4 @@
-"""PEANUTS: Yacht Club Games' YCD containers (ycd.py, shader_split.py ycd_shaders): a .pak.yc member table, its {control length, code length, control, code} shader members,
+"""Yacht Club Games' YCD containers (ycd.py, shader_split.py ycd_shaders): a .pak.yc member table, its {control length, code length, control, code} shader members,
 and the programs its shader.db names (the vertex / pixel pairs). Synthetic files; no game files."""
 import os
 import struct

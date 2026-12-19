@@ -1,4 +1,4 @@
-// PEANUTS: a test of the fork's own classes (Peanuts Local: the room code, CONTRACT C4)
+// a test of the fork's own classes (Peanuts Local: the room code, CONTRACT C4)
 package dev.peanuts.local;
 
 /** RoomCode on the JVM (no argument; prints "ok" or throws) */

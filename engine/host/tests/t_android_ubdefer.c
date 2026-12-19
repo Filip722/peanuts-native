@@ -1,4 +1,4 @@
-// PEANUTS: coalesced inline uniform buffer updates (engine/gfx/vk_android/vka_ub_defer.h).
+// coalesced inline uniform buffer updates (engine/gfx/vk_android/vka_ub_defer.h).
 #include <assert.h>
 #include <stdio.h>
 #include <stdint.h>
@@ -156,7 +156,7 @@ int main(void) {
         }
     }
 
-    // PEANUTS: deferred uniform updates keep several shadows (vka_ub_defer.h)
+    // deferred uniform updates keep several shadows (vka_ub_defer.h)
     // 6. Shadow memo: a slot stays current until an update touches its range or another write is recorded
     vka_ub_reset(&q);
     uint8_t w4[4] = {1, 2, 3, 4};
@@ -205,7 +205,7 @@ int main(void) {
     for (uint64_t i = 0; i < 4 * VKA_UBM_N; i++) { int k = vka_ub_memo_slot(BASE + i * 256, 256, 7); if (!seen[k]++) used++; }
     assert(used > VKA_UBM_N / 2);   // 256-byte aligned ranges spread over the slots
 
-    // PEANUTS: incremental shadows: the newest clean slot of a range with the same `other` count, touched since or not
+    // incremental shadows: the newest clean slot of a range with the same `other` count, touched since or not
     vka_ub_reset(&q);
     {
         uint8_t mem[64]; for (int i = 0; i < 64; i++) mem[i] = (uint8_t)(100 + i);   // the range as the GPU saw it when the first shadow was made

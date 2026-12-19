@@ -152,7 +152,7 @@ static inline int vktl_evictable(uint64_t cur_frame, uint64_t last_frame, int ho
     if (gpu_owned) return allow_gpu && cur_frame - last_frame >= (uint64_t)VKTL_GPU_FRAMES;
     return cur_frame - last_frame >= (uint64_t)VKTL_KEEP_FRAMES;
 }
-// PEANUTS: whether a GPU-written image is dead (issue #1499; peanuts-docs/reference/rendering.md "Superseded render targets kept until memory runs out"): 0 = live, 1 = orphaned
+// whether a GPU-written image is dead (issue #1499; peanuts-docs/reference/rendering.md "Superseded render targets kept until memory runs out"): 0 = live, 1 = orphaned
 // (the texture object nvnTextureInitialize ran on no longer holds its serial), 2 = superseded (a newer image over the same storage was used after this one: on the Switch
 // that texture's writes went to the same memory, so this content is gone there too). Never before VKTL_GPU_FRAMES unused frames, while busy (held from outside the recording
 // thread, a video's, a level parent, lingering, region writes or an upload pending) or before its last submission is done. last_frame 0 = never used (kept)
@@ -160,7 +160,7 @@ static inline int vktl_dead_kind(uint64_t cur_frame, uint64_t last_frame, int gp
     if (!gpu_owned || busy || fence_pending || !last_frame || cur_frame <= last_frame || cur_frame - last_frame < (uint64_t)VKTL_GPU_FRAMES) return 0;
     return newer_used ? 2 : owner_gone ? 1 : 0;
 }
-// PEANUTS begin: which GPU-written images the pressure door (allow_gpu above) may take. One the game draws in frame after frame and reads only while it draws it (the scene,
+// which GPU-written images the pressure door (allow_gpu above) may take. One the game draws in frame after frame and reads only while it draws it (the scene,
 // a shadow map, a reflection target) is drawn again before it is next read, so made again empty it loses nothing. One the game draws once and then only samples (a map of
 // the floor or terrain baked at an area load, a lookup or reflection texture made while loading) has its content nowhere else: made again it is zeros or garbage until the
 // area reloads (peanuts-docs/reference/memory.md "A GPU-drawn image the game draws once, evicted under memory pressure"). A frame number and a run count per image tell them apart.
@@ -183,7 +183,7 @@ static inline int vktl_gpu_redrawn(uint64_t last_frame, uint64_t wr_last, uint32
 static inline int vktl_gpu_allow(int shrink, int guard, uint64_t last_frame, uint64_t wr_last, uint32_t wr_run) {
     return shrink && (!guard || vktl_gpu_redrawn(last_frame, wr_last, wr_run));
 }
-// PEANUTS end
+
 // Eviction order: images that can be uploaded again before GPU-only ones, then least recently used first (qsort-style: < 0 = a goes first)
 static inline int vktl_order(int gpu_a, uint64_t last_a, int gpu_b, uint64_t last_b) {
     if (gpu_a != gpu_b) return gpu_a - gpu_b;

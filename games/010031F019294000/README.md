@@ -1,4 +1,5 @@
 # Super Monkey Ball Banana Rumble (`010031F019294000`)
+<!-- games table row: sdk=17.5.8 | engine=Unity 2022.3.30f1 IL2CPP, CRIWARE, FMOD -->
 
 Update 2.20 (v458752) over the base game, SDK 17.5.8. Unity 2022.3.30f1 IL2CPP on NVN, with CRIWARE (ADX sound; the story movies are Sofdec USM files that CRI Mana decodes in software) and FMOD. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`. The 37 DLC NSPs are licences only. Plays on the Mac at 60 fps, as on the Switch: the title, a new save, the story's opening movie, and the tutorial island (rolling, the camera, the Spin Dash). An unsigned IPA has not been built; iOS is untested.
 

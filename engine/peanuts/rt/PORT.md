@@ -228,7 +228,7 @@ working tree that other work moves.
    passes when `PNRT` is in one of its lines or in the line just above or below it. A hunk whose
    reason is unknown is marked "reason not recorded", never given an invented one.
 7. The number: `DualScreenRuntimeVersion` comes with `mod_runtime.h`. Set
-   `dev.peanuts.Installer.RUNTIME_VERSION` and `ExpectedRuntime` in `test/rt_test.cpp` to it;
+   `dev.peanuts.companion.Installer.RUNTIME_VERSION` and `ExpectedRuntime` in `test/rt_test.cpp` to it;
    `scripts/check-runtime-version.sh` compares the first two.
 8. For every change of the new runtime, decide: works from the lifted files alone, needs a value
    or a call from the host, or cannot exist here. A package must not be told of a mode this host
@@ -535,7 +535,7 @@ Lifted files touched: mod_romfs_sources.cpp (the `BuildBase` row above) and mod_
   `LayeredDir` (shim.cpp) of those folders over the game's RomFS, the first wins; a folder that is
   missing is skipped and names are matched exactly, as the game's own mount does (hle_fs.c).
   "base:" stays the game's RomFS alone.
-- **Module values in the log** (mod_module_host.cpp, PEANUTS hunks): integers whose name ends in
+- **Module values in the log** (mod_module_host.cpp, Peanuts' hunks): integers whose name ends in
   `_failures`, `_hidden`, `_supported`, `_request` or `_version` and texts whose name ends in `.diag`
   are logged when they change; `DM_RT_VALUES=1` logs every integer a module publishes (3000 lines
   at most).

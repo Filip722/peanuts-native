@@ -1,6 +1,7 @@
 # Kirby Star Allies (`01007E3006DDA000`)
+<!-- games table row: sdk=4.4.1 | engine=HAL Laboratory's engine (NintendoWare) | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: a Peanuts Native profile and note (Banana Native has none for this title). -->
+<!-- a Peanuts Native profile and note (Banana Native has none for this title). -->
 
 Update 4.0.0a (v393216) on base 1.0.0. SDK 4.4.1. HAL Laboratory's own engine on NintendoWare (G3d, Font, Ui2d, Vfx, Atk) with NVN graphics: the same engine family as [Kirby's Return to Dream Land Deluxe](../01006B601380E000/README.md) and [Kirby and the Forgotten Land](../01004D300C5AE000/README.md), several SDK versions older. Modules `main`, `subsdk0` (NintendoSDK_movie, the MP4 movie module) and `sdk`.
 
@@ -11,7 +12,7 @@ Update 4.0.0a (v393216) on base 1.0.0. SDK 4.4.1. HAL Laboratory's own engine on
 
 All three caps were measured on Turnip 27.0.0-R2, and 30 and 20 on Qualcomm's driver too (Frame rate). Not run on the Mac.
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Tested on
 

@@ -4,7 +4,7 @@
 #include <stdint.h>
 // The vertex module w (nw words) with the vec4 float Input variables at the locations of umask retyped as uvec4 and those of smask as ivec4, every load of them bit-cast back
 // to float: the shader then sees the integer register bits Maxwell's fetch gives an integer format. A malloc'd copy (*out_nw words), or NULL with the reason in err.
-// PEANUTS: bit VKA_VIN_CVT + n of either mask: location n (also in the low bits) is converted to float instead (an integer read as float, fetched as integers)
+// bit VKA_VIN_CVT + n of either mask: location n (also in the low bits) is converted to float instead (an integer read as float, fetched as integers)
 #define VKA_VIN_CVT 16
 uint32_t *vka_spv_vin_retype(const uint32_t *w, size_t nw, uint32_t umask, uint32_t smask, size_t *out_nw, char *err, size_t errn);
 // Subgroup operations and built-ins rewritten as subgroups of one invocation, for a stage the device runs none in (vka_spvpatch.c). A malloc'd copy (*out_nw words,
@@ -24,7 +24,7 @@ uint32_t *vka_spv_spec_freeze(const uint32_t *w, size_t nw, uint32_t spec_id, ui
 // The module's float storage images of unknown format at set 0 bindings base + n (n in umask / smask) as images of uint / int sampled type, each read and written texel
 // bit-cast, for integer textures bound to them (a formatted surface access moves register bits the texture's format reads): malloc'd (*out_nw words), NULL with the reason in err
 uint32_t *vka_spv_img_retype(const uint32_t *w, size_t nw, uint32_t base, uint64_t umask, uint64_t smask, size_t *out_nw, char *err, size_t errn);
-// PEANUTS: the module's integer storage images at set 0 bindings base + n (n in fmask) as float images of unknown format, for float textures bound to them: each read gives the
+// the module's integer storage images at set 0 bindings base + n (n in fmask) as float images of unknown format, for float textures bound to them: each read gives the
 // shader the bits a Switch surface access does (raw R32G32 on RGBA16F, h4mask, or R32 on RG16F, h2mask: the texel's halves packed; else the floats bit-cast), writes the
 // other way: malloc'd (*out_nw words), NULL with the reason in err (vka_spvpatch.c)
 uint32_t *vka_spv_img_floatize(const uint32_t *w, size_t nw, uint32_t base, uint64_t fmask, uint64_t h4mask, uint64_t h2mask, size_t *out_nw, char *err, size_t errn);
@@ -52,7 +52,7 @@ uint32_t *vka_spv_pool_fb(const uint32_t *w, size_t nw, uint32_t set, uint32_t t
 // L < 16 moves to nibble L of map, or with nibble 0xf becomes a Private (0, 0, 0, 1). A malloc'd copy (*out_nw words; *moved / *consts the original locations of each kind);
 // NULL with err empty when nothing changes, NULL with the reason in err when it cannot be made
 uint32_t *vka_spv_input_remap(const uint32_t *w, size_t nw, uint64_t map, size_t *out_nw, uint32_t *moved, uint32_t *consts, char *err, size_t errn);
-// PEANUTS begin: arrays of sampled images over a table of handles in a uniform buffer, read through the texture pool instead (vka_spvpatch.c vka_spv_table_pool): per table
+// arrays of sampled images over a table of handles in a uniform buffer, read through the texture pool instead (vka_spvpatch.c vka_spv_table_pool): per table
 // its array's set 0 binding, the uniform buffer's set 0 binding and the byte offset of the table's entry 0 in it. The array's variable becomes one sampler; each read
 // loads entry k's handle from the buffer and takes its texture ID's element of the pool's sampled images (set pool_set, binding pool_binding, IDs clamped to max_id).
 // A malloc'd copy (*out_nw words; *sites the element loads rewritten); NULL with err empty when the module reads none of the arrays, NULL with the reason in err when it
@@ -60,12 +60,12 @@ uint32_t *vka_spv_input_remap(const uint32_t *w, size_t nw, uint64_t map, size_t
 // sampler_binding: 0 keeps the fixed sampler; otherwise read each handle's sampler ID through this binding of pool_set.
 typedef struct { uint32_t binding, ubo_binding, off, sampler_binding; } vka_tabpool;
 uint32_t *vka_spv_table_pool(const uint32_t *w, size_t nw, const vka_tabpool *t, int nt, uint32_t pool_set, uint32_t pool_binding, uint32_t max_id, size_t *out_nw, int *sites, char *err, size_t errn);
-// PEANUTS end
 
-// PEANUTS(upstream-candidate): preserve the rounding of arithmetic feeding a translated FragDepth store. NULL if no decorations are needed.
+
+// preserve the rounding of arithmetic feeding a translated FragDepth store. NULL if no decorations are needed.
 uint32_t *vka_spv_precise_depth(const uint32_t *words, size_t count, size_t *out_count);
 
-// PEANUTS begin: a pixel shader's warp shuffles inside a quad (the translator's ShuffleXor helper with index 1, 2 or 3, or its Shuffle helper, under a mask that keeps
+// a pixel shader's warp shuffles inside a quad (the translator's ShuffleXor helper with index 1, 2 or 3, or its Shuffle helper, under a mask that keeps
 // every source lane in its quad) made quad swaps and broadcasts, which keep helper invocations (vka_spvpatch.c vka_spv_quad_shfl). A malloc'd copy (*out_nw words; *sites
 // the calls replaced); NULL with err empty when there is none, NULL with the reason in err when it cannot be rewritten
 uint32_t *vka_spv_quad_shfl(const uint32_t *w, size_t nw, size_t *out_nw, int *sites, char *err, size_t errn);
@@ -89,9 +89,9 @@ uint32_t *vka_spv_cs_img_ubo(const uint32_t *w, size_t nw,
 // game UBOs carry raw 64-bit pointers without a size word, so the following UBO word falsely matches addresses in other pools and reads out of bounds (returning 0) instead of
 // reaching GMEM_MAP. Bypass those checks so the helper goes directly to its GMEM_MAP fallback. NULL with err empty when nothing matches.
 uint32_t *vka_spv_gmem_bypass(const uint32_t *w, size_t nw, uint32_t base_binding, uint64_t cbuf_mask, uint64_t sbuf_ubo_mask, uint32_t gmem_binding, size_t *out_nw, int *sites, char *err, size_t errn);
-// PEANUTS end
 
-// PEANUTS begin: the word indexes of the ids instruction in (len words, in[0] its opcode word) names, by the operand layouts of the SPIR-V grammar
+
+// the word indexes of the ids instruction in (len words, in[0] its opcode word) names, by the operand layouts of the SPIR-V grammar
 // (vka_spv_operands.h): pos (room for len) gets each one but the result id, *res the result id's index and *rtype the result type's (0: none). 1 when the layout
 // read the instruction; 0 when its opcode is not in the table or its words do not fit the layout: pos then has every word from 1 on (any may be an id)
 int vka_spv_ids(const uint32_t *in, size_t len, uint32_t *pos, size_t *npos, size_t *res, size_t *rtype);
@@ -104,4 +104,4 @@ typedef struct { size_t nwords; int lowered; char why[160]; } vka_addr64_res;
 uint32_t *vka_spv_lower_addr64(vka_addr64_res *lo, const uint32_t *spv, size_t nspv);
 // Whether every module made goes through vka_spv_lower_addr64: sw the DM_VK_I64_ADDR_LOWER value (-1 unset, 0 off, else on), has_int64 the device's shaderInt64
 static inline int vka_spv_addr64_wanted(int sw, int has_int64) { return sw < 0 ? !has_int64 : sw != 0; }
-// PEANUTS end
+

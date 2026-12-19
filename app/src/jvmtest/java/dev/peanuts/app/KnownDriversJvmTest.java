@@ -4,7 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * PEANUTS: KnownDrivers (known bad GPU driver builds) on the JVM: Turnip v27.0.0-R3 matches on the AYN Thor's Adreno 740 by its driverInfo and, before any check
+ * KnownDrivers (known bad GPU driver builds) on the JVM: Turnip v27.0.0-R3 matches on the AYN Thor's Adreno 740 by its driverInfo and, before any check
  * on it, by its meta.json; Turnip 27.0.0-R2, Qualcomm's driver and another GPU do not. Prints "ok" or throws
  */
 public final class KnownDriversJvmTest {

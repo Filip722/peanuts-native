@@ -1,7 +1,7 @@
 """The on-device job's automatic pause (app/src/ondevice PackPolicy.java, used by PackService) on the JVM: battery below 20 % and not charging; thermal
 status SEVERE or worse, held until MODERATE or better; Go on anyway lifts the heat pause below CRITICAL (GitHub #38: a handheld that reports SEVERE while cool).
 Also the readings each pause writes to the step's log. Skipped without a JDK.
-PEANUTS (#803): the heat pause goes on at LIGHT or better, or at MODERATE once it has lasted PackPolicy.COOL_MS; it stops only the steps that keep what they
+#803: the heat pause goes on at LIGHT or better, or at MODERATE once it has lasted PackPolicy.COOL_MS; it stops only the steps that keep what they
 did (split, shaders) and holds the others where they are (PackService.hold, pack_android.py held())."""
 import shutil
 import subprocess
@@ -38,7 +38,7 @@ class Policy(unittest.TestCase):
         self.assertEqual(self.reasons('80 0 2 - 0', '80 0 3 - 0', '80 0 3 thermal 0', '80 0 2 thermal 0', '80 1 6 - 0'),
                          [['-', 'false'], ['thermal', 'true'], ['thermal', 'true'], ['-', 'false'], ['thermal', 'false']])
 
-    # PEANUTS begin: #803
+    # #803
     def test_heat_cool_down(self):   # with the pause's length known (PackService): MODERATE holds for COOL_MS (120 s), LIGHT goes on at once
         self.assertEqual(self.reasons('80 1 2 thermal 0 7000', '80 1 2 thermal 0 119999', '80 1 2 thermal 0 120000', '80 1 1 thermal 0 7000',
                                       '80 1 0 thermal 0 0', '80 1 3 thermal 0 600000', '80 1 2 - 0 0'),
@@ -60,7 +60,7 @@ class Policy(unittest.TestCase):
         self.assertIn('main.postDelayed(heatRecheck, 15_000)', src)
         stop = src[src.index('private void requestStop('):]
         self.assertLess(stop.index('unhold();'), stop.index('engine.interrupt();'))
-        tool = src[src.index('unhold();   // PEANUTS: no hold left'):]
+        tool = src[src.index('unhold();   // no hold left'):]
         self.assertLess(tool.index('unhold();'), tool.index('code = engine.run('))
         # the heat pauses are counted per run, for the card's and the notification's Go on anyway (Job.hotAgain)
         self.assertIn('j.heatPauses(++heatPauses)', src)
@@ -97,7 +97,6 @@ class Policy(unittest.TestCase):
         at = lambda s: re.search(r'HOT_AGAIN_AT = (\d+)', s).group(1)
         self.assertEqual(at(pol), at(prep))
         self.assertNotIn('\u2014', words(pol))
-    # PEANUTS end
 
     def test_go_on_anyway(self):   # lifted at SEVERE, not at CRITICAL (4) or worse; once paused there, held until SEVERE or better
         self.assertEqual(self.reasons('80 0 3 thermal 1', '80 0 4 - 1', '80 0 4 thermal 1', '80 0 3 thermal 1'),
@@ -114,7 +113,7 @@ class Policy(unittest.TestCase):
 
     def test_service_uses_policy(self):   # PackService decides with PackPolicy, and logs each pause and each going on to the step's log
         src = SERVICE.read_text(encoding='utf-8')
-        self.assertIn('PackPolicy.reason(batteryPct, charging, thermal, autoReason, heatOverride, ', src)   # PEANUTS: with the pause's length (#803)
+        self.assertIn('PackPolicy.reason(batteryPct, charging, thermal, autoReason, heatOverride, ', src)   # with the pause's length (#803)
         self.assertIn('stepLog(j, "pausing: "', src)
         self.assertIn('stepLog(j, "going on after the "', src)
         self.assertNotIn('THERMAL_STATUS_SEVERE', src)

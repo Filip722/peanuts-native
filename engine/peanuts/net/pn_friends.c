@@ -1,4 +1,4 @@
-// PEANUTS: the friends service online (PN_ONLINE=1), replacing hle_friends.c's "unavailable" for the calls a game makes around online play. Each succeeds and
+// the friends service online (PN_ONLINE=1), replacing hle_friends.c's "unavailable" for the calls a game makes around online play. Each succeeds and
 // changes nothing: no friends, nothing recorded, no presence sent (as Lemon's friends service answers them, GPL-3.0-or-later). Mario Kart 8 Deluxe declares an online
 // play session and registers the players it meets once it is in a room; with upstream's failures it showed "An error has occurred" at character select.
 // Each call is logged the first few times, to see where a game is.

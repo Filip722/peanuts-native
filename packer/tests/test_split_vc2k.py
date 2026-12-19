@@ -82,7 +82,7 @@ class Vc2kArchives(unittest.TestCase):
         self.assertEqual(again, found, 'a targeted run reads the same record from its offsets')
 
     def test_targeted_later_version_scans_instead_of_direct(self):
-        """PEANUTS: a targeted split of a non-first version in a multi-version union map uses scan jobs rather than seeking to the first version's offsets."""
+        """a targeted split of a non-first version in a multi-version union map uses scan jobs rather than seeking to the first version's offsets."""
         d = Path(self.dir.name)
         m1 = d / 'main_v1'; m2 = d / 'main_v2'
         b1, b2 = bytes(range(0x10, 0x20)), bytes(range(0x20, 0x30))

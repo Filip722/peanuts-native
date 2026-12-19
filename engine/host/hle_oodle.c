@@ -140,7 +140,7 @@ static void dec_find(const char *mode) {
 static int64_t dec_run(const void *c, int64_t cl, void *r, int64_t rl, void *scratch, int64_t scratch_n) {
     if (g_dec.lz5) return cl > INT32_MAX || rl > INT32_MAX ? -1 : g_dec.lz5(c, r, (int32_t)cl, (int32_t)rl);
     if (!g_dec.oodle) return lzd_run(c, cl, r, rl, scratch, scratch_n);
-    // PEANUTS(upstream-candidate): fuzzSafe=1 only for Kraken (6), Mermaid/Selkie (10) and Leviathan (12); LZNA (5, e.g. NBA 2K26) and Bitknit (11) do not take it, and OodleLZ_Decompress aborts on LZNA with fuzzSafe=1
+    // fuzzSafe=1 only for Kraken (6), Mermaid/Selkie (10) and Leviathan (12); LZNA (5, e.g. NBA 2K26) and Bitknit (11) do not take it, and OodleLZ_Decompress aborts on LZNA with fuzzSafe=1
     const uint8_t *b = c;
     int fuzz = cl >= 2 && (b[0] & 0x0F) == 0x0C && ((b[1] & 0x7F) == 6 || (b[1] & 0x7F) == 10 || (b[1] & 0x7F) == 12);
     return g_dec.oodle(c, cl, r, rl, fuzz, 0, 0, NULL, 0, NULL, NULL, scratch, scratch_n, 3);   // fuzz safe where supported, no CRC check, silent, unthreaded

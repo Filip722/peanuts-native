@@ -4,13 +4,13 @@
 [tool.pyright]
 include = ["scripts", "packer", "tools", "games/game.py", "games/profile_guess.py"]
 extraPaths = ["packer", "packer/formats", "tools", "games", "packer/fuzz", "scripts"]
-# PEANUTS(upstream-candidate): scripts/ is on the tools' and fixtures' runtime import path.
+# scripts/ is on the tools' and fixtures' runtime import path.
 typeCheckingMode = "basic"
 pythonVersion = "3.14"
 pythonPlatform = "Darwin"
 
 [tool.ruff]
-target-version = "py312"   # PEANUTS(upstream-candidate): documented minimum for the image/packing tools; CI runs Python 3.14
+target-version = "py312"   # documented minimum for the image/packing tools; CI runs Python 3.14
 include = ["scripts/**/*.py", "packer/**/*.py", "tools/**/*.py", "games/*.py"]
 
 # Rules that find bugs (pyflakes, syntax, bugbear, pylint's errors and warnings, a few of ruff's own), not style: the code's dense layout (several statements on a

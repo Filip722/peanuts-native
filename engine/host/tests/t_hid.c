@@ -3,7 +3,12 @@
 #include <time.h>
 #include <unistd.h>
 #include <sched.h>
-#include <sys/mman.h>   // PEANUTS(upstream-candidate): guard-page test for short ControllerSupportArg in t_join
+#include <sys/mman.h>   // guard-page test for short ControllerSupportArg in t_join
+#include "../hle.h"
+#if defined(__x86_64__)   // built on a PC as if for Android: the big-stack take-overs' trampolines are arm64 assembly (hle.h HLE_FORCE_BIG), registered as plain take-overs as t_audio_feed.c does
+#undef HLE_FORCE_BIG
+#define HLE_FORCE_BIG HLE_FORCE
+#endif
 static int hid_clock_gettime(clockid_t clock, struct timespec *ts);
 static int hid_usleep(useconds_t usec);
 #define clock_gettime hid_clock_gettime
@@ -49,7 +54,7 @@ void dm_applet_enter(const char *name) { (void)name; applet_depth++; applet_open
 void dm_applet_leave(void) { applet_closes_at_depth0 += --applet_depth == 0; }
 
 static uint64_t buttons_of(uint32_t id, uint32_t style) { NpadState s; fill(&s, id, style); return s.attributes ? s.buttons & 0xffff : 0; }
-static uint64_t p2_seen;   // PEANUTS(upstream-candidate): DM_CTL p<n> lines
+static uint64_t p2_seen;   // DM_CTL p<n> lines
 static void p2_hold(void) { p2_seen = buttons_of(1, STYLE_FULLKEY); }   // what No2 reads while a DM_CTL p2 press is held
 static int32_t lx_of(uint32_t id) { NpadState s; fill(&s, id, STYLE_FULLKEY); return s.lx; }
 static void ids(const uint32_t *v, uint64_t n) { h_hid_SetIds(v, n); }
@@ -90,7 +95,7 @@ static void t_slots(void) {
 static void t_npads(void) {
     // One player (the keyboard, or one controller): as before, everything is player 1 on No1 docked
     g_mode = 1; dm_pad_players(0);
-    // PEANUTS: no style before the game has set its supported styles; the style events bound before are signalled when it does (No1 docked, Handheld in handheld mode),
+    // no style before the game has set its supported styles; the style events bound before are signalled when it does (No1 docked, Handheld in handheld mode),
     // an empty set lifts nothing, a state read without any set lifts it, and a change of operation mode signals No1 and Handheld
     static char ev0[1], evh[1];
     g_signals = 0; h_hid_BindStyleEv(&(uint32_t){0}, ev0, 0); h_hid_BindStyleEv(&(uint32_t){NPAD_HANDHELD}, evh, 0);
@@ -107,7 +112,7 @@ static void t_npads(void) {
     CHECK(h_hid_GetStyle(&(uint32_t){0}) == 0 && buttons_of(0, STYLE_FULLKEY) == 0 && g_signals == 1 && g_signalled == ev0 && h_hid_GetStyle(&(uint32_t){0}) == STYLE_FULLKEY,
           "a state read without supported styles reports the controllers from then on");
     g_signals = 0;
-    // PEANUTS end
+
     CHECK(h_hid_GetStyle(&(uint32_t){0}) == STYLE_FULLKEY && h_hid_GetStyle(&(uint32_t){1}) == 0 && h_hid_GetStyle(&(uint32_t){NPAD_HANDHELD}) == 0, "one player: No1 only");
     CHECK(dm_player_npad(0) == 0 && dm_player_npad(1) == 1 && dm_player_npad(7) == 7, "player n on No n docked");
     dm_input_set(DM_BTN_X, 100, 0, 0, 0); dm_pad_set(DM_BTN_A, -200, 0, 0, 0);
@@ -159,7 +164,7 @@ static void t_npads(void) {
     dm_pad_players(0x1);
     CHECK(h_hid_GetStyle(&(uint32_t){1}) == 0 && atomic_load(&g_pad_btn[1]) == 0, "a disconnected player's npad and input are cleared");
 
-    // DM_CTL p2 lines: a scripted player 2 with no controller behind it (PEANUTS(upstream-candidate))
+    // DM_CTL p2 lines: a scripted player 2 with no controller behind it
     { char on[] = "on", a[] = "A~0.2", off[] = "off";
       players_script(1, on);
       CHECK(h_hid_GetStyle(&(uint32_t){1}) == STYLE_FULLKEY, "p2 on: player 2 connected");
@@ -274,7 +279,7 @@ static void t_assign(void) {
     CHECK(assign_calls == 3, "handheld: No1 has no player, nothing to swap");
     h_hid_Swap(&(uint32_t){1}, &(uint32_t){1});
     CHECK(assign_calls == 3, "an npad with itself: nothing");
-    // PEANUTS(upstream-candidate): DisconnectNpad leaves the console's own controls (the Handheld npad) connected, as a console does (issue #872)
+    // DisconnectNpad leaves the console's own controls (the Handheld npad) connected, as a console does (issue #872)
     for (int i = 0; i < 3; i++) h_hid_Disconnect(&(uint32_t){NPAD_HANDHELD});
     CHECK(assign_calls == 3, "handheld: DisconnectNpad(Handheld), even again and again, does not let player 1's controller go");
     h_hid_Disconnect(&(uint32_t){1});
@@ -387,7 +392,7 @@ static void t_join(void) {
     pad_join_start(&j, &a, held, 0xff);
     CHECK(j.max == 1 && j.player[0] == &odin && !j.player[1], "single mode: one player");
 
-    // PEANUTS(upstream-candidate) begin: short ControllerSupportArg (color_on=0, text_on=0) before a guard page must not read past 0x28 bytes
+    // short ControllerSupportArg (color_on=0, text_on=0) before a guard page must not read past 0x28 bytes
     long ps = sysconf(_SC_PAGESIZE);
     uint8_t *gp = mmap(NULL, (size_t)ps * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     CHECK(gp != MAP_FAILED, "mmap guard page buffer");
@@ -400,7 +405,7 @@ static void t_join(void) {
         CHECK(a.min == 1 && a.max == 2 && !a.color_on && !a.text_on, "short ControllerSupportArg with color_on=0, text_on=0 stays within 0x28 bytes");
         munmap(gp, (size_t)ps * 2);
     }
-    // PEANUTS(upstream-candidate) end
+
 }
 
 static dm_haptic_state vibration[DM_PLAYERS];

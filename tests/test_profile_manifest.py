@@ -7,6 +7,7 @@ stored inside a larger zip, as in the APK, and is compared with an independent d
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -18,6 +19,8 @@ BUILD = APP / 'src/main/java/dev/peanuts/build'
 SRC = [BUILD / 'ProfilePairs.java', BUILD / 'ProfileManifest.java']
 TEST = APP / 'src/jvmtest/java/dev/peanuts/build/ProfileManifestJvmTest.java'
 GAMES = REPO / 'games'
+sys.path.insert(0, str(REPO / 'scripts'))
+import tables   # the large tables of the games (scripts/tables.py): the lookup, and need() for a test that reads them
 
 # pso_skey on the Mac's 64-bit build: vs[24], fs[24], vs_stage, fs_stage, merged, fz, pso_fz_desc (kind, fbmask, fx[32]), then pso_key at the next 8 bytes:
 # vs, fs (pointers), cfmt[8], dfmt, sfmt, samples, blend_en, chmask, a2c, blend[8] (8 bytes each), attr[16] (4), stream[16] (8), lmap[8], fsfn, atest, logic
@@ -78,7 +81,8 @@ class ManifestJvm(unittest.TestCase):
 
     def test_every_profile(self):
         self.assertEqual((KEY_AT, SIZE), (88, 440))
-        games = sorted(g for g in GAMES.iterdir() if (g / 'pso_manifest.tsv').is_file())
+        tables.need()
+        games = sorted(g for g, _ in tables.every('pso_manifest.tsv'))
         self.assertGreater(len(games), 30)
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
@@ -87,7 +91,7 @@ class ManifestJvm(unittest.TestCase):
             tools = d / 'tools.zip'
             with zipfile.ZipFile(tools, 'w', zipfile.ZIP_DEFLATED) as z:
                 for g in games:
-                    z.write(g / 'pso_manifest.tsv', f'games/{g.name}/pso_manifest.tsv')
+                    z.write(tables.table(g.name, 'pso_manifest.tsv'), f'games/{g.name}/pso_manifest.tsv')
             apk = d / 'app.apk'
             with zipfile.ZipFile(apk, 'w') as z:
                 z.writestr('AndroidManifest.xml', b'\0' * 1000, zipfile.ZIP_DEFLATED)
@@ -106,7 +110,7 @@ class ManifestJvm(unittest.TestCase):
             made = 0
             for g in games:
                 got = (out / f'{g.name}.manifest').read_bytes()
-                self.assertEqual(got, decode(g / 'pso_manifest.tsv'), g.name)
+                self.assertEqual(got, decode(tables.table(g.name, 'pso_manifest.tsv')), g.name)
                 made += len(got) > 0
             self.assertGreater(made, 30, 'games with recorded programs')
 

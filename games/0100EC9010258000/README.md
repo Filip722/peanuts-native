@@ -1,4 +1,5 @@
 # Streets of Rage 4 (`0100EC9010258000`)
+<!-- games table row: sdk=9.3.1 | engine=MonoGame (C# → C++ by BRUTE) -->
 
 Update 1.0.9 (v458752), SDK 9.3.1, on NVN (127 shaders, MonoGame effects). Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`. MonoGame for the Switch: MonoGame's and the game's C# compiled to C++ by Sickhead's BRUTE (its sources under `F:/SoR4/_Code/MonoGame/Switch/Brute/`), with a Boehm-style collector that stops threads at safepoints; Wwise sound through AudioOut; H.264 movies through the SDK's decoder into NVN textures. The profile is the NSP script's provisional one with only the shader group corrected ([What it needs](#what-it-needs)). It needed two host changes, both general: the SVC gate no longer writes below the guest's stack pointer, and `nvnCommandBufferDrawTexture` is implemented ([Found on this game](#found-on-this-game)). Only this update is registered in the profile.
 

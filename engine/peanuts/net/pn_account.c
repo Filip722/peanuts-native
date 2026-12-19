@@ -1,4 +1,4 @@
-// PEANUTS: the online account for Nextendo Network (PN_ONLINE=1), replacing hle_account.c's "network service account unavailable".
+// the online account for Nextendo Network (PN_ONLINE=1), replacing hle_account.c's "network service account unavailable".
 //
 // The network service account is the Nextendo account: its ID is the Nextendo PID, and its id_token is a BAAS-shaped JWT (RS256) whose "nnex" claim carries Nextendo's
 // signed 24-hour game token, which the game servers verify. The JWT's own signature is checked by no server but Splatoon 2, so a key made on the phone for this run does

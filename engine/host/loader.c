@@ -11,7 +11,7 @@
 
 module_t *g_mod;
 int g_nmod;
-int dm_mods_ready;   // PEANUTS: set once every module is mapped and relocated (hle_fpslock.c lock_found)
+int dm_mods_ready;   // set once every module is mapped and relocated (hle_fpslock.c lock_found)
 // Stable module addresses live in g_mod; lookup order follows activation, including unload/reload.
 static module_t **g_loaded; static int g_nloaded, g_mod_capacity;
 static pthread_rwlock_t g_modules_mu = PTHREAD_RWLOCK_INITIALIZER;
@@ -85,7 +85,7 @@ void *guest_sym(const char *name) {
     pthread_rwlock_rdlock(&g_modules_mu); void *p = loaded_sym(name); pthread_rwlock_unlock(&g_modules_mu);
     return p;
 }
-// PEANUTS(upstream-candidate): search loaded modules after the caller's module (nn::ro::LookupNextSymbol / RTLD_NEXT)
+// search loaded modules after the caller's module (nn::ro::LookupNextSymbol / RTLD_NEXT)
 void *guest_sym_next(const void *caller, const char *name) {
     pthread_rwlock_rdlock(&g_modules_mu);
     module_t *cm = caller ? module_of(caller) : NULL;
@@ -139,7 +139,7 @@ int dm_sdk_major(void) {
 }
 
 // Whether the sdk module was built for the Switch 2 ("Ounce"): its file system access log line names the build spec ("FS_ACCESS: { sdk_version: 20.5.19, spec: Ounce }";
-// Switch 1 SDKs say "spec: NX"). The Switch 2's NVN (NVN2) reports another API version (hle_nvn.c nvn_api)
+// Switch 1 SDKs say "spec: NX"). The Switch 2's NVN (NVN2) reports another API version (nvn_device.c nvn_api)
 int dm_sdk_ounce(void) {
     static int ounce = -1;
     if (ounce >= 0) return ounce;
@@ -219,10 +219,10 @@ static void force_init(void) {
         }
 }
 static void *force_lookup(const char *name) {
-#ifdef PN_AMIIBO   // PEANUTS: a game the player turned amiibo on for (PN_AMIIBO=1) gets engine/peanuts/peanuts_amiibo.c's nfc and nfp in place of hle_sdk16.c's; NULL for any other
+#ifdef PN_AMIIBO   // a game the player turned amiibo on for (PN_AMIIBO=1) gets engine/peanuts/peanuts_amiibo.c's nfc and nfp in place of hle_sdk16.c's; NULL for any other
     { void *peanuts_amiibo_force(const char *), *hlecount_wrap(const char *, const char *, void *); void *p = peanuts_amiibo_force(name); if (p) return hlecount_wrap("FORCE", name, p); }
 #endif
-#if PLAT_ANDROID   // PEANUTS: the online hooks (engine/peanuts/net, Android's host only) win while PN_ONLINE=1
+#if PLAT_ANDROID   // the online hooks (engine/peanuts/net, Android's host only) win while PN_ONLINE=1
     { void *pn_force_lookup(const char *); void *pn = pn_force_lookup(name); if (pn) return pn; }
 #endif
     if (!g_fmask) return NULL;
@@ -271,7 +271,7 @@ static void read_layout(module_t *m, const char *dir) {
         else if (!strcmp(key, "UE_MALLOC_SELF_PTR")) m->ue_malloc_self_ptr = v;
         else if (!strcmp(key, "UE_TLS_ALLOC")) m->ue_tls_alloc = v;
         else if (!strcmp(key, "UE_TLS_FREE")) m->ue_tls_free = v;
-        else if (!strcmp(key, "UE3_GMALLOC_OBJ")) m->ue3_gmalloc_obj = v;   // PEANUTS: rule ue3_gmalloc (hle_uemalloc.c)
+        else if (!strcmp(key, "UE3_GMALLOC_OBJ")) m->ue3_gmalloc_obj = v;   // rule ue3_gmalloc (hle_uemalloc.c)
         else if (!strcmp(key, "UE3_GMALLOC_VT")) m->ue3_gmalloc_vt = v;
         else if (!strcmp(key, "UE3_GMALLOC_CUT")) m->ue3_gmalloc_cut = v;
         else if (!strcmp(key, "FPS_TARGET_PTR")) m->fps_target_ptr = v;
@@ -302,7 +302,7 @@ static void read_layout(module_t *m, const char *dir) {
 
 // Frame step state (the page after the key page, read-write; layout in patch_nso.py FRAME_STEP): the rewriter's stubs step the game by the host's whole vsyncs capped at this
 // target, 0 = the game's own interval logic. The profile's fps_target, overridden by DM_FPS_TARGET (0, 30 or 60); the graphics layer decides the steps and paces presents
-// (hle_nvn.c fstep_tick)
+// (nvn_present.c fstep_tick)
 uint8_t *dm_fps_state;
 uint32_t *dm_fps_limit_state;   // selected host cap, separate from dm_fps_state
 static const char *g_fps_mod;   // the module holding the state page (for the log)
@@ -315,7 +315,7 @@ static void install_fps_state(module_t *m) {
 // The settings in the state page, written when the game starts (main.c, after host loading): on iOS the loading runs at app launch, before the launcher has set DM_FPS_TARGET and
 // DM_RENDER_SCALE (Launcher.swift), and nothing reads the page before the game runs
 __attribute__((weak)) void dm_fps_step_fold(void) {}   // hle_fpslock.c; tests that link the loader alone have no limiter
-static int fpslocker_clock_selected(void);   // PEANUTS: defined below for every platform (the Mac host had a second definition here)
+static int fpslocker_clock_selected(void);   // defined below for every platform (the Mac host had a second definition here)
 void dm_fps_state_apply(void) {
     if (!dm_fps_state) {
         if (dm_fps_limit_state) dm_fps_step_fold();
@@ -324,7 +324,7 @@ void dm_fps_state_apply(void) {
     const char *e = getenv("DM_FPS_TARGET"); int t = e ? atoi(e) : DM_GAME_FPS_TARGET;
     if (t != 0 && t != 30 && t != 60) { LOG("[RED] DM_FPS_TARGET=%s: must be 0, 30 or 60; using the game's own frame step", e); t = 0; }
     float f = (float)t; memcpy(dm_fps_state, &f, sizeof f);
-    // PEANUTS: the elapsed-time frame step on Android: DM_FPS_ELAPSED_STEP=1, which the launcher passes for a profile with fps_step_elapsed 1 (a game whose rewritten
+    // the elapsed-time frame step on Android: DM_FPS_ELAPSED_STEP=1, which the launcher passes for a profile with fps_step_elapsed 1 (a game whose rewritten
     // clock counts elapsed time). The state page exists only for the main build its frame step names (the profile's patches.tsv step_* rows), so the step stays gated by that build
     const char *es = getenv("DM_FPS_ELAPSED_STEP");
     if (PLAT_ANDROID && t && es && !strcmp(es, "1")) {
@@ -336,7 +336,7 @@ void dm_fps_state_apply(void) {
     if (rs) { char *end; sc = strtof(rs, &end); if (end == rs || *end || !(sc >= 0.5f && sc <= 1.0f)) { LOG("[RED] DM_RENDER_SCALE=%s: must be 0.5 to 1.0; keeping the game's size", rs); sc = 1.0f; } else LOG("%s: 3D views rendered at %.2f of the game's size (DM_RENDER_SCALE)", g_fps_mod, sc); }
     memcpy(dm_fps_state + 0x10, &sc, sizeof sc);
     char cap[32]; snprintf(cap, sizeof cap, ", capped at %d fps", t);
-    // PEANUTS: Report the active clock mode in the launch log.
+    // Report the active clock mode in the launch log.
     const char *mode = t == 0 ? "as the game sets it" : dm_fps_elapsed_step() ? "from elapsed time" : "in whole vsyncs decided by the host";
     LOG("%s: frame step %s%s (%s)", g_fps_mod, mode, t && !dm_fps_elapsed_step() ? cap : "", e ? "DM_FPS_TARGET" : "game profile fps_target");
     // The frame limit (DM_FPS_LIMIT, on Android the profile's fps_limit) caps the step too (hle_fpslock.c dm_fps_step_fold)
@@ -392,7 +392,7 @@ static unsigned relr_apply(module_t *m, uint64_t relr, uint64_t relrsz, uint64_t
     return n;
 }
 
-// PEANUTS: the one exception to Horizon's binding in bind_sym. The sdk's private libopus (functions renamed nncodecLibopus_*) keeps its constant tables under libopus's
+// the one exception to Horizon's binding in bind_sym. The sdk's private libopus (functions renamed nncodecLibopus_*) keeps its constant tables under libopus's
 // plain names (eMeans, tf_select_table, silk_*). A game that links its own libopus defines the same names, and by load order the sdk's decoder would read the game's
 // tables, another build's layout (Minecraft Dungeons' main is floating point: a 100-byte eMeans against the sdk's 25): decoded 10-20 dB low, small and muffled. On the
 // console that decoder never runs (the hwopus service decodes); hle_codec.c decodes with it in place of the service, so these tables bind to the sdk's own copy.
@@ -659,7 +659,7 @@ void loader_hash_log(void) {
 static void window_apply(module_t *m) {
     if (strcmp(m->name, "main") || m->nro) return;
     const char *e = getenv("DM_WINDOW_SIZE");
-#ifdef DM_RUNTIME_PROFILE   // PEANUTS: the generic host reads the profile's own table instead of a static const initialized from the macro
+#ifdef DM_RUNTIME_PROFILE   // the generic host reads the profile's own table instead of a static const initialized from the macro
     dm_pf_window_fn_t *rows = g_profile.window_fn;
 #else
     static const struct { const char *build; uint64_t wfn, hfn; unsigned w, h; } rows[] = DM_GAME_WINDOW_FN;
@@ -747,7 +747,7 @@ static void pac_patch_text(module_t *m) {
     if (cnt) LOG("%s: %zu RETAB/RETAA returns rewritten to RET (host CPU has no PAC)", m->name, cnt);
 }
 
-// PEANUTS(upstream-candidate): general host fix, not Peanuts-specific — reserves a module arena so Android's mmap layout matches the console's (Link's Awakening OOB read).
+// general host fix, not Peanuts-specific: reserves a module arena so Android's mmap layout matches the console's (Link's Awakening OOB read).
 // Modules back to back in load order, as Horizon's rtld places them (main, subsdk*, sdk adjacent, each after the last): a game may read a little past its own module and get
 // the next one's bytes without a fault. The Legend of Zelda: Link's Awakening builds its main camera actor with actor profile 0xFFFF and indexes the profile table with it
 // unchecked (main+0x1c180): the byte read, main+0x214c889, lies in subsdk0 on the console, and on the Mac too, where vm_allocate hands out ascending addresses and the
@@ -756,16 +756,16 @@ static void pac_patch_text(module_t *m) {
 // DM_MODULE_ARENA=0: separate mappings, as before
 static uint8_t *g_arena, *g_arena_cur, *g_arena_end;
 static int g_arena_shared;   // the arena is a memfd mapped PROT_NONE (a run with a hook module, hook_pack below): a module's pages are opened, not mapped again
-#define ARENA_TAIL ((size_t)1 << 20)   // PEANUTS
-static uint8_t *g_tail, *g_tail_end;   // PEANUTS: the arena's pages after the last module
-// PEANUTS: the next size bytes (whole 16 KiB pages) after the last module, readable, writable and zero, or NULL (no arena, or its tail is used up)
+#define ARENA_TAIL ((size_t)1 << 20)
+static uint8_t *g_tail, *g_tail_end;   // the arena's pages after the last module
+// the next size bytes (whole 16 KiB pages) after the last module, readable, writable and zero, or NULL (no arena, or its tail is used up)
 void *dm_module_arena_tail(size_t size) {
     if (!g_tail || !size || (size & 0x3FFF) || size > (size_t)(g_tail_end - g_tail)) return NULL;
     uint8_t *p = mmap(g_tail, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);
     if (p == MAP_FAILED) return NULL;
     g_tail += size; return p;
 }
-// PEANUTS begin: a run with an exlaunch-style hook module (dm.h g_hook_pack). The test is ModdedBuild.exlaunchWarning's: a module a mod supplied (pack.tsv's mod_build
+// a run with an exlaunch-style hook module (dm.h g_hook_pack). The test is ModdedBuild.exlaunchWarning's: a module a mod supplied (pack.tsv's mod_build
 // rows; main never counts) whose bytes hold "exlaunch" or "exl::" in any case, or a subsdk9 from a mod (exlaunch's own default). Only such a run changes; every other
 // pack maps and answers exactly as before
 int g_hook_pack; uint8_t *g_rtld; static char g_hook_name[32];
@@ -817,7 +817,7 @@ static void rtld_standin(uint8_t *p) {
     if (mprotect(p, RTLD_PAGE, PROT_READ | PROT_EXEC) || mprotect(p + RTLD_PAGE, RTLD_PAGE, PROT_READ)) die("stand-in rtld mprotect");
     g_rtld = p;
 }
-// PEANUTS end
+
 static uint64_t fpslocker_reserve(module_t *m, uint64_t size);
 static size_t module_span(module_t *m, const char *dir) {   // what map_image maps for m, before it runs
     char path[1024]; snprintf(path, sizeof path, "%s/%s.patched.bin", dir, m->name);
@@ -826,14 +826,14 @@ static size_t module_span(module_t *m, const char *dir) {   // what map_image ma
     return fpslocker_reserve(m, image) + (m->patch_off < 0 ? (size_t)-m->patch_off : 0);
 }
 static void arena_reserve(module_t *mods, int n, const char *dir) {
-    const char *e = getenv("DM_MODULE_ARENA"); if (e && !strcmp(e, "0")) { if (g_hook_pack) { g_hook_pack = 0; LOG("[RED] DM_MODULE_ARENA=0: no shared module memory, the hook module's hooks do not take effect"); } return; }   // PEANUTS: the hook-pack part
+    const char *e = getenv("DM_MODULE_ARENA"); if (e && !strcmp(e, "0")) { if (g_hook_pack) { g_hook_pack = 0; LOG("[RED] DM_MODULE_ARENA=0: no shared module memory, the hook module's hooks do not take effect"); } return; }   // the hook-pack part
     size_t total = 0; for (int i = 0; i < n; i++) total += module_span(&mods[i], dir);
-    // PEANUTS: 1 MiB more after the last module, for a companion's helper code (dm_module_arena_tail): with the modules back to back and other mappings
+    // 1 MiB more after the last module, for a companion's helper code (dm_module_arena_tail): with the modules back to back and other mappings
     // on both sides of the arena, no other page within a branch's reach of main is free (Pokemon Sword: main first, three modules after it)
-    // PEANUTS: a run with a hook module: the arena is a memfd, so code can get a second, writable view (svcMapProcessMemory), and the stand-in rtld comes first
+    // a run with a hook module: the arena is a memfd, so code can get a second, writable view (svcMapProcessMemory), and the stand-in rtld comes first
     uint8_t *a = g_hook_pack ? plat_mem_reserve_shared(3 * RTLD_PAGE + total + ARENA_TAIL) : NULL;
     if (a) { g_arena_shared = 1; rtld_standin(a); a += 3 * RTLD_PAGE; }
-    else {   // PEANUTS: no shared memory: the old private arena
+    else {   // no shared memory: the old private arena
         if (g_hook_pack) { g_hook_pack = 0; LOG("[RED] no shared memory for the hook module (memfd or its executable mapping refused): the run goes on as a run without one, and its hooks do not take effect"); }
         a = mmap(NULL, total + ARENA_TAIL, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
     }
@@ -848,12 +848,12 @@ static uint8_t *module_mmap(const char *name, size_t len, int nro) {   // the ne
     if (!g_arena || nro) return mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     if (g_arena_cur + len > g_arena_end) die("%s: %#zx bytes do not fit in the module arena (%#zx left)", name, len, (size_t)(g_arena_end - g_arena_cur));
     uint8_t *p = g_arena_shared ? (mprotect(g_arena_cur, len, PROT_READ | PROT_WRITE) ? MAP_FAILED : g_arena_cur)
-                                : mmap(g_arena_cur, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);   // PEANUTS: a hook pack's arena is opened, not mapped again
+                                : mmap(g_arena_cur, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_FIXED, -1, 0);   // a hook pack's arena is opened, not mapped again
     if (p != MAP_FAILED) g_arena_cur += len;
     return p;
 }
 
-// PEANUTS: apply a reviewed Warehouse plan before executable permissions, without changing any pack file.
+// apply a reviewed Warehouse plan before executable permissions, without changing any pack file.
 #include "fpslocker_plan.h"
 #include "option_patch.h"
 static void option_apply_patches(module_t *m) {
@@ -879,7 +879,7 @@ static uint64_t fpslocker_reserve(module_t *m,uint64_t size) {
     if (!owned && p->aux) { m->fpslocker_code_off=size;m->fpslocker_data_off=size+FPW_AUX_PAGE;size+=2*FPW_AUX_PAGE; }
     return size;
 }
-// PEANUTS: aspect rows (game.tsv aspect_plan, aspect_plan.h): the game's own 16:9 number becomes the picture's shape, before code is sealed.
+// aspect rows (game.tsv aspect_plan, aspect_plan.h): the game's own 16:9 number becomes the picture's shape, before code is sealed.
 #include "aspect_plan.h"
 static void aspect_apply_plan(module_t *m) {
     if (strcmp(m->name,"main") || m->nro) return;
@@ -895,7 +895,7 @@ static void aspect_apply_plan(module_t *m) {
     LOG("%s: aspect plan: %d words for the %.4f picture (restart to change)",m->name,n,shape);
 }
 static void fpslocker_apply_plan(module_t *m) {
-    aspect_apply_plan(m);   // PEANUTS: aspect rows, at the same pre-seal point
+    aspect_apply_plan(m);   // aspect rows, at the same pre-seal point
     struct fpw_plan *p=m->fpslocker_plan;if (!p) return;
     uint64_t original=m->fpslocker_code_off?m->fpslocker_code_off:m->size;
     int n=fpw_plan_apply(p,m->base,original,m->fpslocker_code_off,m->fpslocker_data_off,!m->fpslocker_active);
@@ -928,7 +928,7 @@ static void map_image(module_t *m, const char *dir) {
         if (sz < fl + bl) die("%s is shorter than FILE_IMAGE_LEN %#llx + BACK_LEN %#llx", path, (unsigned long long)fl, (unsigned long long)bl);
         m->size = fpslocker_reserve(m,m->image_size); m->patch_len = (sz - bl - fl + 0x3FFF) & ~0x3FFFull;
         if (m->patch_len > pre) die("%s patch area of %#llx bytes does not fit in the %#llx before the base", path, (unsigned long long)m->patch_len, (unsigned long long)pre);
-        uint8_t *a = module_mmap(m->name, pre + m->size, m->nro);   // PEANUTS: module arena (see above)
+        uint8_t *a = module_mmap(m->name, pre + m->size, m->nro);   // module arena (see above)
         if (a == MAP_FAILED) die("%s mmap %#llx", m->name, (unsigned long long)(pre + m->size));
         m->base = a + pre;
         memcpy(m->base, raw, fl); memcpy(a, raw + fl, sz - bl - fl); if (bl) memcpy(m->base + m->back_off, raw + sz - bl, bl);
@@ -942,7 +942,7 @@ static void map_image(module_t *m, const char *dir) {
         return;
     }
     m->size = fpslocker_reserve(m,(sz + 0x3FFF) & ~0x3FFFull);
-    m->base = module_mmap(m->name, m->size, m->nro);   // PEANUTS: module arena (see above)
+    m->base = module_mmap(m->name, m->size, m->nro);   // module arena (see above)
     if (m->base == MAP_FAILED) die("%s mmap", m->name);
     memcpy(m->base, raw, sz); free(raw); install_key_page(m); window_apply(m); fiber_pac_apply(m); pac_patch_text(m); option_apply_patches(m); fpslocker_apply_plan(m);
     uint64_t rx = (m->text_end + 0x3FFF) & ~0x3FFFull;
@@ -952,7 +952,7 @@ static void map_image(module_t *m, const char *dir) {
     fpslocker_seal(m);
 }
 
-// PEANUTS begin: cross-module branches of a build with code mods (packer/xmod.py, patch_nso.py --xmod). A mod made for the console may branch straight from one
+// cross-module branches of a build with code mods (packer/xmod.py, patch_nso.py --xmod). A mod made for the console may branch straight from one
 // module into another at the distance the two have there, each right after the one before it: Luminescent Platinum for Pokemon Brilliant Diamond 1.3.0 patches 106
 // b / bl into main that go to the subsdk1 it adds (at main+0x5708000 on the console), and that module calls main 1,228 times the same way. Here every module carries
 // its key page and patch area, so the distances differ, and each such branch ran into whatever stood there. <module>.xmod.tsv lists them: the instruction's offset in
@@ -1035,7 +1035,7 @@ static void xmod_apply_all(const char **mdir, int ptrs) {
     }
     if (at) LOG("xmod: %s", log);
 }
-// PEANUTS end
+
 
 static char g_module_dir[1024];   // the folder the modules were loaded from (dm_module_dir)
 const char *dm_module_dir(void) { return g_module_dir; }
@@ -1075,9 +1075,9 @@ void load_modules(const char *dir, const char **names, int n) {
         read_layout(m, mdir[i]);
     }
     plat_slots_init();
-    g_hook_pack = hook_pack(dir, mdir, names, n);   // PEANUTS: a hook module changes the arena (see hook_pack)
-    if (g_hook_pack) for (int i = 0; i < n; i++) g_mod[i].hook = !strcmp(g_mod[i].name, g_hook_name);   // PEANUTS
-    arena_reserve(g_mod, n, dir);   // PEANUTS: module arena (see above)
+    g_hook_pack = hook_pack(dir, mdir, names, n);   // a hook module changes the arena (see hook_pack)
+    if (g_hook_pack) for (int i = 0; i < n; i++) g_mod[i].hook = !strcmp(g_mod[i].name, g_hook_name);
+    arena_reserve(g_mod, n, dir);   // module arena (see above)
     for (int i = 0; i < n; i++) {
         module_t *m = &g_mod[i];
         t = now_ns(); map_image(m, mdir[i]); tm += now_ns() - t;   // On return the code area is already read-only+execute; from here on the loader only writes data
@@ -1087,10 +1087,10 @@ void load_modules(const char *dir, const char **names, int n) {
         LOG("%s: base %p size %#zx", names[i], m->base, m->size);
         m->loaded = 1; g_loaded[g_nloaded++] = m; g_nmod++;
     }
-    xmod_apply_all(mdir, 0);   // PEANUTS: a code mod's branches between modules (see xmod_apply)
+    xmod_apply_all(mdir, 0);   // a code mod's branches between modules (see xmod_apply)
     force_init();
     t = now_ns(); for (int i = 0; i < g_nmod; i++) relocate(&g_mod[i]); tr = now_ns() - t;
-    xmod_apply_all(mdir, 1);   // PEANUTS: and the addresses of another module it keeps as data, over what relocate() wrote there
+    xmod_apply_all(mdir, 1);   // and the addresses of another module it keeps as data, over what relocate() wrote there
     __atomic_store_n(&dm_mods_ready, 1, __ATOMIC_RELEASE);   // hle_fpslock.c: its by-name scans read relocated data
     force_check();
     preload_nros(dir, nros);   // mapped now, relocated when the game loads them (hle_ro.c)
@@ -1100,14 +1100,14 @@ void load_modules(const char *dir, const char **names, int n) {
                              tm / 1e6, tp / 1e6, tg / 1e6, tr / 1e6, (now_ns() - t0) / 1e6);
 }
 
-// PEANUTS: hle_svc.c's; units linked without it (host unit tests) take this one, which has no views to check
+// hle_svc.c's; units linked without it (host unit tests) take this one, which has no views to check
 __attribute__((weak)) void svc_hook_views_check(void) {}
 // Plays the role of rtld's InitModules (rtld+0x830): call each module's DT_INIT in forward order of the load list.
 // The timing is decided by nn::init::Start: after nninitStartup and _init_libc2, before nnMain (the 4th argument callback of Start).
 void run_module_inits(void) {
     for (int i = 0; i < g_nmod; i++) {
         module_t *m = &g_mod[i];
-        // PEANUTS begin: DM_MOD_INIT_ARRAY=1 (a test switch, off by default): a module without DT_INIT that has an init_array (a mod's own module built with
+        // DM_MOD_INIT_ARRAY=1 (a test switch, off by default): a module without DT_INIT that has an init_array (a mod's own module built with
         // devkitA64, such as Luminescent Platinum's subsdk1: 5 entries, static constructors) gets its entries called here in order. rtld calls DT_INIT only,
         // so by default they do not run, as far as is known on the console either; the switch is for a mod whose globals read as zero without them
         if (!m->init && !m->nro && m->init_arraysz >= 8 && getenv("DM_MOD_INIT_ARRAY") && *getenv("DM_MOD_INIT_ARRAY") == '1') {
@@ -1118,10 +1118,10 @@ void run_module_inits(void) {
             }
             continue;
         }
-        // PEANUTS end
+
         if (!m->init || m->nro) continue;   // an NRO's init runs when the game loads it (hle_ro.c)
         LOG("%s: DT_INIT +%#llx (init_array %llu entries)", m->name, m->init, m->init_arraysz / 8);
         ((void (*)(void))(m->base + m->init))();
-        if (g_hook_pack) svc_hook_views_check();   // PEANUTS: a hook module writes its hooks in its init, through views it may keep (hle_svc.c)
+        if (g_hook_pack) svc_hook_views_check();   // a hook module writes its hooks in its init, through views it may keep (hle_svc.c)
     }
 }

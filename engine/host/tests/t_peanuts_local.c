@@ -1,4 +1,4 @@
-// PEANUTS: Peanuts Local's room lines and kick (engine/peanuts/peanuts_local.c, dev.peanuts.Bridge.localRoom / localKick) against the real co-op module: a host node
+// Peanuts Local's room lines and kick (engine/peanuts/peanuts_local.c, dev.peanuts.Bridge.localRoom / localKick) against the real co-op module: a host node
 // and a station node in one process, on 127.0.0.1 only (DM_COOP=host:<port> listens on loopback). Plain C, no host headers, so it builds off Android too
 #include "../../peanuts/peanuts_local.c"
 #include <assert.h>

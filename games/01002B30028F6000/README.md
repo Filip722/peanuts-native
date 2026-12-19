@@ -1,4 +1,5 @@
 # Celeste (`01002B30028F6000`)
+<!-- games table row: sdk=15.3.2 (1.3.0.0: 7.3.2) | engine=MonoGame (C# → C++ by BRUTE) -->
 
 Update 1.4.1.1 (v589824; the title shows v.1.4.1.0), SDK 15.3.2. MonoGame for the Switch: MonoGame's and the game's C# compiled to C++ by Sickhead's BRUTE into `main` (78 MB with its bss), FMOD Studio sound (its banks in `Content/FMOD/Desktop`) through AudioOut, on NVN. Modules `main` and `sdk` only; `sdk` is the same build as Paper Mario: The Thousand-Year Door 1.0.1's ([0100ECD018EBE000](../0100ECD018EBE000/README.md)). Brought up with no host change; plays on the iPhone.
 

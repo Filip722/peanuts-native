@@ -1,4 +1,4 @@
-"""PEANUTS: NROs from mods (scripts/pack_android.py --mod-nro, mod_nros / place_nros): the plugins a mod's code loads at run time with nn::ro (Cobalt's,
+"""NROs from mods (scripts/pack_android.py --mod-nro, mod_nros / place_nros): the plugins a mod's code loads at run time with nn::ro (Cobalt's,
 sd:/engage/mods/<mod>/<name>.nro; Skyline's, romfs/skyline/plugins/) get names of their own, one per SHA-256, and rows in the pack's nro.tsv after the game's
 own, which the host's preload_nros reads (name, SHA-256, size). Nothing is rewritten here."""
 import hashlib

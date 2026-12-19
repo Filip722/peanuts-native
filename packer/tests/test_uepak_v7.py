@@ -1,4 +1,4 @@
-"""PEANUTS: legacy PAK v7 footer and relative compression blocks."""
+"""legacy PAK v7 footer and relative compression blocks."""
 import hashlib
 from pathlib import Path
 import struct
@@ -61,7 +61,7 @@ class PakV7(unittest.TestCase):
                             pak.f.close()
 
     def test_pak_v6_compact_entries(self):
-        """PEANUTS: PAK v6 compact 18-byte entry headers (no SHA-1, 64 KiB blocks) and inline_shaders check."""
+        """PAK v6 compact 18-byte entry headers (no SHA-1, 64 KiB blocks) and inline_shaders check."""
         for compressed in (False, True):
             for fname, expect_inline in (('Engine/GlobalShaderCache-GLSL_SWITCH.bin', True), ('ShaderArchive-Global.ushaderbytecode', False)):
                 with self.subTest(compressed=compressed, fname=fname):

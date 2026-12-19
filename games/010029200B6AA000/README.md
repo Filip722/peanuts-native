@@ -1,4 +1,5 @@
 # The Walking Dead: The Complete First Season (`010029200B6AA000`)
+<!-- games table row: sdk=4.5.0 | engine=Telltale Tool | comment=PEANUTS: Peanuts-only profile -->
 
 Update `1.0.1` (`v65536`), SDK `4.5.0` (`nnSdk-4_5_0-Release`). Telltale Tool on NVN.
 

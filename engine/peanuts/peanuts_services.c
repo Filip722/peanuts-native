@@ -82,12 +82,12 @@ int pn_host_power(int *percent, int *charging) {
 // game_frames: the replay's frame number (one per frame the game presents). The frame time the runtime publishes is, on the emulator, the time a frame took without
 // its waits; the nearest the host measures is the GPU's busy time a frame (the overlay's "GPU ms": two timestamps per submission, in about 8 frames after the frame),
 // so system_frames counts the frames whose time came in and frametime_ns sums them. A driver without timestamps counts none: no frame time is published then
-uint64_t vka_frame(void); double mtl_gpu_ms(uint64_t f);
+uint64_t vka_frame(void); double gpb_gpu_ms(uint64_t f);
 void pn_host_perf_totals(uint64_t *game_frames, uint64_t *system_frames, int64_t *frametime_ns) {
     static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER; static pn_perf_acc acc;
     pthread_mutex_lock(&mu);
     uint64_t f = vka_frame();
-    pn_perf_step(&acc, f, mtl_gpu_ms);
+    pn_perf_step(&acc, f, gpb_gpu_ms);
     *game_frames = f; *system_frames = acc.frames; *frametime_ns = acc.sum_ns;
     pthread_mutex_unlock(&mu);
 }

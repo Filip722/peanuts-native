@@ -1,4 +1,4 @@
-// PEANUTS: the audio renderer's output follows the game's pace (peanuts_audiosync.c).
+// the audio renderer's output follows the game's pace (peanuts_audiosync.c).
 // A Switch game whose logic counts frames runs its timeline at 1/60 s per presented frame, while its sound plays in real time. On the console both come from one
 // clock and the game holds its frame rate. Here the panel can refresh slower than 60 Hz (the AYN Thor: 59.84 Hz) and a heavy scene runs slower than 60 fps, so
 // the frame timeline falls behind the sound. A game that keeps a sound in step with its timeline catches up itself: Super Mario Odyssey pauses its synced

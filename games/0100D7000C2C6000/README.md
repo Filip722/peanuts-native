@@ -1,4 +1,5 @@
 # Katamari Damacy REROLL
+<!-- games table row: sdk=5.4.0 | engine=Unity 2018.1.2f1 IL2CPP -->
 
 Switch update 1.2, SDK 5.4.0, Unity 2018.1.2f1 IL2CPP and NVN graphics. Modules: `main`, `subsdk0` and `sdk`.
 
@@ -34,4 +35,4 @@ The first room could freeze at the King's load dialogue, with both threads waiti
 
 Later stages, multiplayer and companion support were not tested.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

@@ -10,7 +10,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 
 /**
- * PEANUTS: the CRT filter: the present draws the picture as a CRT shows it (engine/gfx/vk_android/vka_present.c crt_copy, DM_VK_CRT): scanlines, and for the CRT looks an
+ * the CRT filter: the present draws the picture as a CRT shows it (engine/gfx/vk_android/vka_present.c crt_copy, DM_VK_CRT): scanlines, and for the CRT looks an
  * aperture-grille mask and a vignette, the last one curved as well; or as a handheld LCD's dot matrix. It takes the place of the present's scaling of the window to the screen, so it costs one
  * full-screen pass. Settings › Graphics › Picture holds the default for every game, Game settings › Display › CRT filter each game's own, and the in-game panel's Display tab
  * changes it live (a DM_CTL line, as GameUpscaler sends its choice).
@@ -33,7 +33,7 @@ final class CrtFilter {
         if (m == null) Prefs.of(c).edit().remove(Prefs.gameKey("crt_mode", titleId)).commit(); else Prefs.of(c).edit().putInt(Prefs.gameKey("crt_mode", titleId), m).commit();
         push(c, titleId);
     }
-    /** Whether the look is drawn on the companion's page on the bottom screen too (every game; dev.peanuts.CompanionCrt reads it, live) */
+    /** Whether the look is drawn on the companion's page on the bottom screen too (every game; dev.peanuts.companion.CompanionCrt reads it, live) */
     static boolean bottom(Context c) { return Prefs.of(c).getBoolean("crt_bottom", false); }
     static void bottom(Context c, boolean on) { Prefs.of(c).edit().putBoolean("crt_bottom", on).commit(); }
     static String label(int m) { return GameSettings.shortName(MODES[clamp(m)]); }
@@ -56,7 +56,7 @@ final class CrtFilter {
         for (int i = 0; i < MODES.length; i++) { RadioButton b = new RadioButton(c); b.setText(MODES[i]); b.setId(3400 + i); g.addView(b); if (i == mode(c, titleId)) b.setChecked(true); }
         g.setOnCheckedChangeListener((gr, id) -> mode(c, titleId, id - 3400));
         box.addView(g);
-        if (dev.peanuts.CompanionCrt.supported()) {   // the bottom screen's companion page, live (dev.peanuts.CompanionPage follows it)
+        if (dev.peanuts.companion.CompanionCrt.supported()) {   // the bottom screen's companion page, live (dev.peanuts.companion.CompanionPage follows it)
             android.widget.CheckBox b = new android.widget.CheckBox(c);
             b.setText("Also on the bottom screen (the companion)");
             b.setChecked(bottom(c));

@@ -37,7 +37,6 @@ class Hook(unittest.TestCase):
         src = read(UP / 'FrontendLaunch.java')
         lines = [l for l in src.splitlines() if 'FrontendFolder' in l]
         self.assertEqual(len(lines), 1, lines)
-        self.assertIn('PEANUTS', lines[0])
         self.assertRegex(lines[0], r'^\s+if \(tid == null\) tid = dev\.peanuts\.launch\.FrontendFolder\.titleIdOf\(this, i\);')
         at = src.index(lines[0])
         # after the extra title_id, before the picked .nup, the All files access check and the path: an entry starts as its title ID does
@@ -47,7 +46,7 @@ class Hook(unittest.TestCase):
             self.assertLess(at, src.index(later), later)
 
     def test_listed_in_peanuts_md(self):
-        self.assertIn('FrontendFolder.titleIdOf', read(REPO / 'PEANUTS.md'))
+        self.assertIn('FrontendFolder.titleIdOf', read(REPO / 'peanuts-docs/development/hooks.md'))
 
 
 class UpstreamNames(unittest.TestCase):

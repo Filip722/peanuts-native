@@ -16,7 +16,7 @@ import java.io.File;
  * The host gets these as plain paths (DM_SAVE, the pack folder), as before. Android removes the folder with the app; the manifest's hasFragileUserData lets the user
  * keep it on uninstall. Save backups stay on shared storage (&lt;Switch2&gt;/save-backups/&lt;id&gt;: Prefs.backupsDir), so they outlive an uninstall either way.
  */
-// PEANUTS: class and pack() made public (was package-private) so dev.peanuts.build.ModdedBuild/Prepare can ask for a modded variant's own pack
+// class and pack() made public (was package-private) so dev.peanuts.build.ModdedBuild/Prepare can ask for a modded variant's own pack
 // folder by its variant id, the same call every other pack lookup already goes through (AppStorage.pack(c, titleId) - here titleId is a variant id
 // like "<TITLEID>-mod-<hash>", ModStore.variantId, which this method treats as an ordinary title id: it only ever builds a path and recovers a swap).
 public final class AppStorage {
@@ -31,7 +31,7 @@ public final class AppStorage {
     static File appSave(Context c, String titleId) { return new File(root(c), "saves/" + titleId); }
 
     /**
-     * A game's default save (no folder picked for it in Folders): {@code <saves folder>/<TITLE ID>} when Settings › Library › Saves folder is set (PEANUTS,
+     * A game's default save (no folder picked for it in Folders): {@code <saves folder>/<TITLE ID>} when Settings › Library › Saves folder is set (
      * PeanutsPrefs.saveDir), else the app's saves/&lt;id&gt;. The app's save keeps playing while it holds a save and the saves folder's holds none, unless the
      * game lives in the saves folder (SavesFolder.pick): setting the folder never hides a save, and DefaultSaves copies the saves across when it is set.
      * While the saves folder is out of reach (no All files access, the folder gone) it is still the saves folder's, never the app's older copy: the Saves tab,
@@ -57,7 +57,7 @@ public final class AppStorage {
         return why != null ? why : DefaultSaves.gameGone(c, root, titleId);
     }
 
-    /** A game's folder in Settings › Library › Saves folder (PEANUTS, issue #1270): {@code <saves folder>/<TITLE ID>}, null when none is set */
+    /** A game's folder in Settings › Library › Saves folder (issue #1270): {@code <saves folder>/<TITLE ID>}, null when none is set */
     static File defaultSaveDir(Context c, String titleId) {
         String root = dev.peanuts.PeanutsPrefs.saveDir(c);
         if (root == null || root.isEmpty() || !dev.peanuts.PeanutsPrefs.validTitleId(titleId)) return null;
@@ -72,7 +72,7 @@ public final class AppStorage {
      *  storage keeps using it, so setting the folder later never moves anything. A swap that stopped part way (PackZip.swapIn) is put back first. */
     public static File pack(Context c, String titleId) {
         File p = new File(packs(c), titleId);
-        if (!new File(p, "pack.tsv").isFile()) {   // PEANUTS: no pack in app storage yet; a build folder, if set, is where a NEW one goes (PeanutsPrefs.buildPackDir)
+        if (!new File(p, "pack.tsv").isFile()) {   // no pack in app storage yet; a build folder, if set, is where a NEW one goes (PeanutsPrefs.buildPackDir)
             File build = dev.peanuts.PeanutsPrefs.buildPackDir(c, titleId);
             if (build != null) p = build;
         }

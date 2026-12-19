@@ -1,6 +1,7 @@
 # Battle Brothers (`0100C5000F294000`)
+<!-- games table row: sdk=13.3.2 | engine=Overhype Studios' engine (Squirrel 3, NoesisGUI) | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: a Peanuts Native profile and note (Banana Native has none for this title). -->
+<!-- a Peanuts Native profile and note (Banana Native has none for this title). -->
 
 Update 1.14.0 (v917504) on the base game. SDK 13.3.2. Overhype Studios' own engine: the game logic is Squirrel 3.0.4 scripts in the RomFS (`data/scripts/*.nut`), the interface NoesisGUI (`noesis/*.xaml`), with NVN graphics. Modules `main` and `sdk`.
 

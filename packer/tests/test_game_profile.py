@@ -137,7 +137,7 @@ class Baseline(unittest.TestCase):
             self.assertEqual(rc, 0, out)
 
 
-class DeviceApi(unittest.TestCase):   # the NVN API version is one rule for every game, from its SDK (hle_nvn.c nvn_api): no profile key sets it
+class DeviceApi(unittest.TestCase):   # the NVN API version is one rule for every game, from its SDK (nvn_device.c nvn_api): no profile key sets it
     def test_retired_key_refused(self):
         for rows in ('device_api\t53.313\n', 'device_api\t55.15\n'):
             rc, out = header(rows)
@@ -174,7 +174,7 @@ class FpsModes(unittest.TestCase):
         self.assertIn('requires fps_modes including 120', out)
 
 
-class OptionGroups(unittest.TestCase):   # PEANUTS: option_group rows and group=<name> (one radio choice); a shared code word only inside one group
+class OptionGroups(unittest.TestCase):   # option_group rows and group=<name> (one radio choice); a shared code word only inside one group
     B = 'c55f6b8aefa54324c8e3debe0912c57c'
     BASE = 'build\tv1\t1.0\tmain=' + B + '\n' + 'option_group\tdraw\tDraw distance\tHow far detail reaches.\n'
 
@@ -214,7 +214,7 @@ class OptionGroups(unittest.TestCase):   # PEANUTS: option_group rows and group=
                 self.assertIn(msg, out)
 
 
-class UeMalloc(unittest.TestCase):   # PEANUTS: ue_malloc <main build> <layout> <object> <vtable> <cut> <cut instruction> (hle_uemalloc.c, ue_malloc_row.h)
+class UeMalloc(unittest.TestCase):   # ue_malloc <main build> <layout> <object> <vtable> <cut> <cut instruction> (hle_uemalloc.c, ue_malloc_row.h)
     MAIN = '0123456789abcdef0123456789abcdef'
     BUILD = f'build\tv0\t1.0.0\tmain={MAIN}\n'
     OK = f'ue_malloc\t{MAIN}\tUE3\t0x51818c0\t0x329a408\t0x192ec14\t0x140004a4\n'

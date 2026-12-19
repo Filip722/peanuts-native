@@ -130,7 +130,7 @@ final class UpdateCheck {
         return h != null && GITHUB_IMAGE_HOSTS.contains(h.toLowerCase(Locale.ROOT));
     }
 
-    // PEANUTS begin: github.com sends a release body's attached picture (github.com/user-attachments/assets/<id>) to this storage of its own; without it no attached picture shows
+    // github.com sends a release body's attached picture (github.com/user-attachments/assets/<id>) to this storage of its own; without it no attached picture shows
     static final String GITHUB_ATTACHMENTS = "github-production-user-asset-6210df.s3.amazonaws.com";
 
     /** Whether a picture's redirect from one address to the next may be followed: to an allowed host, or from a GitHub attachment to GitHub's attachment storage (never asked for directly) */
@@ -139,7 +139,7 @@ final class UpdateCheck {
         if (from == null || to == null || !allowedImage(from, s) || !from.startsWith("https://" + GITHUB_HOST + "/user-attachments/assets/")) return false;
         return to.startsWith("https://" + GITHUB_ATTACHMENTS + "/");
     }
-    // PEANUTS end
+
 
     /** The update the popup offers: the release, its version and its APK */
     static final class Update {
@@ -148,7 +148,7 @@ final class UpdateCheck {
         String tag() { return release.tag; }
     }
 
-    // PEANUTS: a tag may end in "-<number>" (v0.1.3-1). Peanuts Native 0.1.1 and 0.1.2 close on Android 13 and older when their update page opens (ReleaseNotes
+    // a tag may end in "-<number>" (v0.1.3-1). Peanuts Native 0.1.1 and 0.1.2 close on Android 13 and older when their update page opens (ReleaseNotes
     // called an API 34 method), and they take only a bare vX.Y.Z: a release tagged with the suffix is one they do not see, so it cannot close them. Every Peanuts
     // release from 0.1.3 on is tagged so. The suffix is not part of the version; "-rc1" and other words are still not releases.
     // A fourth number is a hotfix of X.Y.Z (v0.1.11.1: above 0.1.11, below 0.1.12; a missing one is 0). Every app up to 0.1.10 matches a tag whole against three
@@ -216,7 +216,7 @@ final class UpdateCheck {
      */
     static Update pick(List<Release> releases, int[] current) { return pick(releases, current, true); }
 
-    // PEANUTS: beta false leaves pre-releases out too (Settings › App › Beta updates off, the default): a Peanuts release is a pre-release for its first day
+    // beta false leaves pre-releases out too (Settings › App › Beta updates off, the default): a Peanuts release is a pre-release for its first day
     static Update pick(List<Release> releases, int[] current, boolean beta) {
         if (releases == null || current == null) return null;
         Update best = null;
@@ -235,14 +235,14 @@ final class UpdateCheck {
     /** The newest release across the sources' lists (null for a source that failed): pick on them all, in order, so a tie goes to the earlier source */
     static Update pickAll(List<List<Release>> perSource, int[] current) { return pickAll(perSource, current, true); }
 
-    static Update pickAll(List<List<Release>> perSource, int[] current, boolean beta) {   // PEANUTS: beta (pick)
+    static Update pickAll(List<List<Release>> perSource, int[] current, boolean beta) {   // beta (pick)
         if (perSource == null) return null;
         List<Release> all = new ArrayList<>();
         for (List<Release> l : perSource) if (l != null) all.addAll(l);
         return pick(all, current, beta);
     }
 
-    // PEANUTS: whether the sources list this app's own version as a pre-release, so the app knows it runs a beta. The first listing of the version decides
+    // whether the sources list this app's own version as a pre-release, so the app knows it runs a beta. The first listing of the version decides
     static boolean ownBeta(List<List<Release>> perSource, int[] current) {
         if (perSource == null || current == null) return false;
         for (List<Release> l : perSource) if (l != null) for (Release r : l) {

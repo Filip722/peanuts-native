@@ -1,4 +1,5 @@
 # Super Mario RPG (`0100BC0018138000`)
+<!-- games table row: sdk=14.3.1 | engine=Unity 2021.3.15f1 IL2CPP, CRIWARE | comment=PEANUTS: nxnative's profile, taken as it is -->
 
 Update 1.0.1 (v65536) over the base game, SDK 14.3.1. Unity 2021.3.15f1 IL2CPP with CRIWARE on NVN. Modules `main`, `subsdk0` (the SDK's movie library) and `sdk`. Plays on the Mac from a fresh save: the opening movie, the title, a new game with its opening cutscene, the first corridor of Bowser's Keep and the first Terrapin battle. That is a short test: the battle was not finished, and the route ran on the provisional profile, which has the same shaders; the registered profile ran a 60 s boot from a fresh save into the opening movie. No game-specific rewriter cut and no host change of its own. iPhone and iPad validation remains open.
 
@@ -50,7 +51,7 @@ Update 1.0.1 (v65536) over the base game, SDK 14.3.1. Unity 2021.3.15f1 IL2CPP w
 
 ## Android
 
-PEANUTS: this profile is nxnative's, taken as it is (links to notes this tree does not have are plain text). Packed on macOS from update 1.0.1 over the base game: the targeted shader split gave the profile's tables byte for byte, and the Vulkan library has 100,669 modules for the 82,032 shaders, every one valid for spirv-val (692 MB; a 761 MiB pack), with no red line.
+this profile is nxnative's, taken as it is (links to notes this tree does not have are plain text). Packed on macOS from update 1.0.1 over the base game: the targeted shader split gave the profile's tables byte for byte, and the Vulkan library has 100,669 modules for the 82,032 shaders, every one valid for spirv-val (692 MB; a 761 MiB pack), with no red line.
 
 - **Current (2026-11-23), AYN Thor (Adreno 740), Turnip 27.0.0-R2:** from a fresh save, the opening movie, the title and the new game to the first corridor of Bowser's Keep, about two minutes: 59.7 fps (p50 16.7 ms, GPU 7.1 ms a frame), 1.9 to 2.4 GB resident, no crash. The only red lines are the conservative rasterization calls the note lists above. Qualcomm's system driver was not run.
 - **Resolved: a crash 16 s in with nxnative's 1 GB pool.** The game had 0.91 GB mapped when `MapPhysicalMemory` was refused (`the application pool is full`), and it crashed on a null at `main+0x627a74`. With a 2 GB pool (`app_pool 0x80000000`, a `# PEANUTS` line in [`game.tsv`](game.tsv)) it maps up to 1.76 GB, and no map is refused. This follows [Sizing the pool and alias region for virtual address memory](../../peanuts-docs/reference/memory.md#sizing-the-pool-and-alias-region-for-virtual-address-memory). Why the 1 GB pool ran on the Mac is not known.

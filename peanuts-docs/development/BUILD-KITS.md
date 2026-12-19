@@ -155,7 +155,10 @@ A later app may add kinds and columns: an earlier one shows a sentence of a kind
 **The next version** of a game that changed:
 
 1. `kits.py next [--only <title ID>]` writes a draft on top: the kind and the sentence from what changed since the newest version (a raised baseline: a
-   `changed` row), the authors and pull requests from the commits.
+   `changed` row), the authors and pull requests from the commits. A game changed when its kit did: the kit this tree makes, its folder as `nxKits` takes
+   it and its play files, made without a Gradle run, is not the one the newest version's digest stands for. A version without a digest yet is compared by
+   what its commit gave the kit. The content counts, never a path: a folder that moved is no change, and the commit that moved it made no version.
+   `kits.py next --check` (or `--dry-run`) prints the same lines and writes nothing, with exit code 1 when a game needs a version and 0 when none does.
 2. Put the sentence in better words, and check the names. A break needs its number by hand.
 3. `kits.py build`, then `kits.py stamp` writes the digest. Commit `kits/games/`.
 
@@ -307,7 +310,9 @@ one kit file at a time, and data only.
 
 ## Making and checking kits
 
-`scripts/kits.py` needs Python 3 and nothing else, and every command exits non-zero on any problem.
+`scripts/kits.py` needs Python 3 and nothing else, and every command exits non-zero on any problem. A game's large tables that
+`kits/tables/<title ID>.tsv` names come from the store, at the same paths in the kit and in a bundled `tools.zip` and with the same bytes: run
+`python3 scripts/tables.py get` first, or the command stops ([tables.md](tables.md)).
 
 | Command | What it does, and what it proves |
 |---|---|
@@ -315,7 +320,7 @@ one kit file at a time, and data only.
 | `kits.py verify [<dir>] [--complete]` | Each kit in `<dir>` (`app/build/nxkits`) is a zip whose `kit.tsv` is format 1, of its game, lists every file with its SHA-256 and is what `nxKits` writes. Its `games/<title ID>/` holds exactly what a bundled `tools.zip` takes of the game, and its `patches.tsv`, when it has one, is one the rewriter's reader takes beside the kit's other files, each file its rows name there with the SHA-256 the row pins. Its play files are there, the APK's own when the build folder has them, and a seed in `release/prewarm-sha256.tsv` is the release's. Its version is the newest of its notes and stands for this kit. Each manifest row matches its file: the name's 12 hex digits, size, SHA-256, build and play digests, and from 0.2.0 on the baseline of its `game.tsv` and its [minimum app version](#minimum-app-version). No kit's baseline is below the release's [floor](#baselines). No kit without a row, no row without a kit. The index has a well formed row for each game of the manifest and no other. `--complete`: a kit for every release game. `--twice` runs `nxKits` twice first and wants the same bytes. `--allow-dev-seeds` takes generated seeds, for a phone test. |
 | `kits.py equivalence` | From the tree alone, for every release game: a remote `tools.zip` with the kit placed over it, as `Kits.place` does, holds what a bundled `tools.zip` holds. A remote APK builds exactly what a bundled one builds, and each file a game's `patches.tsv` names is in both. Both rules come from `build.gradle` itself (every include and exclude line of `nxPackTools`: a line in a form `kits.py` does not read stops it), and `test_kits_tools.py` runs this for every profile. |
 | `kits.py diff <old manifest> <new manifest> [--kits <dir>...]` | Each game: unchanged, delta only ([its shader delta manifest](#shader-updates) alone), play only, build, new or gone, with its versions. With the kits at hand, which files changed. |
-| `kits.py next [--only <title ID>...] [<dir>] [--date D]`, `kits.py stamp [<dir>] [--only <title ID>...] [--again]` | A draft of the next version of each game that changed, and the digest of its kit into it ([The versions](#the-versions)). `stamp` leaves a version that stands for another kit; `--again` replaces it, for before the first publish. |
+| `kits.py next [--only <title ID>...] [<dir>] [--date D] [--check]`, `kits.py stamp [<dir>] [--only <title ID>...] [--again]` | A draft of the next version of each game whose kit changed, by content, and the digest of its kit into it ([The versions](#the-versions)). `next --check` writes nothing and exits 1 when a game needs a version. `stamp` leaves a version that stands for another kit; `--again` replaces it, for before the first publish. |
 | `kits.py history [<file>]`, `kits.py published <new manifest> [<published manifest>...] [--history <file>]` | The history the app reads, from the notes, and that no published version changes. |
 | `kits.py install --serial <serial> [--only <title ID>...] [--app <package>]` | Below. |
 | `kits.py build --unsigned (--only <title ID>... \| --add <title ID>...) [--source TEXT]`, `kits.py install --unsigned --serial <serial> [--only <title ID>...]` | An unsigned kit for a test, and onto the phone's Download folder ([An unsigned kit for a test](#an-unsigned-kit-for-a-test)). |

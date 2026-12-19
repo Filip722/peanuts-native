@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# PEANUTS: new file (a game variant's RomFS data as rows of changed bytes: Animal Crossing: New Horizons' 60 fps speed fix, games/01006F8002326000/speedfix60)
+# new file (a game variant's RomFS data as rows of changed bytes: Animal Crossing: New Horizons' 60 fps speed fix, games/01006F8002326000/speedfix60)
 """A variant's changed game files, kept as rows of changed bytes so that no game file is shipped: the pack step applies them to the player's own RomFS files
 and writes the results into the pack's overlay folder for that variant (scripts/pack_android.py variant_overlays; the launcher passes the folder as
 DM_ROMFS_OVERLAY when it starts the variant). Every original byte a row replaces is checked, and so are the original file's size and SHA-256 before and the
@@ -140,13 +140,13 @@ def read_original(root, path):
     except OSError as e: raise Error(f'{path}: cannot be read from the game files ({e.strerror or e})') from None
 
 
-def make(rows_path, root, out, orig_out=None):   # PEANUTS: orig_out (the originals VariantMerge merges a mod's copy against)
+def make(rows_path, root, out, orig_out=None):   # orig_out (the originals VariantMerge merges a mod's copy against)
     """Every file of the rows applied to its original in root, written to out/<RomFS path>: [RomFS path]. All or nothing: a file that does not apply stops
     it before anything is written (Error), and out is emptied first so that a file of an earlier run cannot stay beside new ones. With orig_out, each
     original is written to orig_out/<RomFS path> as well (emptied first too): what the launcher merges a mod's copy of the same file against
     (dev.peanuts.mods.VariantMerge)"""
     frs = load(rows_path)
-    origs = [(fr.path, read_original(root, fr.path)) for fr in frs]   # PEANUTS: kept for orig_out
+    origs = [(fr.path, read_original(root, fr.path)) for fr in frs]   # kept for orig_out
     made = [(fr.path, apply(fr, data)) for fr, (_, data) in zip(frs, origs)]
     import shutil
     for folder, files in ((out, made),) + (((orig_out, origs),) if orig_out is not None else ()):

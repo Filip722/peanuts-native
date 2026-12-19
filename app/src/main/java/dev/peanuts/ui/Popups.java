@@ -312,7 +312,7 @@ public final class Popups {
             margin = side;   // from the screen's top or bottom edge to the first pop-up: as near as from the sides
             drop = L * 0.96f;   // how far a pop-up slips back toward its edge as it goes
             radius = L * 0.4f;
-            tv = dev.peanuts.Screens.onTv(a);
+            tv = dev.peanuts.screens.Screens.onTv(a);
             layer = new FrameLayout(a);
             content.addView(layer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }

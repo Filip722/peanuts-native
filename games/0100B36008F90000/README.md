@@ -1,4 +1,5 @@
 # INAZUMA ELEVEN: Victory Road (`0100B36008F90000`)
+<!-- games table row: sdk=20.5.15 | engine=LEVEL5's engine, CRIWARE -->
 
 Update 7.0.0 (v1048576) over the base game, SDK 20.5.15. LEVEL5's engine on NVN, CRIWARE audio and movies (`subsdk0` is NintendoSDK_movie). Modules `main`, `subsdk0` and `sdk`. The base game alone stops at START GAME with "Please apply the latest update" (igawa6/peanuts-native#242), so the profile registers the update only.
 
@@ -47,4 +48,4 @@ The 7.0.0 update's large NCZ has 157,670 ranges, past the importer's limit of 65
 - A match, Qualcomm's driver, prewarm seed.
 - The importer's NCZ range limit.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

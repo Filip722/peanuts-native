@@ -1,4 +1,5 @@
 # Hyrule Warriors: Definitive Edition (`0100AE00096EA000`)
+<!-- games table row: sdk=3.5.1 | engine=Koei Tecmo's KTGL -->
 
 Update 1.0.1 (v65536) over the base game, SDK 3.5.1 (OCTOPATH TRAVELER's `sdk` and movie library builds; NVN API 53). Koei Tecmo's KTGL engine on NVN. Modules `main`, `subsdk0` (GLSLC, NVN's run-time shader compiler), `subsdk1` (the movie library, NintendoSDK_movie 3.5.1) and `sdk`. Started from the NSP script's provisional profile.
 

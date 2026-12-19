@@ -1,8 +1,8 @@
-// A program as nvnCommandBufferBindProgram saw it, copied into the BindProgram record (hle_nvn.c), with the stage keys nvnProgramSetShaders made. NVN reads a program
+// A program as nvnCommandBufferBindProgram saw it, copied into the BindProgram record (nvn_record.c), with the stage keys nvnProgramSetShaders made. NVN reads a program
 // object only when it is bound: the game may finalize it, free it and reuse its memory as soon as the bind is recorded. The Vulkan replay runs on its own thread up
 // to a frame behind the game, and it read the program object itself at its BindProgram record: Assassin's Creed Brotherhood finalized programs during play and its
 // heap reused their memory before the replay got there, so the replay read a nonsense stage list (a NULL control section, then one at 0x4000000003) and crashed
-// hashing it (keys_hash). The record now holds its own copy, as records with textures do (hle_nvn.c tex_snap). Free of locks, so engine/host/tests/t_nvn_progsnap.c can check it
+// hashing it (keys_hash). The record now holds its own copy, as records with textures do (nvn_record.c tex_snap). Free of locks, so engine/host/tests/t_nvn_progsnap.c can check it
 #pragma once
 #include "nvn_obj.h"
 

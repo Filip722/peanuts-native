@@ -30,7 +30,7 @@ import java.util.Locale;
 final class Job {
     static final int FORMAT = 2;   // 2: the shaders step writes the library too (vk_android_build.py's result cache); 1 had a library step of its own
     static final String[] STEPS = {"identify", "rewrite", "split", "shaders", "pack"};
-    static final String[] STEP_TEXT = {"Checking the game files", "Converting the game's code", "Finding the shaders", "Making shaders for this phone", "Finishing up"};   // PEANUTS: build text in the player's words (0.1.8)
+    static final String[] STEP_TEXT = {"Checking the game files", "Converting the game's code", "Finding the shaders", "Making shaders for this phone", "Finishing up"};   // build text in the player's words (0.1.8)
     /** Each step's share of the progress bar, roughly its time on the phone (ONDEVICE.md "Time and power"); the shaders' share is counted by shader */
     private static final int[] WEIGHT = {1, 5, 12, 78, 4};
     static final int REWRITE = 1, SHADERS = 3, PACK = 4;
@@ -91,17 +91,17 @@ final class Job {
         return j;
     }
 
-    // PEANUTS begin: a modded variant build (dev.peanuts.build.ModdedBuild/Prepare.runModded, DESIGN-MODS.md "Code injection"/"ExeFS binary patch"):
+    // a modded variant build (dev.peanuts.build.ModdedBuild/Prepare.runModded, DESIGN-MODS.md "Code injection"/"ExeFS binary patch"):
     // its own job, created the normal way (create()) with its own work/pack folders, carrying the rewrite step's extra argv and reusing the normal
     // build's own shaders - a normal (unmodded) job never has mod_args set and never calls reuseShaders, so this is additive only.
     /** The rewrite step's extra argv for a modded build (pack_android.py --modules/--mod-exefs/--mod-patches), one token per line; "" for a normal job.
      *  PackService's "rewrite" case appends this (split on "\n") to its own argv when non-empty. */
     synchronized String modArgs() { return o.optString("mod_args", ""); }
 
-    /** PEANUTS: program n &gt; 0 of a .nup's multi-program application (NUP.md, Programs: pack_android.py --program n), 0 for the game's own build */
+    /** program n &gt; 0 of a .nup's multi-program application (NUP.md, Programs: pack_android.py --program n), 0 for the game's own build */
     synchronized int program() { return o.optInt("program", 0); }
 
-    /** PEANUTS: a new job for program n of a .nup (DumpCheck.checkProgram), its pack the app's packs/&lt;program ID&gt; (Edition.program finds it there) */
+    /** a new job for program n of a .nup (DumpCheck.checkProgram), its pack the app's packs/&lt;program ID&gt; (Edition.program finds it there) */
     static Job createProgram(DumpCheck.Result r, int n, File appPack) throws JSONException {
         Job j = create(r, appPack);
         j.o.put("program", n);
@@ -117,7 +117,7 @@ final class Job {
         stepState("split", "done");
         stepState("shaders", "done");
     }
-    // PEANUTS end
+
 
     static Job read(File f) throws IOException {
         try {
@@ -156,7 +156,7 @@ final class Job {
         return false;
     }
 
-    // PEANUTS begin: the in-place shader upgrade (dev.peanuts.build.ShaderUpgrade, PackService.upgrade)
+    // the in-place shader upgrade (dev.peanuts.build.ShaderUpgrade, PackService.upgrade)
     /**
      * A done job whose pack's library was just upgraded in place to this APK's version: when its apk record differs from this APK's in the shader version alone
      * (ShaderUpgrade.onlyVkChainDiffers), it takes this APK's, so apkChanged() is false and the panel says Ready, not Resume (review M1). → whether it changed
@@ -184,7 +184,7 @@ final class Job {
         state("done", null, null);
         return true;
     }
-    // PEANUTS end
+
 
     boolean splitComplete() {
         return Outputs.complete(new File(dir(), "split"), dev.peanuts.build.NspDirect.isDirect(dump()));
@@ -232,7 +232,7 @@ final class Job {
     synchronized String name() { return o.optString("name"); }
     synchronized String titleId() { return o.optString("title_id"); }
     synchronized long version() { return o.optLong("version"); }
-    synchronized int packPid() { return o.optInt("pack_pid"); }   // PEANUTS: 0 for jobs saved before the worker PID was recorded
+    synchronized int packPid() { return o.optInt("pack_pid"); }   // 0 for jobs saved before the worker PID was recorded
     synchronized long updated() { return o.optLong("updated"); }
     synchronized long created() { return o.optLong("created"); }
     synchronized File dump() { return new File(o.optString("dump")); }
@@ -266,12 +266,12 @@ final class Job {
     synchronized void state(String state, String reason, String error) {
         try {
             o.put("state", state).put("reason", reason == null ? "" : reason).put("error", error == null ? "" : error);
-            if ("running".equals(state)) o.put("pack_pid", android.os.Process.myPid());   // PEANUTS: only PackService marks a job running
+            if ("running".equals(state)) o.put("pack_pid", android.os.Process.myPid());   // only PackService marks a job running
             o.remove("reason_detail");
             o.remove("go_on");
             o.remove("error_detail");
             o.remove("fix");
-            o.remove("cause");   // PEANUTS: a failure's cause goes with it (fail below)
+            o.remove("cause");   // a failure's cause goes with it (fail below)
             o.remove("fail_apk");
         } catch (JSONException e) {
             throw new IllegalStateException(e);
@@ -284,13 +284,13 @@ final class Job {
         try {
             o.put("error_detail", f.detail).put("fix", f.fix);
             if (!f.id.isEmpty()) o.put("error_id", f.id); else o.remove("error_id");   // the error's stable id (PrepareText.ID_*): summary.txt and reports start with it
-            // PEANUTS begin: the cause of a failure the player can mend (PrepareText.Failure.cause), for the build (dev.peanuts.build.Prepare stops and asks
+            // the cause of a failure the player can mend (PrepareText.Failure.cause), for the build (dev.peanuts.build.Prepare stops and asks
             // where it would press Try anyway by itself). The counts of shaders that come with add-on content stay through the next state: when the player
             // then chooses Try anyway, the finished pack's note says how many it lacks (dev.peanuts.build.PackNote); a failure of another cause forgets them
             if (!f.cause.isEmpty()) o.put("cause", f.cause);
             if (PrepareText.CAUSE_ADDON.equals(f.cause)) o.put("addon_missing", new JSONArray().put(f.lacks).put(f.of));
             else o.remove("addon_missing");
-            // PEANUTS end
+
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         }
@@ -323,7 +323,7 @@ final class Job {
     /** What a failed job's card offers (PrepareText.FIX_*): an older job, which had no "fix", gets Retry */
     synchronized String fix() { return o.optString("fix", PrepareText.FIX_RETRY); }
 
-    // PEANUTS: a concise diagnostic for the foreground card. Notifications still use statusText.
+    // a concise diagnostic for the foreground card. Notifications still use statusText.
     synchronized String failureSummary() {
         return PrepareText.failureSummary(STEP_TEXT[current()], error(), o.optString("error_detail"));
     }
@@ -331,7 +331,7 @@ final class Job {
     /** Details of a failed job: the technical part of why (an older job's whole message), and the game, version and folders */
     synchronized String errorDetail() {
         String d = "failed".equals(state()) ? PrepareText.failedDetail(error(), o.optString("error_detail"), o.has("fix")) : "";
-        return (d.isEmpty() ? "" : d + "\n\n") + "Game: " + name() + " (" + titleId() + "), " + Profile.versionName(version()) + (tryAnyway() ? ", built with Try anyway" : "")   // PEANUTS: build text in the player's words (0.1.8)
+        return (d.isEmpty() ? "" : d + "\n\n") + "Game: " + name() + " (" + titleId() + "), " + Profile.versionName(version()) + (tryAnyway() ? ", built with Try anyway" : "")   // build text in the player's words (0.1.8)
                 + "\nGame files: " + dump() + "\nBuild: " + pack() + "\nWorking files: " + dir() + "\nLogs: " + new File(dir(), "logs");
     }
 
@@ -363,7 +363,7 @@ final class Job {
         }
     }
 
-    /** PEANUTS: keep the failed and total shader counts for the final build message. */
+    /** keep the failed and total shader counts for the final build message. */
     synchronized void shadersFailed(long n, long of) {
         try {
             o.put("shaders_failed", new JSONArray().put(n).put(of));
@@ -383,7 +383,7 @@ final class Job {
 
     synchronized String reasonDetail() { return o.optString("reason_detail"); }
 
-    // PEANUTS begin: heat pauses in this run of the job (PackService, #803): kept across states (state() does not clear it), read by the card (Prepare)
+    // heat pauses in this run of the job (PackService, #803): kept across states (state() does not clear it), read by the card (Prepare)
     synchronized void heatPauses(int n) {
         try {
             o.put("heat_pauses", n);
@@ -396,7 +396,7 @@ final class Job {
 
     /** The phone keeps getting hot: Go on anyway comes first, with PackPolicy.HOT_AGAIN */
     synchronized boolean hotAgain() { return heatPauses() >= PackPolicy.HOT_AGAIN_AT; }
-    // PEANUTS end
+
 
     /** A pause Go on anyway lifts: the service's heat pause below CRITICAL (PackPolicy.canOverride) */
     synchronized boolean canGoOn() { return "paused".equals(state()) && o.optBoolean("go_on", false); }
@@ -439,7 +439,7 @@ final class Job {
     /** The step ended in this process (done, failed, paused): its unfinished starts are forgotten. All steps' when the user starts the job again (Retry, Resume) */
     synchronized void ended(String s) { try { step0(s).put("starts", 0); } catch (JSONException e) { throw new IllegalStateException(e); } }
 
-    /** PEANUTS: how many times Android ended this job's process (the job was still "running" when the service started: a sticky restart, or Resume after a kill). Kept
+    /** how many times Android ended this job's process (the job was still "running" when the service started: a sticky restart, or Resume after a kill). Kept
      *  across the user's Retry, unlike a step's "starts": BuildMemory halves the build's workers for each */
     synchronized int memLevel() { return o.optInt("mem_level", 0); }
 
@@ -620,7 +620,7 @@ final class Job {
     /** "1,234 of 22,782 · 21,548 left · about 35 min left": the status line and the notification */
     synchronized String shadersCountText() {
         String eta = etaText(shadersEta());
-        return String.format(Locale.getDefault(), "%,d of %,d, %,d left", shadersDone(), shadersTotal(), shadersLeft()) + (eta.isEmpty() ? "" : ", " + eta);   // PEANUTS: build text in the player's words (0.1.8)
+        return String.format(Locale.getDefault(), "%,d of %,d, %,d left", shadersDone(), shadersTotal(), shadersLeft()) + (eta.isEmpty() ? "" : ", " + eta);   // build text in the player's words (0.1.8)
     }
 
     /** The shaders step's main text: delta update reuse, up-to-date state, or count during translation */
@@ -628,7 +628,7 @@ final class Job {
         long done = shadersDone(), total = shadersTotal(), kept = shadersKept(), left = shadersLeft();
         String eta = etaText(shadersEta());
         if (total == 0 && (kept > 0 || "done".equals(stepState(STEPS[SHADERS])))) {
-            return "Shaders are up to date: nothing to make";   // PEANUTS: build text in the player's words (0.1.8)
+            return "Shaders are up to date: nothing to make";   // build text in the player's words (0.1.8)
         }
         if (kept > 0) {
             String base = String.format(Locale.getDefault(), "Making %,d new shaders (%,d kept from before)", total, kept);
@@ -656,7 +656,7 @@ final class Job {
             String stage = step(STEPS[i]).optString("stage");
             if (!note.isEmpty())   // after the translation the step's own name would mislead: "Writing the shader library: 120 of 720 MB"
                 return stage.equals("library") || stage.equals("check") || stage.equals("done") ? PrepareText.capital(note) : PrepareText.withNote(STEP_TEXT[i], note, "");
-            if (stage.equals("library") || stage.equals("done")) return "Saving the shaders";   // PEANUTS: build text in the player's words (0.1.8)
+            if (stage.equals("library") || stage.equals("done")) return "Saving the shaders";   // build text in the player's words (0.1.8)
             if (stage.equals("check")) return "Checking the saved shaders";
             if (keeping()) return PrepareText.keepText(stepDone(i), stepTotal(i));
             return shadersStepText();
@@ -666,7 +666,7 @@ final class Job {
             String part = step(STEPS[i]).optString("stage");
             // the module being rewritten stays on the card while the rewriter's progress lines give its share (pack_android.py's "stage: rewriting main (1 of 3)")
             String what = step(STEPS[i]).optString("note");
-            String base = what.isEmpty() ? STEP_TEXT[i] + ", which takes a few minutes" : PrepareText.withNote(STEP_TEXT[i], what, "");   // PEANUTS: build text in the player's words (0.1.8)
+            String base = what.isEmpty() ? STEP_TEXT[i] + ", which takes a few minutes" : PrepareText.withNote(STEP_TEXT[i], what, "");   // build text in the player's words (0.1.8)
             return part.equals("code") && t > 0 ? (what.isEmpty() ? STEP_TEXT[i] : base) + ", " + Math.min(100, d * 100 / t) + " %" : base;
         }
         if (!note.isEmpty()) return PrepareText.withNote(STEP_TEXT[i], note, "");
@@ -680,13 +680,13 @@ final class Job {
     /** One line for the screen and the notification: what the job is doing or why it stopped */
     synchronized String statusText(boolean serviceAlive) {
         String s = state();
-        String step = ", step " + (current() + 1) + " of " + STEPS.length;   // PEANUTS: build text in the player's words (0.1.8)
+        String step = ", step " + (current() + 1) + " of " + STEPS.length;   // build text in the player's words (0.1.8)
         switch (s) {
             case "done": return "Ready to play.";
             case "failed": return PrepareText.failedText(STEP_TEXT[current()], error(), o.has("fix"));
             case "pending": return "Not started yet.";
             case "paused": return "Paused: " + reasonText(reason()) + ". " + stepText() + "." + (reasonDetail().isEmpty() ? "" : "\n" + capital(reasonDetail()) + ".")
-                    + (canGoOn() && serviceAlive ? (hotAgain() ? "\n" + PackPolicy.HOT_AGAIN : "\nIf the phone does not feel hot, tap Go on anyway.") : "");   // PEANUTS: build text in the player's words (0.1.8); hotAgain (#803)
+                    + (canGoOn() && serviceAlive ? (hotAgain() ? "\n" + PackPolicy.HOT_AGAIN : "\nIf the phone does not feel hot, tap Go on anyway.") : "");   // build text in the player's words (0.1.8); hotAgain (#803)
             case "running": return serviceAlive ? stepText() + step + quietText() + "."
                     : "Stopped at " + PrepareText.lower(stepText()) + ". Tap Resume to go on from there.";
             default: return s;
@@ -698,13 +698,13 @@ final class Job {
     static String reasonText(String r) {
         switch (r) {
             case "user": return "by you";
-            case "battery": return "the battery is below 20 %. Plug in the charger to go on";   // PEANUTS: build text in the player's words (0.1.8)
-            case "thermal": return "the phone is too hot. It goes on from where it stopped when it has cooled down";   // PEANUTS: #803
+            case "battery": return "the battery is below 20 %. Plug in the charger to go on";   // build text in the player's words (0.1.8)
+            case "thermal": return "the phone is too hot. It goes on from where it stopped when it has cooled down";   // #803
             case "timeout": return "Android allows only so much background work a day. Open the app and tap Resume";
             case "refused": return "Android did not let it start in the background. Open the app and tap Resume";
             case "apk": return "the app was updated, so the shaders are made again";
-            case "hung": return "it made no progress, so it was stopped. Tap Resume to go on";   // PEANUTS: the build queue's watchdog (dev.peanuts.build.BuildWatch, Prepare.HUNG)
-            case "ended": return "its process ended and was not started again. Tap Resume to go on";   // PEANUTS: the same (Prepare.ENDED)
+            case "hung": return "it made no progress, so it was stopped. Tap Resume to go on";   // the build queue's watchdog (dev.peanuts.build.BuildWatch, Prepare.HUNG)
+            case "ended": return "its process ended and was not started again. Tap Resume to go on";   // the same (Prepare.ENDED)
             default: return r.isEmpty() ? "stopped" : r;
         }
     }
@@ -718,7 +718,7 @@ final class Job {
         return new File(c.getNoBackupFilesDir(), "split.scan/" + titleId());
     }
 
-    /** PEANUTS: an Unreal game's decoded shader code archives (shader_split.py DM_UE_DECODE, ue_ondevice.py), in the app's own storage: the decode swaps its folder in by renaming */
+    /** an Unreal game's decoded shader code archives (shader_split.py DM_UE_DECODE, ue_ondevice.py), in the app's own storage: the decode swaps its folder in by renaming */
     synchronized File ueShaders(Context c) {
         return new File(c.getNoBackupFilesDir(), "ue/" + titleId());
     }

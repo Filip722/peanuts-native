@@ -1,4 +1,4 @@
-// PEANUTS: texture readback for the companion runtime, the replay's side (the whole file; included by vka_tex.c, whose table lock and live list it reads; the contract
+// texture readback for the companion runtime, the replay's side (the whole file; included by vka_tex.c, whose table lock and live list it reads; the contract
 // and the pure rules are in vka_readback.h). Not a file of its own because the picker walks the texture cache's private live list.
 // engine/peanuts/rt/test/vka_readback_test.c compiles this file on a PC against a stub Vulkan table and drives every path below.
 //

@@ -1,4 +1,4 @@
-// PEANUTS: Miis from another emulator (GitHub issue #320)
+// Miis from another emulator (GitHub issue #320)
 package dev.peanuts.mii;
 
 import java.io.ByteArrayInputStream;

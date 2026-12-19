@@ -6,7 +6,7 @@ import android.graphics.Typeface;
 import android.text.style.ReplacementSpan;
 
 /**
- * PEANUTS: one row of the overlay table (Hud.table) in the pill's look: an optional icon (IconSpan) and the label at the left in the menu's quiet grey, the value
+ * one row of the overlay table (Hud.table) in the pill's look: an optional icon (IconSpan) and the label at the left in the menu's quiet grey, the value
  * right-aligned in its colour, in the sans face with tabular digits; with no label (the driver) the value alone, centred and shortened to fit. Every row of a table is
  * the same width ({@code em} times the text size, inner padding included), so the values line up without a monospace face. The first row has PAD above its capitals
  * and the last PAD below its baseline, as at the sides; a group's first row has {@code lead} ems more above it. It replaces its placeholder (the label and the

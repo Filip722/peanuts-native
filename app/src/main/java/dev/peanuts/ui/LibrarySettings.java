@@ -111,9 +111,9 @@ public final class LibrarySettings {
         });
         card.addView(soundsRow.view);
         Popups.rows(a, card);   // the pop-ups over the game (SettingsSections puts the rows under App › Pop-ups)
-        // Swap screens: only where there is a second display to swap with (dev.peanuts.Screens)
+        // Swap screens: only where there is a second display to swap with (dev.peanuts.screens.Screens)
         swapRow = null;
-        if (dev.peanuts.Companion.hasSecondDisplay(a)) {
+        if (dev.peanuts.companion.Companion.hasSecondDisplay(a)) {
             swapRow = new PUi.Setting(a, "🔃", "Swap screens", v -> {
                 PeanutsPrefs.swapScreens(a, !PeanutsPrefs.swapScreens(a));
                 Haptics.play(v, Haptics.Word.CLICK);
@@ -121,7 +121,7 @@ public final class LibrarySettings {
             });
             card.addView(swapRow.view);
         }
-        // TV and monitors: the system decides what a TV shows (the default), or a game plays on it (dev.peanuts.Screens, #358)
+        // TV and monitors: the system decides what a TV shows (the default), or a game plays on it (dev.peanuts.screens.Screens, #358)
         tvRow = new PUi.Setting(a, "", "TV and monitors", v -> {   // no emoji: its tile is Peanuts' "tv" icon (SettingsSections, SettingsPage.rowIcon)
             PeanutsPrefs.tvPlay(a, !PeanutsPrefs.tvPlay(a));
             Haptics.play(v, Haptics.Word.CLICK);
@@ -129,9 +129,9 @@ public final class LibrarySettings {
         });
         card.addView(tvRow.view);
         // Bottom screen (BottomScreen) and Games without a companion: what a second screen shows, only where there is one (BottomScreen and the game's page
-        // use the device's own second screen only, dev.peanuts.Screens.deviceScreen); Settings › Screens names them in a line on any other device (ScreensCard)
+        // use the device's own second screen only, dev.peanuts.screens.Screens.deviceScreen); Settings › Screens names them in a line on any other device (ScreensCard)
         bottomRow = gamesRow = null;
-        if (dev.peanuts.Companion.hasSecondDisplay(a)) {
+        if (dev.peanuts.companion.Companion.hasSecondDisplay(a)) {
             bottomRow = new PUi.Setting(a, "📱", "Bottom screen", v -> {
                 PeanutsPrefs.bottomScreen(a, !PeanutsPrefs.bottomScreen(a));
                 BottomScreen.settingChanged();
@@ -152,26 +152,26 @@ public final class LibrarySettings {
             });
             card.addView(gamesRow.view);
             // Match main screen brightness (#1666): off by default, so the second screen keeps its own brightness; on, the companion follows the main
-            // screen's slider (dev.peanuts.CompanionPage). From the next game start
+            // screen's slider (dev.peanuts.companion.CompanionPage). From the next game start
             PUi.Setting bright = new PUi.Setting(a, "", "Match main screen brightness", null).value("The companion's screen follows the main screen's brightness")
                     .toggle(a, PeanutsPrefs.companionBrightness(a), (b, on) -> { Feel.toggled(b, on); PeanutsPrefs.companionBrightness(a, on); });
             bright.view.setOnClickListener(v -> bright.toggle.toggle());
             card.addView(bright.view);
         }
-        // Companion on a TV (#1087): while a game plays on this device, a connected TV or monitor shows its companion (dev.peanuts.Companion.companionDisplay).
+        // Companion on a TV (#1087): while a game plays on this device, a connected TV or monitor shows its companion (dev.peanuts.companion.Companion.companionDisplay).
         // No emoji: its tile is Peanuts' "tv-companion" icon, "tv" while it is off (SettingsSections)
         tvCompanionRow = new PUi.Setting(a, "", "Companion on a TV", null).toggle(a, PeanutsPrefs.tvCompanion(a), (b, on) -> { Feel.toggled(b, on); PeanutsPrefs.tvCompanion(a, on); refreshRows(); });
         tvCompanionRow.view.setOnClickListener(v -> { if (tvCompanionRow.toggle.isEnabled()) tvCompanionRow.toggle.toggle(); });
         card.addView(tvCompanionRow.view);
-        // Companion beside the game (dev.peanuts.CompanionBeside): only on a device without a second screen, where it shares the one screen with the game.
+        // Companion beside the game (dev.peanuts.companion.CompanionBeside): only on a device without a second screen, where it shares the one screen with the game.
         // No emoji: its tile is Peanuts' "beside" icon, "screen-landscape" while it is off (SettingsSections)
         besideRow = null;
-        if (!dev.peanuts.Companion.hasSecondDisplay(a)) {
+        if (!dev.peanuts.companion.Companion.hasSecondDisplay(a)) {
             besideRow = new PUi.Setting(a, "", "Companion beside the game", null).toggle(a, PeanutsPrefs.beside(a), (b, on) -> { Feel.toggled(b, on); PeanutsPrefs.beside(a, on); refreshRows(); });
             besideRow.view.setOnClickListener(v -> besideRow.toggle.toggle());
             card.addView(besideRow.view);
         }
-        companionsRow = new PUi.Setting(a, "🖥️", "Dual-screen companions", Haptics.on(Haptics.Word.TICK, v -> a.startActivity(new Intent().setClassName(a.getPackageName(), "dev.peanuts.CatalogActivity"))))
+        companionsRow = new PUi.Setting(a, "🖥️", "Dual-screen companions", Haptics.on(Haptics.Word.TICK, v -> a.startActivity(new Intent().setClassName(a.getPackageName(), "dev.peanuts.companion.CatalogActivity"))))
                 .chevron(a);
         card.addView(companionsRow.view);
         // Your own Miis, which games list as the console's (dev.peanuts.mii.MiiActivity, DM_MII_DB)
@@ -274,7 +274,7 @@ public final class LibrarySettings {
     }
 
     private static CharSequence companionsValue(Activity a) {
-        String base = dev.peanuts.Companion.hasSecondDisplay(a)
+        String base = dev.peanuts.companion.Companion.hasSecondDisplay(a)
                 ? "Pages made for one game that show on the second screen while you play, like its map or items. Install, update or remove them."
                 : "Pages made for one game that show beside it or from the in-game menu while you play, like its map or items. Install, update or remove them.";
         return PeanutsPrefs.developerReadout(a) ? PUi.joined(base, "developer readout on (long press to turn off)") : base;
@@ -634,7 +634,7 @@ public final class LibrarySettings {
         if (PeanutsPrefs.firmwareRead(a) >= FIRMWARE_READ) return;
         File d = PeanutsPrefs.fontsDir(a);
         String src = PeanutsPrefs.firmwareDir(a);
-        boolean haveAll = new File(d, "cjk_sc.ttf").isFile() && new File(PeanutsPrefs.miiModelDir(a), "ShapeHigh.dat").isFile()   // PEANUTS: MiiModel too (the importer writes it beside the fonts)
+        boolean haveAll = new File(d, "cjk_sc.ttf").isFile() && new File(PeanutsPrefs.miiModelDir(a), "ShapeHigh.dat").isFile()   // MiiModel too (the importer writes it beside the fonts)
                 && dev.peanuts.users.FirmwarePictures.dir(a).isDirectory();   // the console's profile pictures too (Settings › Users), which the importer reads since then
         if (src == null || !new File(d, "standard.ttf").isFile() || haveAll || !src.startsWith("/") || !new File(src).exists()) return;
         extractFonts(a, src, null);

@@ -1,6 +1,7 @@
 # New Pokemon Snap
+<!-- games table row: build=v0 | sdk=10 | engine=Bandai Namco nu/nv, Wwise | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: a Peanuts Native profile and note (Banana Native has none for this title). -->
+<!-- a Peanuts Native profile and note (Banana Native has none for this title). -->
 
 **Status (current): runs on Android on Turnip (the contributor's report, below); the system driver is untested.**
 

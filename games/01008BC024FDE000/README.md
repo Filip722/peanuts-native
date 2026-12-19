@@ -1,10 +1,11 @@
 # STEINS;GATE RE:BOOT (`01008BC024FDE000`)
+<!-- games table row: build=1.0.3 | sdk=20.5.17 | engine=M2's ADV engine -->
 
 Update 1.0.3 (v131072) over the base game, SDK 20.5.17 (the same SDK generation as Breath of the Wild and Tears of the Kingdom). M2's ADV engine (`advengine`, m2lib, the E-mote player for the animated characters) on NVN. Modules `main`, `subsdk0` (the SDK's movie library) and `sdk`; `sdk` and `subsdk0` are the builds FINAL FANTASY RESONANCE runs ([0100606026F12000](../0100606026F12000/README.md)). Playable on an iPhone; 60 fps. The README lists its IPA at about 6 GB.
 
 On the Mac: the logos, the title menu (its background is a movie), a new game through the prologue movies into the story, the config pages, save and quick load, at 60 fps with music, voices and movie sound; no red line in 15 minutes of story.
 
-On Android, update 1.0.4 (v196608) has a new main build and keeps the 1.0.3 SDK modules and shader library. On a Pixel 10 with the system driver, the registered update launched from Home and reached the title screen at about 60 fps. <!-- PEANUTS: skyhong2002, PR #192 -->
+On Android, update 1.0.4 (v196608) has a new main build and keeps the 1.0.3 SDK modules and shader library. On a Pixel 10 with the system driver, the registered update launched from Home and reached the title screen at about 60 fps. <!-- skyhong2002, PR #192 -->
 
 ## What it needs
 

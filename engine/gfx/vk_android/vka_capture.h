@@ -4,7 +4,7 @@
 #pragma once
 #include "vka.h"
 #include "../nvn/nvn_capture.h"
-#include "../nvn/nvn_mtl.h"
+#include "../nvn/nvn_gpu.h"
 #include "../nvn/dmsh_chain.h"
 #include "../nvn/dmsh_chain_vk.h"
 
@@ -34,8 +34,8 @@ void vcap_iface(const prog_t *p, uint64_t out[6]);
 // The shader library the replay loads (vka_shader.c lib_load's path)
 void vcap_shlib_path(char *out, size_t n);
 
-// Accessors of the replay's own tables (vka_tex.c, vka_mem.c) and hle_nvn.c's side tables
-int vka_cap_treg(int index, tex_t *t, view_t *v, uint8_t *has_v, uint8_t *img, int *n, int *host_id);   // PEANUTS(upstream-candidate)
+// Accessors of the replay's own tables (vka_tex.c, vka_mem.c) and the NVN layer's side tables (nvn_pool.c, nvn_dpool.c)
+int vka_cap_treg(int index, tex_t *t, view_t *v, uint8_t *has_v, uint8_t *img, int *n, int *host_id);
 int vka_cap_sreg(int id, samp_par *p, int *n);
 int vka_cap_cpuw(uint64_t serial);
 vka_img *vka_cap_shared(const tex_t *t);
@@ -45,4 +45,3 @@ void nvn_prog_keys_set(const prog_t *p, const uint8_t key[6][8], uint8_t ok);
 void nvn_dpool_base_set(const void *pool, int tex_base, int samp_base);
 int nvn_host_readable(uint64_t a, uint64_t n);
 int nvn_dpool_base(const void *pool, int tex);
-void nvn_ft_poll(void);

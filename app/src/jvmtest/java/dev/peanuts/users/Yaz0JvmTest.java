@@ -1,4 +1,4 @@
-// PEANUTS: the firmware's profile pictures, Yaz0-packed (Settings › Users)
+// the firmware's profile pictures, Yaz0-packed (Settings › Users)
 package dev.peanuts.users;
 
 import java.io.ByteArrayOutputStream;

@@ -1,4 +1,4 @@
-// PEANUTS begin: nn::fontll::ScalableFontEngine used by one thread at a time, as a Horizon core keeps it (the whole file is Peanuts'; peanuts-docs/reference/threads.md,
+// nn::fontll::ScalableFontEngine used by one thread at a time, as a Horizon core keeps it (the whole file is Peanuts'; peanuts-docs/reference/threads.md,
 //   "Two threads of one core in a font engine").
 // An engine (the object, 0xb8 bytes on SDK 20, is the iType font state that every FSS_ function works on) takes no lock. NintendoWare Font's TextureCache, in the
 //   game's main, keeps one engine per core and picks it by the caller's core number (Tomodachi Life: Living the Dream 1.0.4: main+0x693930 builds three, main+0x1d0d470
@@ -25,11 +25,7 @@ static font_eng_t font_eng[FONT_ENG_SLOTS];
 static int font_eng_n;
 static pthread_mutex_t font_eng_mu = PTHREAD_MUTEX_INITIALIZER;   // lock order: an HLE call's own mutex, then font_eng_mu, then hle_thread.c's G
 static pthread_cond_t font_eng_cv;     // made in font_attach: on Android for CLOCK_MONOTONIC, as hle_thread.c's waits (Android's wall clock is set while a game runs)
-#ifdef __ANDROID__
 #define FONT_CLOCK CLOCK_MONOTONIC
-#else
-#define FONT_CLOCK CLOCK_REALTIME      // Apple has no pthread_condattr_setclock
-#endif
 static unsigned font_eng_waits, font_eng_takes;   // font_eng_mu: waits and take-overs so far (the log names the first and each power of two)
 static char font_who[2][160];          // font_eng_mu: the two threads those lines name, off the guest stack (a game thread's can be 8 KB, and these take-overs are not on the big stack)
 static __thread int font_eng_waiting;    // this thread enters its wait in font_enter: the native wait's release must not take font_eng_mu, which it holds
@@ -119,9 +115,7 @@ static void *font_enter_load(void *self, const char *what) { return font_enter(s
 static void font_leave_load(void *e) { font_leave(e, 0); }
 __attribute__((constructor)) static void font_attach(void) {
     pthread_condattr_t a; pthread_condattr_init(&a);
-#ifdef __ANDROID__
     pthread_condattr_setclock(&a, FONT_CLOCK);
-#endif
     pthread_cond_init(&font_eng_cv, &a); pthread_condattr_destroy(&a);
     dm_fontll_enter = font_enter_load; dm_fontll_leave = font_leave_load; dm_core_excl_release = font_release_self;
 }
@@ -170,4 +164,4 @@ FONT_CALL("_ZN2nn6fontll18ScalableFontEngine21AcquireOtfKerningLastEPKNS0_15OtfK
 FONT_CALL("_ZN2nn6fontll18ScalableFontEngine20AcquireRawOtfKerningEPKNS0_15OtfKerningTableEjj", h_fontll_AcquireRawOtfKerning, 0)
 FONT_CALL("_ZN2nn6fontll18ScalableFontEngine25AcquireRawOtfKerningFirstEPKNS0_15OtfKerningTableEj", h_fontll_AcquireRawOtfKerningFirst, 0)
 FONT_CALL("_ZN2nn6fontll18ScalableFontEngine24AcquireRawOtfKerningLastEPKNS0_15OtfKerningTableEj", h_fontll_AcquireRawOtfKerningLast, 0)
-// PEANUTS end
+

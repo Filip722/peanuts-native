@@ -83,7 +83,6 @@ class Counting(unittest.TestCase):
         view = (UP / 'PeanutBackgroundView.java').read_text(encoding='utf-8')
         hooks = [l for l in view.splitlines() if 'dev.peanuts.ui.Crack.draw' in l]
         self.assertEqual(len(hooks), 1)
-        self.assertIn('PEANUTS', hooks[0])
         body = view[view.index('private void drawPeanut('):]
         self.assertTrue(body.splitlines()[1].strip().startswith('if (at != null && dev.peanuts.ui.Crack.draw('), 'the first line of drawPeanut')
         crack = (UI / 'Crack.java').read_text(encoding='utf-8')
@@ -102,7 +101,7 @@ class Counting(unittest.TestCase):
 
 class About(unittest.TestCase):
     def test_contributors_are_in_the_list(self):
-        listed = {ln.split('\t')[0] for ln in (REPO / 'release/contributors.tsv').read_text(encoding='utf-8').splitlines() if ln.strip() and not ln.startswith('#')}   # PEANUTS: the list is in contributors.tsv
+        listed = {ln.split('\t')[0] for ln in (REPO / 'release/contributors.tsv').read_text(encoding='utf-8').splitlines() if ln.strip() and not ln.startswith('#')}   # the list is in contributors.tsv
         data = (UI / 'AboutData.java').read_text(encoding='utf-8')
         ours = re.findall(r'"([\w-]+)"', re.search(r'CONTRIBUTED = \{([^}]*)\}', data).group(1))
         self.assertLessEqual(len(ours), 10, 'About names ten at most')
@@ -118,7 +117,7 @@ class About(unittest.TestCase):
             if 'GPL' in lic:
                 self.assertRegex(lic, r'^(?:L|A)?GPL-\d\.\d-(?:only|or-later)$', name + ': ' + lic)
         readme = (REPO / 'README.md').read_text(encoding='utf-8')
-        self.assertIn('The project is licensed ' + rows['Banana Native'] + '.', readme)   # PEANUTS: the README's sentence after the trim
+        self.assertIn('The project is licensed ' + rows['Banana Native'] + '.', readme)   # the README's sentence after the trim
         notice = (REPO / 'app/NOTICE.md').read_text(encoding='utf-8')
         self.assertIn('**The Android build that includes LSFG is ' + rows['Frame generation'] + '.**', notice)
         lsfg = (REPO / 'engine/gfx/vk_android/lsfg/LICENSE.md').read_text(encoding='utf-8')

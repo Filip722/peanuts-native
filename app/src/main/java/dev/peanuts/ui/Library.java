@@ -417,7 +417,7 @@ public final class Library {
     }
 
     /**
-     * MainActivity.buildHome (PEANUTS hook): Home's bar (HomeBar) with Find, Sort, View, Build all and the app's update; MainActivity adds FAQ, Settings and
+     * MainActivity.buildHome (hook): Home's bar (HomeBar) with Find, Sort, View, Build all and the app's update; MainActivity adds FAQ, Settings and
      * the user playing now. render() says which of the library's show; on a phone held upright, or with no game in the library, they are hidden (the dock
      * has them, or there is nothing to find)
      */
@@ -434,7 +434,7 @@ public final class Library {
     }
 
     /**
-     * MainActivity.buildHome (PEANUTS hook): Home's header with the build line under the title as plain text. Upstream makes it selectable, which makes it a
+     * MainActivity.buildHome (hook): Home's header with the build line under the title as plain text. Upstream makes it selectable, which makes it a
      * focus stop: a controller's first focus landed on it (the first focusable view of the page) and drew the focus frame round the whole line. The first
      * cover takes the first focus instead (cover, setFocusedByDefault); the tag is still selectable in Settings › About.
      */
@@ -3640,7 +3640,7 @@ public final class Library {
                 case BuildListener.FILE_DAMAGED:
                 case BuildListener.WRONG_VERSION:
                 case BuildListener.INVALID_DUMP:
-                case BuildListener.VERSION_UNPLAYABLE:   // PEANUTS: the update it plays from is added there; Retry stops the same way (#2184)
+                case BuildListener.VERSION_UNPLAYABLE:   // the update it plays from is added there; Retry stops the same way (#2184)
                     left = PUi.button(a, "Open the game page", PUi.Kind.TONAL, Haptics.on(Haptics.Word.CLICK, v -> openSheet.run()));
                     right = null;
                     break;

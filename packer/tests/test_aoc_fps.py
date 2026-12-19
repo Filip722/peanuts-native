@@ -2,7 +2,7 @@
 
 Optional dependency: unicorn. On macOS its JIT needs execution outside the sandbox.
 """
-# PEANUTS: the measured update steps of Age of Calamity's frame step (games/01002B00111A2000/patches.tsv)
+# the measured update steps of Age of Calamity's frame step (games/01002B00111A2000/patches.tsv)
 from pathlib import Path
 import struct
 import sys

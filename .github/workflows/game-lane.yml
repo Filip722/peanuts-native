@@ -1,4 +1,4 @@
-# PEANUTS: the game lane (CONTRIBUTING.md, "The game lane"). Two jobs:
+# the game lane (CONTRIBUTING.md, "The game lane"). Two jobs:
 # - Game rules (pull_request, a read-only token and no secrets): on every pull request that touches a game, the rules it is sent back for, by
 #   scripts/pr_ready.py (the split rule, the profile rules and every other mechanical rule), then per game check-profiles.sh, kits.py
 #   equivalence and the docs test. It passes the pull request's labels and body from the event: a maintainer's migration (the label migration and an
@@ -17,6 +17,7 @@ on:
       - 'games/**'
       - 'kits/games/**'
       - 'kits/mods/**'
+      - 'kits/tables/**'   # a game's large tables kept out of its folder (scripts/tables.py): a changed row is a changed table
   pull_request_target:
     types: [opened, reopened, synchronize, ready_for_review]
 
@@ -55,12 +56,16 @@ jobs:
         run: |
           printf '%s' "$BODY" > "$RUNNER_TEMP/body"
           python3 scripts/pr_ready.py --base "origin/$BASE_REF" --body "$RUNNER_TEMP/body" --labels "$LABELS"
+      # the large tables kits/tables names (scripts/tables.py), from this full clone's own objects; a head from before the script has none
+      - name: The large tables
+        run: if [ -f scripts/tables.py ]; then python3 scripts/tables.py get; fi
       - name: Per game, check-profiles.sh and kits.py equivalence; the docs test
         env:
           BASE_REF: ${{ github.base_ref }}
+          PN_TABLES_REQUIRED: '1'
         run: |
           fail=0
-          for g in $(git diff --name-only "origin/$BASE_REF...HEAD" | sed -nE 's,^(games/|kits/games/|kits/mods/)([0-9A-F]{16}).*,\2,p' | sort -u); do
+          for g in $(git diff --name-only "origin/$BASE_REF...HEAD" | sed -nE 's,^(games/|kits/games/|kits/mods/|kits/tables/)([0-9A-F]{16}).*,\2,p' | sort -u); do
             [ -f "games/$g/game.tsv" ] || continue   # a profile taken out
             sh scripts/check-profiles.sh "$g" || fail=1
             python3 scripts/kits.py equivalence --only "$g" || fail=1

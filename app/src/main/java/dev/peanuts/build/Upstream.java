@@ -12,7 +12,7 @@ import java.util.List;
 
 /**
  * Upstream's on-device classes (dev.peanuts.app: DumpCheck, Job, AppStorage, PackService, Pack, PackCheck, Folders, Game, Prefs; all package-private) reached
- * through reflection, as dev.peanuts.Games does for the game list, so no upstream file needs a hook. Every name here is one of upstream's; a rename shows up
+ * through reflection, as dev.peanuts.companion.Games does for the game list, so no upstream file needs a hook. Every name here is one of upstream's; a rename shows up
  * as a ReflectiveOperationException in the build's error, not as a compile error.
  */
 final class Upstream {

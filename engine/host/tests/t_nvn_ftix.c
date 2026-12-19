@@ -1,5 +1,5 @@
-// The registered textures' address index (hle_nvn.c g_ft, g_ftix through vka_spanix.h): random adds, deletes by serial, removals at a position (nvn_ft_written,
-// nvn_ft_poll) and flushes, made on two copies of the list: the linear flush hle_nvn.c made before, and the walk over the index's candidates, highest position
+// The registered textures' address index (nvn_texture.c g_ft, g_ftix through vka_spanix.h): random adds, deletes by serial, removals at a position (nvn_ft_written,
+// nvn_ft_poll) and flushes, made on two copies of the list: the linear flush nvn_texture.c made before, and the walk over the index's candidates, highest position
 // first, with ft_remove's swap-remove. Each flush must mark the same textures, and both lists must hold the same textures after it
 #include <stdio.h>
 #include <stdint.h>
@@ -20,7 +20,7 @@ static flush_tex old[CAP], g_ft[CAP]; static size_t nold, g_nft;
 static vksx g_ftix = {.shift = 16, .max_cells = 256};
 static uint64_t g_ftbits[(CAP + 63) / 64];
 
-static void ft_remove(size_t i) {   // hle_nvn.c ft_remove
+static void ft_remove(size_t i) {   // nvn_texture.c ft_remove
     size_t last = g_nft - 1;
     vksx_remove(&g_ftix, (uint32_t)i, g_ft[i].mem, g_ft[i].mem + g_ft[i].size);
     if (i != last) { vksx_remove(&g_ftix, (uint32_t)last, g_ft[last].mem, g_ft[last].mem + g_ft[last].size); vksx_insert(&g_ftix, (uint32_t)i, g_ft[last].mem, g_ft[last].mem + g_ft[last].size); }

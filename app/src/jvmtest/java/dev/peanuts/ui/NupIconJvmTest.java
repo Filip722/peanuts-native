@@ -1,4 +1,4 @@
-// PEANUTS: NupIcon on the JVM with upstream's own Nup reader (tests/test_nup_icon.py, which makes the .nups); prints "ok <n>" or throws
+// NupIcon on the JVM with upstream's own Nup reader (tests/test_nup_icon.py, which makes the .nups); prints "ok <n>" or throws
 package dev.peanuts.ui;
 
 import java.io.File;

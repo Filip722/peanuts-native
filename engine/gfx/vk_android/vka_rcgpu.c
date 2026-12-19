@@ -1,8 +1,7 @@
-// PEANUTS: render conditions the GPU decides (DM_VK_RC_GPU=1, restart; vka_rcgpu.h, vka_exec.c "Render conditions"): the Vulkan part. A predicate buffer of NSLOT
+// render conditions the GPU decides (DM_VK_RC_GPU=1, restart; vka_rcgpu.h, vka_exec.c "Render conditions"): the Vulkan part. A predicate buffer of NSLOT
 // regions (one per submission command buffer slot, reused only after that slot's fence) of RCG_PER words; the predicate pass (selftest/rcpred.comp, one invocation, both
 // counters through their device addresses); vkCmdBeginConditionalRenderingEXT / End through the encoder, in order with the draws.
 // Off by default: the device is made without VK_EXT_conditional_rendering unless the switch is set (vka_dev.c), and then nothing here runs
-#if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_rcgpu.h"
 #include "vka_selftest_spv.h"
@@ -83,4 +82,3 @@ void vka_rcg_cmd(VkCommandBuffer cb, uint32_t off, int end) {   // in order with
     rcg_cmd c = {cb, off, end};
     if (!vka_enc_call(rcg_cmd_fn, &c, sizeof c)) rcg_cmd_fn(&c);
 }
-#endif

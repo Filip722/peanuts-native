@@ -22,7 +22,8 @@ Must fix (exit 1):
               or stacked on another PR without "Depends on: #<n>" in the body
   binary      a binary file, or a .bin / .so / .apk / .dll / shader library / prewarm seed / pack added or changed; anything under third_party/ but a .cs diff
   size        a file over about 10 MB or 200,000 rows that was under it at the merge-base (already over it there: a warning)
-  owned       a hand edit to a generated or maintainer-owned file: the games table and the credits in README.md, peanuts-docs/project/README.github.md, the game
+  owned       a hand edit to a generated or maintainer-owned file: the games table in games/README.md (scripts/games_table.py: changed only with that
+              script, or alone as the script writes it, games_table.pr_rule), the Supported games page, the contributors page, the credits in README.md, the game
               catalog (release/games.json, release/games.tsv, peanuts_games.json), the release list, the version, .github/ISSUE_TEMPLATE/*, the shader chain
               lock and headers, a game added to nxGames or a profile's readiness.tsv (both put the game in the default APK); an issue form changed together
               with scripts/issue_forms.py, which writes it, is a warning
@@ -39,7 +40,9 @@ Must fix (exit 1):
               and reach (a phone-only route: android_save and android_reach); a change to what a release game's build kit carries without its next version in kits/games/<title ID>.tsv (who made it, and
               the pull request's number when known), or kit notes kits.py cannot read. A new profile also needs a Switch 1 title ID, name, build, package
               and shader_note rows, shader_files.tsv (unless every shader is captured at run time), a smoke route, a note with Status, Tested on, Builds and
-              Open, and its row in the games table, and it comes alone: no other game's files in the same pull request
+              Open, and the "games table row" line in its note with its SDK version (scripts/games_table.py writes its row in the games table), and it
+              comes alone: no other game's files in the same pull request. A note the pull request changes, or whose game.tsv it changes, keeps a good
+              "games table row" line
   text        an em dash, en dash, middle dot or bullet added to code (in tests and data files: a warning; a library under third_party/
               keeps its upstream text); CRLF line endings added under games/
   docs        packer/docs_patches.py --check fails (peanuts-docs/agents/game-patches.md out of date; run when <head> is the checkout's HEAD); an em dash,
@@ -68,7 +71,7 @@ import subprocess
 import sys
 
 BINARY = re.compile(r'\.(bin|so|a|apk|aab|dll|dylib|exe|lib|nup|seed|metallib|spv|zip|jar|keys|nsp|xci|nca)$', re.I)
-OWNED = re.compile(r'^(peanuts-docs/project/README\.github\.md|release/games\.(json|tsv)|app/src/main/res/raw/peanuts_games\.json|release/release-titles\.txt|'
+OWNED = re.compile(r'^(peanuts-docs/players/supported-games\.md|peanuts-docs/project/CONTRIBUTORS\.md|release/games\.(json|tsv)|app/src/main/res/raw/peanuts_games\.json|release/release-titles\.txt|'
                    r'VERSION|\.github/ISSUE_TEMPLATE/.*|packer/dmsh_chain\.lock|engine/gfx/nvn/dmsh_chain(_vk)?\.h|games/[0-9A-Fa-f]{16}/readiness\.tsv)$')
 # host, hle_*, vka_*, the shader chain and translator, the rewriter (in every pack's rewrite key), the user's scripts, the launcher
 EVERY_GAME = re.compile(r'^((?:engine/(?:host|gfx|peanuts)|third_party)/|app/host/|packer/(?!(?:tests|fuzz|rewriter_equiv)/|(?:advanced_|check_|docs_|env_switches|errors\.tsv|log_|scene_res)\b)|scripts/(peanuts-packer\.\w+|packer_env\.py|bench\.py|bug_report\.py|build_ipa_from_nsp\.py|cheat_anchor\.py|cheat_log_check\.py|dump_layout\.py|log_digest\.py|nsp_extract\.py|nup_meta\.py|optimize_android_shader\.py|pack_android\.py|pack_dump\.py|pack_gui\.py|push_romfs\.sh|regress\.py|wiki_games_table\.py|wiki_sync\.sh)$|app/.*\.(java|kt|gradle|kts)$)')
@@ -79,6 +82,9 @@ FORMS_MARK = f'# Written by {FORMS_SCRIPT}'
 # the registry) an edit of shader_split.py
 SPLIT_READERS = re.compile(r'^packer/(shader_split|shader_readers|(?:formats/)?ssr_[a-z0-9_]+)\.py$')
 CAP_BYTES, CAP_ROWS = 10_000_000, 200_000
+STORED_TABLE = re.compile(r'^games/([0-9A-F]{16})/(shader_map|shader_pairs|pso_manifest)\.tsv$')   # games/game.py LARGE_TABLES: a tree may keep them in kits/tables
+TABLE_ROWS = re.compile(r'^kits/tables/([0-9A-F]{16})\.tsv$')   # the manifest that names them (scripts/tables.py)
+LARGE_TABLES = ('shader_map.tsv', 'shader_pairs.tsv', 'pso_manifest.tsv')
 WEB_FLOW = 'GitHub <noreply@github.com>'   # the committer of every commit made in GitHub's web editor
 TESTS = re.compile(r'(^|/)tests?/|(^|/)test_[^/]*\.py$|Test\.(java|kt)$|_test\.(c|cc|cpp)$')
 PROFILE = re.compile(r'^games/([0-9A-Fa-f]{16})/')
@@ -210,12 +216,40 @@ def parse(diff):
     return out
 
 
+def games_table():
+    """scripts/games_table.py, which writes the games table of games/README.md from each game's note and game.tsv"""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import games_table
+    return games_table
+
+
+def games_table_findings(base, head, mb, status):
+    """scripts/games_table.py's rules, each problem once: the games table (owned; games_table.pr_rule, the rule --check-pr applies) and the row line
+    of each note this pull request adds or changes, or whose game.tsv it changes (profile). The other notes are games_table.py --check's on dev.
+    status: {path: git's status letter} of the pull request"""
+    gt, fix, warn = games_table(), [], []
+    show = lambda rev, p: git('show', f'{rev}:{p}') if blob_exists(rev, p) else None
+    if GAMES_TABLE in status:
+        before, after = show(mb, GAMES_TABLE), show(head, GAMES_TABLE)
+        why = gt.pr_rule(set(status), before, after, lambda: gt.rows(files=gt.files_at(os.getcwd(), head))[0], show(base, GAMES_TABLE))
+        if why:
+            fix.append(('owned', why))
+        elif before is not None and gt.SCRIPT in status and gt.table_lines(after or '') != gt.table_lines(before):
+            warn.append(('owned', f'{GAMES_TABLE}: the games table changes with {gt.SCRIPT}, which this PR changes: it is its output (python3 {gt.SCRIPT} --check)'))
+    for gid in sorted({m[1] for p in status if (m := gt.NOTE.match(p))}):
+        d = f'games/{gid}'
+        if not blob_exists(head, f'{d}/game.tsv') or not blob_exists(head, f'{d}/README.md'): continue   # taken out, or no note (profile_findings)
+        for why in gt.pr_game_problems(gid, lambda p: show(head, p), lambda p: show(mb, p), {p for p, s in status.items() if s == 'A'}):
+            if why.startswith(f'{d}/README.md:'):
+                fix.append(('profile', f'{why}; it gives the game\'s row in the games table, which {gt.SCRIPT} writes (games/README.md, "Games")'))
+            elif blob_exists(mb, f'{d}/game.tsv'):   # a new game's missing name and build rows are game_findings'
+                fix.append(('profile', why))
+    return fix, warn
+
+
 def readme_regions(text):
-    """[(first, last)] line ranges of README.md the maintainer's tools own: the games table and the credits"""
-    lines, regions, b = text.splitlines(), [], None
-    for i, l in enumerate(lines, 1):
-        if 'TABLE_BEGIN' in l: b = i
-        elif 'TABLE_END' in l and b: regions.append((b, i)); b = None
+    """[(first, last)] line ranges of README.md that are the maintainer's: the credits"""
+    lines, regions = text.splitlines(), []
     for i, l in enumerate(lines, 1):
         if l.startswith('## ') and 'Credits' in l:
             end = next((j - 1 for j in range(i + 1, len(lines) + 1) if lines[j - 1].startswith('## ')), len(lines))
@@ -411,12 +445,39 @@ def guessed_keys(tsv):
     return out
 
 
+def stored_rows(rev, gid):
+    """{table name: git blob id} of kits/tables/<gid>.tsv at rev (scripts/tables.py), {} without it"""
+    r = subprocess.run(['git', 'show', f'{rev}:kits/tables/{gid}.tsv'], capture_output=True, text=True)
+    return {c[0]: c[1] for c in (l.split('\t') for l in r.stdout.splitlines()) if len(c) == 3} if r.returncode == 0 else {}
+
+
+def blob_at(rev, p):
+    """git's id of <rev>:<p>, '' when it is not there"""
+    info = git('cat-file', '--batch-check', stdin=f'{rev}:{p}\n').split()
+    return info[0] if len(info) >= 3 and info[1] == 'blob' else ''
+
+
+def table_read(rev, gid, name):
+    """git's blob id of the large table <rev> reads for a game: its folder's file, else its kits/tables row (games/game.py table_path); '' for neither"""
+    return blob_at(rev, f'games/{gid}/{name}') or stored_rows(rev, gid).get(name, '')
+
+
+def table_changes(mb, head, gid, paths, files):
+    """{name: (merge-base's blob, head's blob)} of the game's large tables this change touches (its folder's file or its kits/tables row) and whose bytes
+    differ as each tree reads them: a sweep (file to a row of the same blob) and a restore (the inverse) change nothing, a changed or removed row does"""
+    if not any(p == f'kits/tables/{gid}.tsv' or ((m := STORED_TABLE.match(p)) and m[1] == gid) for p in list(paths) + list(files)): return {}
+    return {n: (was, now) for n in LARGE_TABLES if (was := table_read(mb, gid, n)) != (now := table_read(head, gid, n))}
+
+
 def game_findings(mb, head, gid, paths, files, release):
     """The profile rules for one game (CONTRIBUTING.md, "The profile rules"): every rule for a new profile (no game.tsv at the merge-base), the rules of the
     files a change touches for one that exists. paths: the changed paths of the pull request; files: parse() of its diff. (fix, warn)"""
     d = f'games/{gid}'
     own = [p for p in paths if p.startswith(d + '/')]
     gone = [p for p in files if p.startswith(d + '/') and p not in own]   # deleted: they change the kit too
+    # the large tables by what each tree reads (its folder's file or its kits/tables row): a sweep or a restore is no change, a changed row is one
+    tables = table_changes(mb, head, gid, paths, files)
+    kit_paths = [p for p in own + gone if not STORED_TABLE.match(p)] + [f'{d}/{n}' for n in tables]
     new = not blob_exists(mb, f'{d}/game.tsv')
     fix, warn = [], []
     show = lambda p: git('show', f'{head}:{p}') if blob_exists(head, p) else ''
@@ -435,8 +496,6 @@ def game_findings(mb, head, gid, paths, files, release):
         if not blob_exists(head, f'{d}/smoke.tsv'):
             fix.append(('profile', f'{d}/smoke.tsv: a new game needs its boot smoke route: save, keys, reach <frame>@<seconds> from your run'
                                    ' (CONTRIBUTING.md, "The smoke route")'))
-        if not re.search(rf'^\| \[[^\]]+\]\({gid}/README\.md\) \| `{gid}`', show(GAMES_TABLE), re.M):
-            fix.append(('profile', f'{GAMES_TABLE}: no row for {gid} in the games table (the row links {gid}/README.md, then the title ID)'))
         others = sorted({PROFILE.match(p).group(1) for p in paths if PROFILE.match(p)} - {gid})
         if others:
             fix.append(('profile', f'{d} is a new game together with {", ".join(others)}: a new game comes alone, one game per pull request'))
@@ -467,10 +526,14 @@ def game_findings(mb, head, gid, paths, files, release):
                                     ' a device run) and drop the marker, or say in the PR why the guess holds'))
     if (new or f'{d}/smoke.tsv' in own) and blob_exists(head, f'{d}/smoke.tsv'):
         fix += [('profile', f'{d}/smoke.tsv: {x}') for x in route_problems(show(f'{d}/smoke.tsv'))]
+    for n, (was, now) in sorted(tables.items()):
+        if was and not now and not new and stored_rows(mb, gid).get(n):
+            fix.append(('profile', f'kits/tables/{gid}.tsv: the row of {n} is gone and {d}/{n} is not there: the table disappears (a conflict resolved'
+                                   f' the wrong way?); put the row back, or bring the file into the folder with python3 scripts/tables.py restore {gid}'))
     if gid.upper() in release and not new:   # a new game gets its first version when it joins the release
         kits = sibling('kits')
         try:
-            carried = sorted(kits.kit_files(kits.REPO, gid, kit_rules(head), {p[len(d) + 1:]: None for p in own + gone}))
+            carried = sorted(kits.kit_files(kits.REPO, gid, kit_rules(head), {p[len(d) + 1:]: None for p in kit_paths}))
         except kits.Problem as e:   # build.gradle's kit rule is not where kits.py reads it
             return fix + [('profile', f'{d}: what its build kit carries is not known: {e}')], warn
         if carried or f'{kits.GAME_NOTES}/{gid}.tsv' in paths:
@@ -577,7 +640,8 @@ def profile_findings(head, paths, files, profiles, mb, index=None):
         if not blob_exists(head, note_path):
             missing_notes.add(gid)
             fix.append(('profile', f'{note_path}: missing game note (Status, Tested on, Builds, Open)'))
-    for gid in sorted(set(profiles) | {PROFILE.match(p).group(1) for p in files if PROFILE.match(p)}):   # a game whose change only deletes files too
+    stored = {m[1] for p in files if (m := TABLE_ROWS.match(p))}   # a game whose kits/tables rows change (scripts/tables.py): its large tables
+    for gid in sorted(set(profiles) | {PROFILE.match(p).group(1) for p in files if PROFILE.match(p)} | stored):   # a game whose change only deletes files too
         if blob_exists(head, f'games/{gid}/game.tsv'):
             f2, w2 = game_findings(mb, head, gid, paths, files, release)
             fix += f2; warn += w2
@@ -660,7 +724,9 @@ def diff_findings(base, head, index=None):
         regions = readme_regions(git('show', f'{head}:README.md'))
         for s, c in files['README.md'][0]:
             if any(s <= e and s + max(c, 1) - 1 >= b for b, e in regions):
-                fix.append(('owned', f'README.md:{s}: the games table and the credits are written by scripts/games_catalog.py and the maintainer')); break
+                fix.append(('owned', f'README.md:{s}: the credits are the maintainer\'s to write')); break
+    f2, w2 = games_table_findings(base, head, mb, status)
+    fix += f2; warn += w2
     if any(t.startswith('nxGames=') for _, t in files.get('app/gradle.properties', ([], [], []))[1]):
         fix.append(('owned', 'app/gradle.properties: nxGames changed; a game joins the default APK when the maintainer ships it'))
 
@@ -678,6 +744,7 @@ def diff_findings(base, head, index=None):
         fix.append(('split', f'new switch {", ".join(switches)} with the profile of {", ".join(profiles)}: the switch is its own PR (off by default, its docs rows'
                              ' and tests); the profile that sets it stacks on it'))
     own = [LEDGER_FILE] if LEDGER_FILE in files and ledger_change_is_profile(mb, head, profiles) else []
+    own += [p for p in files if (m := TABLE_ROWS.match(p)) and m[1] in profiles]   # a game's kits/tables rows are its own (scripts/tables.py restore)
     engine = engine_paths(paths, files, switches, profiles, own)
     if engine and profiles:
         fix.append(('split', f'engine change ({", ".join(engine[:3])}{", ..." if len(engine) > 3 else ""}) with the profile of {", ".join(profiles)}: the engine'
@@ -708,12 +775,17 @@ def diff_findings(base, head, index=None):
 
 def over_cap(rev, p):
     """'<n> bytes' or '<n> rows' when <rev>:<p> is over the cap, else ''"""
-    info = git('cat-file', '--batch-check', stdin=f'{rev}:{p}\n').split()
+    obj = f'{rev}:{p}'
+    info = git('cat-file', '--batch-check', stdin=f'{obj}\n').split()
+    if (len(info) < 3 or info[1] != 'blob') and (m := STORED_TABLE.match(p)):   # a large table <rev> keeps outside the folder: its manifest row (scripts/tables.py)
+        row = [l.split('\t') for l in subprocess.run(['git', 'show', f'{rev}:kits/tables/{m[1]}.tsv'], capture_output=True, text=True).stdout.splitlines()
+               if l.startswith(m[2] + '\t')]
+        if row and len(row[0]) == 3: obj, info = row[0][1], [row[0][1], 'blob', row[0][2]]
     if len(info) < 3 or info[1] != 'blob': return ''   # not at <rev>
     n = int(info[2])
     if n > CAP_BYTES: return f'{n:,} bytes'
     if n > CAP_ROWS:   # 200,000 rows take at least that many bytes
-        rows = subprocess.run(['git', 'cat-file', 'blob', f'{rev}:{p}'], capture_output=True).stdout.count(b'\n')
+        rows = subprocess.run(['git', 'cat-file', 'blob', obj], capture_output=True).stdout.count(b'\n')
         if rows > CAP_ROWS: return f'{rows:,} rows'
     return ''
 
@@ -780,7 +852,7 @@ def script_findings(base, head, mb):
 CHAIN_FALLBACK = re.compile(r'^packer/(dmsh_[^/]+(/.*)?|vk_android_(build|spv|delta|spvn)\.py|vk_android_spv_native/spvn\.c)$'
                             r'|^engine/gfx/nvn/dmsh_abi(_vk)?\.h$|^third_party/ryujinx/src/Ryujinx\.Graphics\.Shader/')
 CHAIN_LISTS = (('packer/dmsh_chain.py', 'FILES'), ('packer/vk_android_build.py', 'VK_FILES'))
-# PEANUTS: the translator's vendored source, the three projects it is compiled from (packer/xlate_tree.py DIRS): the file lists name only
+# the translator's vendored source, the three projects it is compiled from (packer/xlate_tree.py DIRS): the file lists name only
 # Ryujinx.Graphics.Shader, so an edit of Spv.Generator or Ryujinx.Common was not counted as a chain change (#2029). CONTRIBUTING.md asks a change
 # under third_party/ryujinx for the shader impact report, and vk_impact.py's CHAIN already counts it
 CHAIN_TRANSLATOR = 'third_party/ryujinx/src/'

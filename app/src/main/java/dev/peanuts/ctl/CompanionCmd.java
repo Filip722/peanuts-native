@@ -1,4 +1,4 @@
-// PEANUTS: the control interface's companion command (peanuts-docs/development/CONTROL.md): what the catalog screen does for one game, without the screen
+// the control interface's companion command (peanuts-docs/development/CONTROL.md): what the catalog screen does for one game, without the screen
 package dev.peanuts.ctl;
 
 import android.content.Context;
@@ -10,16 +10,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import dev.peanuts.Catalog;
-import dev.peanuts.CompanionFile;
-import dev.peanuts.CompanionImport;
-import dev.peanuts.Installer;
+import dev.peanuts.companion.Catalog;
+import dev.peanuts.companion.CompanionFile;
+import dev.peanuts.companion.CompanionImport;
+import dev.peanuts.companion.Installer;
 import dev.peanuts.settings.CompanionSection;
 import dev.peanuts.ui.CtlPort;
 
 /**
  * companion, do=list | install | update | remove. The catalog is read from the network and a package is downloaded, checked and put in place by the
- * app's own installer (dev.peanuts.Installer: the catalog's digest, the runtime version, not while a game runs), so the command answers later: its result
+ * app's own installer (dev.peanuts.companion.Installer: the catalog's digest, the runtime version, not while a game runs), so the command answers later: its result
  * is pending until the work has ended. remove deletes a package and asks first (Request.check). install with path puts in a .dsmod.zip on the device
  * instead of the catalog's (Install from file).
  */
@@ -47,7 +47,7 @@ final class CompanionCmd {
         }, "peanuts-ctl-companion").start();
     }
 
-    /** do=install with path: Settings' Install from file without the picker (dev.peanuts.CompanionImport, the same installer). id (null: any game) must be
+    /** do=install with path: Settings' Install from file without the picker (dev.peanuts.companion.CompanionImport, the same installer). id (null: any game) must be
      *  the file's game; an older version than the installed one wants confirm. CompanionFile's refusals keep their codes; older is needs_confirm */
     private static void file(Context c, String path, String id, boolean confirm, Result res) throws IOException, Request.Bad {
         File f = new File(path);

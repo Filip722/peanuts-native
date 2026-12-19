@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 # Translation chain version of the B shader library: one version for every game, which the host is compiled with (engine/gfx/nvn/dmsh_chain.h). The build result must be determined by source alone.
-# Chain version V = first 12 digits of the sha256 of the contents of the following in-repo files + the translation options: this script, dmsh_build.py, dmsh_fetch.py (readable-tile version), dmsh_vin.py (shadow vertex inputs), dmsh_pull.py and dmsh_pull.metal (pulling vertex inputs),
-# dmsh_geometry.py, dmsh_facts.py, the library ABI engine/gfx/nvn/dmsh_abi.h with its reader dmsh_abi.py, the dmsh_xlate sources (Program.cs, csproj), the iOS compile convention ios_metal.py, and the tool lock dmsh_chain.lock (measured fingerprints of the Ryujinx shader dll / spirv-cross / metal compiler).
+# Chain version V = first 12 digits of the sha256 of the contents of the following in-repo files + the translation options: this script, dmsh_build.py (the functions the Android build
+# takes from it), dmsh_facts.py, dmsh_ampere.py, the library ABI engine/gfx/nvn/dmsh_abi.h with its reader dmsh_abi.py, the dmsh_xlate sources (Program.cs, csproj), the vendored translator
+# sources listed below, and the tool lock dmsh_chain.lock (measured fingerprints of the Ryujinx shader dll / spirv-cross / metal compiler).
+# The Android build (vk_android_build.py) takes V, the options and the inputs digest from here, and its own version DMSH_VK_CHAIN covers V.
+# The Metal library build was removed with the Apple shader tools: what the next four lines say of shader_key, b-<V>/, the reflection json, c1_full.tsv / cb_extent.tsv and build_ipa.sh described it.
 # A game's own inputs are not part of V: its profile's shader tables and nvn_* / shader_* keys are in each shader's cache key (dmsh_build.py shader_key), so a change rebuilds the shaders it affects,
 # and their digest (inputs below) stamps the library: <cache dir>/b-<V>/inputs.tsv says which game and which inputs it was built from. c1_full.tsv / cb_extent.tsv name V and that digest in their
 # header (table_head), and the host takes them only when both match its library; build_ipa.sh packs a library only when its digest is the profile's.
@@ -14,7 +17,7 @@
 import os, sys, ast, hashlib
 DM_ROOT = os.environ.get('DM_ROOT') or os.path.expanduser('~/dm-work')   # Workspace root (game files, build outputs and run artifacts are all under it)
 HERE = os.path.dirname(os.path.abspath(__file__)); GFX = os.path.join(HERE, '../engine/gfx'); REPO = os.path.dirname(HERE); HOME = os.path.expanduser('~')
-FILES = ['packer/dmsh_chain.py', 'packer/dmsh_build.py', 'packer/dmsh_atomic.py', 'packer/dmsh_fetch.py', 'packer/dmsh_vin.py', 'packer/dmsh_pull.py', 'packer/dmsh_pull.metal', 'packer/dmsh_alpha.py', 'packer/dmsh_logic.py', 'packer/dmsh_geometry.py', 'packer/dmsh_mesh.py', 'packer/dmsh_facts.py', 'packer/dmsh_ampere.py', 'engine/gfx/nvn/dmsh_abi.h', 'packer/dmsh_abi.py', 'packer/dmsh_xlate/Program.cs', 'packer/dmsh_xlate/dmsh_xlate.csproj', 'packer/ios_metal.py', 'packer/dmsh_chain.lock']
+FILES = ['packer/dmsh_chain.py', 'packer/dmsh_build.py', 'packer/dmsh_facts.py', 'packer/dmsh_ampere.py', 'engine/gfx/nvn/dmsh_abi.h', 'packer/dmsh_abi.py', 'packer/dmsh_xlate/Program.cs', 'packer/dmsh_xlate/dmsh_xlate.csproj', 'packer/dmsh_chain.lock']
 # This target-specific lowering lives in the vendored translator. Include its
 # sources as well as the rebuilt DLL fingerprint; no old shader cache can bypass it.
 FILES += ['third_party/ryujinx/src/Ryujinx.Graphics.Shader/' + f for f in (

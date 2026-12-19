@@ -10,7 +10,7 @@ Version numbers, tags, version codes, hotfix branches and the beta channel of th
 - `Y` is a large release (0.2.0), `Z` a regular one (0.1.11).
 - `W` is a hotfix of `X.Y.Z` (0.1.11.1): fixes only, nothing new. A version without it is `W` = 0 and is written with three numbers.
 
-After a change to `VERSION`, run `scripts/games_catalog.py` and `scripts/issue_forms.py` (CI checks both).
+After a change to `VERSION`, run `scripts/games_catalog.py` and `scripts/issue_forms.py` (CI checks both). The README's version badge and its paragraph on what the version was checked on are edited by hand at a release.
 
 ## Tags
 
@@ -31,6 +31,7 @@ up to 99 fit; another version stops the build unless `-PnxVersionCode` is given.
 - Every fix lands on `dev` first.
 - A hotfix is made on `hotfix-X.Y.Z.W`, branched from the release's tag (`vX.Y.Z-1`, or the previous hotfix's tag). It takes only the fixes, cherry-picked
   from `dev` (`git cherry-pick -x`), and sets `VERSION` to `X.Y.Z.W`. The hotfix is built and tagged from that branch.
+- Until `main` has this layout, its catalog workflow still writes the games table into `README.md` and `peanuts-docs/project/README.github.md`, so the next merge of `main` into `dev`, and the release merge, conflict in those two files. Resolve both by keeping `dev`'s side.
 
 ## Beta channel
 

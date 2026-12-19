@@ -1,4 +1,4 @@
-// PEANUTS: a frontend's pictures (FrontendMedia) on the JVM; tests/test_frontend_media.py compiles and runs it
+// a frontend's pictures (FrontendMedia) on the JVM; tests/test_frontend_media.py compiles and runs it
 package dev.peanuts.folders;
 
 import java.io.File;

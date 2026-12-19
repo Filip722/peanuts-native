@@ -1,4 +1,4 @@
-// PEANUTS: Mario Kart 8 Deluxe 4.0.1: the extra cups a mod adds (its cups table romfs/Peanuts/cups.tsv, written by dev.peanuts.mods.ModPort). The game has 25 cups (12 base, 12
+// Mario Kart 8 Deluxe 4.0.1: the extra cups a mod adds (its cups table romfs/Peanuts/cups.tsv, written by dev.peanuts.mods.ModPort). The game has 25 cups (12 base, 12
 // Booster Course Pass, the battle cup) and 123 track IDs; an extra cup is index 25 to 40, an extra track ID 123 and up, and both live in tables of the host's. The game reaches them
 // through the observation gates of its patches.py (games/0100152000022000/patches.py says where and why), each a site of one kind below: the host computes the game's own
 // value, or an extra cup's or track's. Without a cups table there are no extra cups, and every gate gives the game's own value. The Booster Course Pass is never touched: its

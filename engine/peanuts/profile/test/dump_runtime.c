@@ -1,4 +1,4 @@
-// PEANUTS: equivalence test, PC side B. Built once (not per title; see dump_const.c, the per-title side). Loads a profile.bin written by
+// equivalence test, PC side B. Built once (not per title; see dump_const.c, the per-title side). Loads a profile.bin written by
 // gen_runtime_profile.py and prints the same fields in the same text form dump_const.c uses, straight from g_profile - no DM_GAME_* macros here, since
 // this is exactly what the generic host itself does at start.
 #include "profile_rt.h"

@@ -3,9 +3,26 @@
 than the app's minimum, and exits 1 when anything is. A release check: 0.1.1 and 0.1.2 closed on Android 13 because one call (Matcher.appendTail with a
 StringBuilder, API 34) was newer than minSdk 33, and the compiler does not say so.
     check-min-api.py <apk> [<min sdk, default 33>]
-Needs the SDK (ANDROID_HOME or ANDROID_SDK_ROOT): a platform's data/api-versions.xml and a build-tools dexdump, the newest of each."""
+Needs the SDK (ANDROID_HOME or ANDROID_SDK_ROOT): a platform's data/api-versions.xml and a build-tools dexdump, the newest of each.
+The tool reads calls, not the version checks around them. GUARDED lists the newer calls the app makes on purpose behind an SDK_INT check: each is printed
+as allowed and does not fail the check. The lint gate of packer/tests/test_android_api31.py (0 NewApi) is what proves each such call is behind its check."""
 import subprocess, sys, re, tempfile, zipfile, os, glob
 import xml.etree.ElementTree as ET
+# (API level, the calling class or its inner classes, platform class, member): a call newer than the minimum that runs only behind an SDK_INT check.
+# Keep it short: a new row needs the check in the code and a reason here.
+GUARDED = [
+    # Peanuts Local follows a room with NsdManager's service info callback from Android 14 on, and resolves it the old way below that
+    # (RoomBrowser.found, follow and forget check SDK_INT >= 34; RoomBrowser$2 is the callback follow() makes)
+    (34, 'dev/peanuts/local/RoomBrowser', 'android/net/nsd/NsdManager', 'registerServiceInfoCallback(Landroid/net/nsd/NsdServiceInfo;Ljava/util/concurrent/Executor;Landroid/net/nsd/NsdManager$ServiceInfoCallback;)V'),
+    (34, 'dev/peanuts/local/RoomBrowser', 'android/net/nsd/NsdManager', 'unregisterServiceInfoCallback(Landroid/net/nsd/NsdManager$ServiceInfoCallback;)V'),
+    (34, 'dev/peanuts/local/RoomBrowser', 'android/net/nsd/NsdServiceInfo', 'getHostAddresses()Ljava/util/List;'),
+]
+def guarded(k, users):
+    """The GUARDED row that covers hit k (API, class, member) for every caller it has, or None"""
+    for row in GUARDED:
+        api, caller, cls, member = row
+        if (api, cls, member) == k and users and all(u and (u == caller or u.startswith(caller + '$')) for u in users): return row
+    return None
 if len(sys.argv) < 2: sys.exit(__doc__)
 apk, minsdk = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 33
 SDK = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT') or sys.exit('[RED] set ANDROID_HOME to the Android SDK')
@@ -61,10 +78,15 @@ for out in dexdump(apk):
         elif s > minsdk: hits.setdefault((s, cls, key), set()).add(cur)
 print('%d platform references checked against API %d' % (nref, minsdk))
 unknown = [k for k in hits if k[0] == '?']
+allowed = {k: guarded(k, hits[k]) for k in hits if k[0] != '?'}
 for k in sorted((k for k in hits if k[0] != '?'), key=lambda k: (-k[0], k[1])):
-    print('API %d  %s.%s   used by %s' % (k[0], k[1], k[2], ', '.join(sorted(x for x in hits[k] if x)[:4])))
-newer = [k for k in hits if k[0] != '?']
+    print('API %d  %s.%s   used by %s%s' % (k[0], k[1], k[2], ', '.join(sorted(x for x in hits[k] if x)[:4]),
+                                         '   (allowed: behind an SDK_INT check, GUARDED)' if allowed[k] else ''))
+for row in GUARDED:
+    if row[0] > minsdk and row not in allowed.values(): print('GUARDED row this APK does not use (remove it once the call is gone): API %d %s.%s' % (row[0], row[2], row[3]))
+newer = [k for k in hits if k[0] != '?' and not allowed[k]]
 print('%d references not in the table (hidden or desugared classes): %s' % (len(unknown), ', '.join(sorted({k[1] for k in unknown})[:12])))
 for k in sorted(unknown, key=lambda k: k[1])[:25]: print('   ?  %s.%s   used by %s' % (k[1], k[2], ', '.join(sorted(x for x in hits[k] if x)[:2])))
 if newer: sys.exit('[RED] %d platform reference(s) newer than API %d' % (len(newer), minsdk))
-print('nothing newer than API %d' % minsdk)
+n = sum(map(bool, allowed.values()))
+print('nothing newer than API %d' % minsdk + (' outside the %d guarded calls (GUARDED)' % n if n else ''))

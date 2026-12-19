@@ -1,4 +1,4 @@
-// PEANUTS: online play (engine/peanuts/net) and local wireless over IP (hle_coop.c, the real co-op module) in one start: a datagram socket made while the LDN is open is the module's
+// online play (engine/peanuts/net) and local wireless over IP (hle_coop.c, the real co-op module) in one start: a datagram socket made while the LDN is open is the module's
 // virtual socket, every other socket is Android's; each call reaches the right one by descriptor, the internet's descriptors never take the virtual range, Poll mixes both,
 // a virtual socket's error is the online hooks' GetLastErrno, and the play history key is local wireless's. Mode "coop" with DM_COOP set, "online" without it.
 // Real sockets on 127.0.0.1 only; nothing leaves the machine. hle_net.c, hle_coop.c and hle_friends.c are in t_pn_net_coop_hle.c (their own HLE_FORCE names)

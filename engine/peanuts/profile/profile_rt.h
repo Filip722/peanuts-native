@@ -1,4 +1,4 @@
-// PEANUTS: the generic host's runtime game profile (one libnxhost.so for every title, -PnxGenericHost=true).
+// the generic host's runtime game profile (one libnxhost.so for every title, -PnxGenericHost=true).
 // This struct is the binary layout `gen_runtime_profile.py` writes into each title's <id>.profile.bin (packed, no padding: every field below is read back
 // by profile_rt_load() with the same offsets, in the same order). Do not reorder or resize a field without bumping DM_PROFILE_SCHEMA_VERSION in
 // gen_runtime_profile.py and rebuilding every title's .profile.bin; a mismatched schema hash is refused at load (profile_rt_load returns an error string).
@@ -95,18 +95,18 @@ typedef struct {
     uint32_t ndrs_ctl;
     dm_pf_drs_ctl_t drs_ctl[DM_PROFILE_DRS_CTL_CAP];
     uint32_t push_desc_qcom_old_off;   // game.tsv push_desc_qcom_old off (vka_pso.c layout_slow)
-    uint32_t avc_low_latency;   // PEANUTS: game.tsv avc_low_latency (movie_avc_android.c)
-    uint32_t movie_nv12_colorspace;   // PEANUTS: game.tsv movie_nv12_colorspace (hle_movie.c)
-    uint32_t sb_gw;   // PEANUTS: game.tsv sb_gw on (vka_draw.c stage_writes)
-    uint32_t image_raw32;   // PEANUTS: profile image_raw32 (vka_tex.c id_view)
-    uint32_t tbuf_copy_off;   // PEANUTS: game.tsv tbuf_copy off (vka_draw.c tbuf_view)
-    uint32_t sparse_plain_all;   // PEANUTS: profile sparse_plain_all: 0 not set (the replay's default, on), 1 on, 2 off (vka_sparse_plain.h; vka_tex.c storage_mode / vka_tex_mirror_mip)
-    uint32_t baseline;   // PEANUTS: game.tsv baseline (vka_ctl.c gate_default: below a default gate's epoch the game keeps its old default)
+    uint32_t avc_low_latency;   // game.tsv avc_low_latency (movie_avc_android.c)
+    uint32_t movie_nv12_colorspace;   // game.tsv movie_nv12_colorspace (hle_movie.c)
+    uint32_t sb_gw;   // game.tsv sb_gw on (vka_draw.c stage_writes)
+    uint32_t image_raw32;   // profile image_raw32 (vka_tex.c id_view)
+    uint32_t tbuf_copy_off;   // game.tsv tbuf_copy off (vka_draw.c tbuf_view)
+    uint32_t sparse_plain_all;   // profile sparse_plain_all: 0 not set (the replay's default, on), 1 on, 2 off (vka_sparse_plain.h; vka_tex.c storage_mode / vka_tex_mirror_mip)
+    uint32_t baseline;   // game.tsv baseline (vka_ctl.c gate_default: below a default gate's epoch the game keeps its old default)
     uint32_t address_space;   // game.tsv address_space, the NPDM's address space type: 39 = the Switch's 64 GB alias region (hle_svc.c mem_init_once, guest_layout.h)
-    uint32_t ikb_appear_delay;   // PEANUTS: game.tsv ikb_appear_delay (hle_swkbd.c h_ikb_Appear)
-    uint32_t ikb_word_guard;   // PEANUTS: game.tsv ikb_word_guard (hle_swkbd.c h_ikb_UnsetWords)
-    uint32_t audio_clock_own;   // PEANUTS: game.tsv audio_clock own (peanuts.c peanuts_tick: the audio follower counts no frames)
-    uint32_t depth_mode;   // PEANUTS: game.tsv depth_mode: 0 not set, 1 gl (near = -w), 2 zero (near = 0) (vka_pso.c pcl_open, the first launch's shader parts)
+    uint32_t ikb_appear_delay;   // game.tsv ikb_appear_delay (hle_swkbd.c h_ikb_Appear)
+    uint32_t ikb_word_guard;   // game.tsv ikb_word_guard (hle_swkbd.c h_ikb_UnsetWords)
+    uint32_t audio_clock_own;   // game.tsv audio_clock own (peanuts.c peanuts_tick: the audio follower counts no frames)
+    uint32_t depth_mode;   // game.tsv depth_mode: 0 not set, 1 gl (near = -w), 2 zero (near = 0) (vka_pso.c pcl_open, the first launch's shader parts)
     uint32_t mem_fileback;   // game.tsv mem_fileback on (vka_mem.c fb_kinds)
     uint32_t pool_giveback_async;   // game.tsv pool_giveback async (vka_mem.c giveback_async)
 // END GENERATED: struct-fields

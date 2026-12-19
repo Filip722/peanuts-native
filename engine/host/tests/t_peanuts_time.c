@@ -1,4 +1,4 @@
-// PEANUTS: the time service's clocks on a phone that sleeps and restarts (GitHub issue #329; hle_time.c built as for Android, on a Linux PC). The host's real-time,
+// the time service's clocks on a phone that sleeps and restarts (GitHub issue #329; hle_time.c built as for Android, on a Linux PC). The host's real-time,
 // monotonic and guest clocks are stand-ins the test moves; each "run" of the game is a child process, so hle_time.c's per-run state (the custom time's offset,
 // the user clock context) starts fresh as in a new game process, and snapshots pass between runs through shared memory as a save carries them.
 //   1. a phone that slept between two runs: no user clock change, the span is the real time that passed (the bug: the sleep came out as the user moving the clock);

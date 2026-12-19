@@ -29,7 +29,7 @@ final class Pack {
     final String madeBy;   // its made_by row: "app <version>" when this app's pack step made it, "" for a pack from other tools (or from before the row)
     final String uiShape;   // its ui_shape row: the RomFS overlay folder with the game's widgets re-anchored for another picture shape (pack_android.py ui_overlay), "-" when its pack step could not make it, "" when none
     final Map<String, String> scenes = new LinkedHashMap<>();   // its scene_res rows: Scene resolution preset → its RomFS overlay folder in the pack (SceneRes; none from older packs)
-    // PEANUTS begin: its variant rows (pack_android.py variant_overlays): a variant whose code had its cuts for this main build and whose RomFS rows, if any, applied to the
+    // its variant rows (pack_android.py variant_overlays): a variant whose code had its cuts for this main build and whose RomFS rows, if any, applied to the
     // player's own files → its RomFS overlay folder in the pack ("-" for none). A variant without a row (another game version, an older pack) is not started (GameActivity)
     final Map<String, String> variants = new LinkedHashMap<>();
     /** Whether the pack holds a complete variant of that name: its row and its main */
@@ -48,7 +48,7 @@ final class Pack {
         File f = r == null ? null : new File(r.getParentFile(), r.getName() + "-orig");
         return f != null && f.isDirectory() ? f : null;
     }
-    // PEANUTS end
+
     // A pack of program n > 0 of a dump folder (pack_android.py --program; a Switch 2 Edition's program 1, updates/<v>/program/1/): which program, its application (the save and the add-ons
     // are the application's) and each program index's RomFS (the host's DM_ROMFS_PROGRAM_<i>: 0 is the game's, the edition mounts it as "conorig"). 0 / "" / empty otherwise
     final int program;
@@ -86,7 +86,7 @@ final class Pack {
             String[] c = v.split("\t", 2);
             if (c.length == 2) scenes.put(c[0], c[1]);
         }
-        for (String v : rows.getOrDefault("variant", List.of())) {   // PEANUTS: variants the pack step found complete (pack_android.py variant_overlays)
+        for (String v : rows.getOrDefault("variant", List.of())) {   // variants the pack step found complete (pack_android.py variant_overlays)
             String[] c = v.split("\t", 2);
             if (c.length == 2) variants.put(c[0], c[1]);
         }
@@ -117,7 +117,7 @@ final class Pack {
 
     /**
      * A program pack's DM_ROMFS_PROGRAM_&lt;i&gt; values for a dump folder: each romfs_program row's folder (relative to the dump, as pack_android.py writes it) when
-     * it is there; for a .nup (PEANUTS: NUP.md, Programs), each row's package of this .nup when it has it with a RomFS (&lt;the .nup&gt;:&lt;selector&gt;/romfs);
+     * it is there; for a .nup (NUP.md, Programs), each row's package of this .nup when it has it with a RomFS (&lt;the .nup&gt;:&lt;selector&gt;/romfs);
      * empty for another pack
      */
     Map<Integer, String> romfsProgramPaths(File game) {
@@ -172,7 +172,7 @@ final class Pack {
      * the older ABIs its host also plays, DMSH_VK_ABI_COMPAT), null when none; only asked when {@link #libraryProblem} finds this version's missing
      */
     static File playableLibrary(File dir, String titleId) {
-        if (guestVulkan(titleId)) return null;   // PEANUTS: an NVN library cannot replace the guest's embedded shaders.
+        if (guestVulkan(titleId)) return null;   // an NVN library cannot replace the guest's embedded shaders.
         return ShaderLibs.playable(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN, BuildConfig.NX_DMSH_VK_ABI, BuildConfig.NX_DMSH_VK_ABI_COMPAT);
     }
 
@@ -184,7 +184,7 @@ final class Pack {
         return libraryProblem(dir, titleId) != null && playableLibrary(dir, titleId) != null && deltaShaders(dir, titleId) < 0;
     }
 
-    // PEANUTS begin: what a player reads about a build's shaders (the project's build text style notes: no path, no "library" or "pack" on the main line);
+    // what a player reads about a build's shaders (the project's build text style notes: no path, no "library" or "pack" on the main line);
     // libraryProblem's sentence, with its folders, is for Details and the log
     /** The build's shaders in plain words, null when they are this app version's; libraryProblem says the same with the folders, for Details */
     static String libraryText(File dir, String titleId) {
@@ -193,22 +193,22 @@ final class Pack {
         if (libraryOf(dir) != null) return "Its shaders were made from another version of the app's list for this game. Build makes them again.";
         return "It has no shaders for this app version yet. Build makes them.";
     }
-    // PEANUTS end
+
 
     /** A library of another version made before versioned shader updates (no ABI): played with a warning when no playable one is there (ShaderLibs.legacy), null when none */
-    static File legacyLibrary(File dir, String titleId) { return guestVulkan(titleId) ? null : ShaderLibs.legacy(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN); }   // PEANUTS
+    static File legacyLibrary(File dir, String titleId) { return guestVulkan(titleId) ? null : ShaderLibs.legacy(dir, titleId, BuildConfig.NX_DMSH_VK_CHAIN); }
 
-    // PEANUTS: a guest Vulkan pack has no translated shader library. Verify its identity and the embedded bytes.
+    // a guest Vulkan pack has no translated shader library. Verify its identity and the embedded bytes.
     static boolean guestVulkan(String id) {
         Profile p = Profile.of(id);
-        return p != null && (p.shaderInputs.startsWith("spirv:") || p.shaderInputs.startsWith("vulkan:"));   // PEANUTS: vulkan:<main build>: SPIR-V from RomFS files (Hades)
+        return p != null && (p.shaderInputs.startsWith("spirv:") || p.shaderInputs.startsWith("vulkan:"));   // vulkan:<main build>: SPIR-V from RomFS files (Hades)
     }
 
     private static String embeddedShaders(File dir, Profile prof) {
         String[] bank = prof.shaderInputs.split(":");
         try {
             Pack pack = read(dir);
-            if (bank.length == 2 && bank[0].equals("vulkan")) {   // PEANUTS: guest_vulkan (Hades): the game reads its SPIR-V from the RomFS; the identity is the whole check
+            if (bank.length == 2 && bank[0].equals("vulkan")) {   // guest_vulkan (Hades): the game reads its SPIR-V from the RomFS; the identity is the whole check
                 if (!pack.titleId.equals(prof.titleId) || !java.util.Arrays.asList(pack.modules).contains("main")
                         || !bank[1].equals(BuildCheck.builds(pack).get("main")) || pack.program != Profile.program(prof.titleId))
                     return "This pack is not for the registered guest Vulkan build.";
@@ -259,7 +259,7 @@ final class Pack {
     }
 
     /**
-     * PEANUTS: the shader inputs digest of the build kit the pack was built with, as its record names it (&lt;pack&gt;/kit/kit.tsv, Kits.keep), null without one.
+     * the shader inputs digest of the build kit the pack was built with, as its record names it (&lt;pack&gt;/kit/kit.tsv, Kits.keep), null without one.
      * A kit fix with new shader tables then counts from the build that takes it, and the library stays current for the kit it was made from until then
      */
     static String keptInputs(File dir) {
@@ -273,8 +273,8 @@ final class Pack {
     /** Why the game (titleId) would draw nothing with this pack folder, in one sentence; null when it has this APK's shader library built from that game's profile */
     static String libraryProblem(File dir, String titleId) {
         Profile prof = Profile.of(titleId);
-        if (guestVulkan(titleId)) return embeddedShaders(dir, prof);  // PEANUTS: do not accept an unrelated shader library.
-        String kit = keptInputs(dir), inputs = kit != null ? kit : prof == null ? "unknown" : prof.shaderInputs;   // PEANUTS: those of the build kit the pack was built with
+        if (guestVulkan(titleId)) return embeddedShaders(dir, prof);  // do not accept an unrelated shader library.
+        String kit = keptInputs(dir), inputs = kit != null ? kit : prof == null ? "unknown" : prof.shaderInputs;   // those of the build kit the pack was built with
         File lib = libraryOf(dir);
         if (lib != null) {
             // Current only with the stamp of this APK's profile inputs, as pack_android.py's library_current asks: a library built from other shader tables
@@ -478,7 +478,7 @@ final class Pack {
 
     /** The RomFS folder the host mounts: the one pack.tsv names, else the game folder's romfs/, else the newest updates/<version>/romfs */
     File romfs(File game) {
-        if (program > 0) {  // PEANUTS: never launch a collection member against the menu's RomFS.
+        if (program > 0) {  // never launch a collection member against the menu's RomFS.
             File member = DumpLayout.programDir(game, program);
             File romfs = member == null ? null : new File(member, "romfs");
             return romfs != null && romfs.isDirectory() ? romfs : null;
@@ -505,13 +505,13 @@ final class Pack {
      * no such package or it has no RomFS; IOException when the .nup cannot be read
      */
     String romfsPath(File game) throws IOException {
-        // PEANUTS begin: direct NSP/XCI dump folder -> nsp:<base>[|<update>] for host DM_ROMFS
+        // direct NSP/XCI dump folder -> nsp:<base>[|<update>] for host DM_ROMFS
         if (DumpLayout.Direct.is(game)) {
             List<File> missing = DumpLayout.Direct.missing(game);
             if (!missing.isEmpty()) throw new IOException("missing NSP/XCI file for direct launch: " + missing.get(0));
             return DumpLayout.Direct.read(game).romfsSpec();
         }
-        // PEANUTS end
+
         String gv = gameVersion(game);
         if (program == 0 && !gv.equals(version)) {   // (a program pack's RomFS is its own program/<n> folder's, whatever program 0's versions are) the pack's build under another version of this dump: that version's RomFS (its own, else the base's), as Prepare would pack it
             long v = Long.parseLong(gv);
@@ -608,7 +608,7 @@ final class Pack {
 
     Map<String, String> aocLinks(File game, List<String> skipped) {
         Map<String, String> out = new LinkedHashMap<>();
-        // PEANUTS begin: direct NSP/XCI add-on links (<index>.nsp -> <dlc.nsp> in DM_AOC_DIR)
+        // direct NSP/XCI add-on links (<index>.nsp -> <dlc.nsp> in DM_AOC_DIR)
         if (DumpLayout.Direct.is(game)) {
             try {
                 DumpLayout.Direct.Manifest m = DumpLayout.Direct.read(game);
@@ -621,7 +621,7 @@ final class Pack {
             }
             return out;
         }
-        // PEANUTS end
+
         boolean nup = Nup.isNup(game);
         for (Map.Entry<Integer, String> e : aoc.entrySet()) {
             if (!nup) {

@@ -1,4 +1,4 @@
-"""PEANUTS: Share build log (app/src/main/java/dev/peanuts/build/BuildLog*.java, dev/peanuts/ui/BuildLogUi.java; peanuts-docs/players/troubleshooting/builds.md "Share build
+"""Share build log (app/src/main/java/dev/peanuts/build/BuildLog*.java, dev/peanuts/ui/BuildLogUi.java; peanuts-docs/players/troubleshooting/builds.md "Share build
 log"): the pure half on the JVM (BuildLogJvmTest: the build log, the bundle's names, cutting, the jobs it finds, what never goes in), and the marked lines
 that reach it from upstream's files. The JVM part is skipped without a JDK."""
 import re
@@ -18,21 +18,19 @@ class Wiring(unittest.TestCase):
     def test_entry_points(self):
         main = (APP / 'main/java/dev/peanuts/app/MainActivity.java').read_text(encoding='utf-8')
         self.assertIn('v -> dev.peanuts.ui.BuildLogUi.shareLog(this, this::shareLog)', main)
-        self.assertIn('dev.peanuts.ui.BuildLogUi.shareLog(this, g.titleId, g.name, null, () -> shareLog(g.titleId))', main)   # PEANUTS Round 42: one Share log row asks which (tests/test_share_log_choice.py)
+        self.assertIn('dev.peanuts.ui.BuildLogUi.shareLog(this, g.titleId, g.name, null, () -> shareLog(g.titleId))', main)   # Round 42: one Share log row asks which (tests/test_share_log_choice.py)
         ond = (APP / 'ondevice/java/dev/peanuts/app/Ondevice.java').read_text(encoding='utf-8')
         self.assertIn('dev.peanuts.ui.BuildLogUi.card(a, card, ', ond)
         self.assertIn('dev.peanuts.ui.BuildLogUi.shareLog(a, j.titleId(), j.name(), null, null)', ond)
         lib = (APP / 'main/java/dev/peanuts/ui/Library.java').read_text(encoding='utf-8')
         self.assertIn('BuildLogUi.shareLog(a, b.titleId, name, null, null)', lib)
         ew = (APP / 'main/java/dev/peanuts/app/ExitWatch.java').read_text(encoding='utf-8')
-        for f, text in (('MainActivity', main), ('Ondevice', ond), ('ExitWatch', ew)):
-            for line in text.splitlines():
-                if 'BuildLogUi' in line:
-                    self.assertIn('PEANUTS', line, f + ': an upstream line without its marker: ' + line.strip())
+        for f, text, n in (('MainActivity', main, 2), ('Ondevice', ond, 2), ('ExitWatch', ew, 1)):   # the hooks in upstream's files, and no other line
+            self.assertEqual(sum('BuildLogUi' in l for l in text.splitlines()), n, f + ': a hook added or gone; change the count with the hook')
 
     def test_provider(self):
         m = (APP / 'main/AndroidManifest.xml').read_text(encoding='utf-8')
-        block = re.search(r'<!-- PEANUTS begin: Share build log.*?<!-- PEANUTS end -->', m, re.S)
+        block = re.search(r'<!-- Share build log.*?/>', m, re.S)
         self.assertIsNotNone(block, 'the provider block')
         self.assertIn('android:name="dev.peanuts.build.BuildLogProvider"', block.group(0))
         self.assertIn('android:authorities="${applicationId}.buildlog"', block.group(0))

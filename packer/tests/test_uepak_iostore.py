@@ -70,7 +70,7 @@ class IoStore(unittest.TestCase):
         self.assertTrue(all(e[1] == e[2] and e[3] == 3 for e in a['shaders']))
         return [b[a['code'] + e[0]:a['code'] + e[0] + e[1]] for e in a['shaders']]
 
-    # PEANUTS: an asset-only sibling must not force an archive decode for inline shaders.
+    # an asset-only sibling must not force an archive decode for inline shaders.
     def test_movie_pak_is_neither_inline_nor_archive(self):
         with patch.object(uepak, 'footer', return_value=(0, 0, 40, b'', 11)):
             for filename, expected in (
@@ -186,7 +186,7 @@ class IoStore(unittest.TestCase):
         self.assertEqual(self.run_job(), ([], 0))
 
 
-    # PEANUTS begin: streaming IoStore writes and zero-copy hardlink in finish().
+    # streaming IoStore writes and zero-copy hardlink in finish().
     def test_streams_each_group_before_decoding_the_next(self):
         raw0 = b'LSLG' + b'group-zero-' * 20
         raw1 = b'LSLG' + b'group-one--' * 20
@@ -254,6 +254,5 @@ class IoStore(unittest.TestCase):
             self.assertEqual(uepak.finish(str(self.work), str(out_copy)), [name])
         self.assertNotEqual(src_path.stat().st_ino, (out_copy / name).stat().st_ino)
         self.assertEqual((out_copy / name).read_bytes(), src_path.read_bytes())
-    # PEANUTS end
 
 if __name__ == '__main__': unittest.main()

@@ -1,4 +1,4 @@
-"""PEANUTS: scripts/pack_android.py takes a cached shader library only when it was built from the split package it would be built from now (#670). The library's
+"""scripts/pack_android.py takes a cached shader library only when it was built from the split package it would be built from now (#670). The library's
 own stamp names the profile's inputs only, so a package that changed under the same profile (shaders captured from a run added to it) left a library that was
 called current and packed without the new shaders. No game files needed."""
 import argparse

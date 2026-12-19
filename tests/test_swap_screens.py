@@ -1,4 +1,4 @@
-"""Swap screens (GitHub issue #131): the game's start goes through dev.peanuts.Screens, and the companion follows the game to the other display."""
+"""Swap screens (GitHub issue #131): the game's start goes through dev.peanuts.screens.Screens, and the companion follows the game to the other display."""
 from pathlib import Path
 import re
 import unittest
@@ -11,10 +11,10 @@ class SwapScreens(unittest.TestCase):
     def test_both_game_starts_use_the_same_fallback(self):
         for f in ('dev/peanuts/app/MainActivity.java', 'dev/peanuts/app/FrontendLaunch.java'):
             src = (JAVA / f).read_text(encoding='utf-8')
-            self.assertRegex(src, r'dev\.peanuts\.Screens\.startGame\(this, \w+\);\s+// PEANUTS:', f)
+            self.assertRegex(src, r'dev\.peanuts\.screens\.Screens\.startGame\(this, \w+\);', f)
 
     def test_off_means_the_start_as_before(self):
-        src = (JAVA / 'dev/peanuts/Screens.java').read_text(encoding='utf-8')
+        src = (JAVA / 'dev/peanuts/screens/Screens.java').read_text(encoding='utf-8')
         start = src[src.index('public static void startGame'):src.index('static boolean startOn')]
         self.assertLess(start.index('PeanutsPrefs.swapScreens(launcher) ? otherScreen(launcher) : null'), start.index('startOn(launcher, intent, d.getDisplayId())'))
         self.assertLess(start.index('startOn(launcher, intent, d.getDisplayId())'), start.index('launcher.startActivity(intent);'))
@@ -24,7 +24,7 @@ class SwapScreens(unittest.TestCase):
         self.assertLess(on.index('catch (SecurityException | IllegalArgumentException e)'), on.index('return false;'))
 
     def test_the_display_the_game_started_on_is_kept(self):
-        src = (JAVA / 'dev/peanuts/Screens.java').read_text(encoding='utf-8')
+        src = (JAVA / 'dev/peanuts/screens/Screens.java').read_text(encoding='utf-8')
         start = src[src.index('public static void startGame'):src.index('static boolean startOn')]
         self.assertIn('GameReturn.startedOn(launcher, d.getDisplayId());', start)
         # a start on the launcher's display forgets an earlier game's other display
@@ -53,24 +53,23 @@ class SwapScreens(unittest.TestCase):
         self.assertIn('e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) page(true)', dispatch)
 
     def test_companion_takes_the_display_the_game_is_not_on(self):
-        src = (JAVA / 'dev/peanuts/Companion.java').read_text(encoding='utf-8')
+        src = (JAVA / 'dev/peanuts/companion/Companion.java').read_text(encoding='utf-8')
         second = src[src.index('static Display secondDisplay('):src.index('public static boolean hasSecondDisplay')]
         self.assertIn('Screens.deviceScreen(game, dm, own)', second)   # never a TV (#358, test_tv_screens.py)
         self.assertIn('if (own == Display.DEFAULT_DISPLAY || second != null) return second;', second)
         self.assertIn('new android.content.Intent(game, CompanionScreen.class)', src)
-        screen = (JAVA / 'dev/peanuts/CompanionScreen.java').read_text(encoding='utf-8')
+        screen = (JAVA / 'dev/peanuts/companion/CompanionScreen.java').read_text(encoding='utf-8')
         self.assertIn('TYPE_APPLICATION_PANEL', screen)   # the page never takes the focus: a panel (#183, tests/test_companion_screen.py)
         self.assertIn('Companion::refocusGame', screen)
 
     def test_companion_screen_runs_in_the_game_process(self):
         manifest = (ROOT / 'app/src/main/AndroidManifest.xml').read_text(encoding='utf-8')
-        line = next(l for l in manifest.splitlines() if 'dev.peanuts.CompanionScreen' in l)
+        line = next(l for l in manifest.splitlines() if 'dev.peanuts.companion.CompanionScreen' in l)
         self.assertIn('android:process=":game"', line)
-        self.assertIn('<!-- PEANUTS:', line)
 
     def test_presentation_and_screen_share_one_page(self):
-        pres = (JAVA / 'dev/peanuts/CompanionPresentation.java').read_text(encoding='utf-8')
-        screen = (JAVA / 'dev/peanuts/CompanionScreen.java').read_text(encoding='utf-8')
+        pres = (JAVA / 'dev/peanuts/companion/CompanionPresentation.java').read_text(encoding='utf-8')
+        screen = (JAVA / 'dev/peanuts/companion/CompanionScreen.java').read_text(encoding='utf-8')
         for src in (pres, screen):
             self.assertRegex(src, re.compile(r'new CompanionPage\('))
 

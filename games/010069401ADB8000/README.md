@@ -1,4 +1,5 @@
 # Unicorn Overlord (`010069401ADB8000`)
+<!-- games table row: sdk=16.2.4 | engine=Vanillaware's engine -->
 
 Update 1.05 (v262144) over the base game, SDK 16.2.4. Vanillaware's engine, as in 13 Sentinels: Aegis Rim ([01003FC01670C000](../01003FC01670C000/README.md)), on NVN. Its ExeFS holds only `main` and `sdk` (no movie module); the `sdk` build is the one Brain Memory Training Academy ships ([0100F5D01DA3A000](../0100F5D01DA3A000/README.md)). Playable on the iPhone at 60 fps; on the Mac brought up through the logos, the title, a new game and the opening story scene with no red line.
 
@@ -23,7 +24,7 @@ No `patches.py`, no `pad_layout` (the iPhone pad starts in the 2D layout).
 ## Frame rate
 
 - 60 fps. The game sets present interval 1; on the iPhone the frame time is 16.7 ms at the median.
-<!-- PEANUTS: Android preparation -->
+<!-- Android preparation -->
 - Peanuts defaults to 60 FPS since 0.1.8 (Game owned before, still a choice). It offers experimental display pacing at 20, 30, 40, 45, 60, 90 and 120 FPS. The Turnip check must cover game speed and animation in exploration and a battle before these rates can be treated as gameplay caps. nx2android reports a 60 FPS boot on the Legion Y700 and leaves saving and a full battle open. [nx2android release notes](https://github.com/shirai91/nx2android/releases)
 
 ## Audio and services
@@ -35,9 +36,9 @@ Each found by one boot ([Hardware Opus decoders built on the SDK's software deco
 
 ## Android validation
 
-<!-- PEANUTS: 0.1.6 Dev verification on AYN Thor -->
+<!-- 0.1.6 Dev verification on AYN Thor -->
 - Update 1.05 ran on Turnip v26.2.0 R5 in Game owned mode. The launcher linked both supplied DLC licences. In-game entitlement checks remain open.
-- The first run crashed in the Vulkan replay thread during the opening. The game copies command lists into its frame's commands with `nvnCommandBufferCopyCommands` and later records over the source's memory. The host had replayed the copy as a call into the source, which the replay worker read a frame later. `CopyCommands` now copies the records when the game makes the copy (`hle_nvn.c` `cmd_copy_list`). With the default replay worker the opening and the first battle map then ran for six minutes at about 60 FPS with no crash. <!-- PEANUTS -->
+- The first run crashed in the Vulkan replay thread during the opening. The game copies command lists into its frame's commands with `nvnCommandBufferCopyCommands` and later records over the source's memory. The host had replayed the copy as a call into the source, which the replay worker read a frame later. `CopyCommands` now copies the records when the game makes the copy (`nvn_cmdmem.c` `cmd_copy_list`). With the default replay worker the opening and the first battle map then ran for six minutes at about 60 FPS with no crash.
 - The 186-key Vulkan seed was captured from the opening and first battle. The profile seed and the copy staged on Thor matched byte for byte. Cold preparation and warm cache reuse remain to be timed.
 - The PC targeted pack for update 1.05 and both DLC licences took 20.80 seconds. The full pack took 134.58 seconds and the incremental build took 0.56 seconds. The full and targeted runtime payloads matched byte for byte.
 
@@ -53,12 +54,11 @@ Each found by one boot ([Hardware Opus decoders built on the SDK's software deco
 
 - Rumble: `main` sends each player's vibration every frame (two `hid::SendVibrationValue` calls per player; Asian release `main` `9c3116f0…` at `+0x5ead8c`) from fields of its pad object that only the pad reset writes (amplitude 0, 160 / 320 Hz), so that path never vibrates. CRI's audio-driven vibration (`hid::VibrationConverter`, behind the sound renderer type 6 that CRI registers at startup, `+0x790b60`) never opened in the opening scene nor in a battle on the Mac. The game has no rumble: on the Switch it does not vibrate either. With a DualSense its (zero) values reach the controller since [Vibration handles before a controller is reported](../../peanuts-docs/reference/services.md#vibration-handles-before-a-controller-is-reported).
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on 1.05 through 6 `aspect_plan` rows that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the float 16/9 built in code, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->
 
 ## Mac routes
 

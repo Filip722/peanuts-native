@@ -1,4 +1,5 @@
 # Return of the Obra Dinn (`010032E00E6E2000`)
+<!-- games table row: sdk=8.2.0 | engine=Unity 2017.4.28f1 IL2CPP -->
 
 Update 1.0.1 (`v65536`), Unity 2017.4.28f1 IL2CPP with FMOD, SDK 8.2.0,
 NVN. Modules `main`, `subsdk0` (NintendoSDK_movie), and `sdk`. No game-specific

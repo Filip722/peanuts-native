@@ -1102,7 +1102,7 @@ class Records(Base):
 
 
 class Unchecked(FullCheck):
-    """PEANUTS: <lib>.unchecked (UNCHECKED, critique B1/M3/M4 of the in-place upgrade): written with a library that kept shaders, taken out only when its full check
+    """<lib>.unchecked (UNCHECKED, critique B1/M3/M4 of the in-place upgrade): written with a library that kept shaders, taken out only when its full check
     passes or replaces it; a dropped or replaced check leaves it, and a marker names its library by id, so a library rebuilt at that path is not taken for it"""
     def lib_id(self, p):
         L = delta.Library(str(p))
@@ -1185,7 +1185,7 @@ class Unchecked(FullCheck):
 
 
 class ReplacedCheck(unittest.TestCase):
-    """PEANUTS: a due check that another build replaces or clears never runs, so its library's record goes (note_check; two Build folders of one game)"""
+    """a due check that another build replaces or clears never runs, so its library's record goes (note_check; two Build folders of one game)"""
 
     def setUp(self):
         self.d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, self.d, True)

@@ -1,4 +1,4 @@
-// PEANUTS: the stages a BindProgram record replaces at replay (engine/gfx/vk_android/vka_bindprog.h; vka_draw.c vka_state_op OP_BIND_PROGRAM).
+// the stages a BindProgram record replaces at replay (engine/gfx/vk_android/vka_bindprog.h; vka_draw.c vka_state_op OP_BIND_PROGRAM).
 #include <assert.h>
 #include <stdio.h>
 #include "../../gfx/vk_android/vka_bindprog.h"

@@ -151,10 +151,10 @@ class ReleaseGameCaps(unittest.TestCase):
         """Hold 60 fps (Prefs.steps): Age of Calamity only. Link's Awakening's patches.py names FRAME_STEP in its header comment only (it had the row, doing nothing);
         Astral Chain, Breath of the Wild, Metroid Dread and Tears of the Kingdom define a frame step but step by elapsed time or a clock plan"""
         got = run_harness(release())
-        # PEANUTS: Paper Mario: The Thousand-Year Door defines a frame step too (its patches.py FRAME_STEP, on the release list 2026-12-01)
+        # Paper Mario: The Thousand-Year Door defines a frame step too (its patches.py FRAME_STEP, on the release list 2026-12-01)
         self.assertEqual(sorted(t for t, v in got.items() if v[1] == 'steps'), ['01002B00111A2000', '0100ECD018EBE000'])
         kinds = lock_kinds()
-        # PEANUTS: plus Paper Mario: The Thousand-Year Door (frame step, 2026-12-01)
+        # plus Paper Mario: The Thousand-Year Door (frame step, 2026-12-01)
         self.assertEqual(sorted(t for t in release() if columns(t, kinds)[18] == '1'),
                          sorted(['01002B00111A2000', '01007300020FA000', '01007EF00011E000', '010093801237C000', '0100ECD018EBE000', '0100F2C0115B6000']))
 
@@ -216,7 +216,7 @@ EXPECTED = {
     '010069401ADB8000': ('Unicorn Overlord', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
     '01006B601380E000': ("Kirby's Return to Dream Land Deluxe", 'target', '-', 'own', 'own', 'own', '60', '-'),
     '01006BB00C6F0000': ("The Legend of Zelda: Link's Awakening", 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
-    '01006F8002326000': ('Animal Crossing: New Horizons', 'limit', '-', 'own,60', 'own,60', 'own,60', '-', '-'),   # PEANUTS: Game owned or the 60 fps variant (speedfix60)
+    '01006F8002326000': ('Animal Crossing: New Horizons', 'limit', '-', 'own,60', 'own,60', 'own,60', '-', '-'),   # Game owned or the 60 fps variant (speedfix60)
     '01007300020FA000': ('Astral Chain', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
     '01007EF00011E000': ('The Legend of Zelda: Breath of the Wild', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
     '01008CF01BAAC000': ('The Legend of Zelda: Echoes of Wisdom', 'target', '-', 'own', 'own', 'own', 'profile 60', '-'),
@@ -231,7 +231,7 @@ EXPECTED = {
     '0100AD80208A8000': ('Demon Slayer -Kimetsu no Yaiba- The Hinokami Chronicles 2', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
     '0100B63016916000': ('My Time at Sandrock', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
     '0100B8E016F76000': ('NieR:Automata The End of YoRHa Edition (Asian release)', 'limit', '-', 'own,60,45,40,30', 'own,60,45,40,30', 'own,60,45,40,30', '-', '-'),
-    '0100BA4026E94000': ("Castlevania: Belmont's Curse", 'limit', '-', 'own,60,45,40,30', 'own,60,45,40,30', 'own,60,45,40,30', '-', '-'),   # PEANUTS: fps_limit 60, fps_limit_min 30
+    '0100BA4026E94000': ("Castlevania: Belmont's Curse", 'limit', '-', 'own,60,45,40,30', 'own,60,45,40,30', 'own,60,45,40,30', '-', '-'),   # fps_limit 60, fps_limit_min 30
     '0100C2901153C000': ('Yoru, Tomosu', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100C49025D3E000': ('EA Sports FC 27', 'target', '-', 'own,60,45,40,30,20,15', 'own,60,45,40,30,20,15', 'own,60,45,40,30,20,15', 'profile 30', '-'),
     '0100C510166F0000': ('Chained Echoes', 'target', '-', 'own', 'own', 'own', '60', '-'),
@@ -272,56 +272,56 @@ EXPECTED = {
     '0100A7C01B792000': ('Minecraft Dungeons II', 'limit', '-', 'own,60,45,40,30,20', 'own,60,45,40,30,20', 'own,60,45,40,30,20', '-', '-'),
     '01003D100E9C6000': ('The Witcher 3: Wild Hunt — Complete Edition', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
     '01003D200BAA2000': ('Pokémon Mystery Dungeon: Rescue Team DX', 'target', '-', 'own', 'own', 'own', '60', '-'),
-    # PEANUTS: the eleven games on the 0.1.9 release list (2026-11-27)
+    # the eleven games on the 0.1.9 release list (2026-11-27)
     '01008FE00E2F6000': ('One Piece: Pirate Warriors 4', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
     '0100EB100AB42000': ('FINAL FANTASY XII THE ZODIAC AGE', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '01000EA014150000': ('FINAL FANTASY (Pixel Remaster)', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100C5000F294000': ('Battle Brothers', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '010093C0215B4000': ('The Hundred Line -Last Defense Academy-', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
     '0100A9D01C446000': ('DRAGON QUEST VII Reimagined', 'target', '-', 'own', 'own', 'own', 'profile 60', '-'),
-    '01008C0016544000': ('Sea of Stars', 'limit', '-', 'own,60,45,40,30', 'own,90,60,45,40,30', 'own,120,90,60,45,40,30', '-', 'high'),   # PEANUTS: #937, present pacing, fps_limit 60, 30 to 120
+    '01008C0016544000': ('Sea of Stars', 'limit', '-', 'own,60,45,40,30', 'own,90,60,45,40,30', 'own,120,90,60,45,40,30', '-', 'high'),   # #937, present pacing, fps_limit 60, 30 to 120
     '01001BB01E8E2000': ('FANTASIAN Neo Dimension', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '01004BC0166CC000': ('CRISIS CORE –FINAL FANTASY VII– REUNION', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100ACD0163D0000': ('Batman: Arkham Knight', 'target', '-', 'own', 'own', 'own', '60', '-'),
-    '010057D006492000': ('OCTOPATH TRAVELER', 'limit', '-', 'own,60,45,40,30', 'own,60,45,40,30', 'own,60,45,40,30', '-', '-'),   # PEANUTS: #886, the Warehouse t.MaxFPS row, fps_limit 60, 30 to 60
-    # PEANUTS: Xenoblade Chronicles 2 and 3 on the 0.1.10 release list (2026-11-27)
+    '010057D006492000': ('OCTOPATH TRAVELER', 'limit', '-', 'own,60,45,40,30', 'own,60,45,40,30', 'own,60,45,40,30', '-', '-'),   # #886, the Warehouse t.MaxFPS row, fps_limit 60, 30 to 60
+    # Xenoblade Chronicles 2 and 3 on the 0.1.10 release list (2026-11-27)
     '0100E95004038000': ('Xenoblade Chronicles 2', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
     '010074F013262000': ('Xenoblade Chronicles 3', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
-    # PEANUTS: Cult of the Lamb, Super Smash Bros. Ultimate and OCTOPATH TRAVELER II on the 0.1.10 release list (2026-11-28)
+    # Cult of the Lamb, Super Smash Bros. Ultimate and OCTOPATH TRAVELER II on the 0.1.10 release list (2026-11-28)
     '01002E7016C46000': ('Cult of the Lamb', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '01006A800016E000': ('Super Smash Bros. Ultimate', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100A3501946E000': ('OCTOPATH TRAVELER II', 'target', '-', 'own', 'own', 'own', 'profile 60', '-'),
-    # PEANUTS: THE HOUSE OF THE DEAD: Remake and 2: Remake, and Trails through Daybreak II on the 0.1.10 release list (2026-11-28)
+    # THE HOUSE OF THE DEAD: Remake and 2: Remake, and Trails through Daybreak II on the 0.1.10 release list (2026-11-28)
     '010088401495E000': ('THE HOUSE OF THE DEAD: Remake', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '01007A3024D10000': ('THE HOUSE OF THE DEAD 2: Remake', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100F6701FED4000': ('The Legend of Heroes: Trails through Daybreak II', 'target', '-', 'own', 'own', 'own', '60', '-'),
-    # PEANUTS: Resident Evil 6, Ōkami HD, MotoGP 25, Bluey: The Videogame, DRAGON BALL FIGHTERZ and Crash Bandicoot N. Sane Trilogy on the 0.1.10 release list (2026-11-29)
+    # Resident Evil 6, Ōkami HD, MotoGP 25, Bluey: The Videogame, DRAGON BALL FIGHTERZ and Crash Bandicoot N. Sane Trilogy on the 0.1.10 release list (2026-11-29)
     '01002A000CD48000': ('Resident Evil 6', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100276009872000': ('Ōkami HD', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '01006C7021024000': ('MotoGP 25', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '01008C2019598000': ('Bluey: The Videogame', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100A250097F0000': ('DRAGON BALL FIGHTERZ', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100D1B006744000': ('Crash Bandicoot N. Sane Trilogy', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
-    # PEANUTS: NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS (EU and US releases), Mega Man Star Force Legacy Collection and Untitled Goose Game on the 0.1.10 release list (2026-11-29)
+    # NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS (EU and US releases), Mega Man Star Force Legacy Collection and Untitled Goose Game on the 0.1.10 release list (2026-11-29)
     '01005A20190A6000': ('NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS', 'limit', '-', 'own,60,45,40,30,20', 'own,60,45,40,30,20', 'own,60,45,40,30,20', '-', '-'),
     '0100D2D0190A4000': ('NARUTO X BORUTO Ultimate Ninja STORM CONNECTIONS (US release)', 'limit', '-', 'own,60,45,40,30,20', 'own,60,45,40,30,20', 'own,60,45,40,30,20', '-', '-'),
     '0100C99024EDE000': ('Mega Man Star Force Legacy Collection', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '010082400BCC6000': ('Untitled Goose Game', 'limit', '-', 'own,60,45,40,30', 'own,90,60,45,40,30', 'own,120,90,60,45,40,30', '-', 'high'),
-    # PEANUTS: Kirby Star Allies, Bayonetta 3 and Xenoblade Chronicles: Definitive Edition on the 0.1.10 release list (2026-11-29)
+    # Kirby Star Allies, Bayonetta 3 and Xenoblade Chronicles: Definitive Edition on the 0.1.10 release list (2026-11-29)
     '01007E3006DDA000': ('Kirby Star Allies', 'limit', '-', 'own,60,30,20', 'own,60,30,20', 'own,60,30,20', '-', '-'),
     '01004A4010FEA000': ('Bayonetta 3', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
     '0100FF500E34A000': ('Xenoblade Chronicles: Definitive Edition', 'limit', '-', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
-    # PEANUTS: Bayonetta, Bayonetta 2 and Dead Cells on the 0.1.10 release list (2026-11-30)
+    # Bayonetta, Bayonetta 2 and Dead Cells on the 0.1.10 release list (2026-11-30)
     '010076F0049A2000': ('Bayonetta', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '01007960049A0000': ('Bayonetta 2', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100646009FBE000': ('Dead Cells', 'target', '-', 'own', 'own', 'own', '60', '-'),
-    # PEANUTS: SHIN MEGAMI TENSEI V: Vengeance on the 0.1.10 release list (2026-11-30)
+    # SHIN MEGAMI TENSEI V: Vengeance on the 0.1.10 release list (2026-11-30)
     '010069C01AB82000': ('SHIN MEGAMI TENSEI V: Vengeance', 'target', '-', 'own', 'own', 'own', 'profile 60', '-'),
-    # PEANUTS: Hollow Knight and Hollow Knight: Silksong on the 0.1.10 release list (2026-11-30)
+    # Hollow Knight and Hollow Knight: Silksong on the 0.1.10 release list (2026-11-30)
     '0100633007D48000': ('Hollow Knight', 'limit', '-', 'own,60,45,40,30', 'own,90,60,45,40,30', 'own,120,90,60,45,40,30', '-', 'high'),
     '010013C00E930000': ('Hollow Knight: Silksong', 'limit', '-', 'own,60,45,40,30', 'own,90,60,45,40,30', 'own,120,90,60,45,40,30', '-', 'high'),
-    # PEANUTS: twelve games, Mega Man 11 to Hades, on the 0.1.10 release list (2026-11-30)
-    # PEANUTS: Mega Man 11 offers Game owned and 60 only (fps_modes 60): a 30 cap ran it slow on the AYN Thor (2026-11-30)
+    # twelve games, Mega Man 11 to Hades, on the 0.1.10 release list (2026-11-30)
+    # Mega Man 11 offers Game owned and 60 only (fps_modes 60): a 30 cap ran it slow on the AYN Thor (2026-11-30)
     '0100B0C0086B0000': ('Mega Man 11', 'limit', '-', 'own,60', 'own,60', 'own,60', '-', '-'),
     '01008DD013200000': ('Ori and the Will of the Wisps', 'limit', '-', 'own,60,45,40,30', 'own,90,60,45,40,30', 'own,120,90,60,45,40,30', '-', 'high'),
     '0100C8E01DD16000': ('Europa', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
@@ -334,7 +334,7 @@ EXPECTED = {
     '0100713016CCC000': ('AI: THE SOMNIUM FILES - nirvanA Initiative', 'limit', '-', 'own,60', 'own,60', 'own,60', '-', '-'),
     '01006C300E9F0000': ('DRAGON QUEST XI S', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
     '0100535012974000': ('Hades', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
-    # PEANUTS: ten games on the 0.1.10 release list (2026-12-01)
+    # ten games on the 0.1.10 release list (2026-12-01)
     '010012101468C000': ('Metroid Prime Remastered', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100189018E56000': ('GrimGrimoire OnceMore', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '010060A00B53C000': ('Broforce', 'target', '-', 'own', 'own', 'own', '60', '-'),
@@ -345,7 +345,7 @@ EXPECTED = {
     '0100B8A026F14000': ('FINAL FANTASY RESONANCE (Asian release)', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
     '0100B98019068000': ('Pepper Grinder', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100CAC01C2E4000': ("Mighty Morphin Power Rangers: Rita's Rewind", 'target', '-', 'own', 'own', 'own', '60', '-'),
-    # PEANUTS: ten more games on the 0.1.10 release list (2026-12-01)
+    # ten more games on the 0.1.10 release list (2026-12-01)
     '0100ECD018EBE000': ('Paper Mario: The Thousand-Year Door', 'limit', 'steps', 'own,60,30', 'own,60,30', 'own,60,30', '-', '-'),
     '0100CC80140F8000': ('TRIANGLE STRATEGY', 'target', '-', 'own', 'own', 'own', 'profile 60', '-'),
     '01009CC00C97C000': ('DEAD OR ALIVE Xtreme 3 Scarlet', 'target', '-', 'own', 'own', 'own', '60', '-'),
@@ -356,16 +356,16 @@ EXPECTED = {
     '0100BA0003EEA000': ('PICROSS S', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100C250115DC000': ('PICROSS S4', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '010025901432A000': ('PICROSS S6', 'target', '-', 'own', 'own', 'own', '60', '-'),
-    # PEANUTS: five more games on the 0.1.10 release list (2026-12-01)
+    # five more games on the 0.1.10 release list (2026-12-01)
     '010079200D330000': ('PICROSS S3', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '01009B2016104000': ('PICROSS S7', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '010021A0197BA000': ('PICROSS S9', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '010089701567A000': ('PICROSS S GENESIS & Master System edition', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100F8D01A06E000': ('ASTLIBRA Revision', 'target', '-', 'own', 'own', 'own', '60', '-'),
-    # PEANUTS: Hades II and Tiebreak on the 0.1.10 release list (2026-12-02)
+    # Hades II and Tiebreak on the 0.1.10 release list (2026-12-02)
     '0100A00019DE0000': ('Hades II', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
     '010008301AA96000': ('Tiebreak: Official Game of the ATP and WTA', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
-    # PEANUTS: fourteen games on the 0.2.0 release list (2026-12-09)
+    # fourteen games on the 0.2.0 release list (2026-12-09)
     '010008C00B2F2000': ('Steven Universe: Save the Light', 'limit', '-', 'own,60,30', 'own,90,60,30', 'own,120,90,60,30', '-', 'high'),
     '010012301932A000': ('Melatonin', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '010032B01C6F2000': ('Dreadout 2', 'target', '-', 'own', 'own', 'own', '60', '-'),
@@ -380,7 +380,7 @@ EXPECTED = {
     '0100DA801624E000': ('TUNIC', 'limit', '-', 'own,60,45,40,30,20', 'own,60,45,40,30,20', 'own,60,45,40,30,20', '-', '-'),
     '0100DBF01000A000': ('Burnout Paradise Remastered', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100ED400EEC2000': ('Story of Seasons: Friends of Mineral Town', 'target', '-', 'own', 'own', 'own', '60', '-'),
-    # PEANUTS: FINAL FANTASY TACTICS - The Ivalice Chronicles, INAZUMA ELEVEN: Victory Road on the 0.2.0 release list (2026-12-10)
+    # FINAL FANTASY TACTICS - The Ivalice Chronicles, INAZUMA ELEVEN: Victory Road on the 0.2.0 release list (2026-12-10)
     '010038B015560000': ('FINAL FANTASY TACTICS - The Ivalice Chronicles', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '0100B36008F90000': ('INAZUMA ELEVEN: Victory Road', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
     # Professor Layton and the New World of Steam on the 0.2.0 release list (2026-12-10): time-based, display pacing
@@ -415,7 +415,7 @@ EXPECTED = {
     '01009970122E4000': ('Borderlands 3 Ultimate Edition', 'target', '-', 'own', 'own', 'own', 'profile 30', '-'),
     '010090C022978001': ('Kingdom Hearts Final Mix', 'target', '-', 'own', 'own', 'own', '60', '-'),
     '010090C022978003': ('Kingdom Hearts II Final Mix', 'target', '-', 'own', 'own', 'own', '60', '-'),
-    # PEANUTS: SONIC X SHADOW GENERATIONS on the 0.2.0 release list (2026-12-10)
+    # SONIC X SHADOW GENERATIONS on the 0.2.0 release list (2026-12-10)
     '01005EA01C0FC000': ('SONIC X SHADOW GENERATIONS', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
     '01005EA01C0FC001': ('SONIC X SHADOW GENERATIONS - Sonic Generations', 'target', '-', 'own', 'own', 'own', '60', '-'),
 }

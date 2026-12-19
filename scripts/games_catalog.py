@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The game catalog, release/games.json, and the README's Supported games table (README.md and peanuts-docs/project/README.github.md): every game
+"""The game catalog, release/games.json, and the Supported games page (peanuts-docs/players/supported-games.md): every game
 this app version ships, from the sources the repository keeps:
 
 - release/release-titles.txt: which games ship (the release's title IDs);
@@ -9,12 +9,12 @@ this app version ships, from the sources the repository keeps:
   whether a companion exists, the GitHub accounts of the game's contributors (the Brought by column), and the other names players find it
   by (the app's game search: dev.peanuts.ui.GameSearch).
 
-    python3 scripts/games_catalog.py            # write release/games.json and the two tables
+    python3 scripts/games_catalog.py            # write release/games.json, the app's copy of it and the page
     python3 scripts/games_catalog.py --refresh  # first: add a row to games.tsv for a game that ships without one, and set the
                                                         # companion column from eden-duo-companions' releases (network; GITHUB_TOKEN if set)
     python3 scripts/games_catalog.py --check    # exit 1 if a written file differs from what this script writes
 
-The tables are written between the markers TABLE_BEGIN and TABLE_END; the rest of each README is left as it is. On main,
+The page (TABLE_PAGE) is written whole: the count sentence and the table. The README links it under "Supported games". On main,
 .github/workflows/catalog.yml runs this with --refresh (and issue_forms.py) when an input changes and once a day, and commits what changed, so
 adding or removing a game needs no step by hand. Warnings (printed, never fatal): a shipped game without a profile or a games.tsv row, a
 games.tsv row of a game that does not ship, companion releases that could not be read.
@@ -32,11 +32,8 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 APP_COPY = 'app/src/main/res/raw/peanuts_games.json'
 GAMES = 'release/games.tsv'
-READMES = ('README.md', 'peanuts-docs/project/README.github.md')
-TABLE_BEGIN = ('<!-- PEANUTS begin: the Supported games table, written by scripts/games_catalog.py from release/games.tsv, '
-               'release/release-titles.txt and the profiles. Edit release/games.tsv, not this table -->')
-TABLE_END = '<!-- PEANUTS end: the Supported games table -->'
-# The app's companion catalog (app/src/main/java/dev/peanuts/Catalog.java): the releases and their asset names
+TABLE_PAGE = 'peanuts-docs/players/supported-games.md'   # the Supported games table, a page of its own
+# The app's companion catalog (app/src/main/java/dev/peanuts/companion/Catalog.java): the releases and their asset names
 RELEASES = 'https://api.github.com/repos/igawa6/eden-duo-companions/releases?per_page=100'
 ASSET = re.compile(r'^([0-9A-Fa-f]{16})(?:-([A-Za-z0-9]+)-([0-9][0-9A-Za-z.\-]*))?\.dsmod\.zip$')
 
@@ -163,7 +160,7 @@ def contributor_cell(g):
 
 
 def table(catalog):
-    """The text between the README's markers: the count sentence and the table, by name. A game whose since column names a
+    """The count sentence and the table, by name. A game whose since column names a
     later release than VERSION is not counted in this version and is marked with the release it comes in"""
     by_id = {g['title_id']: g for g in catalog['games']}
     ver = catalog['app_version']
@@ -183,13 +180,15 @@ def table(catalog):
     return '\n'.join(lines)
 
 
-def readme(text, catalog, name='README'):
-    """text with the part between the markers written anew; None when the markers are missing"""
-    if text.count(TABLE_BEGIN) != 1 or text.count(TABLE_END) != 1 or text.index(TABLE_BEGIN) > text.index(TABLE_END):
-        return None
-    head, rest = text.split(TABLE_BEGIN)
-    _, tail = rest.split(TABLE_END)
-    return f'{head}{TABLE_BEGIN}\n\n{table(catalog)}\n\n{TABLE_END}{tail}'
+def page(catalog):
+    """peanuts-docs/players/supported-games.md, whole"""
+    return f"""# Supported games
+
+<!-- Written by scripts/games_catalog.py from release/games.tsv, release/release-titles.txt and the profiles. Edit release/games.tsv,
+not this page. -->
+
+{table(catalog)}
+"""
 
 
 def companions(token=None):
@@ -238,17 +237,10 @@ def refresh(root=ROOT, warn=print, fetch=companions):
 
 
 def outputs(root=ROOT, warn=print):
-    """{path: text this script writes}; a README without its markers is left out, with a warning"""
+    """{path: text this script writes}"""
     catalog = build(root, warn)
-    want = {'release/games.json': render(catalog), APP_COPY: render(catalog)}   # the app's About › Games reads its copy (a raw resource of the Peanuts app)
-    for name in READMES:
-        path = root / name
-        text = readme(path.read_text(encoding='utf-8'), catalog) if path.is_file() else None
-        if text is None:
-            warn(f'catalog: {name} has no Supported games markers; not written')
-        else:
-            want[name] = text
-    return want
+    return {'release/games.json': render(catalog), APP_COPY: render(catalog),   # the app's About › Games reads its copy (a raw resource of the Peanuts app)
+            TABLE_PAGE: page(catalog)}
 
 
 def main(argv, root=ROOT):
@@ -260,7 +252,7 @@ def main(argv, root=ROOT):
         for n in stale:
             print(f'{n} is out of date (run python3 scripts/games_catalog.py)')
         if not stale:
-            print('game catalog and games tables: up to date')
+            print('game catalog and Supported games page: up to date')
         return 1 if stale else 0
     for n in stale:
         (root / n).parent.mkdir(parents=True, exist_ok=True)

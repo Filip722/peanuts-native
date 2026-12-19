@@ -1,4 +1,4 @@
-// PEANUTS: the adb control's live game commands, the game's side (peanuts-docs/development/CONTROL.md, game do=fps_cap | console_mode | second_screen | controls)
+// the adb control's live game commands, the game's side (peanuts-docs/development/CONTROL.md, game do=fps_cap | console_mode | second_screen | controls)
 package dev.peanuts.ctl;
 
 import android.app.Activity;
@@ -14,7 +14,7 @@ import android.util.Log;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import dev.peanuts.Companion;
+import dev.peanuts.companion.Companion;
 import dev.peanuts.ui.GameControls;
 
 /**

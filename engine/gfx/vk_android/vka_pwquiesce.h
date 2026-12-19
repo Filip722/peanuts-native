@@ -1,4 +1,4 @@
-// PEANUTS: pause barrier for detached vk-prewarm workers during pp_prepare() (vka_pwquiesce.h; vka_pso.c).
+// pause barrier for detached vk-prewarm workers during pp_prepare() (vka_pwquiesce.h; vka_pso.c).
 // Free of Vulkan so engine/host/tests/t_android_pwquiesce.c can test it on the host.
 // While pp_prepare() runs, detached pw_main workers park before starting a new build (or yield between keys),
 // wait for at most any single already-in-flight build to leave, let vka_shader_drop_modules() run safely before

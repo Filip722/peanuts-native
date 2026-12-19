@@ -1,4 +1,4 @@
-"""Run the production Vulkan region-write coalescing path without a Vulkan device."""  # PEANUTS: bounded WriteTexels dirty prep, #403 (0.1.8)
+"""Run the production Vulkan region-write coalescing path without a Vulkan device."""  # bounded WriteTexels dirty prep, #403 (0.1.8)
 from pathlib import Path
 import shutil
 import subprocess
@@ -146,7 +146,7 @@ static void drain_prepare(void) {
 static void write_px(const tex_t *t, vka_img *backing, int x, int y, uint32_t px) {
     if (backing) ((uint32_t *)backing->mem)[(size_t)y * backing->w + (size_t)x] = px;
     NVNcopyRegion r = {x, y, 0, 1, 1, 1};
-    mtl_tex_write_region(t, 0, 0, &r, (const uint8_t *)&px, 0, 0);
+    gpb_tex_write_region(t, 0, 0, &r, (const uint8_t *)&px, 0, 0);
 }
 
 int main(void) {
@@ -191,9 +191,9 @@ int main(void) {
         for (int i = 0; i < 3; i++) write_px(&tb, b, i, 1, 0x5500u + (uint32_t)i);
         assert(a->rw_pend == 1 && b->rw_pend == 3 && g_nreg_writes == 4);
 
-        // Update backing pixel in A then trigger fallback via mtl_tex_cpu_written.
+        // Update backing pixel in A then trigger fallback via gpb_tex_cpu_written.
         ((uint32_t *)a->mem)[0] = 0x22222222u;
-        mtl_tex_cpu_written(&ta);
+        gpb_tex_cpu_written(&ta);
         assert(a->rw_pend == 0 && a->refs == 1 && a->cpu_dirty == 1);
         assert(b->rw_pend == 3 && b->refs == 4 && !b->cpu_dirty);
 
@@ -212,7 +212,7 @@ int main(void) {
         ((uint32_t *)a->mem)[2] = 0x55555555u;
         NVNcopyRegion bad = {-1, 0, 0, 1, 1, 1};
         uint32_t px = 0;
-        mtl_tex_write_region(&ta, 0, 0, &bad, (const uint8_t *)&px, 0, 0);
+        gpb_tex_write_region(&ta, 0, 0, &bad, (const uint8_t *)&px, 0, 0);
         assert(a->rw_pend == 0 && a->refs == 1 && a->cpu_dirty == 1);
         drain_prepare();
         assert(a->gpu_px[2] == 0x55555555u && a->refs == 1);
@@ -235,7 +235,7 @@ int main(void) {
 
         vka_img *im2 = make_img(41, 64, 64, 64 * 64 * 4);
         tex_t t2 = {41};
-        mtl_tex_cpu_written(&t2);
+        gpb_tex_cpu_written(&t2);
         assert(im2->cpu_dirty == 1 && im2->refs == 1 && g_nredo == 1 && g_redo[0] == im2);
         map_del_im(im2);
         im2->refs = 1;

@@ -48,8 +48,7 @@ class Wiring(unittest.TestCase):
         for call in ('UpdatePage.onStart(a, peanuts(a), checks(a))', 'UpdatePage.checkNow(a, peanuts(a))', 'UpdatePage.sample(a, offer(u), peanuts(a))', 'Updates.listAnswer(c)'):
             line = [l for l in u.splitlines() if call in l]
             self.assertEqual(len(line), 1, call)
-            self.assertIn('// PEANUTS', line[0])
-        self.assertRegex(read(APP / 'main/AndroidManifest.xml'), r'<activity android:name="dev\.peanuts\.ui\.UpdatePage"[^\n]*android:exported="false"[^\n]*PEANUTS')
+        self.assertRegex(read(APP / 'main/AndroidManifest.xml'), r'<activity android:name="dev\.peanuts\.ui\.UpdatePage"[^\n]*android:exported="false"')
         self.assertIn('UpdatePage.class.getName()', read(self.UI / 'AppScreens.java'), 'the second screen stays with the page')
 
     def test_install_asks_and_hashes(self):

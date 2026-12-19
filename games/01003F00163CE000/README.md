@@ -1,4 +1,5 @@
 # Batman: Arkham City (`01003F00163CE000`)
+<!-- games table row: sdk=14.3.0 | engine=Unreal Engine 3 (Rocksteady), Wwise -->
 
 Update v65536 over the base game; the base NSP is a 7.9 MB stub and the update holds the game (11.84 GB of RomFS), as with Batman: Arkham Knight. SDK 14.3.0, the same `sdk` build as Batman: Arkham Asylum's and Batman: Arkham Knight's (`2aef2cff…`). Rocksteady's Unreal Engine 3 on NVN, with Wwise for the sound and CRI Sofdec for the movies (`.usm`). Modules `main` and `sdk`.
 

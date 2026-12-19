@@ -1,12 +1,13 @@
 # Crash Bandicoot N. Sane Trilogy (`0100D1B006744000`)
+<!-- games table row: build=1.0.0 | sdk=3.5.3 | engine=Vicarious Visions' Alchemy engine (GLSLC), Havok, FMOD, Bink 2 | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: a Peanuts Native profile and note (Banana Native has none for this title). -->
+<!-- a Peanuts Native profile and note (Banana Native has none for this title). -->
 
 Base game 1.0.0 (`v0`). SDK 3.5.3 (`NintendoSdk_nnSdk-3_5_3-Release`, SdkAddon 3.5.2). Vicarious Visions' Alchemy engine (build codename `MACK`, `build.xml`) with NVN graphics, Havok, FMOD and Bink 2. Modules `main`, `subsdk0` (the game's own GLSLC) and `sdk`. Modelled on [Crash Team Racing Nitro-Fueled](../0100F9F00C696000/README.md) (`0100F9F00C696000`), which uses the same Alchemy engine.
 
 ## Status
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. The 12 GB run that Open asks for is still welcome. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. The 12 GB run that Open asks for is still welcome. <!-- on the 0.1.10 release list -->
 
 **Plays on Android (Turnip).** Continuous `14.9 min` (`892.65 s`, `34,365` frames) fresh-cache session on `SM-X800` (Handheld mode, `DM_RES_SCALE=0.75`, LSFG off) with `0` crashes, `0` failed pipelines, and `0` audio underruns (`236,000` callbacks); memory footprint `1,414 / 1,591 / 1,799 MiB` peak (`1,096 MiB` peak GPU memory):
 
@@ -36,7 +37,7 @@ On the release list from 0.1.10 (`release/release-titles.txt`, so in the default
 | `depth_mode zero` | `game.tsv` | Verified from disassembly of `Graphics::igNxGraphicsDevice::activate` (`main+0x9edd08`): calls `nvnDeviceSetDepthMode(device, 1)` (`NVN_DEPTH_MODE_NEAR_IS_ZERO`) |
 | `present_interval display`, `fps_limit 30`, `fps_modes 30,60` | `game.tsv` | Overrides game's present interval 2 to offer the measured 30 and 60 fps caps |
 | `recommend driver.id=8 driver=18` | `game.tsv` | Recommends Mesa Turnip (`VkDriverId` 18) on Qualcomm Adreno devices (see `Tested on`) |
-| `capture_keys 8:A*45/3` | `game.tsv` | Presses A during on-device GLSLC capture boot to advance past Activision bumper / legal / language selection (`languagestartup.pak`) and compile the runtime shaders <!-- PEANUTS --> |
+| `capture_keys 8:A*45/3` | `game.tsv` | Presses A during on-device GLSLC capture boot to advance past Activision bumper / legal / language selection (`languagestartup.pak`) and compile the runtime shaders |
 
 ## Files and shaders
 
@@ -61,4 +62,4 @@ On the release list from 0.1.10 (`release/release-titles.txt`, so in the default
 
 - Qualcomm system driver not tested (requires a Vulkan 1.2+ device).
 - macOS/iOS not tested.
-- 10-minute run on a 12 GB+ Adreno phone with memory peak is still welcome (the game is on the release list from 0.1.10). <!-- PEANUTS: on the 0.1.10 release list -->
+- 10-minute run on a 12 GB+ Adreno phone with memory peak is still welcome (the game is on the release list from 0.1.10). <!-- on the 0.1.10 release list -->

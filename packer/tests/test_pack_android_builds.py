@@ -5,20 +5,22 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any, Callable   # PEANUTS(upstream-candidate): independently loaded fixture module and optional profile hook.
+from typing import Any, Callable   # independently loaded fixture module and optional profile hook.
 
 REPO = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('pack_android', REPO / 'scripts/pack_android.py')
-assert spec is not None and spec.loader is not None   # PEANUTS(upstream-candidate): required fixture loader.
+assert spec is not None and spec.loader is not None   # required fixture loader.
 pa: Any = importlib.util.module_from_spec(spec); spec.loader.exec_module(pa)
 sys.path.insert(0, str(REPO / 'packer'))
 import nso_match   # noqa: E402
+sys.path.insert(0, str(REPO / 'scripts'))
+import tables   # noqa: E402  the large tables of the games (scripts/tables.py): the lookup, and need() for a test that reads them
 
 A, B, C, D = ('%032x' % n for n in (1, 2, 3, 4))   # build IDs
 
 
 class Profile:   # what dump_modules asks of a game profile
-    # PEANUTS(upstream-candidate): attributes supplied by individual synthetic profiles.
+    # attributes supplied by individual synthetic profiles.
     id: str
     get: Callable[..., str | None]
     dir = Path('.')
@@ -98,7 +100,7 @@ class SplitAbsent(unittest.TestCase):
         with self.assertRaises(pa.Error) as e: self.run_split(['k1'], ['k3'])
         self.assertIn('lack 1 of the 3', str(e.exception))
 
-    # PEANUTS begin: tables that are the union of two versions (game.tsv shader_versions), a dump of one of them (may_lack)
+    # tables that are the union of two versions (game.tsv shader_versions), a dump of one of them (may_lack)
     def union(self, versions='v100 v200'):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         prof = root / 'profile'; prof.mkdir()
@@ -156,25 +158,26 @@ class SplitAbsent(unittest.TestCase):
         self.assertEqual(pa.other_version_keys(g2, 100), set())
 
     def test_mario_kart_8_deluxe_is_two_versions(self):   # the profile as it is: 135 of 29,785 rows are 4.0.1's own
+        tables.need('0100152000022000')
         g = pa.game.load('0100152000022000')
         self.assertEqual(pa.shader_versions(g), ['v1441792', 'v1507328'])
         self.assertEqual(len(pa.other_version_keys(g, 1441792)), 135)
-        self.assertEqual(len(pa.map_keys(g.dir / 'shader_map.tsv')), 29785)
+        self.assertEqual(len(pa.map_keys(g.table('shader_map.tsv'))), 29785)
         self.assertEqual(pa.other_version_keys(g, 1507328), set(), 'what 4.0.1 dropped of 4.0.0 is not in the tags')
         # ... so shader_optional.tsv names it: 134 effect shaders of 4.0.0's common.ptcl that 4.0.1's rebuilt file no longer has (a 4.0.1 dump packs)
         named = {l.split('\t')[0] for l in (g.dir / 'shader_optional.tsv').read_text().splitlines() if l and not l.startswith('#')}
         self.assertEqual(len(named), 134)
-        self.assertTrue(named <= pa.map_keys(g.dir / 'shader_map.tsv'))
+        self.assertTrue(named <= pa.map_keys(g.table('shader_map.tsv')))
         self.assertFalse(named & pa.other_version_keys(g, 1441792), 'none of them is one of 4.0.1\'s own')
 
     def test_super_mario_bros_wonder_names_both_sides(self):   # its shader_optional.tsv already names each version's own keys: the tags agree with it
+        tables.need('010015100B514000')
         g = pa.game.load('010015100B514000')
         tagged = pa.other_version_keys(g, 0)
         named = {l.split('\t')[0] for l in (g.dir / 'shader_optional.tsv').read_text().splitlines() if '(v327680) only' in l}
         self.assertEqual(tagged, named); self.assertEqual(len(tagged), 3457)
-    # PEANUTS end
 
-    def test_missing_shaders_name_the_addon_content(self):   # PEANUTS: a dump without its DLC file was told "another version or incomplete" (no game is known that needs it; a profile of one version only)
+    def test_missing_shaders_name_the_addon_content(self):   # a dump without its DLC file was told "another version or incomplete" (no game is known that needs it; a profile of one version only)
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         prof, rd = root / 'profile', root / 'romfs'; prof.mkdir(); (rd / 'Common/agl.sarc').parent.mkdir(parents=True)
         (rd / 'Common/agl.sarc').write_text('x'); (rd / 'Course').mkdir()
@@ -190,7 +193,7 @@ class SplitAbsent(unittest.TestCase):
         said = pa.lacking_shaders(g, rd, ['k1', 'k2', 'k3'], 4, 0, root / 'tmp')   # one of the missing shaders comes from a file that is there: DLC does not explain the dump
         self.assertIn('lack 3 of the 4', said); self.assertIn('2 of them from files the game files do not have (e.g. /Course/Dlc/course.ptcl): the dump is of another version or incomplete', said)
         self.assertNotIn('DLC', said)
-        said = pa.lacking_shaders(g, rd, ['k2', 'k3'], 4, 0, root / 'tmp', True)   # PEANUTS: tables of several versions: not called DLC
+        said = pa.lacking_shaders(g, rd, ['k2', 'k3'], 4, 0, root / 'tmp', True)   # tables of several versions: not called DLC
         self.assertIn('the dump is of another version or incomplete', said); self.assertNotIn('DLC', said)
         said = pa.lacking_shaders(g, rd, ['k2', 'k3'], 4, 1, root / 'tmp')   # the same with add-on content in the dump: not the DLC
         self.assertIn('2 of them from files the game files do not have (e.g. /Course/Dlc/course.ptcl): the dump is of another version or incomplete', said)
@@ -201,7 +204,7 @@ class SplitAbsent(unittest.TestCase):
         said = pa.lacking_shaders(g, rd, ['k2'], 4, None, root / 'tmp')   # how much add-on content the dump has is not known: the old words, the DLC as a possibility
         self.assertIn('the dump is of another version or incomplete', said); self.assertIn('when the game has add-on content (DLC), it may not have been part of the import', said)
 
-    def test_addon_content_is_named_only_for_the_one_version_the_tables_are_of(self):   # PEANUTS: the call in split_shaders (lacking_shaders' multi)
+    def test_addon_content_is_named_only_for_the_one_version_the_tables_are_of(self):   # the call in split_shaders (lacking_shaders' multi)
         for versions, ver, dlc in (('v100', 100, True), ('v100', 200, False), ('v100 v200', 100, False), ('', 100, False), ('v100', None, False)):
             g, split = self.union(versions)
             (g.dir / 'shader_map.tsv').write_text('# map\npackage\tindex\tstage\tdm_ctl_sha16\tsource\n' + ''.join(
@@ -210,7 +213,7 @@ class SplitAbsent(unittest.TestCase):
             self.assertIn('lack 1 of the 2', str(e.exception))
             self.assertEqual('DLC' in str(e.exception), dlc, (versions, ver))
 
-    # PEANUTS begin: a split that reads no shader is a failure, unless the profile says the game has no NVN shaders 
+    # a split that reads no shader is a failure, unless the profile says the game has no NVN shaders 
     def empty(self, note=None, capture=None, map_rows=()):
         g, split = self.union('v100')
         (g.dir / 'shader_map.tsv').write_text('# map\npackage\tindex\tstage\tdm_ctl_sha16\tsource\n' + ''.join(f'cs_x.bin\t0\tcompute\t{k}\tmain#BNSH@0x2\n' for k in map_rows))
@@ -236,7 +239,8 @@ class SplitAbsent(unittest.TestCase):
             self.assertTrue(pkg.is_dir(), kw)
 
     def test_the_profiles_say_which_games_have_no_nvn_shaders(self):   # the profiles as they are: every map without rows, and what its profile says
-        none = sorted(d.name for d in (REPO / 'games').iterdir() if (d / 'shader_map.tsv').is_file() and not pa.map_keys(d / 'shader_map.tsv'))
+        tables.need()
+        none = sorted(d.name for d, f in tables.every('shader_map.tsv') if not pa.map_keys(f))
         said = [t for t in none if pa.no_nvn_shaders(pa.game.load(t))]
         self.assertEqual([t for t in none if t not in said], [], 'a profile with an empty map says why')
         self.assertIn('0100535012974000', said, 'Hades')
@@ -249,7 +253,6 @@ class SplitAbsent(unittest.TestCase):
         src = (REPO / 'scripts/pack_android.py').read_text(encoding='utf-8')
         body = src[src.index('def pack_shaders('):]
         self.assertLess(body.index('require_shaders(g)'), body.index('library_current(lib, g)'), 'before a cached library is taken')
-    # PEANUTS end
 
     def test_absent_optional(self):
         """pack_shaders builds the library without the keys of _absent.tsv only when the profile's shader_optional.tsv names every one"""
@@ -265,14 +268,15 @@ class SplitAbsent(unittest.TestCase):
 class MarioKartWorldOptional(unittest.TestCase):
     """Mario Kart World 1.8.0 as update 917504 (Forgejo #50): its split lacks only the profile's optional key, which the profile's map has"""
 
-    def test_profile(self):   # PEANUTS begin: Mario Kart World is a Switch 2 profile Peanuts Native does not carry; Mario Kart 8 Deluxe's optional keys
+    def test_profile(self):   # Mario Kart World is a Switch 2 profile Peanuts Native does not carry; Mario Kart 8 Deluxe's optional keys
         d = REPO / 'games/0100152000022000'   # (4.0.0 / 4.0.1, Peanuts' own list) are checked the same way
+        tables.need(d.name)
         g = Profile('main', {}); g.dir = d
         self.assertTrue(pa.optional_keys(g))
-        self.assertLessEqual(pa.optional_keys(g), pa.map_keys(d / 'shader_map.tsv'))   # PEANUTS end
+        self.assertLessEqual(pa.optional_keys(g), pa.map_keys(tables.table(d.name, 'shader_map.tsv')))
 
 
-# PEANUTS begin: the Sparking! ZERO profile combines two observed shader sets and gates its cuts on the base build.
+# the Sparking! ZERO profile combines two observed shader sets and gates its cuts on the base build.
 class SparkingZeroBuilds(unittest.TestCase):
     def test_build_ids_and_cuts(self):
         g = pa.game.load('010035F022078000')
@@ -289,6 +293,7 @@ class SparkingZeroBuilds(unittest.TestCase):
         self.assertEqual(set(nso_match.read_patch_table(str(g.table('patches.tsv')))['CUTS']), {builds['v0']['main']})   # its cuts, as data rows
 
     def test_each_version_only_omits_the_other_versions_keys(self):
+        tables.need('010035F022078000')
         g = pa.game.load('010035F022078000')
         keys = pa.map_keys(g.table('shader_map.tsv'))
         omitted_on_base = pa.may_lack(g, 0)
@@ -304,7 +309,6 @@ class SparkingZeroBuilds(unittest.TestCase):
             pair = set(line.split('\t'))
             self.assertLessEqual(pair, keys)
             self.assertTrue(pair.isdisjoint(omitted_on_base) or pair.isdisjoint(omitted_on_update))
-# PEANUTS end
 
 
 if __name__ == '__main__':

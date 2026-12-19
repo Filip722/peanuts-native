@@ -1,13 +1,13 @@
-// PEANUTS begin: host chunks for command memory grants from an empty pool (GitHub issue #807)
-// A game whose own allocator for command memory comes back empty grants a null pool before it records (hle_nvn.c, "Host-supplied segment"). Such a recording has no guest
+// host chunks for command memory grants from an empty pool (GitHub issue #807)
+// A game whose own allocator for command memory comes back empty grants a null pool before it records (nvn_cmdmem.c, "Host-supplied segment"). Such a recording has no guest
 // bytes the game could give out again, so the host never reclaims it. Each grant gets a room of its own, carved from a shared chunk at the free start, which moves past the
 // whole room at the grant: nothing else is handed those bytes, whoever writes in them. When a recording ends inside the room handed out last (the free start is still that
 // room's end), the room's unused tail goes back: the free start moves back to the recording's end, and the caller cuts the command buffer's segment there, so the bytes
 // after the END are no longer its to write. A list then takes its own bytes (Super Mario Odyssey's display lists: about 400 on average) instead of a 4 KB segment each.
 // A recording that outgrows its room JUMPs into a host segment and keeps the whole room (its JUMP is in it). A room is given back only while it is the last one
-// handed out in its lane (see the lanes below); hle_nvn.c keeps one arena per thread. Assumption: only the command
+// handed out in its lane (see the lanes below); nvn_cmdmem.c keeps one arena per thread. Assumption: only the command
 // buffer object that asked for a room writes in it; a copy of that object that wrote past the END of a room given back would overwrite the next room (it would be writing
-// into memory the game no longer owns on hardware). Odyssey initializes the object again before every grant (hle_nvn.c counts it in its log line), which is safe.
+// into memory the game no longer owns on hardware). Odyssey initializes the object again before every grant (nvn_cmdmem.c counts it in its log line), which is safe.
 // Free of NVN; not thread-safe (the caller keeps one arena per thread or holds a lock), so engine/host/tests/t_nvn_cmdarena.c can check it.
 #ifndef NVN_CMDARENA_H
 #define NVN_CMDARENA_H
@@ -53,4 +53,4 @@ static inline int nvn_cmdarena_lane_at(const nvn_cmdarena *a, const uint8_t *p) 
     return -1;
 }
 #endif
-// PEANUTS end
+

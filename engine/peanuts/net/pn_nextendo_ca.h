@@ -1,4 +1,4 @@
-// PEANUTS: Nextendo Network's root certificate authority, for the hosts the DNS redirect sends to Nextendo (pn_trust.c). Public data: the certificate Nextendo publishes
+// Nextendo Network's root certificate authority, for the hosts the DNS redirect sends to Nextendo (pn_trust.c). Public data: the certificate Nextendo publishes
 // for its clients to trust, romfs/sd/rootCA.pem of NextendoNetwork/Prelude-Nextendo (https://git.nextendo.network/NextendoNetwork/Prelude-Nextendo), as of commit
 // ba4af9fa8f0558b45bad047bedd07ff879c6ce4e; that file's SHA-256 is f718064f3cea82eb96983da934a61b7757b64730ff0466c046bb47cd574842fc.
 // CN=Nextendo Network CA, O=Nextendo; valid 2026-06-30 to 2036-06-27; subject key identifier 0C:CF:CB:8A:7B:ED:72:42:80:12:64:41:76:19:D5:64:32:EB:71:47.

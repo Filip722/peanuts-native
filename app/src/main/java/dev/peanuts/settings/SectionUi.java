@@ -19,7 +19,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
 /**
- * Upstream's look for the PEANUTS sections of a game's settings page (CompanionSection, ModsSection), through reflection (Ui is package-private): Ui.section(Context,
+ * Upstream's look for the Peanuts sections of a game's settings page (CompanionSection, ModsSection), through reflection (Ui is package-private): Ui.section(Context,
  * CharSequence), new Ui.Setting(Context, String emoji, String title, OnClickListener).value(CharSequence) with .chevron(Context) or .toggle(Context, boolean,
  * OnCheckedChangeListener), its .view, and Ui.button(Context, CharSequence, Ui.Kind, OnClickListener). Any failure falls back to plain views shaped like them.
  */

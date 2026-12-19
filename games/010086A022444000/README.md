@@ -1,6 +1,7 @@
 # BALL x PIT (`010086A022444000`)
+<!-- games table row: build=1.308 | sdk=20.5.19 | engine=Unity 6000.0.62f1 IL2CPP | comment=PEANUTS: 1.308 for Android (was 1.293) -->
 
-Update 1.293 (v393216), SDK 20.5.19 (its own `sdk` build). Unity 6000.0.62f1 IL2CPP with FMOD, Addressables and Rewired, on NVN, as Hollow Knight: Silksong ([010013C00E930000](../010013C00E930000/README.md)). Modules `main`, `subsdk0` (the SDK's movie library) and `sdk`. Plays on the iPhone (IPA 1.1 GB); 60 fps. It needed no host change. <!-- PEANUTS --> On Android the profile is for update 1.308 (v524288), which changed only `main`; see [Tested on Android](#tested-on-android).
+Update 1.293 (v393216), SDK 20.5.19 (its own `sdk` build). Unity 6000.0.62f1 IL2CPP with FMOD, Addressables and Rewired, on NVN, as Hollow Knight: Silksong ([010013C00E930000](../010013C00E930000/README.md)). Modules `main`, `subsdk0` (the SDK's movie library) and `sdk`. Plays on the iPhone (IPA 1.1 GB); 60 fps. It needed no host change. On Android the profile is for update 1.308 (v524288), which changed only `main`; see [Tested on Android](#tested-on-android).
 
 On the Mac: the boot, the title, a new game, the intro and the descent into the pit, the first dive and its tutorial (moving, aiming and shooting the balls, gems and XP, the enemy waves that overrun the player and end it), and the base-building tutorial (the sidebar, the build menu, placing a wheat field and a forest, the first harvest with ZR), with FMOD sound. 60 fps (frame time p50 16.66 ms, p95 about 16.8 ms; GPU 1–5 ms a frame), about 1.6 GB resident and 0.7 GB of Metal allocations, flat over 10 minutes; no red line on that route. The title is up within 25 s of launch. The prewarm list covers that route (297 lines).
 
@@ -39,7 +40,7 @@ On the Mac: the boot, the title, a new game, the intro and the descent into the 
 
 - The work folder's `run/ctlrun.sh <run>` starts a run with `DM_CTL`; `run/see.sh <shot> <wait> <presses…>` presses and takes a screenshot; `run/route.sh <prefix>` plays the route above from a fresh save (start the run with `SV=` set to an empty save folder).
 
-<!-- PEANUTS begin: Android -->
+<!-- Android -->
 ## Tested on Android
 
 **1.308 (v524288).** The update changed `main` (`c2742236…`); `subsdk0` (`b1b31ebc…`) and `sdk` (`8bfebccd…`) are 1.293's, so the node-area cut still applies (the pack's rewrite matched it at `sdk+0x145d0c` and `sdk+0x145d78`). The `build` row for 1.308 is added and is the `package`. The shader tables are of 1.308 alone (`shader_versions v524288`): 45,595 shaders (22,661 vertex, 22,665 pixel, 116 compute, 76 hull and 76 domain, one geometry), 11 of them in `main`. 384 of 1.293's 38,099 keys (192 vertex, 192 pixel) are not in 1.308, so a 1.293 dump packs from a derived profile, as Absolum's older build does. The 1.293 row stays for the Mac.
@@ -59,18 +60,16 @@ Input was the Odin 2's built-in controls with the default mapping; the touchscre
 
 **Fast Prepare.** [`shader_files.tsv`](shader_files.tsv) names the 20 of 57 RomFS files that hold shaders. On a Mac, a full split of 1.308 (with `DM_SPLIT_FILES`) and a targeted one (`DM_SPLIT_TARGETED=1`) each took about 4 s; both found the same 45,595 shaders and wrote the same `shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv` and `pso_pairs.tsv`, byte for byte, and the targeted split reported "its tables are the profile's, byte for byte".
 
-<!-- PEANUTS end -->
 
 ## Found on this game
 
 - The spin-wait search's store rule takes more loops here: `main` 87 → 94, and the movie library's thread loop in `subsdk0` is wider: [development.md, Power](../../peanuts-docs/development/development.md#power).
 
-<!-- PEANUTS begin: Android -->
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+<!-- Android -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Open
 
 - **Qualcomm's driver 512.676 on the Odin 2 draws a grid of black or stale blocks** (Tested on Android). Push descriptors off and deferred uniform updates off do not fix it; the cause is not found. Turnip is not affected. Newer Qualcomm drivers (512.800 and later) were not tried.
 - **Android, not checked.** Game speed (no on-screen timer, no host speed line); a long run on Qualcomm's driver; the base and its hub past the first stage; the second stage and later; the DLC; a run killed by Android and resumed; the touchscreen and remapped controls; sound by ear; other devices, including phones with less than 11 GiB `totalMem`; 1.293 on Android.
 - `pso_manifest.tsv` (the prewarm list) is from the Mac's 1.293 route and was not remade for 1.308.
-<!-- PEANUTS end -->

@@ -1,4 +1,4 @@
-// PEANUTS: Mario Kart 8 Deluxe 4.0.1's extra cups (engine/mods/ctgp/mk8_cups.c): the cups table a mod port writes, and every gate kind against a synthetic course object, record table
+// Mario Kart 8 Deluxe 4.0.1's extra cups (engine/mods/ctgp/mk8_cups.c): the cups table a mod port writes, and every gate kind against a synthetic course object, record table
 // and register frame. Without a table every gate must give the game's own value.
 #include "t_host.h"
 #include "../mk8_cups.c"

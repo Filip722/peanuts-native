@@ -50,7 +50,7 @@ final class StorageUi {
             String picked = Prefs.folder(c, "save_" + id);
             if (picked != null) r.save(new File(picked));
             r.save(AppStorage.save(c, id));
-            r.save(AppStorage.appSave(c, id));   // PEANUTS: with a save folder set (DefaultSaves) the app's own copy is protected too
+            r.save(AppStorage.appSave(c, id));   // with a save folder set (DefaultSaves) the app's own copy is protected too
             java.io.File def = AppStorage.defaultSaveDir(c, id);
             if (def != null) r.save(def);
         }

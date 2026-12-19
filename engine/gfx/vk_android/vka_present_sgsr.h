@@ -1,4 +1,4 @@
-// PEANUTS: SPIR-V of the present's SGSR 1 scaling step (vka_present.c sgsr_copy, DM_VK_PRESENT_SGSR): drawn with the FSR passes' covering triangle (vka_fsr_vert). Made from
+// SPIR-V of the present's SGSR 1 scaling step (vka_present.c sgsr_copy, DM_VK_PRESENT_SGSR): drawn with the FSR passes' covering triangle (vka_fsr_vert). Made from
 // engine/gfx/vk_android/sgsr/sgsr_present.frag with the NDK's glslc:
 //   glslc -O --target-env=vulkan1.1 -mfmt=num engine/gfx/vk_android/sgsr/sgsr_present.frag -o -
 // Copyright (c) 2023, 2025, Qualcomm Innovation Center, Inc. All rights reserved. SPDX-License-Identifier: BSD-3-Clause: redistributions in binary form must

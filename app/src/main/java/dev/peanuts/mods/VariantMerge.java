@@ -1,6 +1,6 @@
 package dev.peanuts.mods;
 
-// PEANUTS: new file (a frame rate variant's game files merged with the enabled mods' copies of them at a start: Animal Crossing: New Horizons' 60 fps
+// new file (a frame rate variant's game files merged with the enabled mods' copies of them at a start: Animal Crossing: New Horizons' 60 fps
 // StaticParam.pack hid the mods' copy, and with it ACNH Combined's River Hopping)
 
 import java.io.File;

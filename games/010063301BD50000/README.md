@@ -1,4 +1,5 @@
 # SUPER ROBOT WARS Y (`010063301BD50000`)
+<!-- games table row: sdk=18.3.5 | engine=Unity 2022.3.44f1 IL2CPP, CRIWARE -->
 
 Update 1.4.1 (v720896) over the base game, SDK 18.3.5. Unity 2022.3.44f1 IL2CPP with CRIWARE on NVN. Modules `main`, `subsdk0` (the SDK's movie library) and `sdk`. Plays on the Mac: the first-run screens, the title and its attract battles, a new game, the first map with a battle played by hand, the rest of it and the start of a second map under Auto, a manual save, Continue on the autosave after a restart, and the start of the Anniversary Expansion. No game-specific rewriter cut and no host change of its own. iPhone and iPad validation remains open.
 

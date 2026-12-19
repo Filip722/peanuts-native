@@ -93,7 +93,7 @@ final class PackCheck {
         }
         File gt = new File(p.dir, "game.tsv");   // the pack's copy: an earlier key may have been made with it (RewriteKey)
         id.append('|').append(gt.length()).append(':').append(gt.lastModified());
-        File kit = dev.peanuts.build.Kits.kit(c, p.titleId);   // PEANUTS: a remote APK makes the key from the game's kit (codeNow): another kit, another verdict
+        File kit = dev.peanuts.build.Kits.kit(c, p.titleId);   // a remote APK makes the key from the game's kit (codeNow): another kit, another verdict
         if (kit != null) id.append('|').append(kit.getName()).append(':').append(kit.length()).append(':').append(kit.lastModified());
         synchronized (codeCache) {
             if (codeCache.containsKey(id.toString())) return codeCache.get(id.toString());
@@ -139,7 +139,7 @@ final class PackCheck {
         if (t == null) return null;
         String gd = "games/" + p.titleId + "/";
         if (dev.peanuts.build.Kits.remote()) {
-            // PEANUTS: a remote APK's build hashed the game's folder as Kits.place left it: the kit's game.tsv and patches.tsv (a remote tools.zip has no patches.tsv,
+            // a remote APK's build hashed the game's folder as Kits.place left it: the kit's game.tsv and patches.tsv (a remote tools.zip has no patches.tsv,
             // and a kit fix may change either), the APK's patches.py. So the key is made from the same kit (the unchecked one, the pinned one the build took, else the
             // manifest's); without it on the phone the key cannot be told. This also covers a game a build kit added (Kits.overlay), whose game.tsv tools.zip lacks
             Map<String, byte[]> kit = dev.peanuts.build.Kits.keyFiles(c, p.titleId);
@@ -237,7 +237,7 @@ final class PackCheck {
                 String n = e.getName();
                 boolean want = n.startsWith("packer/") && n.indexOf('/', 7) < 0 || n.startsWith(RewriteKey.EQUIV) && n.indexOf('/', RewriteKey.EQUIV.length()) < 0
                         || n.startsWith("games/") && (n.endsWith("/patches.py") || n.endsWith("/patches.tsv") || n.endsWith("/game.tsv"));
-                if (want && !e.isDirectory()) out.put(n, Streams.readAll(z));   // PEANUTS: Android 12 (Streams: the same call from API 33)
+                if (want && !e.isDirectory()) out.put(n, Streams.readAll(z));   // Android 12 (Streams: the same call from API 33)
             }
         } catch (IOException e) {
             return null;

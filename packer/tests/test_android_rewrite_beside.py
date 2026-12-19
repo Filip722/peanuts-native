@@ -1,4 +1,4 @@
-"""PEANUTS (issue #120): the rewrite beside the split and the shaders (RewriteBesidePlan.java, app/src/ondevice; PackService runs it through RewriteBeside):
+"""issue #120: the rewrite beside the split and the shaders (RewriteBesidePlan.java, app/src/ondevice; PackService runs it through RewriteBeside):
 only where the memory plan gives the full worker count (14 GB and more), never after a low-memory kill, for the full check or with the simulated engine, never
 without a worker program, and only while the split or the shaders are still to do; PN_REWRITE_BESIDE=0 turns it off. The command writes its pid and becomes the
 worker running the rewrite step's own tool and argv. PackService waits for it before the pack step. Since 0.1.11 the phone's total memory decides too (BuildMemory

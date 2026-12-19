@@ -1,12 +1,13 @@
 # Mina the Hollower (`0100DCD01F306000`)
+<!-- games table row: build=1.0.0 | sdk=21.4.3 | engine=Yacht Club Games' engine (YCD containers) | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: Peanuts-only profile (Banana Native has none for this title) -->
+<!-- Peanuts-only profile (Banana Native has none for this title) -->
 
 Yacht Club Games' *Mina the Hollower* (Yacht Club's own engine, SDK `21.4.3`, NVN).
 
 ## Status
 
-Provisional (2026-11-30). PC-split through the YCD reader and packed on the PC from the base game 1.0.0: both modules rewritten, all 110 shaders translated and valid for `spirv-val`. Played on the AYN Thor (Turnip 27.0.0-R2): title intro, profile select, the opening story, then the ship prologue in play (walking, dialog, the pause menu) at 59 fps; audio 48 kHz with 2 underruns at start only; a relaunch reads its pipeline cache warm. On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+Provisional (2026-11-30). PC-split through the YCD reader and packed on the PC from the base game 1.0.0: both modules rewritten, all 110 shaders translated and valid for `spirv-val`. Played on the AYN Thor (Turnip 27.0.0-R2): title intro, profile select, the opening story, then the ship prologue in play (walking, dialog, the pause menu) at 59 fps; audio 48 kHz with 2 underruns at start only; a relaunch reads its pipeline cache warm. On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Frame rate
 

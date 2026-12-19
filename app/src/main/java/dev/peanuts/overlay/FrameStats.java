@@ -3,7 +3,7 @@ package dev.peanuts.overlay;
 import java.util.Arrays;
 
 /**
- * PEANUTS: the overlay table's frame-time maths (pure Java): the median, the 1% low, a frame's level against the target, and the histogram's placeholder text.
+ * the overlay table's frame-time maths (pure Java): the median, the 1% low, a frame's level against the target, and the histogram's placeholder text.
  * The target is the median of the window, so a 30 fps game aims at 33.3 ms and a 60 fps one at 16.7 ms.
  */
 public final class FrameStats {

@@ -1,4 +1,5 @@
 # Super Mario 3D World + Bowser's Fury (`010028600EBDA000`)
+<!-- games table row: sdk=10.4.0 | engine=Nintendo EPD (sead / agl, NintendoWare) -->
 
 Update 1.2.2 (v262144) over the base game, SDK 10.4.0. Nintendo EPD's engine (sead / agl, NintendoWare G3d / Ui2d / Vfx / Atk), a Wii U port, on NVN API 53. Modules `main` and `sdk`. Plays on the iPhone. The README lists its IPA at about 3 GB.
 
@@ -32,7 +33,7 @@ No `patches.py`, no `packer/sdk_patches.py` cut for its `sdk` build (`204eaef8�
 
 ## Services and SDK 10
 
-- **Resolved: a null-pointer crash early in `nnMain`** (`main+0x759e08`: the device singleton `main+0x1a28ea0` still null): the game checks `nvnDeviceGetInteger(API_MAJOR / API_MINOR)` for major 53 and minor ≥ 313 (`main+0x711c88`) and quietly skips creating its device otherwise. The reported version now follows the SDK (`hle_nvn.c` `nvn_api`: 53.313 for SDK 10 and older). NVN 53 also brings `nvnQueueAcquireTexture`, `nvnSamplerCompare` and the debug group calls (no-ops).
+- **Resolved: a null-pointer crash early in `nnMain`** (`main+0x759e08`: the device singleton `main+0x1a28ea0` still null): the game checks `nvnDeviceGetInteger(API_MAJOR / API_MINOR)` for major 53 and minor ≥ 313 (`main+0x711c88`) and quietly skips creating its device otherwise. The reported version now follows the SDK (`nvn_device.c` `nvn_api`: 53.313 for SDK 10 and older). NVN 53 also brings `nvnQueueAcquireTexture`, `nvnSamplerCompare` and the debug group calls (no-ops).
 - **Resolved: a crash after the shared fonts load, looking up the "?" glyph** (`main+0x6c73c0`): SDK 10's `ScalableFontEngine::LoadFont` failed with error 403 and `SetFont` with 301. The game records shared fonts as type 0 (`main+0x975658`), calls no `ScalableFontEngineHelper::Decode` and hands the `GetSharedFontAddress` pointer straight to `LoadFont`, so the pointer must be the plain TTF (`font_skip`). Found by probing the engine's error code after each call.
 - SDK 10 calls that reach a service: `settings::LanguageCode::Make` and the reversed `operator==(LanguageCode, Language)` (the first comparison in `nnMain` aborted in `sm`), `account::ListAllUsers`, `oe::GetPerformanceConfiguration`, `oe::SetAlbumImageOrientation`, the `nifm` IP queries with SDK 10's `socket::InAddr` / `in_addr` mangling, `prepo::AddSessionId` / `AddInternetConnectionStatus` (entering the save select), and `vi::GetIndirectImageMemoryRequirement`.
 - **Resolved: a null read in `applet::CreateLibraryApplet` under `swkbd::InlineKeyboard::Initialize`** (entering the save select after the character select): `hle_swkbd.c` takes over every inline keyboard entry that touches the applet; `GetImageMemoryRequirement` asks vi, hence the vi hook.
@@ -65,4 +66,4 @@ General host changes first needed here; each applies to every game:
 - The fur fin geometry shader (`RenderFinFur`) does not build.
 - `game.tsv` still says "In bring-up" and its memory values "until measured".
 
-- <!-- PEANUTS --> The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [56 observed RomFS files](shader_files.tsv) out of 3,728 on 1.2.2. A full split took 4.5 s and the targeted one 2.1 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [56 observed RomFS files](shader_files.tsv) out of 3,728 on 1.2.2. A full split took 4.5 s and the targeted one 2.1 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.

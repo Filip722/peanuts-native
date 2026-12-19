@@ -456,7 +456,7 @@ int main(void) {
               (unsigned long long)nvn_tex_level_offset(&d, 1), (unsigned long long)L.size);
     }
 
-    // ---------- S3 sparse 3D tiles (PEANUTS): the standard 3D block shape, so each 64 KB tile holds one tw x th x td brick, tiles in x → y → z order ----------
+    // ---------- S3 sparse 3D tiles: the standard 3D block shape, so each 64 KB tile holds one tw x th x td brick, tiles in x → y → z order ----------
     // Metroid Prime Remastered's 512x256x368 light volumes (BC6H 0x50, DXT1 0x42; flag SPARSE): laid out with 1-GOB block rows, a tile was 128x32x16 texels of BC6H, the game's
     // pre-swizzled bricks were read scattered over the volume and the volumetric fog came out unlit
     printf("S3 sparse 3D tiles (standard 3D block shape)\n");
@@ -481,7 +481,7 @@ int main(void) {
         printf("  S3 512x256x368 BC6H / DXT1 sparse: 64x64x16 / 128x64x16-texel tiles, one brick each\n");
     }
 
-    // PEANUTS(upstream-candidate) begin: P packaged in 64 KB tiles without the SPARSE flag: Bayonetta 3's 1024x1024 ASTC 6x6 textures (flags IMAGE, packaged bytes 03 04: block height
+    // P packaged in 64 KB tiles without the SPARSE flag: Bayonetta 3's 1024x1024 ASTC 6x6 textures (flags IMAGE, packaged bytes 03 04: block height
     // 8 GOBs, tile width 2^4 GOBs) are laid out in its files as the sparse texture above. Each level's distinct non-zero blocks, written in that layout, must read back whole; read
     // without byte 1 (the layout before), level 0 had the 2,183 all-zero blocks a device dump showed: block columns 0-19 of rows 64-127 and 19-39 of rows 128-170
     printf("P packaged in tiles (packaged byte 1), no SPARSE flag\n");
@@ -520,7 +520,7 @@ int main(void) {
         checks++; if (!whole) fails++;
         free(st); free(lin); free(ref);
     }
-    // PEANUTS(upstream-candidate) end
+
 
     printf("%s: %d/%d checks passed\n", fails ? "RED" : "all passed", checks - fails, checks);
     return fails ? 1 : 0;

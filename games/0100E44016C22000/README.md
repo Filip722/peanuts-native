@@ -1,4 +1,5 @@
 # Patrick's Parabox (`0100E44016C22000`)
+<!-- games table row: sdk=13.3.7 | engine=Unity 2020.3.30f1 IL2CPP -->
 
 Update 1.0.1 (v65536) over the base game, SDK 13.3.7. Unity 2020.3.30f1 IL2CPP with FMOD on NVN. Modules `main`, `subsdk0` (the movie module, which the game never uses) and `sdk`. Plays on the iPhone. On the Mac: the first-boot language menu (all ten languages drawn), the title, the hub, Intro 1 solved and Intro 2 with undo, reset and the menu, at 60 fps with music and saves (progress kept across a restart); no red line, about 0.42–0.48 GB resident, flat over four minutes.
 

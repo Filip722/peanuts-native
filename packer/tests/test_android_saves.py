@@ -1,7 +1,7 @@
 """The Android launcher's save backup / restore (SaveStore.java: verified copies of the save and its device save, the automatic backup before a restore, the lock, the
 roll-forward journal it shares with the host's plat_rename_swap) and its game table (Profile.java), on the JVM: javac compiles them with a stub BuildConfig and
 app/src/jvmtest's LauncherJvmTest. Also: the lock held by another process, and the journal's recovery rules checked against the host's own plat_swap_recover
-(PEANUTS: its swap code cut out of engine/host/plat/plat_android.c and compiled for the local POSIX host), case by case, so the two sides keep one format and one set of rules.
+(its swap code cut out of engine/host/plat/plat_android.c and compiled for the local POSIX host), case by case, so the two sides keep one format and one set of rules.
 Skipped without a JDK (the C half: without cc)."""
 import os
 import re
@@ -20,7 +20,7 @@ public final class BuildConfig {
     public static final String NX_PROFILES = "040074A01BF12000\\tDonkey Kong Bananza\\t22852\\tabcdef012345\\t458752 main=aa";
 }
 '''
-# PEANUTS(upstream-candidate): glibc exposes nftw and FTW_DEPTH/FTW_PHYS with XSI declarations enabled.
+# glibc exposes nftw and FTW_DEPTH/FTW_PHYS with XSI declarations enabled.
 HARNESS = '''#define _XOPEN_SOURCE 700
 #include <dirent.h>
 #include <errno.h>
@@ -38,7 +38,7 @@ static void note_report(const char *a, const char *b) { (void)a; (void)b; }
 %s
 int main(int argc, char **argv) { if (argc == 4 && !strcmp(argv[1], "swap")) { int r = plat_rename_swap(argv[2], argv[3]); return r == -2 ? 2 : r ? 1 : 0; } plat_swap_recover(argv[1]); return 0; }
 '''
-# PEANUTS: swap_dir_meta (Linux xattrs) and note_report (the commit's log of changed files, #1270) are stubbed; plat_rename_swap's -2 (failed after its marker) exits 2
+# swap_dir_meta (Linux xattrs) and note_report (the commit's log of changed files, #1270) are stubbed; plat_rename_swap's -2 (failed after its marker) exits 2
 
 
 def swap_code():
@@ -46,7 +46,7 @@ def swap_code():
     (ENOTDIR), which bionic's and glibc's take, so on the Mac swap_rm_tree removes a file itself"""
     s = PLAT.read_text()
     a = s.index('static int swap_rm_cb'); b = s.index('// Linux keeps an application')
-    code = s[a:b]   # PEANUTS: plat_rename_swap included (#485)
+    code = s[a:b]   # plat_rename_swap included (#485)
     assert 'RENAME_EXCHANGE */' not in code, 'a commit keeps the save folder itself (#485): no directory exchange'
     code = 'int plat_rename_swap(const char *a, const char *b);\n' + code
     rm = 'static int swap_rm_tree(const char *p) { return nftw(p, swap_rm_cb, 16, FTW_DEPTH | FTW_PHYS); }'
@@ -106,7 +106,7 @@ def scenarios(root):
     def legacy_old(r):
         s = base(r); o = Path(str(s) + '.old'); shutil.move(str(s), str(o)); return s
 
-    # PEANUTS begin: delta copies (#571), with their .dm-keep
+    # delta copies (#571), with their .dm-keep
     def delta(r):
         s = base(r); (s / 'keep.bin').write_text('keep'); (s / 'old').mkdir(); (s / 'old/x.bin').write_text('x')
         a = copy(s, '.new', {'slot0.bin': 'new', 'sub/y.bin': 'y'}); (a / 'empty').mkdir()
@@ -122,14 +122,13 @@ def scenarios(root):
     def delta_done(r):
         s, a = delta(r); (s / 'stale.bin').unlink(); shutil.rmtree(s / 'old'); (a / 'slot0.bin').rename(s / 'slot0.bin')
         (s / 'sub').mkdir(); (a / 'sub/y.bin').rename(s / 'sub/y.bin'); (a / 'empty').rename(s / 'empty'); Path(str(s) + '.pend1').write_text(str(a)); return s
-    # PEANUTS end
 
     return {'pend1': pend1, 'pend2_partial': pend2_partial, 'empty_pend2': empty_pend2, 'pend1_gone': pend1_gone, 'foreign': foreign, 'foreign_dir': foreign_dir,
             'legacy_old': legacy_old, 'both_markers': both_markers, 'emptied_copy': emptied_copy, 'delta_pend1': delta_pend1,
-            'delta_pend2_partial': delta_pend2_partial, 'delta_done': delta_done}   # PEANUTS: the delta_ ones
+            'delta_pend2_partial': delta_pend2_partial, 'delta_done': delta_done}   # the delta_ ones
 
 
-DELTA_RESULT = {'keep.bin': b'keep', 'slot0.bin': b'new', 'sub': None, 'sub/y.bin': b'y', 'empty': None}   # PEANUTS
+DELTA_RESULT = {'keep.bin': b'keep', 'slot0.bin': b'new', 'sub': None, 'sub/y.bin': b'y', 'empty': None}
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
@@ -162,7 +161,7 @@ class LauncherJvm(unittest.TestCase):
             s = Path(d) / 'saves/040074A01BF12000'; s.mkdir(parents=True); (s / 'slot0.bin').write_text('x')
             (Path(d) / 'src').mkdir(); (Path(d) / 'src/a.bin').write_text('a')
             h = subprocess.Popen(['java', '-cp', str(self.classes), 'dev.peanuts.app.LauncherJvmTest', 'holdtwice', str(s)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-            # PEANUTS(upstream-candidate): PIPE creates both streams for this holder process.
+            # PIPE creates both streams for this holder process.
             assert h.stdout is not None and h.stdin is not None
             try:
                 self.assertEqual(h.stdout.readline().strip(), 'held')
@@ -171,7 +170,7 @@ class LauncherJvm(unittest.TestCase):
                 self.assertEqual((s / 'slot0.bin').read_text(), 'x')
             finally:
                 h.stdin.close(); h.wait(10)
-                h.stdout.close()   # PEANUTS: close both PIPE streams after the holder exits
+                h.stdout.close()   # close both PIPE streams after the holder exits
             r = self.java('locked', s)   # released when the holder ended
             self.assertEqual(r.stdout.strip(), 'refused 0', r.stdout + r.stderr)
 
@@ -199,7 +198,7 @@ class LauncherJvm(unittest.TestCase):
                         self.assertFalse(ra.stdout.startswith('refused'), ra.stdout)
                         if name == 'emptied_copy': self.assertEqual((sh / 'slot0.bin').read_text(), 'slot0 new', 'the save survives')
                         if name == 'both_markers': self.assertEqual((sh / 'slot0.bin').read_text(), 'new')
-                        if name.startswith('delta'): self.assertEqual(tree(sh), DELTA_RESULT, name)   # PEANUTS
+                        if name.startswith('delta'): self.assertEqual(tree(sh), DELTA_RESULT, name)
                         self.assertFalse(any(k.endswith(('.pend1', '.pend2', '.old', '.restore', '.new')) for k in tree(host)), f'{name}: {list(tree(host))}')
 
 
@@ -223,7 +222,6 @@ class HostSwap(unittest.TestCase):
             self.assertFalse(Path(str(s) + '.pend1').exists() or Path(str(s) + '.pend2').exists())
             self.assertFalse(any(p.is_file() for p in a.rglob('*')), 'the new version moved out of <save>.new')
 
-    # PEANUTS begin
     def build(self, d):
         (d / 'recover.c').write_text(HARNESS % swap_code())
         subprocess.run(['cc', '-std=gnu11', '-w', '-o', str(d / 'swap'), str(d / 'recover.c')], check=True, capture_output=True, text=True)
@@ -236,7 +234,7 @@ class HostSwap(unittest.TestCase):
             a = Path(str(s) + '.new'); (a / 'ro').mkdir(parents=True); (a / 'slot0.bin').write_text('new')
             (s / 'ro').chmod(0o555)
             try:
-                # PEANUTS: the superuser empties a read-only folder all the same (a container, WSL's default user): no failure to set up, so checked as any other user
+                # the superuser empties a read-only folder all the same (a container, WSL's default user): no failure to set up, so checked as any other user
                 if os.access(s / 'ro', os.W_OK): self.skipTest('this user may write to a read-only folder (root): the failure after the marker cannot be set up')
                 r = subprocess.run([str(x), 'swap', str(a), str(s)], capture_output=True, text=True)
                 self.assertEqual(r.returncode, 2, 'a failure after the marker is told apart (-2)')
@@ -254,9 +252,7 @@ class HostSwap(unittest.TestCase):
             a = Path(str(s) + '.new'); (a / 'sub').mkdir(parents=True); (a / 'sub/y.bin').write_text('y'); (a / 'sub').chmod(0o700)
             subprocess.run([str(x), 'swap', str(a), str(s)], check=True, capture_output=True, text=True)
             self.assertEqual((s / 'sub').stat().st_mode & 0o777, 0o700)
-    # PEANUTS end
 
-    # PEANUTS begin
     def test_unfinished_journal_blocks_the_clone_of_the_commit_folder(self):
         """hle_fs.c save_journal_pending: the reclone after a poisoned transaction, the cloud sender's clone and the next commit recover the commit folder first and
         refuse while a .pend1 / .pend2 is still there (a clone of the half-updated folder would lose files at the next commit)"""
@@ -276,9 +272,8 @@ class HostSwap(unittest.TestCase):
                 self.assertEqual(subprocess.run([str(d / 't'), str(d / 'save'), '0']).returncode, 0, f'.pend{k} finished by the recovery: go on')
                 self.assertFalse((d / f'save.pend{k}').exists())
             self.assertEqual(subprocess.run([str(d / 't'), str(d / 'save'), '1']).returncode, 0, 'no marker: go on')
-    # PEANUTS end
 
-    # PEANUTS begin: delta commits (#571)
+    # delta commits (#571)
     def test_delta_commit_touches_only_changes(self):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
@@ -294,10 +289,9 @@ class HostSwap(unittest.TestCase):
             self.assertEqual((s / 'keep.bin').stat().st_ino, keep, 'an unchanged file is left where it is')
             self.assertFalse(Path(str(s) + '.pend1').exists() or Path(str(s) + '.pend2').exists())
 
-    # PEANUTS end
 
 
-# PEANUTS begin: the delta commit and the mount's update with real folder attributes: plat_android.c's copy and journal code, the Linux xattr calls mapped to macOS's
+# the delta commit and the mount's update with real folder attributes: plat_android.c's copy and journal code, the Linux xattr calls mapped to macOS's
 DELTA_HARNESS = """#ifdef __APPLE__
 #define _DARWIN_C_SOURCE
 #include <sys/xattr.h>
@@ -538,9 +532,7 @@ static int rec_rename(const char *a, const char *b) { struct stat st; const char
         self.assertIn('[RED]', r.stdout)
         self.assertEqual(((s / '.dm-old-slot0.bin').read_text(), (s / 'sub/.dm-old-x.bin').read_text()), ('old', 'older'), 'both stay aside')
         self.assertFalse((s / 'slot0.bin').exists())
-# PEANUTS end
 
-    # PEANUTS begin
     def test_case_folding_volume_is_probed(self):
         """plat_android.c fs_case_insensitive says whether the volume folds case: there "SAVE.DAT" matches an old "save.dat" by lstat, so plat_clone_changed checks each
         name against the old copy's listing (a folder that cannot be probed counts as folding). A case-folding volume is simulated by lower-casing the last name of
@@ -618,7 +610,6 @@ static int rec_rename(const char *a, const char *b) { struct stat st; const char
         self.assertEqual(sorted(f.name for f in s.iterdir()), ['SAVE.DAT', 'slot0.bin', 'sub'], 'the new name is in the save, the old one gone')
         self.assertEqual((s / 'SAVE.DAT').read_text(), 'same')
         self.assertEqual((s / 'sub/x.bin').read_text(), 'x')
-    # PEANUTS end
 
 
 if __name__ == '__main__':

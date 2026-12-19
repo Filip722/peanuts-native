@@ -2,7 +2,7 @@
 // atmosphere/contents/<title ID>/cheats/<build ID>.txt, loaded by the first 16 hex digits (8 bytes) of the main NSO's
 // build ID (dm_main_build(), from the rewriter's fixups header). The Mac front end shows them in the window's Cheats menu
 // and panel (front_mac.m); toggles are remembered per build in <build>.enabled in the cheats folder and restored at the next launch.
-// The host applies the enabled cheats once per presented frame (hle_nvn.c dump_frame -> dm_cheats_present) and at a fixed
+// The host applies the enabled cheats once per presented frame (nvn_present.c dump_frame -> dm_cheats_present) and at a fixed
 // ~60 Hz from its own thread when the game is not presenting (window minimized, graphics suspended, start-up).
 // The cheat VM follows the reference implementation (Atmosphère stratosphere/dmnt/source/cheat/impl/dmnt_cheat_vm.cpp and
 // docs/features/cheats.md; the semantics are written down in peanuts-docs/reference/cheats.md) in word order, conditions, loops
@@ -180,7 +180,7 @@ static void alias_setup(void) {
 
 // The cheats list, the toggles and one VM pass at a time
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
-#include "../peanuts/peanuts_cheats.h"   // PEANUTS: code cheats on Android, written with the game's threads stopped (its bodies: peanuts_cheats.inc, at the end)
+#include "../peanuts/peanuts_cheats.h"   // code cheats on Android, written with the game's threads stopped (its bodies: peanuts_cheats.inc, at the end)
 
 // ---------- the dry run (dm_cheat_preview): what a cheat would write, nothing written ----------
 
@@ -506,7 +506,7 @@ static int mem_read(uint64_t addr, uint64_t len, uint64_t *out) {
     if (w.kind == WH_HEAP) { if (dm_guest_heap_read(addr, &v, len)) return -1; }
     else if (w.kind == WH_GUEST) { if (guest_page_read(addr, &v, len)) return -1; }
     else memcpy(&v, (void *)(uintptr_t)addr, len);
-    if (PN_CODE && w.kind == WH_MAIN) pn_code_read(addr, len, &v);   // PEANUTS: the words this pass queued for main's code read as written
+    if (PN_CODE && w.kind == WH_MAIN) pn_code_read(addr, len, &v);   // the words this pass queued for main's code read as written
     *out = v;
     return 0;
 }
@@ -562,7 +562,7 @@ static int changed_hit(uint64_t off, uint64_t len) {
 //     signed code, which can never be made writable
 // Data is written through the alias too when there is one, else directly (those pages are read + write). The checks
 // run in a dry run too (main_write_check, before the description), so the preview says the write would stop the cheat
-static uint64_t main_rx_end(void) { static long pg; if (!pg) pg = getpagesize(); if (pg < 0x4000) pg = 0x4000;   /* PEANUTS(upstream-candidate): loader.c seals the text to 16 KB on every platform, a 4 KB phone too */ return (g_main_mod->text_end + pg - 1) & ~(uint64_t)(pg - 1); }
+static uint64_t main_rx_end(void) { static long pg; if (!pg) pg = getpagesize(); if (pg < 0x4000) pg = 0x4000;   /* loader.c seals the text to 16 KB on every platform, a 4 KB phone too */ return (g_main_mod->text_end + pg - 1) & ~(uint64_t)(pg - 1); }
 static int main_write_check(cheat_t *c, uint64_t addr, uint64_t len) {
     module_t *m = g_main_mod; uint64_t off = addr - (uint64_t)(uintptr_t)m->base;
     if (off + len > m->key_page_off) {
@@ -570,7 +570,7 @@ static int main_write_check(cheat_t *c, uint64_t addr, uint64_t len) {
         return -1;
     }
     if (off < main_rx_end()) {   // the text, to its last page as the loader sealed it
-        if (!g_alias && !PN_CODE) {   // PEANUTS: on Android the write goes through peanuts_cheats.inc (no alias there)
+        if (!g_alias && !PN_CODE) {   // on Android the write goes through peanuts_cheats.inc (no alias there)
             cheat_kill(c, "%s", "code write without the writable alias of main");
             return -1;
         }
@@ -660,7 +660,7 @@ static void cheat_write(cheat_t *c, uint64_t addr, uint64_t len, uint64_t val) {
     int bad = 0;
     switch (w.kind) {
         case WH_MAIN:
-            if (PN_CODE && !g_alias && addr - (uint64_t)(uintptr_t)g_main_mod->base < main_rx_end()) { pn_code_write(c, addr, len, val); break; }   // PEANUTS: main's code on Android: compared, then written in the pass's stop
+            if (PN_CODE && !g_alias && addr - (uint64_t)(uintptr_t)g_main_mod->base < main_rx_end()) { pn_code_write(c, addr, len, val); break; }   // main's code on Android: compared, then written in the pass's stop
             main_write_pages(addr, len, &val); break;
         // The heap write happens under the memory lock (dm_guest_heap_write), so a concurrent SetHeapSize cannot shrink it
         // out from under the copy; it only refuses if the span shrank since the check a moment ago: a failed access as ever
@@ -1018,7 +1018,7 @@ static void cheats_pass(void) {
     int fired = 0, ran = 0;
     g_held = dm_cheats_keys();
     memset(g_reg, 0, sizeof g_reg); memset(g_saved, 0, sizeof g_saved);   // the reference's once-per-pass ResetState (the loop tops: per cheat, in vm_run)
-    if (PN_CODE) pn_pass_begin();   // PEANUTS: code words of cheats that stopped running go back (peanuts_cheats.inc)
+    if (PN_CODE) pn_pass_begin();   // code words of cheats that stopped running go back (peanuts_cheats.inc)
     for (int half = 0; half < 2; half++) for (int i = 0; i < g_ncheat; i++) {
         cheat_t *c = &g_cheat[i];
         if (!pass_runs(c, half)) continue;
@@ -1027,13 +1027,13 @@ static void cheats_pass(void) {
         note_settle(c);
         if ((c->once || c->restore_once) && half) { c->on = 0; c->restore_once = 0; fired = 1; }
     }
-    if (PN_CODE) pn_pass_end();   // PEANUTS: the code words this pass changed, written in one stop of the game's threads
+    if (PN_CODE) pn_pass_end();   // the code words this pass changed, written in one stop of the game's threads
     if (ran) g_keyold = g_held;
     if (fired) states_save();   // the file writes themselves leave on the files queue: the presenting thread never waits for the disk
     pthread_mutex_unlock(&g_lock);
 }
 
-// Per presented frame (hle_nvn.c dump_frame): apply the cheats and note the present, so the idle thread stands down
+// Per presented frame (nvn_present.c dump_frame): apply the cheats and note the present, so the idle thread stands down
 // (brief: once per presented frame; the idle thread only when it is not presenting)
 void dm_cheats_present(void) {
     atomic_store(&g_present_ns, now_ns());
@@ -1076,7 +1076,7 @@ static void cheat_key(const cheat_t *c, char *out, size_t n) {
 static void flag_file(char *out, size_t n, const char *what) { snprintf(out, n, "%s/.cheats-%s-%s", g_dir, what, g_tid); }
 
 // The state files (<build>.enabled, the safe-mode flag) are written from one serial dispatch queue, never on the thread
-// that asked: a "set" cheat fires inside a pass on the presenting thread (hle_nvn.c dump_frame), where an fopen on the
+// that asked: a "set" cheat fires inside a pass on the presenting thread (nvn_present.c dump_frame), where an fopen on the
 // cheats folder (a slow or external volume) would hold the frame. What to write is captured under g_lock by the caller
 // and handed to the queue, which writes in the order it was asked, so the files end as a synchronous write would have
 // left them. files_drain waits for everything queued: before the engine reads <build>.enabled back (states_load) and at
@@ -1724,7 +1724,7 @@ static void report_build(void) {
 
 // This build's display version from the profile's build rows (by the whole main build ID), as GetDisplayVersion answers it
 static void profile_version(void) {
-#ifdef DM_RUNTIME_PROFILE   // PEANUTS: the generic host reads the profile's own table; DM_GAME_DISPLAY_VERSIONS is one of the
+#ifdef DM_RUNTIME_PROFILE   // the generic host reads the profile's own table; DM_GAME_DISPLAY_VERSIONS is one of the
     const char *bid = dm_main_build();   // nine macros game_profile_generic.h leaves undefined on purpose, so the #else branch's #ifdef would miss here
     for (unsigned j = 0; j < g_profile.ndisplay_versions; j++) if (!strcasecmp(bid, g_profile.display_versions[j].build)) snprintf(g_version, sizeof g_version, "%s", g_profile.display_versions[j].ver);
 #else
@@ -1733,7 +1733,7 @@ static void profile_version(void) {
     const char *bid = dm_main_build();
     for (unsigned j = 0; j < sizeof k / sizeof *k; j++) if (!strcasecmp(bid, k[j].build)) snprintf(g_version, sizeof g_version, "%s", k[j].ver);
 #endif
-#endif   // PEANUTS: closes the DM_RUNTIME_PROFILE branch
+#endif   // closes the DM_RUNTIME_PROFILE branch
 }
 
 // The anchored sources (*.cheats.toml) in the folder, for the panel's "compile them for this build" hint
@@ -1752,7 +1752,7 @@ static void sources_scan(void) {
 // (Re)load: choose the file, note the other builds, parse, read the meta file and the values, link pairs, restore the
 // states, build the report. Called at init and from "Reload cheats" (safe mode and the master switch stay as they are)
 static void load_all(void) {
-    if (PN_CODE) pn_load_before();   // PEANUTS: the code words' owners follow the cheats to the new file by key (peanuts_cheats.inc)
+    if (PN_CODE) pn_load_before();   // the code words' owners follow the cheats to the new file by key (peanuts_cheats.inc)
     g_ncheat = 0; g_ncand = 0; g_nothers = 0; g_path[0] = 0; g_nskip = 0; g_have_meta = 0;
     g_junk = g_junk_line = g_glued = 0; g_carried[0] = 0; g_version[0] = 0; g_meta_src[0] = 0;
     memset(g_static, 0, sizeof g_static);   // the reference clears its static registers when it loads cheats
@@ -1801,13 +1801,13 @@ static void load_all(void) {
     // The writable alias of main is mapped once a cheat file is actually picked, not at init merely because DM_ROOT is
     // set: a run without cheats would otherwise always map a second image of main and log a line for it. At init the
     // pick happens before the guest starts; a later "Reload cheats" retries only when no alias mapped the first time
-    if (PN_CODE && g_main_mod && !g_alias) { static int said; if (!said++) LOG("cheats: main's code is written with the game's threads stopped (no alias of main on Android: engine/peanuts/peanuts_cheats.inc)"); }   // PEANUTS
+    if (PN_CODE && g_main_mod && !g_alias) { static int said; if (!said++) LOG("cheats: main's code is written with the game's threads stopped (no alias of main on Android: engine/peanuts/peanuts_cheats.inc)"); }
     else if (g_main_mod && !g_alias) {
         alias_setup();
         if (g_alias) LOG("cheats: writable alias of main mapped");
         else LOG("cheats: no writable alias of main on Android yet (plat_mem_alias, peanuts-docs/development/android/PORTING.md): cheats write data only");
     }
-    if (g_alias || PN_CODE) changed_load();   // which text words a code write must leave alone (only where code can be written at all)   // PEANUTS: || PN_CODE, Android writes code too
+    if (g_alias || PN_CODE) changed_load();   // which text words a code write must leave alone (only where code can be written at all)   // || PN_CODE, Android writes code too
     parse_file(g_path);
     meta_load(g_path);
     pairs_link();
@@ -2123,4 +2123,4 @@ int dm_cheats_nsources(void) { return g_nsrc; }
 
 const char *dm_cheats_source(int i) { return i >= 0 && i < g_nsrc ? g_src[i] : ""; }
 
-#include "../peanuts/peanuts_cheats.inc"   // PEANUTS: code cheats on Android (peanuts_cheats.h), the launcher's status and reload of the cheats
+#include "../peanuts/peanuts_cheats.inc"   // code cheats on Android (peanuts_cheats.h), the launcher's status and reload of the cheats
