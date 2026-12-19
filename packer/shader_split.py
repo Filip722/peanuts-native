@@ -3235,12 +3235,14 @@ def ue3_shaders(d, label):
 UE_LEGACY, UE_IO = 'UE legacy pak', 'UE IoStore'
 # PEANUTS(upstream-candidate): pure asset/audio/video/locale extensions inside legacy UE paks that never hold inline shaders.
 UE_LEGACY_SKIP_EXTS = {'.wem', '.bnk', '.ubulk', '.bk2', '.png', '.ttf', '.otf', '.ufont', '.res', '.locres', '.locmeta', '.ini', '.txt', '.json', '.csv', '.xml', '.pem', '.dict', '.brk', '.icu', '.nrm', '.cfu', '.cnv', '.ace', '.tps', '.uplugin', '.uproject', '.upluginmanifest', '.dat'}
-def ue_map_entries(files):
+def ue_map_entries(files, version=None):
     """PEANUTS(upstream-candidate): the targeted scan's UE legacy pak members (ue_legacy_jobs' names=): {rel of a .pak of files: {member labels}} from shader_map.tsv ('/<pak>#<member>#UE…')."""
     paks = {r for _, r in files if r.lower().endswith('.pak')}
     if not paks: return {}
     out = {}
-    for s in map_sources():
+    for source in map_sources():
+        # Match the RomFS path profile_files selected for this build, including its version-specific members.
+        s = source_for_version('/' + source, version)[1:] if version else source
         r = source_file(s, paks)
         if r and len(s) > len(r) + 1 and s[len(r)] == '#': out.setdefault(r, set()).add(s[len(r) + 1:].split('#', 1)[0])
     return out
@@ -5388,7 +5390,7 @@ def split_once():   # PEANUTS: was main(); its outputs are written by save
             for f in os.listdir(rd):
                 if f not in ('direct', 'targeted', 'full', 'direct.failed', 'targeted.failed'): _remove(os.path.join(rd, f))   # an older split's results, kept in the folder itself (direct/*.failed: PEANUTS)
         if want is not None:
-            big, todo = scan_jobs(files, want, main_v, nros, ue_archived=ue_archived)   # PEANUTS: ue_archived
+            big, todo = scan_jobs(files, want, main_v, nros, ue_archived=ue_archived, version=version)   # PEANUTS: ue_archived
             dg = scan_digest(inputs, big + todo + mains)
             if not (rd and os.path.isfile(tf := os.path.join(rd, 'targeted.failed')) and open(tf).read().strip() == dg):   # PEANUTS: not on a rerun that an earlier run's targeted.failed sends to the full scan, as before the modes loop
                 print(f'targeted split: {len(want):,} of {len(files):,} RomFS files hold the shaders of the profile\'s shader_map.tsv (main build {", ".join(cast(str, build_id(m)) for m in main_v)}); only these are scanned', flush=True)
@@ -5612,14 +5614,14 @@ def ue_archived_files(files, taken):
     return {p for p, _ in files if p not in taken and (p.endswith(('.utoc', '.ucas')) or (p.endswith('.pak') and uepak.magic_near_end(p)))}
 # PEANUTS end
 
-def scan_jobs(files, want=None, mains=(), nros=(), ue_archived=False):   # PEANUTS: ue_archived
+def scan_jobs(files, want=None, mains=(), nros=(), ue_archived=False, version=None):   # PEANUTS: ue_archived
     """The scan's jobs: (archive ranges, the other files). Each archive kind's index sees every file (a PAK's newest copy of a path, an index beside its data); with
     want, only the jobs of those files are kept, in the full scan's order. nros: the game's runtime NROs (runtime_nros), where Camelot's archive keeps its file table.
     PEANUTS: ue_archived (the decoded shader code archives were taken): the Unreal paks and containers ue_legacy_jobs leaves are not read (ue_archived_files)"""
     big = [j for p, r in files for j in (linkdata_jobs(p, r) or [])]   # Three Houses' 6.9 GB DATA1.bin: one job per range of entries, not one read of the whole file
     pak_jobs, paks = kpka_jobs(files)   # Monster Hunter Rise's PAKs: the newest copy of each path, in ranges of entries
     tr_jobs, trp = trpfs_jobs(files, targeted=want is not None)   # PEANUTS: Pokémon Legends: Z-A's Trinity packs (data.trpfs and its index data.trpfd), decoded by the game's own Oodle in the Mac host
-    ue_jobs, uep = ue_legacy_jobs(files, mains=mains, names=ue_map_entries(files) if want is not None else None)   # Unreal paks with inline shaders: DRAGON QUEST XI S's legacy ones (the game's own LZ5 in the Mac host), OCTOPATH TRAVELER II's (Zlib); PEANUTS: targeted pak members only
+    ue_jobs, uep = ue_legacy_jobs(files, mains=mains, names=ue_map_entries(files, version) if want is not None else None)   # Unreal paks with inline shaders: DRAGON QUEST XI S's legacy ones (the game's own LZ5 in the Mac host), OCTOPATH TRAVELER II's (Zlib); PEANUTS: targeted pak members only
     bd_jobs, bdts = bdt_jobs(files)   # Dark Souls Remastered's dvdbnd archives: the entries of each .bdt by its .bhd5 index, in ranges
     arc_jobs, arcs = smash_arc_jobs(files)   # Super Smash Bros. Ultimate's data.arc: its current files, in ranges
     pz_jobs, pkzs = pkz_jobs(files)   # Bayonetta 3's PKZ archives, Oodle Kraken decoded by the game's own decoder in the Mac host

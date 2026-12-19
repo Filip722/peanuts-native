@@ -358,6 +358,13 @@
 - **Check:** `packer/tests/test_android_shader_delta.py` (`KeyList`: reuse, newest library first, a damaged entry passed over, another selection, the check, `phone_keys`); a 26-shader DKB key list on the Mac: kept 26 of 26 from a relabelled older library, byte-identical library; with one key dropped and one added, 23 kept, 1 translated and not checked.
 - **Found on:** [Pokémon Pokopia](../../games/0400A3A01EE4C000/README.md#found-on-this-game); applies to every profile with a selected set.
 
+### A targeted Unreal split misses pak members for the selected update
+
+- **Symptom:** Prepare selects the right pak but misses shaders from one update and falls back to a full scan.
+- **Cause:** A multi-version map can name a member as `/v131072/Paks/game.pak#Material.uexp#UE1`. The version prefix identifies a build. Looking for a folder of that name in a single update drops the member.
+- **Fix:** Pass the active version to `ue_map_entries` and strip its prefix with `source_for_version`, as `profile_files` does for the pak. Keep shared paths and compare all the resulting tables as before.
+- **Found on:** It Takes Two, comparing the combined map against the 1.0.2 member list (1,650 of 1,652 selected before the fix).
+
 ### Prepare reads every RomFS file to find the shaders
 
 - **Symptom:** Prepare's "Finding the shaders" step takes long on the phone, and its count reads like shaders but is files: The Legend of Zelda: Ocarina of Time showed "Finding the shaders 186,583" for a game with 42,898 shaders.

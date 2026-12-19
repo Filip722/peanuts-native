@@ -339,6 +339,16 @@ class Targeted(unittest.TestCase):
         with mock.patch.object(ss, 'GAME', ss._game.Game(self.prof)):
             self.assertEqual(ss.profile_files([('archive', 'CPKs/ClientCommon.cpk')], [str(self.main)]), ({'CPKs/ClientCommon.cpk'}, None))
 
+    def test_ue_pak_members_follow_the_active_version(self):
+        (self.prof / 'shader_map.tsv').write_text(
+            'ps_game.bin\t0\tps\t0000000000001234\t/Paks/game.pak#Shared.uexp#UE1\n'
+            'ps_game.bin\t1\tps\t0000000000001235\t/v1/Paks/game.pak#Old.uexp#UE2\n'
+            'ps_game.bin\t2\tps\t0000000000001236\t/v2/Paks/game.pak#New.uexp#UE3\n')
+        with mock.patch.object(ss, 'GAME', ss._game.Game(self.prof)):
+            files = [('archive', 'Paks/game.pak')]
+            self.assertEqual(ss.ue_map_entries(files, 'v1'), {'Paks/game.pak': {'Shared.uexp', 'Old.uexp'}})
+            self.assertEqual(ss.ue_map_entries(files, 'v2'), {'Paks/game.pak': {'Shared.uexp', 'New.uexp'}})
+
     def test_a_map_of_no_romfs_sources_reads_no_file(self):   # FINAL FANTASY RESONANCE, Hogwarts Legacy: every shader from decoded UE archives (#1379, #1439)
         m = self.prof / 'shader_map.tsv'
         m.write_text('# kind: evidence\npackage\tindex\tstage\tdm_ctl_sha16\tsource\nps_main.bin\t0\tps\t0000000000001234\t/ue_shaders/ShaderArchive-Game.ushaderbytecode#0\n')
