@@ -256,6 +256,7 @@ void gpb_tex_flushed(const tex_t *t);
 void nvn_ft_stats(uint64_t *registered, uint64_t *marks);
 void nvn_tex_follow_counts(uint64_t *c);
 void vka_tex_follow_line(unsigned long long frame);
+int nvn_b2t_volume(void);   // Android: place and mirror full XY slices of a 3D texture
 int nvn_tex_mirror_b2t(const tex_t *t, unsigned level, unsigned layer0, const NVNcopyRegion *r, const uint8_t *src, size_t row, size_t img);
 int nvn_tex_mirror_t2t(const tex_t *s, unsigned sl, unsigned ss, const NVNcopyRegion *sr, const tex_t *d, unsigned dl, unsigned ds, const NVNcopyRegion *dr);
 // A program's per-stage shader key (nvn_program.c): the first 8 bytes of sha256(first 0x880 bytes of the control section (its own length when shorter) + code area). Computed at SetShaders (NVN lets the caller free the control section once it returns, and Unity does);
