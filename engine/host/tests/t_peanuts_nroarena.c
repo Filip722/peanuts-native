@@ -164,6 +164,15 @@ int main(int argc, char **argv) {
         waitpid(c, &st, 0);
         CHECK(WIFEXITED(st) && !WEXITSTATUS(st), "the %s run passed (status %#x)", modes[i], st);
     }
+    // The usual fixture has no SDK version. Give a child an actual major-zero tag so the cached results stay independent.
+    if (!(c = fork())) {
+        uint8_t tag[] = "NintendoSdk_nnSdk-0_12_17-Release";
+        g_mod[1].base = tag; g_mod[1].ro_off = 0; g_mod[1].key_page_off = sizeof tag;
+        _exit(dm_sdk_major() == 0 && dm_sdk_nvn52() ? 0 : 1);
+    }
+    waitpid(c, &st, 0);
+    CHECK(WIFEXITED(st) && !WEXITSTATUS(st), "SDK 0.12.17 selects NVN 52");
+    CHECK(!dm_sdk_nvn52(), "an unknown SDK keeps the usual NVN version");
     snprintf(p, sizeof p, "rm -rf '%s' '%s'/../t_peanuts_nroarena.??????", dir, dir); if (system(p)) {}
     printf(failed ? "%d of %d checks FAILED\n" : "all %2$d checks passed\n", failed, checks);
     return failed != 0;
