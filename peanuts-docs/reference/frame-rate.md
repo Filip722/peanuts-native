@@ -450,6 +450,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Launcher:** the player picks the generator (Off, ZeroFG, LSFG) as the Upscaler, in Settings, on a game's page and in the in-game panel; the launcher sends `DM_FG_BACKEND=zerofg` or `lsfg`, never auto, so LSFG without a usable `Lossless.dll` stays unavailable instead of running ZeroFG. The in-game panel switches the generator live: `nxhost_framegen_backend_set` drops the running one at the next game frame and loads the chosen one (the DLL's modules stay loaded), and `nxhost_framegen_backend` names the one running for the overlay ([app/README.md](../../app/README.md)).
 - **Check:** `engine/host/tests/t_android_fgbackend.c` (the backend choice for every build, the in-game switch, ZeroFG's contexts, phases, ring and sequences, the effective Vulkan version); `tests/test_zerofg_vendor.py` (the vendored copy is unmodified); `t_android_fgpace.c` and `tests/test_running_display.py` unchanged for LSFG.
 
+### Pill and Table hide the selected battery temperature (Android)
+
+- **Symptom:** with Battery on, the percentage appears alone at ordinary temperatures. With Battery off, a rising temperature can go unnoticed.
+- **Cause:** both layouts formatted the temperature only for a warning. Turning off Battery also stopped refreshing the reading.
+- **Fix:** `Overlay.tick` reads the style once and keeps the battery reading current for Pill and Table. Both use `FrameStats.batteryText` for the selected values and the temperature-only warning. Classic keeps its own formatting.
+- **Found on:** [#2588](https://github.com/igawa6/peanuts-native/issues/2588). The JVM test covers a selected 36 °C reading and a 44 °C warning with Battery off.
+
 ### The overlay as Android views over the game's SurfaceView
 
 - **Symptom:** (Android) the game holds its frame rate better with the launcher's overlay off: "almost stable 30" with it off on an AYN Thor (Snapdragon 8 Gen 2, Turnip), drops with it on (GitHub issue moceure/BananaNative #34, no log). The overlay's own CPU work is small (a few sysfs and system-service reads twice a second, the memory on a thread of its own).
