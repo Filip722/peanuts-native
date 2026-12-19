@@ -1,0 +1,19 @@
+title_id	0100D71004694000
+program_id	0100D71004694000
+name	Minecraft
+
+build	v10747904	1.26.62	main=84306c1f3543e39becef959079766644	sdk=14113deb20490afc27a1ed12d6930d8b
+package	v10747904
+shader_versions	v10747904
+
+# RenderDragon looks up Vulkan functions by name. The host supplies them in place of subsdk0.
+modules	main sdk
+guest_vulkan	84306c1f3543e39becef959079766644
+romfs_marker	resource_packs/vanilla/__brarchive/font/smooth.brarchive
+zip_store	.bin:.dat:.fsb:.hdr:.ldb:.nro:.ogg:.otf:.png
+
+# NPDM system resource is 16 MiB. Creative reached +3.50 GiB of the 4.375 GiB alias range on Thor.
+mem_reserve	0x140000000
+mem_alias	0x118000000
+sys_resource	0x1000000
+shader_note	Minecraft has no NVN shaders. Its RenderDragon SPIR-V goes through the guest Vulkan layer.
