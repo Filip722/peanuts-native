@@ -11,6 +11,10 @@ static inline int guest_title_selected(const char *selected, const char *title) 
     return selected && *selected && !strcmp(selected, title);
 }
 
+static inline uint32_t guest_lookup_api(uint32_t requested, uint32_t supported) {
+    return requested < VK_API_VERSION_1_1 && supported >= VK_API_VERSION_1_1 ? VK_API_VERSION_1_1 : requested;
+}
+
 static inline const char *android_extension_name(const char *name) {
     return !strcmp(name, VK_NN_VI_SURFACE_EXTENSION_NAME) ? GUEST_ANDROID_SURFACE : name;
 }
