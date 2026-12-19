@@ -432,6 +432,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** `vka_framegen.c` makes no more generated frames than the refreshes in the game's own requested period leave room for (refreshes a frame - 1, from display timing, `vka_refresh_ns`); the pacer counts the capped number. While frame generation is on, `vka_present.c` reads the refresh again every 240 presents, since the panel may change on its own (LTPO, thermal). The frame-generation status says `not generating, the display runs at 60 Hz`. `DM_VK_FG_REFRESH_CAP=0` (live) generates the multiplier's count regardless, for a driver whose display timing reports a refresh the panel does not run at. Commits 56c96aa5, bbad2c10.
 - **Found on:** [Donkey Kong Bananza](../../games/040074A01BF12000/README.md) on the Honor PNM-N49, 2026-11-03: int-792f6e4d t1 (frame generation on, panel 60 Hz) 51.5 s to the level against 33.4 s with it off; with the cap (dkb-load f1, panel 60 Hz, frame generation on) 33.6 s, menus at 60 fps not generating, the level generating 31.9 -> 59.9 fps.
 
+### Frame generation loses its previous input when the crop changes
+
+- **Symptom:** the log alternates between two sizes in `frame generation: chain for`. A game with dynamic resolution can spend several milliseconds per frame recreating the chain and get no generated frames.
+- **Cause:** `vka_fg_frame` used the crop size as the chain size on every present. Rebuilding waits for the queue and discards both the previous input and the pacing history.
+- **Fix:** when a smaller crop has the same aspect ratio and the chain already covers the window texture, blit the crop into the whole input. A bitwise format copy still needs matching dimensions. A window resize, a different aspect ratio or a flow change can still rebuild the chain.
+- **Found on:** [Hogwarts Legacy #3511](https://github.com/igawa6/peanuts-native/issues/3511) logged 945 alternating 1280×720 and 960×540 setups. Reproduced on AYN Thor by alternating full and three-quarter crops in a test build.
+
 ### Frame generation stops presenting after a failed submission
 
 - **Symptom:** on Android the log reports a frame generation submission error. The present thread can stop three game frames later.

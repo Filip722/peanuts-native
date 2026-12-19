@@ -98,6 +98,12 @@ static void test_wait_bounded(void) {
 }
 int main(void) {
     test_wait_bounded();
+    // Hogwarts Legacy alternates 720p and 540p in a 720p window (#3511).
+    CHECK(vka_fg_scale_crop(1280, 720, 1280, 720, 960, 540, 0), "dynamic crop should keep the warm chain");
+    CHECK(!vka_fg_scale_crop(1280, 720, 1280, 720, 960, 540, 1), "bitwise copy cannot scale");
+    CHECK(!vka_fg_scale_crop(1280, 720, 1280, 720, 960, 600, 0), "different aspect needs its own chain");
+    CHECK(!vka_fg_scale_crop(1280, 720, 960, 540, 960, 540, 0), "window resize needs its own chain");
+
     const double R120 = 1.0 / 120.0, R90 = 1.0 / 90.0, R60 = 1.0 / 60.0;
     const double P60 = 1.0 / 60.0, P30 = 1.0 / 30.0;
 

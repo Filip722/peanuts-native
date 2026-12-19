@@ -10,6 +10,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// A dynamic-resolution crop still fills the same window. Keep an existing full-window
+// chain for a smaller crop of the same aspect so the next frame has a previous input.
+// A format alias needs a bitwise copy, which cannot scale.
+static inline int vka_fg_scale_crop(uint32_t chain_w, uint32_t chain_h, uint32_t win_w, uint32_t win_h,
+                                    uint32_t crop_w, uint32_t crop_h, int copy) {
+    return !copy && chain_w == win_w && chain_h == win_h && crop_w < win_w && crop_h < win_h &&
+           (uint64_t)crop_w * win_h == (uint64_t)crop_h * win_w;
+}
+
 typedef struct {
     int warm;
     size_t ng;
