@@ -42,6 +42,15 @@ int main(void) {
     vkfl fc = {.alt = RGBA8_SRGB, .x = {R32_UINT, R32_SFLOAT, B10G11R11, R16G16_SFLOAT, A2B10G10R10}, .nx = 5};
     n = vkfl_entries(&fc, RGBA8, e);
     CHECK(VKFL_MAX >= 5 && vkfl_has(&fc, RGBA8, A2B10G10R10) && n == 7 && e[6] == A2B10G10R10, "a fifth learned format is listed (%d entries)", n);
+    // A full first allocation of unrelated sizes used to block both new pairs in Tears of the Kingdom.
+    vka_fmtlist_table t = {0};
+    for (unsigned i = 1; i <= 64; i++)
+        CHECK(vka_fmtlist_learn(&t, (vka_fmtlist_pair){RGBA8, R32_UINT, i, i}) == VKA_FMTLIST_ADDED, "size %u", i);
+    vka_fmtlist_pair large = {A2B10G10R10, RGBA8, 192, 192}, small = {A2B10G10R10, RGBA8, 48, 48};
+    CHECK(vka_fmtlist_learn(&t, large) == VKA_FMTLIST_ADDED && vka_fmtlist_learn(&t, small) == VKA_FMTLIST_ADDED, "two more sizes");
+    CHECK(vka_fmtlist_learn(&t, (vka_fmtlist_pair){RGBA8, R32_UINT, 1, 1}) == VKA_FMTLIST_DUPLICATE, "first pair retained");
+    CHECK(vka_fmtlist_learn(&t, small) == VKA_FMTLIST_DUPLICATE && t.count == 66, "last pair retained once");
+    free(t.pairs);
     // a view's usage (vka_view): storage stays when the view's format has the storage feature, whatever the image's own format is. The R32_UINT shader-image view of an
     // RGB9E5 target (storage use through the listed R32_UINT, EXTENDED_USAGE) had storage left out and its compute writes went nowhere
     enum { SAMPLED = 0x4, STORAGE = 0x8, COLOR = 0x10, XFER = 0x3, F_SAMPLED = 0x1, F_STORAGE = 0x2, F_COLOR = 0x80 };

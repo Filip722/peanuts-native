@@ -6,6 +6,7 @@
 #ifndef VKA_FMTLIST_H
 #define VKA_FMTLIST_H
 #include <stdint.h>
+#include <stdlib.h>
 
 enum { VKFL_MAX = 8 };   // learned formats one image takes at most (vka_tex_int.h VL_PER_IMAGE). Four were too few: EA SPORTS FC 27's 1440x816 RGBA8 target had R32_UINT, R32_SFLOAT, B10G11R11 and R16G16_SFLOAT before A2B10G10R10, which its compute pass binds as a shader image, so the remade image never listed it and the stores went nowhere
 typedef struct {
@@ -14,6 +15,33 @@ typedef struct {
     uint32_t x[VKFL_MAX];    // further formats: ones textures over the same memory were seen to view it in (vka_tex.c, learned view formats)
     int nx;
 } vkfl;
+
+// The learned pairs of the whole game, in insertion order. A busy game fills the first 64 across unrelated sizes. Keep
+// the worst-case duplicate scan on loading a cache below 2.1 million comparisons (2048 * 2047 / 2), 40 KiB of pairs.
+enum { VKA_FMTLIST_PAIRS = 2048 };
+typedef struct { uint32_t a, b, w, h; uint8_t run; } vka_fmtlist_pair;   // run: only for this process (vka_tex_id_view_decl)
+typedef struct { vka_fmtlist_pair *pairs; int count, capacity; } vka_fmtlist_table;
+enum { VKA_FMTLIST_FULL = -2, VKA_FMTLIST_IMAGE_FULL = -1, VKA_FMTLIST_DUPLICATE = 0, VKA_FMTLIST_ADDED = 1 };
+static inline int vka_fmtlist_learn(vka_fmtlist_table *t, vka_fmtlist_pair p) {
+    int same = 0;
+    for (int i = 0; i < t->count; i++) {
+        const vka_fmtlist_pair *q = &t->pairs[i];
+        if (q->a != p.a || q->w != p.w || q->h != p.h) continue;
+        if (q->b == p.b) return VKA_FMTLIST_DUPLICATE;
+        same++;
+    }
+    if (same >= VKFL_MAX) return VKA_FMTLIST_IMAGE_FULL;
+    if (t->count == t->capacity) {
+        if (t->capacity >= VKA_FMTLIST_PAIRS) return VKA_FMTLIST_FULL;
+        int cap = t->capacity ? 2 * t->capacity : 64;
+        vka_fmtlist_pair *pairs = realloc(t->pairs, (size_t)cap * sizeof *pairs);
+        if (!pairs) return VKA_FMTLIST_FULL;
+        t->pairs = pairs;
+        t->capacity = cap;
+    }
+    t->pairs[t->count++] = p;
+    return VKA_FMTLIST_ADDED;
+}
 
 // The list takes views in v (own: the image's own format)
 static inline int vkfl_has(const vkfl *l, uint32_t own, uint32_t v) {
