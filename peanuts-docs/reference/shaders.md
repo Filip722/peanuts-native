@@ -297,6 +297,12 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 - **Reader:** `mshd_shaders`.
 - **Found on:** [Metroid Dread](../../games/010093801237C000/README.md) (MercurySteam's engine): 478 files, 1,342 stages, 1,010 unique keys (359 vertex, 651 pixel), 659 pairs.
 
+### Phyre effects in split KIT archives
+
+- The `kit!` index names the numbered payload part, offset, stored size and decoded size of each member. Read the directory from the index. Searching a payload part on its own can mistake literal bytes in compressed blocks for shader records.
+- `ssr_unravel_kit.py` reads the first block of each member and only decodes the remainder for Phyre effects (`RYHP`). Each 64 KiB LZ4 block after the first uses the preceding block as its dictionary. The existing Phyre reader handles the decoded effects.
+- On Unravel Two 1.0.1, scanning the payloads without the index yielded two unrelated keys. With the index and the headerless Phyre compute reader, the split matched all 2,629 keys in the local test profile. The index reader alone does not add a playable game.
+
 ### NMPL_NVN shader records in the Nmpl engine
 
 - **How it is stored:** each record holds one stage: `NMPL_NVN`, two bytes, `SHADER`, then u32 offsets (from the record's start) of the control section at +0x14 and the code area at +0x18, and their lengths at +0x20 and +0x24. The records sit uncompressed in the `.fxdat` files of the engine's `FAFULLFS` archives, and are built into its renderer NRO. A record names no partner stage, so every one is a single-stage program.
