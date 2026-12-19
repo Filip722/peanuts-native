@@ -1,10 +1,10 @@
-// Pack a tightly laid-out Vulkan image readback into NVN's 2D block-linear storage.
+// Pack a tightly laid-out Vulkan image readback into NVN block-linear storage.
 #version 450
 layout(local_size_x = 64) in;
 layout(set = 0, binding = 0, std430) readonly buffer Linear { uint words[]; } src;
 layout(set = 0, binding = 1, std430) buffer Tiled { uint words[]; } dst;
 layout(push_constant) uniform Geometry {
-    uint srcWord, dstWord, rowBytes, pitchWords, rows, gobsX, tileH, words, switch2;
+    uint srcWord, dstWord, rowBytes, pitchWords, rows, gobsX, tileH, words, switch2, gapWords;
 } g;
 void main() {
     uint word = gl_GlobalInvocationID.x;
@@ -22,11 +22,12 @@ void main() {
            + ((offset & 192u) >> 5) + ((offset & 16u) >> 4);
     if (x >= g.rowBytes || y >= g.rows) return;
 
+    uint dest = g.dstWord + word + block * g.gapWords;
     uint value = src.words[g.srcWord + y * g.pitchWords + (x >> 2)];
     uint count = min(g.rowBytes - x, 4u);
     if (count < 4u) {
         uint mask = (1u << (count * 8u)) - 1u;
-        value = (value & mask) | (dst.words[g.dstWord + word] & ~mask);
+        value = (value & mask) | (dst.words[dest] & ~mask);
     }
-    dst.words[g.dstWord + word] = value;
+    dst.words[dest] = value;
 }
