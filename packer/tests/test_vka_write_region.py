@@ -27,7 +27,9 @@ typedef struct vka_img {
     nvn_texlayout L;
     vka_fmt f;
     struct { int z; } m;
-    uint32_t w, h, levels, layers;
+    uint32_t w, h, levels, layers, depth, samples, nkids;
+    uint8_t gl_ahb;
+    const void *vpool;
     int refs, gpu_owned, cpu_dirty, track, mode, is_video, rsc, base, pdead;
     struct vka_img *par;
     uint32_t rw_pend;
@@ -104,7 +106,7 @@ static vka_img *make_img(uint64_t serial, uint32_t w, uint32_t h, uint64_t lsize
     im->w = w;
     im->h = h;
     im->levels = 1;
-    im->layers = 1;
+    im->layers = im->depth = im->samples = 1;
     im->L.size = lsize;
     im->f = (vka_fmt){0, 1, 1, 4};
     im->refs = 1;
@@ -150,6 +152,26 @@ static void write_px(const tex_t *t, vka_img *backing, int x, int y, uint32_t px
 }
 
 int main(void) {
+    // A movie player clears a texture on the GPU, then the decoder replaces the entire picture.
+    {
+        vka_img *im = make_img(9, 2, 2, 16);
+        tex_t t = {9};
+        im->gpu_owned = 1;
+        write_px(&t, im, 0, 0, 42);
+        assert(im->gpu_owned && !im->rw_pend);   // a partial write cannot replace GPU content
+        uint32_t picture[] = {1, 2, 3, 4};
+        NVNcopyRegion r = {0, 0, 0, 2, 2, 1};
+        im->levels = 2;
+        gpb_tex_write_region(&t, 0, 0, &r, (const uint8_t *)picture, 0, 0);
+        assert(im->gpu_owned && !im->rw_pend);   // other mip levels still belong to the GPU
+        im->levels = 1;
+        gpb_tex_write_region(&t, 0, 0, &r, (const uint8_t *)picture, 0, 0);
+        drain_prepare();
+        assert(!memcmp(im->gpu_px, picture, sizeof picture));
+        map_del(9);
+        unref_locked(im);
+    }
+
     // 1. Small region writes below threshold queue properly and release refs cleanly on drain.
     {
         vka_img *im = make_img(10, 64, 64, 64 * 64 * 4);

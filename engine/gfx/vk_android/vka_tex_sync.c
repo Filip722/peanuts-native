@@ -519,9 +519,18 @@ void gpb_tex_write_region(const tex_t *t, unsigned level, unsigned layer0, const
         return;
     }
     vka_img *owner = im->par ? im->par : im;
-    if (im->gpu_owned || owner->gpu_owned || img_pool_dead(im)) {
-        pthread_mutex_unlock(&g_tmu);
-        return;
+    if (img_pool_dead(im)) { pthread_mutex_unlock(&g_tmu); return; }
+    if (im->gpu_owned || owner->gpu_owned) {
+        // A complete WriteTexels replaces even a GPU clear (the movie decoder writes this way). Only take
+        // ownership when this one write supplies every texel, with no parent, scaling or format conversion.
+        if (im->par || im->nkids || im->base || im->rsc || im->is_video || im->gl_ahb || im->vpool || im->f.kind >= 3 ||
+            im->levels != 1 || im->layers != 1 || im->depth != 1 || im->samples != 1 ||
+            level || layer0 || r->xoffset || r->yoffset || r->zoffset || r->depth != 1 ||
+            r->width <= 0 || r->height <= 0 || (uint32_t)r->width != im->w || (uint32_t)r->height != im->h) {
+            pthread_mutex_unlock(&g_tmu);
+            return;
+        }
+        im->gpu_owned = 0;
     }
     // A texture the game updates through WriteTexels gets its content from those writes (the region copies below, or a whole re-upload): it stops following its pages. Tracking
     // it write-protected the pool memory around it, which is shared with command memory, and a large atlas faulted tens of thousands of times (Splatoon Raiders: 57,000 faults,
