@@ -1,7 +1,5 @@
-# It Takes Two (Hazelight / Electronic Arts), Unreal Engine 4 with Nintendo's NVN RHI, Switch 1.0.2 (v131072).
+# It Takes Two (Hazelight / Electronic Arts), Unreal Engine 4 with Nintendo's NVN RHI, Switch 1.0.2 and 1.0.5.
 # Converted from GJR787878/nx2android-it-takes-two: nxnative/dm/games/010092A0172E4000/{game.tsv,android.tsv}.
-# PROVISIONAL: no Peanuts device run yet. The tables a finished profile carries (shader_files.tsv,
-# pso_pairs.tsv, a smoke route) and the frame-time measurements behind fps_target are not here.
 
 # ---- Identity ----
 title_id	010092A0172E4000
@@ -12,10 +10,10 @@ program_id	010092A0172E4000
 name	It Takes Two
 
 # ---- Versions ----
-# The only version brought up. Build IDs computed from the dump by the nx2android port.
 build	v131072	1.0.2	main=c4067e8cb3258656d8e9b448ee31aa38	subsdk0=d0f13015e5badf2243d60a2bc9b978dd	sdk=3644a6760469451cabc99f00c540acc2
-package	v131072
-shader_versions	v131072
+build	v327680	1.0.5	main=c33bba0dd553dc5ccce667f61d9856c0	subsdk0=d0f13015e5badf2243d60a2bc9b978dd	sdk=3644a6760469451cabc99f00c540acc2
+package	v327680
+shader_versions	v131072 v327680
 
 # ---- Files ----
 # main, subsdk0 (NintendoSDK movie library), sdk, in Horizon's load order.
@@ -27,7 +25,7 @@ zip_store	.pak
 # ---- Graphics ----
 # The Switch build is capped at 30 (t.MaxFPS 30, rhi.SyncInterval 2, the interval 2 it asks for). The host writes t.MaxFPS and rhi.SyncInterval 1 into its console
 # variables (hle_fpslock.c), so the game asks for present interval 1 itself; Unreal steps the game by the time that really passed, so a higher cap only presents more
-# often. The rewriter found both by name in this build (ue_cvar.py on main: t.MaxFPS at 0xacf9120, rhi.SyncInterval at 0xab9ecd8).
+# often. The rewriter found both by name in 1.0.2 (ue_cvar.py on main: t.MaxFPS at 0xacf9120, rhi.SyncInterval at 0xab9ecd8).
 fps_target	60
 # Display pacing with the limiter: the frame limit list (60 default) up to 120, as SpongeBob SquarePants: Titans of the Tide and OCTOPATH TRAVELER 0 do. Rates above 60
 # are shown only on a display that has them; the game's timing is not changed by them, it is not a frame step. Measured on the phone: at the 120 cap the frame time
@@ -37,10 +35,11 @@ fps_limit	60
 fps_modes	20,30,40,45,60,90,120
 fps_limit_max	120
 # The selected frame limit written into Unreal's t.MaxFPS (FPS_F32 at the value the console variable's +0x10 points to, the game thread's copy then the render
-# thread's, as SpongeBob SquarePants' reviewed row does): the host's own Unreal rows take 15 to 60 only, so 90 and 120 need this row. t.MaxFPS at 0xacf9120 in this
+# thread's, as SpongeBob SquarePants' reviewed row does): the host's own Unreal rows take 15 to 60 only, so 90 and 120 need this row. t.MaxFPS at 0xacf9120 in the 1.0.2
 # build's main (ue_cvar.py); the value pointer sits at 0xacf9120 + 0x10, so the row's path dereferences that slot, then its own offset 0. Written on the phone: the
 # launcher logged DM_FPSLOCKER with this row, the window went to 120 fps, and the frame time p50 fell from 16.6 ms at the 60 cap to 8.33 ms.
 fpslocker	c4067e8cb3258656d8e9b448ee31aa38	target_f32	0xacf9130/0x0	2	0
+fpslocker	c33bba0dd553dc5ccce667f61d9856c0	target_f32	0xbaad130/0x0	2	0
 
 # ---- Memory ----
 # The package's main.npdm declares type 3 (39-bit) address space (+0xc = 0x37, bits 1-3 = 3) and
@@ -63,5 +62,5 @@ baseline	3
 # ---- Shader split ----
 # The engine's global shader cache and the game's material shaders, the latter inline in the cooked
 # packages of Nuts-Switch.pak (the nx2android port reads them with porter/ue_inline.py).
-shader_groups	GlobalShaderCache=global #Engine/=engine #Nuts/=game
+shader_groups	GlobalShaderCache=global .uexp=game
 shader_note	It Takes Two shaders
