@@ -1023,6 +1023,19 @@ int main(void) {
             if (val) CHECK(validate(lg, ln, "gs link reuse input"), "gs link reused input valid");
             free(lg);
         }
+        // A geometry input with no vertex output, with and without a pixel input that needs a new output.
+        for (int pixel = 0; pixel <= 1; pixel++) {
+            lg = vka_spv_gs_link(GS_REUSE_IN, sizeof GS_REUSE_IN / 4, SPV_FILL_COMP, sizeof SPV_FILL_COMP / 4,
+                                 pixel ? FS_LOC0 : SPV_FILL_COMP, pixel ? sizeof FS_LOC0 / 4 : sizeof SPV_FILL_COMP / 4, &copied, &nulled, &ln, lerr, sizeof lerr);
+            CHECK(lg && !copied && nulled == (uint32_t)pixel, "gs link defaults missing vertex output (%s)", lerr);
+            if (!lg) continue;
+            int defaults = 0;
+            for (size_t i = 5; i < ln && (lg[i] >> 16); i += lg[i] >> 16)
+                if ((lg[i] & 0xffff) == 59 && lg[i + 3] == 6 && (lg[i] >> 16) == 5) defaults++;
+            CHECK(defaults == 1, "one initialized Private array (got %d)", defaults);
+            if (val) CHECK(validate(lg, ln, "gs input default"), "defaulted geometry input valid");
+            free(lg);
+        }
         // Multi-target GMEM helper with one c0 check (binding 0, untouched) and one non-c0 CBUF check (binding 1, bypassed) -> SBUF_UBO (binding 2) / GMEM_MAP (binding 3)
         static const uint32_t CS_GMEM_BYPASS[296] = {
             0x07230203, 0x00010600, 0x00070000, 0x00000032, 0x00000000, 0x00020011, 0x00000001, 0x0003000e, 0x00000000, 0x00000001, 0x0009000f, 0x00000005,

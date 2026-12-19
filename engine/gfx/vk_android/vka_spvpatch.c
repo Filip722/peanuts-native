@@ -1101,9 +1101,9 @@ static uint32_t smod_sig(const spvmod_t *m, uint32_t t) {
     return 0;
 }
 // The user Input or Output variables (sc) by Location: sig[loc] their type's signature (0 none, 0xff a location whose variable has another type or a Component)
-static void smod_io(const spvmod_t *m, uint32_t sc, uint8_t sig[32]) {
+static int smod_io(const spvmod_t *m, uint32_t sc, uint8_t sig[32]) {
     memset(sig, 0, 32);
-    uint8_t *comp = calloc(m->bound, 1); uint32_t *loc = malloc(m->bound * 4); if (!comp || !loc) { free(comp); free(loc); return; }
+    uint8_t *comp = calloc(m->bound, 1); uint32_t *loc = malloc(m->bound * 4); if (!comp || !loc) { free(comp); free(loc); return 0; }
     for (uint32_t i = 0; i < m->bound; i++) loc[i] = ~0u;
     for (size_t i = 5; i < m->n;) {
         uint32_t op = m->w[i] & 0xffff, len = m->w[i] >> 16;
@@ -1116,18 +1116,20 @@ static void smod_io(const spvmod_t *m, uint32_t sc, uint8_t sig[32]) {
         uint32_t pt = m->a1[v], s = pt < m->bound && m->op[pt] == OpTypePointer ? smod_sig(m, m->a2[pt]) : 0;
         sig[loc[v]] = comp[v] || !s ? 0xff : (uint8_t)s;
     }
-    free(comp); free(loc);
+    free(comp); free(loc); return 1;
 }
+static uint32_t *remap_inputs(const uint32_t *w, size_t nw, uint64_t map, const uint32_t *missing, uint32_t nvert, size_t *out_nw, uint32_t *moved, uint32_t *consts, char *err, size_t errn);
 uint32_t *vka_spv_gs_link(const uint32_t *gw, size_t gn, const uint32_t *vw, size_t vn, const uint32_t *fw, size_t fn, uint32_t *copied, uint32_t *nulled, size_t *out_nw, char *err, size_t errn) {
 #define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
     spvmod_t G, Vm, F; vec_t o = {0}, decl = {0}, annot = {0}; uint8_t *isconst = NULL;   // isconst: 2 a Position block, then 1 an integer constant
     *copied = *nulled = 0; err[0] = 0;
     int okg = smod_open(&G, gw, gn), okv = smod_open(&Vm, vw, vn), okf = smod_open(&F, fw, fn);
     if (!okg || !okv || !okf) FAIL("not SPIR-V (%s)", !okg ? "geometry" : !okv ? "vertex" : "pixel");
-    uint8_t fin[32], vout[32], gout[32]; smod_io(&F, SCInput, fin); smod_io(&Vm, SCOutput, vout); smod_io(&G, SCOutput, gout);
+    uint8_t fin[32], vout[32], gout[32];
+    if (!smod_io(&F, SCInput, fin) || !smod_io(&Vm, SCOutput, vout) || !smod_io(&G, SCOutput, gout)) FAIL("out of memory");
     uint32_t need = 0;
     for (int l = 0; l < 32; l++) if (fin[l] && fin[l] != 0xff && !gout[l]) need |= 1u << l;
-    if (!need) goto none;
+
     // gl_in: the Input array of a block whose member 0 is BuiltIn Position; its length; constant ids (indexes taken from its access chains)
     uint32_t glin = 0, nvert = 0, ep_at = 0, first_fn = 0, first_annot = 0;
     if (!(isconst = calloc(G.bound, 1))) FAIL("out of memory");   // first: the blocks with a Position member 0 (gl_PerVertex in and out), then the integer constants
@@ -1145,13 +1147,13 @@ uint32_t *vka_spv_gs_link(const uint32_t *gw, size_t gn, const uint32_t *vw, siz
         if (op == OpDecorate && len >= 4 && gw[i + 1] < G.bound) { if (gw[i + 2] == DecLocation) gloc[gw[i + 1]] = gw[i + 3]; else if (gw[i + 2] == DecComponentL) gcomp[gw[i + 1]] = 1; }
         i += len;
     }
-    if (!first_fn || !ep_at || !first_annot) { free(gloc); free(gcomp); FAIL("no function, entry point or decoration"); }
+    if (!first_fn || !ep_at || !first_annot) { free(gloc); free(gcomp); if (!need) goto none; FAIL("no function, entry point or decoration"); }
     for (uint32_t v = 0; v < G.bound; v++) {
         if (G.op[v] != OpVariable || G.a2[v] != SCInput) continue;
         uint32_t pt = G.a1[v], at = pt < G.bound ? G.a2[pt] : 0;
         if (at < G.bound && G.op[at] == OpTypeArrayL && G.a1[at] < G.bound && isconst[G.a1[at]] == 2 && G.a2[at] < G.bound && G.op[G.a2[at]] == OpConstant) { glin = v; nvert = G.a2[G.a2[at]]; }
     }
-    if (!glin || !nvert || nvert > 6) { free(gloc); free(gcomp); FAIL("no gl_in array"); }
+    if (!glin || !nvert || nvert > 6) { free(gloc); free(gcomp); if (!need) goto none; FAIL("no gl_in array"); }
     // existing GS input arrays by Location (reuse instead of declaring a second Input variable at the same location)
     uint32_t gin[32] = {0}; uint8_t gin_sig[32] = {0};
     for (uint32_t v = 0; v < G.bound; v++) {
@@ -1163,6 +1165,17 @@ uint32_t *vka_spv_gs_link(const uint32_t *gw, size_t gn, const uint32_t *vw, siz
         }
     }
     free(gloc); free(gcomp);
+
+    // A vertex output missing at a geometry input reads as (0,0,0,1), just like vs_pad. Leave complex output
+    // interfaces alone: one array or block may cover several locations.
+    uint32_t missing[32] = {0}, defaults = 0, moved = 0;
+    int simple = 1;
+    for (int l = 0; l < 32; l++) if (vout[l] == 0xff) simple = 0;
+    for (size_t i = 5; i < vn && (vw[i] & 0xffff) != OpFunction; i += vw[i] >> 16)
+        if ((vw[i] & 0xffff) == OpMemberDecorateL && (vw[i] >> 16) >= 4 && vw[i + 3] == DecLocation) simple = 0;
+    if (simple) for (int l = 0; l < 32; l++) if (gin_sig[l] == 0x14 && !vout[l]) { missing[l] = gin[l]; defaults |= 1u << l; }
+    if (!need && !defaults) goto none;
+    if (!need) goto inputs;
 
     for (uint32_t v = 0; v < G.bound; v++) isconst[v] = G.op[v] == OpConstant && G.a1[v] < G.bound && G.op[G.a1[v]] == OpTypeInt;
     // Types: reused when the module has them (a second declaration of a scalar, vector or pointer type is invalid), else declared before the first function
@@ -1240,6 +1253,12 @@ uint32_t *vka_spv_gs_link(const uint32_t *gw, size_t gn, const uint32_t *vw, siz
         i += len;
     }
     o.w[3] = nb;
+inputs:
+    if (defaults) {
+        uint32_t *fixed = remap_inputs(need ? o.w : gw, need ? o.n : gn, 0, missing, nvert, &o.n, &moved, &defaults, err, errn);
+        if (!fixed) goto fail;
+        free(o.w); o.w = fixed;
+    }
     smod_close(&G); smod_close(&Vm); smod_close(&F); free(decl.w); free(annot.w); free(isconst);
     *out_nw = o.n; return o.w;
 none:
@@ -1609,6 +1628,10 @@ uint32_t *vka_spv_pool_fb(const uint32_t *w, size_t nw, uint32_t set, uint32_t t
 // Private vec4 holding (0, 0, 0, 1): what Maxwell reads for a generic attribute no earlier stage writes, and what a vertex shader's padded outputs give (vk_android_spv.py
 // init_outputs). Its decorations go, and before SPIR-V 1.4 it leaves the entry point's interface; access chains into it are retyped as Private pointers
 uint32_t *vka_spv_input_remap(const uint32_t *w, size_t nw, uint64_t map, size_t *out_nw, uint32_t *moved, uint32_t *consts, char *err, size_t errn) {
+    return remap_inputs(w, nw, map, NULL, 0, out_nw, moved, consts, err, errn);
+}
+
+static uint32_t *remap_inputs(const uint32_t *w, size_t nw, uint64_t map, const uint32_t *missing, uint32_t nvert, size_t *out_nw, uint32_t *moved, uint32_t *consts, char *err, size_t errn) {
     *moved = *consts = 0; if (errn) err[0] = 0;
     if (nw < 5 || w[0] != 0x07230203) { snprintf(err, errn, "not SPIR-V"); return NULL; }
     uint32_t bound = w[3], ver = w[1];
@@ -1628,9 +1651,20 @@ uint32_t *vka_spv_input_remap(const uint32_t *w, size_t nw, uint64_t map, size_t
         else if (op == OpVariable && len >= 4 && w[i + 1] < bound && w[i + 2] < bound && w[i + 3] == SCInput) var_ty[w[i + 2]] = w[i + 1];
         i += len;
     }
+    // Geometry: only the per-vertex vec4 arrays selected by the linker. The remaining interfaces, including
+    // gl_in, retain their original types and locations. Pixel: the caller's location map.
+    uint32_t array_type = 0;
     uint16_t taken = 0;
     for (uint32_t v = 0; v < bound; v++) {
         if (!var_ty[v] || (kind[v] & 2)) continue;
+        if (missing) {
+            if (loc[v] >= 32 || missing[loc[v]] != v) continue;
+            uint32_t at = ptr_to[var_ty[v]];
+            if (array_type && at != array_type) { snprintf(e, errn, "different geometry input array types"); goto fail; }
+            array_type = at;
+            kind[v] |= 4; *consts |= 1u << loc[v];
+            continue;
+        }
         if (loc[v] >= 16) { snprintf(e, errn, "input %u at location %u (%s)", v, loc[v], loc[v] == ~0u ? "none" : "past 15"); goto fail; }
         uint32_t to = (uint32_t)(map >> (4 * loc[v])) & 0xf;
         if (to == 0xf) {
@@ -1675,7 +1709,8 @@ uint32_t *vka_spv_input_remap(const uint32_t *w, size_t nw, uint64_t map, size_t
     uint32_t c0 = 0, c1 = 0, cc = 0;
     if (*consts) { c0 = nb++; c1 = nb++; cc = nb++; }
     // Pass 3: the module
-    put_n(&o, w, 5); o.w[3] = nb;
+    if (!put_n(&o, w, 5)) goto oom;
+    o.w[3] = nb;
     int decl_done = 0;
     for (size_t i = 5; i < nw;) {
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
@@ -1695,6 +1730,11 @@ uint32_t *vka_spv_input_remap(const uint32_t *w, size_t nw, uint64_t map, size_t
                 for (uint32_t k = 0; k < npriv; k++) { uint32_t x[] = {4u << 16 | OpTypePointer, priv_of[k][1], SCPrivate, priv_of[k][0]}; if (!put_n(&o, x, 4)) goto oom; }
                 uint32_t x[] = {4u << 16 | OpConstant, t_f32, c0, 0, 4u << 16 | OpConstant, t_f32, c1, 0x3f800000u, 7u << 16 | OpConstantComposite, t_v4f, cc, c0, c0, c0, c1};
                 if (!put_n(&o, x, sizeof x / 4)) goto oom;
+                if (array_type) {
+                    uint32_t arr[] = {(3 + nvert) << 16 | OpConstantComposite, array_type, nb++, cc, cc, cc, cc, cc, cc};
+                    if (!put_n(&o, arr, 3 + nvert)) goto oom;
+                    cc = arr[2]; o.w[3] = nb;
+                }
                 decl_done = 1;
             }
             uint32_t pp = 0; for (uint32_t k = 0; k < npriv; k++) if (priv_of[k][0] == ptr_to[w[i + 1]]) pp = priv_of[k][1];

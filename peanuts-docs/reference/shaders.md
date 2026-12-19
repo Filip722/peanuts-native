@@ -987,6 +987,13 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 - **Found on:** FINAL FANTASY XII THE ZODIAC AGE (0100EB100AB42000): the target-ring pipelines (vertex shader `16246f6e2c51b7b2` with the dual-source pixel shader `a36ad6b33f6f5049`, which `dual_want.tsv` lists). With the fix on the phone: system driver 0 `-13`, no skipped-draws warning, the intro shows and the rings and lines draw; Turnip 0 `-13`, 263 pipelines, the picture is good.
 - **Check:** `packer/tests/test_vk_android_abi.py` `test_dual_source_whole_store` (a dual-source module as the translator writes it: valid after the rewrite, a Private copy, one `Index 1` output written once and never through an access chain; a pair that is not dual-source is untouched; SPIR-V 1.4 interface rule) and `spirv-val --target-env vulkan1.3` on the library's modules. Other games' dual-source shaders on a device were not checked.
 
+### Geometry input missing from the preceding stage
+
+- **Symptom:** On Qualcomm, `[RED] vk: graphics pipeline (vertex … geometry … fragment …, …): -13; its draws are skipped` even though the geometry outputs cover every pixel input. Parts of the picture are missing.
+- **Cause:** A geometry shader can read a per-vertex attribute its input stage never wrote. The separately translated modules validate in isolation. Linked together they leave an unmatched input. Vertex padding for a known vertex and pixel pair cannot see that read.
+- **Fix:** At pipeline creation, `vka_spv_gs_link` checks the outputs of the stage directly before geometry. For a missing float vec4 input, it gives every vertex the same (0, 0, 0, 1) default as `vs_pad`. The array and pointers into it become Private. A producer with an array, component or member layout is left alone because one declaration can cover multiple locations.
+- **Found on:** [Ōkami HD](../../games/0100276009872000/README.md), location 0 of geometry shader `f0aaea64df272914` after vertex shader `2dfb6ded16f75047` on Adreno 740. The system driver accepted all 26 graphics pipelines through the opening scroll.
+
 ### Pixel inputs a geometry shader translated alone does not write
 
 - **Symptom:** (Android, Qualcomm's driver) `[RED] vk: graphics pipeline (vertex … geometry … fragment …, …): -13; its draws are skipped` for a pipeline whose geometry shader is a passthrough one and whose pixel shader reads an input the geometry shader does not write; what those draws make is missing (Donkey Kong Bananza's breakable ground black). The same geometry shader with pixel shaders that read nothing more compiles. Turnip makes the same pipelines.
