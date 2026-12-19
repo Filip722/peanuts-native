@@ -15,3 +15,7 @@ int a32mc_audio(A32MovieCodec *c, const uint8_t *p, int n, int64_t pts, int16_t 
 }
 void a32mc_drop(A32MovieCodec *c) { (void)c; }
 int a32mc_colour(const A32MovieCodec *c, int *bt709, int *full) { (void)c; (void)bt709; (void)full; return 0; }
+
+// Prepared runtime fixtures link without vka_mem.c, which registers the guest window in the app.
+void vka_a32_guest_window(uint8_t *base, size_t size);
+void vka_a32_guest_window(uint8_t *base, size_t size) { (void)base; (void)size; }
