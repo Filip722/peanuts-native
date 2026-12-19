@@ -7,7 +7,7 @@ layout(push_constant) uniform Geometry {
     uint srcWord, dstWord, rowBytes, pitchWords, rows, gobsX, tileH, words, switch2;
 } g;
 void main() {
-    uint word = gl_GlobalInvocationID.x;
+    uint word = gl_GlobalInvocationID.x + gl_WorkGroupID.y * gl_NumWorkGroups.x * gl_WorkGroupSize.x;
     if (word >= g.words) return;
 
     uint gob = word >> 7;
