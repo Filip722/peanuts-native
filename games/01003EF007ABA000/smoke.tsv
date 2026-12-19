@@ -1,0 +1,7 @@
+# Start a new story as Jesse, choose Episode One, answer Lukas and walk through Beacontown.
+android_save	new
+android_keys	f300:Plus,f880:A,f1300:A,f1720:A,f1800:A,f2250:A,f2330:A,f2730:A,f9200:A,f9400:X,f10700:X,f11700:Y,f12930:A,f13750:Y,f14100:X,f27800:X,f28000:A,f28950:LUp~3.5,f29200:L0.4/1~2.2,f29500:L1/0.8~2.5,f29800:LUp~4.3
+android_secs	535
+android_reach	29700@526
+android_window	492	30
+android_shots	65,173,508,528
