@@ -1,4 +1,5 @@
 # PAW Patrol Dino World
+<!-- games table row: build=1.0.3 (provisional) | sdk=20.5.28 | engine=Unreal Engine 4, FMOD -->
 
 ## Status
 
