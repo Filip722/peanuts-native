@@ -1,4 +1,5 @@
 # SpongeBob SquarePants: The Cosmic Shake
+<!-- games table row: sdk=14.3.0 | engine=Unreal Engine 4 -->
 
 ## Status
 
