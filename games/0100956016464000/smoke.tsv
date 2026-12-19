@@ -1,0 +1,7 @@
+# Start a new game in the first slot, skip the intro, run and double jump.
+android_save	new
+android_keys	50:A~.23,63:A~.24,78:A~2.5,85:A~2,96:A~2,105:LUp~1.18,106.27:B+LUp~.27,106.68:B+LUp~1.1
+android_secs	122
+android_reach	1700@110
+android_window	82	32
+android_shots	53,84,105,110

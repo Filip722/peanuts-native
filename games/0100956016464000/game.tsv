@@ -1,0 +1,41 @@
+# Android profile for Kao the Kangaroo 1.5 (v327680)
+# Unreal Engine, Nintendo SDK 12.3.11, NVN
+
+# ---- Identity ----
+title_id	0100956016464000
+program_id	0100956016464000
+
+# ---- App ----
+name	Kao the Kangaroo
+
+# ---- Versions ----
+build	v327680	1.5	main=f9c83728910e28a43c998e09a427f858	subsdk0=cb21178ea9cc4990e78d0dcf1881f1eb	sdk=8ccebca02b2d89f3250b33e19a8ea803
+package	v327680
+shader_versions	v327680
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 sdk
+romfs_marker	Kao/Content/Paks/Kao-Switch.pak
+
+# ---- Memory ----
+# Thor: main+0xa9fe84 requests 62 GiB at alias +0.06 GiB.
+mem_reserve	0x1028000000
+mem_alias	0x1000000000
+# the NPDM declares 80 MB of system resource
+sys_resource	0x5000000
+# the NPDM declares a 39-bit address space
+address_space	39
+
+# ---- Compatibility ----
+baseline	3
+
+# ---- Shader split ----
+# the decoded shader code archives: the engine's global shaders and the game's material shaders
+shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
+shader_note	Kao the Kangaroo 1.5 Unreal NVN shaders
+
+# See README.md for the menu background with asynchronous pipelines.
+recommend	any	pso_async=off
+fps_target	30
+fps_modes	30,60

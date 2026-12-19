@@ -283,6 +283,8 @@ OPTION_LEDGER = [   # (title ID, row, entry)
      'why': 'a measured speed-up on one Turnip build for the Adreno 650 (PR #164, Retroid Pocket Flip 2), which the recommend row turns on for that driver; the submission still waits on the timeline, and the player may turn it off'}),
     ('0100149019460000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame',
      'why': _PSO_ASYNC + ': the opening scene lit green; the player may still turn them on for fewer first-run stalls'}),
+    ('0100956016464000', 'pso_async=off', {'class': 'choice', 'what': 'Build missing pipelines on the frame by default (DM_VK_PSO_ASYNC=0)',
+     'why': _PSO_ASYNC + '. On Turnip R2 the menu background was nearly white on a cold start. Players can turn background pipelines back on to reduce first-run stalls.'}),
     ('01007C600EB42000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame',
      'why': _PSO_ASYNC + ': a scene lit green; the player may still turn them on'}),
     ('0100CC80140F8000', 'pso_async=off', {'class': 'choice', 'what': 'Background pipelines off by default for this game (DM_VK_PSO_ASYNC=0): a pipeline the cache lacks is made on the frame',
