@@ -27,6 +27,7 @@ static FILE *open_save(const char *path, const char *how) {
 }
 static size_t write_save(const void *data, size_t size, size_t count, FILE *f) {
     assert(opened && size == 1 && count > 1);
+    if (mode == 6 && closes == 1) { assert(!access("parts.done", F_OK)); return 0; }
     return fwrite(data, size, mode == 1 ? count - 1 : count, f);
 }
 static int close_save(FILE *f) {
@@ -37,7 +38,7 @@ static int close_save(FILE *f) {
 }
 static int rename_save(const char *from, const char *to) {
     assert(!opened); renames++;
-    if (mode == 3) { errno = EACCES; return -1; }
+    if (mode == 3 || (mode == 7 && renames == 2) || (mode == 8 && renames == 3)) { errno = EACCES; return -1; }
     return rename(from, to);
 }
 // Record shapes are irrelevant to save/retry ownership; keep one valid record.
@@ -90,6 +91,20 @@ int main(void) {
             assert(!unlink(paths[p]));
         }
     }
+    // A failed main save keeps the previous progress as long as its cache is still in place.
+    for (mode = 0; mode <= 8; mode++) {
+        seed("parts"); seed("parts.done"); closes = renames = 0;
+        int ok = pc_write_parts("parts", NULL, mode == 5 ? NULL : "new", 3, "next", 4);
+        assert(ok == (mode == 0));
+        check_contents("parts", ok || mode == 8 ? "new" : "old");
+        if (mode == 8) assert(access("parts.done", F_OK) == -1); // cache replaced, no stale stamp
+        else check_contents("parts.done", ok ? "next" : "old");
+        assert(access("parts.tmp", F_OK) == -1 && access("parts.done.tmp", F_OK) == -1 && access("parts.done.prev", F_OK) == -1);
+    }
+    mode = 0;
+    assert(pc_write_parts("parts", NULL, "new", 3, "next", 4)); // no previous stamp
+    assert(pc_write_parts("parts", "parts.delta", "more", 4, "later", 5));
+    check_contents("parts", "new"); check_contents("parts.delta", "more"); check_contents("parts.done", "later");
     for (int failure = 1; failure <= 4; failure++) {
         seed(g_pw_path); seed("pipelines.keys.tmp");
         mode = failure; closes = renames = 0; g_pw_dirty = 1;
@@ -114,7 +129,7 @@ class PipelineCacheSave(unittest.TestCase):
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_atomic_save_failures(self):
         source = (ROOT / 'engine/gfx/vk_android/vka_pso.c').read_text()
-        start = source.index('static int pc_write_atomic(')
+        start = source.index('static int pc_stage(')
         helper = source[start:source.index('// The cache and the prewarm list', start)]
         start = source.index('static int pw_save(void) {')
         prewarm = source[start:source.index('static void pw_mark_bad(', start)]
