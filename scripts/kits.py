@@ -419,7 +419,7 @@ def shader_inputs(g, files):
     for key, form in (('guest_spirv', 'spirv'), ('guest_vulkan', 'vulkan')):
         rows = [line.rstrip('\t').split('\t')[1:] for line in files.get(gd + 'game.tsv', b'').decode('utf-8').splitlines() if line.startswith(key + '\t')]
         if rows:
-            return f'{form}:' + (':'.join(rows[0]) if form == 'spirv' else rows[0][0])
+            return f'{form}:' + ':'.join(rows[0])
     for p in ('games', 'packer'):
         if str(REPO / p) not in sys.path:
             sys.path.insert(0, str(REPO / p))

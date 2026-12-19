@@ -7,8 +7,13 @@
 // The host-only test uses the vendored core and VI headers, without the NDK's Android header.
 #define GUEST_ANDROID_SURFACE "VK_KHR_android_surface"
 
+static inline int guest_hagi_selected(const char *selected, const char *title) {
+    size_t n = strlen(title);
+    return selected && n && !strncmp(selected, title, n) && !strcmp(selected + n, ":hagi");
+}
+
 static inline int guest_title_selected(const char *selected, const char *title) {
-    return selected && *selected && !strcmp(selected, title);
+    return selected && *selected && (!strcmp(selected, title) || guest_hagi_selected(selected, title));
 }
 
 static inline const char *android_extension_name(const char *name) {
@@ -35,4 +40,30 @@ static inline const VkApplicationInfo *guest_instance_app_info(
     else { memset(out, 0, sizeof *out); out->sType = VK_STRUCTURE_TYPE_APPLICATION_INFO; }
     out->apiVersion = VK_API_VERSION_1_1;
     return out;
+}
+
+// The host's surface and swapchain wrappers already provide the VI layer.
+static inline void guest_hagi_instance(VkInstanceCreateInfo *ci) {
+    if (ci->enabledLayerCount == 1 && !strcmp(ci->ppEnabledLayerNames[0], "VK_LAYER_NN_vi_swapchain")) {
+        ci->enabledLayerCount = 0;
+        ci->ppEnabledLayerNames = NULL;
+    }
+}
+
+// A guest feature request takes precedence. Vulkan 1.2 already includes descriptor indexing.
+static inline int guest_hagi_indexing(VkDeviceCreateInfo *info, VkPhysicalDeviceDescriptorIndexingFeatures *indexing) {
+    for (const VkBaseInStructure *p = info->pNext; p; p = p->pNext)
+        if (p->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES ||
+            p->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES) return 0;
+    indexing->pNext = (void *)info->pNext;
+    info->pNext = indexing;
+    for (uint32_t i = 0; i < info->enabledExtensionCount; ++i)
+        if (!strcmp(info->ppEnabledExtensionNames[i], VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME)) return 0;
+    return 1;   // the caller must add the extension name too
+}
+
+static inline void guest_hagi_surface(VkSurfaceCapabilitiesKHR *caps) {
+    if (caps->minImageCount > 2) caps->minImageCount = 2;
+    if (caps->supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR)
+        caps->supportedCompositeAlpha |= VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 }
