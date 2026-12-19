@@ -1607,14 +1607,17 @@ def jump_guarded_paths(insl, j):   # PEANUTS(upstream-candidate): Spyro Reignite
     into the load is such a guard of one register against one bound, and every path back from each guard (direct branches, fall-through, and the function's other switches, each of which
     must be a table of known targets) meets mov wI,wS before a write of either register, a call or the function's start. Tried after every older recognizer, so their sites come out the same"""
     if j < 3: return None
-    ld, add = insl[j - 2], insl[j - 1]
-    if ld.address + 4 != add.address or add.address + 4 != insl[j].address: return None
+    # Brothers: one plain argument move after the destination is computed.
+    skip = insl[j - 1].mnemonic == 'mov' and re.fullmatch(r'x(?!18, )\d+, x\d+', insl[j - 1].op_str)
+    k = j - 2 - bool(skip)
+    ld, add = insl[k:k + 2]
+    if any(b.address != a.address + 4 for a, b in zip(insl[k:j], insl[k + 1:j + 1])): return None
     m = re.fullmatch(r'x18, (x\d+), (x\d+)', add.op_str) if add.mnemonic == 'add' else None
     if not m: return None
     ent, rb = m.groups()
     mm = re.fullmatch(rf'{ent}, \[{rb}, x(\d+), lsl #2\]', ld.op_str) if ld.mnemonic == 'ldrsw' else None
     if not mm or rb == ent: return None
-    ix, k, L = int(mm.group(1)), j - 2, ld.address
+    ix, L = int(mm.group(1)), ld.address
     def branch(p): return p.mnemonic in ('b', 'cbz', 'cbnz', 'tbz', 'tbnz') or p.mnemonic.startswith('b.')
     preds = {}
     for i, p in enumerate(insl):
@@ -1659,16 +1662,26 @@ def jump_guarded_paths(insl, j):   # PEANUTS(upstream-candidate): Spyro Reignite
             tables.append((i, t))
     for i, t in tables:
         for x in t: preds.setdefault(x, []).append(i)
-    if any(t in (add.address, insl[j].address) for t in preds): return None   # nothing enters between the load and the br
+    protected = {p.address for p in insl[k + 1:j + 1]}
+    if protected.intersection(preds): return None   # nothing enters between the load and the br
     guards = []   # the cmp of each edge into the load
     for i in preds.get(L, []):
         if insl[i].mnemonic != 'b.ls' or i == 0 or insl[i - 1].mnemonic != 'cmp' or insl[i - 1].address + 4 != insl[i].address: return None
         guards.append(i - 1)
     prev = insl[k - 1] if k > 0 and insl[k - 1].address + 4 == L else None
+    store = False
     if prev is not None and prev.mnemonic not in ('b', 'br', 'ret'):   # the load is also reached by falling through
-        if prev.mnemonic != 'b.hi' or k < 2 or insl[k - 2].mnemonic != 'cmp' or insl[k - 2].address + 4 != prev.address: return None
-        guards.append(k - 2)
-    if len(guards) < 2 or len({insl[g].op_str for g in guards}) != 1: return None   # a single guard is the older recognizers' form
+        if prev.mnemonic != 'b.hi' or k < 2: return None
+        g = k - 2
+        # A plain store through the previous x18 does not change NZCV or the copied index.
+        store = g > 0 and insl[g].mnemonic == 'str' and re.fullmatch(r'w\d+, \[x18\]', insl[g].op_str)
+        g -= bool(store)
+        if insl[g].mnemonic != 'cmp' or any(b.address != a.address + 4 for a, b in zip(insl[g:k - 1], insl[g + 1:k])): return None
+        guard_tail = {p.address for p in insl[g + 1:k]}
+        if guard_tail.intersection(preds): return None
+        protected.update(guard_tail)
+        guards.append(g)
+    if not guards or len(guards) < 2 and not (store and skip) or len({insl[g].op_str for g in guards}) != 1: return None
     gm = re.fullmatch(r'w(\d+), #(0x[0-9a-f]+|\d+)', insl[guards[0]].op_str)
     if not gm: return None
     src, n = int(gm.group(1)), int(gm.group(2), 0) + 1
@@ -1693,7 +1706,7 @@ def jump_guarded_paths(insl, j):   # PEANUTS(upstream-candidate): Spyro Reignite
     if tb is None or tb < 0 or tb + 4 * n > len(IMG): return None
     targets = [tb + struct.unpack_from('<i', IMG, tb + 4 * z)[0] for z in range(n)]
     addresses = {p.address for p in insl}
-    return targets if all(t in addresses and t not in (add.address, insl[j].address) for t in targets) else None
+    return targets if all(t in addresses and t not in protected for t in targets) else None
 def forward_table_base(insl, k, rb, n):
     """A loop's base initialized after its dispatch in address order (Blasphemous 1.0.8 main+0xae95f8: x17 is set at +0xae96dc, then the block branches backward).
     Used only after every older recognizer failed. Require exactly two writers of the full base in the function, an adjacent adrp + add after the load, no call that can clobber it,
