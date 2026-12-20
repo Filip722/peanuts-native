@@ -127,6 +127,9 @@ const VERTEX_REFUSAL: &[u8] =
 // when the summary line counts drops in a real game.
 const KEEP_MAX_ENTRIES: usize = 4096;
 const KEEP_MAX_WORDS: usize = (64 << 20) / 4;
+/// Separate bounded word store for `ClipDistance[0]` lowering (matches `KEEP_MAX_*`).
+const CLIP_MAX_ENTRIES: usize = 4096;
+const CLIP_MAX_WORDS: usize = (64 << 20) / 4;
 
 /// `VkPipelineShaderStageCreateInfo` as the replay fills it (64-bit layout, 48 bytes).
 #[repr(C)]
@@ -189,6 +192,11 @@ enum Relay {
 /// (vertex module, early pixel module, tests late).
 type RelayKey = (u64, u64, bool);
 
+struct ClipEntry {
+    words: Arc<[u32]>,
+    seq: u64,
+}
+
 #[derive(Default)]
 struct State {
     /// early -> (late, kind)
@@ -221,8 +229,14 @@ struct State {
     /// Independent `ClipDistance[0]` lowering switch (enabled by [`CLIP_DIST_LOWER`] with both callbacks).
     clip_lower: bool,
     max_clip_locs: u32,
-    clip_vs: HashMap<u64, Arc<[u32]>>,
-    clip_fs: HashMap<u64, Arc<[u32]>>,
+    clip_vs: HashMap<u64, ClipEntry>,
+    clip_fs: HashMap<u64, ClipEntry>,
+    clip_words_total: usize,
+    clip_seq: u64,
+    clip_dropped: u64,
+    clip_oversized: u64,
+    /// Original handle -> derived handles (folded modules, resolved late twins) forgotten with it.
+    clip_alias: HashMap<u64, Vec<u64>>,
     /// (vs, fs) -> Some((new_vs, new_fs)) when rewritten, None when refused once.
     clip_pairs: HashMap<(u64, u64), Option<(u64, u64)>>,
     clip_tess_warned: bool,
@@ -272,6 +286,62 @@ impl State {
                 self.dropped += 1;
             }
         }
+    }
+
+    fn clip_note_oversized(&mut self) -> bool {
+        self.clip_oversized += 1;
+        self.clip_oversized == 1
+    }
+
+    fn clip_keep(&mut self, m: u64, words: Arc<[u32]>, vertex: bool) -> bool {
+        if words.len() > CLIP_MAX_WORDS {
+            return self.clip_note_oversized();
+        }
+        let target = if vertex {
+            &mut self.clip_vs
+        } else {
+            &mut self.clip_fs
+        };
+        if let Some(old) = target.remove(&m) {
+            self.clip_words_total = self.clip_words_total.saturating_sub(old.words.len());
+        }
+        self.clip_seq += 1;
+        self.clip_words_total += words.len();
+        let seq = self.clip_seq;
+        target.insert(m, ClipEntry { words, seq });
+
+        let mut logged_drop = false;
+        while self.clip_vs.len() + self.clip_fs.len() > CLIP_MAX_ENTRIES
+            || self.clip_words_total > CLIP_MAX_WORDS
+        {
+            let oldest_fs = self
+                .clip_fs
+                .iter()
+                .min_by_key(|(_, e)| e.seq)
+                .map(|(&k, _)| k);
+            if let Some(k) = oldest_fs {
+                if let Some(e) = self.clip_fs.remove(&k) {
+                    self.clip_words_total = self.clip_words_total.saturating_sub(e.words.len());
+                    self.clip_dropped += 1;
+                    logged_drop |= self.clip_dropped == 1;
+                }
+                continue;
+            }
+            let oldest_vs = self
+                .clip_vs
+                .iter()
+                .min_by_key(|(_, e)| e.seq)
+                .map(|(&k, _)| k);
+            let Some(k) = oldest_vs else {
+                break;
+            };
+            if let Some(e) = self.clip_vs.remove(&k) {
+                self.clip_words_total = self.clip_words_total.saturating_sub(e.words.len());
+                self.clip_dropped += 1;
+                logged_drop |= self.clip_dropped == 1;
+            }
+        }
+        logged_drop
     }
 }
 
@@ -358,23 +428,57 @@ fn fold_for(m: u64, values: Vec<(u32, u32)>, pixel: bool) -> Option<u64> {
         folded
     };
     let fm = make_module(make, &words).ok()?;
-    let mut s = state();
-    if let Some(&had) = s.alpha_made.get(&key) {
-        core::mem::drop(s);
-        // SAFETY: made by `make` above and used nowhere.
-        unsafe { drop(fm) };
-        return Some(had);
+    let (n, clip_drop_warn, clip_over_warn) = {
+        let mut s = state();
+        if let Some(&had) = s.alpha_made.get(&key) {
+            core::mem::drop(s);
+            // SAFETY: made by `make` above and used nowhere.
+            unsafe { drop(fm) };
+            return Some(had);
+        }
+        if !s.alpha_words.contains_key(&m) {
+            // `m` was destroyed while this module was being made: nothing would forget it
+            core::mem::drop(s);
+            // SAFETY: made by `make` above and used nowhere.
+            unsafe { drop(fm) };
+            return None;
+        }
+        s.alpha_made.insert(key, fm);
+        let mut drop_warn = false;
+        let mut over_warn = false;
+        if s.clip_lower {
+            let keep_vs = !pixel
+                && has_model(&words, MODEL_VERTEX)
+                && crate::clip_dist::clip_dist_scan(&words) != 0;
+            let keep_fs = pixel && has_model(&words, MODEL_FRAGMENT);
+            if keep_vs || keep_fs {
+                if words.len() > CLIP_MAX_WORDS {
+                    over_warn = s.clip_note_oversized();
+                } else {
+                    let arc: Arc<[u32]> = Arc::from(words);
+                    drop_warn = s.clip_keep(fm, arc, keep_vs);
+                    s.clip_alias.entry(m).or_default().push(fm);
+                }
+            }
+        }
+        (s.alpha_made.len() as u64, drop_warn, over_warn)
+    };
+    if clip_over_warn {
+        use std::io::Write as _;
+        let _ = writeln!(
+            std::io::stderr(),
+            "[dm] [RED] shader: oversized ClipDistance module skipped (>{} MB)",
+            CLIP_MAX_WORDS * 4 / (1 << 20)
+        );
     }
-    if !s.alpha_words.contains_key(&m) {
-        // `m` was destroyed while this module was being made: nothing would forget it
-        core::mem::drop(s);
-        // SAFETY: made by `make` above and used nowhere.
-        unsafe { drop(fm) };
-        return None;
+    if clip_drop_warn {
+        use std::io::Write as _;
+        let _ = writeln!(
+            std::io::stderr(),
+            "[dm] [RED] shader: ClipDistance cache exceeded {CLIP_MAX_ENTRIES} entries or {} MB; evicting oldest entries",
+            CLIP_MAX_WORDS * 4 / (1 << 20)
+        );
     }
-    s.alpha_made.insert(key, fm);
-    let n = s.alpha_made.len() as u64;
-    core::mem::drop(s);
     if n.is_power_of_two() {
         use std::io::Write as _;
         let _ = std::io::stderr().write_all(
@@ -408,7 +512,7 @@ fn make_module(
 /// The relay modules for `key`: from the cache, else made now (outside the lock) and cached; None when relay is
 /// off, the words are not kept, or the pair is refused (remembered, counted once).
 fn relay_for(key: RelayKey) -> Option<(u64, u64, i32)> {
-    let (vw, fw, flags, max_locations, make, drop) = {
+    let (vw, fw, flags, max_locations, clip_lower, max_clip_locs, make, drop) = {
         let s = state();
         match s.relays.get(&key) {
             Some(&Relay::Made { vs, fs, early }) => return Some((vs, fs, early)),
@@ -430,6 +534,8 @@ fn relay_for(key: RelayKey) -> Option<(u64, u64, i32)> {
             f.words.clone(),
             flags,
             s.max_locations,
+            s.clip_lower,
+            s.max_clip_locs,
             make,
             drop,
         )
@@ -447,8 +553,19 @@ fn relay_for(key: RelayKey) -> Option<(u64, u64, i32)> {
             alpha_spec: SPEC_ALPHA_FUNC,
         };
         let p = relay_pixel(&fw, &a, &plan)?;
-        let vm = make_module(make, &v)?;
-        match make_module(make, &p.words) {
+        let (v_final, p_final) = if clip_lower && crate::clip_dist::clip_dist_scan(&v) != 0 {
+            let loc = crate::clip_dist::clip_dist_joint_free_loc(&v, &p.words, max_clip_locs)
+                .ok_or("no free Location for ClipDistance lowering in relay pair")?;
+            let nv = crate::clip_dist::lower_clip_dist_vertex(&v, loc)?
+                .ok_or("ClipDistance vertex lowering produced no module")?;
+            let np = crate::clip_dist::lower_clip_dist_fragment(&p.words, loc)?
+                .ok_or("ClipDistance fragment lowering produced no module")?;
+            (nv, np)
+        } else {
+            (v, p.words)
+        };
+        let vm = make_module(make, &v_final)?;
+        match make_module(make, &p_final) {
             Ok(fm) => Ok((vm, fm, p.early)),
             Err(e) => {
                 // SAFETY: `vm` was made by `make` and is used nowhere.
@@ -500,7 +617,7 @@ fn relay_for(key: RelayKey) -> Option<(u64, u64, i32)> {
 }
 
 fn clip_for(vs: u64, fs: u64) -> Option<(u64, u64)> {
-    let (vw, fw, max_locs, make, drop) = {
+    let (vw, fw, fs_late_pfb, fs_origin, max_locs, pfb_flags, make, drop) = {
         let s = state();
         if let Some(&pair) = s.clip_pairs.get(&(vs, fs)) {
             return pair;
@@ -508,18 +625,48 @@ fn clip_for(vs: u64, fs: u64) -> Option<(u64, u64)> {
         let (true, Some(make), Some(drop)) = (s.clip_lower, s.make, s.drop) else {
             return None;
         };
-        let vw = s.clip_vs.get(&vs)?.clone();
-        let fw = s
-            .clip_fs
-            .get(&fs)
-            .or_else(|| s.kept.get(&fs).filter(|k| !k.vertex).map(|k| &k.words))?
-            .clone();
-        (vw, fw, s.max_clip_locs, make, drop)
+        let vw = s.clip_vs.get(&vs)?.words.clone();
+        let (fw, fs_late_pfb, fs_origin) = if let Some(entry) = s.clip_fs.get(&fs) {
+            (entry.words.clone(), false, fs)
+        } else if let Some(&early) = s.early_of.get(&fs)
+            && let Some(entry) = s.clip_fs.get(&early)
+        {
+            (entry.words.clone(), true, early)
+        } else {
+            return None;
+        };
+        (
+            vw,
+            fw,
+            fs_late_pfb,
+            fs_origin,
+            s.max_clip_locs,
+            s.pfb_flags,
+            make,
+            drop,
+        )
     };
     let built = (|| -> Option<(u64, u64)> {
         let loc = crate::clip_dist::clip_dist_joint_free_loc(&vw, &fw, max_locs)?;
         let new_vs = crate::clip_dist::lower_clip_dist_vertex(&vw, loc).ok()??;
-        let new_fs = crate::clip_dist::lower_clip_dist_fragment(&fw, loc).ok()??;
+        let lowered_fs = crate::clip_dist::lower_clip_dist_fragment(&fw, loc).ok()??;
+        // If `fs` was resolved from a late twin back to its pre-pfb early words, re-apply pool feedback in late mode.
+        let new_fs = if fs_late_pfb && pfb_flags != 0 {
+            let a = PoolFbArgs {
+                set: POOL_SET,
+                tex_binding: POOL_TEX_BINDING,
+                fb_set: POOL_FB_SET,
+                fb_binding: POOL_FB_BINDING,
+                flags: pfb_flags & !PN_PSO_PFB_EARLY,
+                alpha_spec: SPEC_ALPHA_FUNC,
+            };
+            match crate::pool_fb(&lowered_fs, &a) {
+                Ok(Some(o)) => o.words,
+                _ => lowered_fs,
+            }
+        } else {
+            lowered_fs
+        };
         let vm = make_module(make, &new_vs).ok()?;
         match make_module(make, &new_fs) {
             Ok(fm) => Some((vm, fm)),
@@ -542,8 +689,7 @@ fn clip_for(vs: u64, fs: u64) -> Option<(u64, u64)> {
             Some((v2, f2))
         }
         (Some((vm, fm)), _)
-            if !s.clip_vs.contains_key(&vs)
-                || (!s.clip_fs.contains_key(&fs) && !s.kept.contains_key(&fs)) =>
+            if !s.clip_vs.contains_key(&vs) || !s.clip_fs.contains_key(&fs_origin) =>
         {
             core::mem::drop(s);
             // SAFETY: made by `make` above and used nowhere.
@@ -554,6 +700,12 @@ fn clip_for(vs: u64, fs: u64) -> Option<(u64, u64)> {
             None
         }
         (Some((vm, fm)), _) => {
+            if fs_late_pfb {
+                let aliases = s.clip_alias.entry(fs_origin).or_default();
+                if !aliases.contains(&fs) {
+                    aliases.push(fs);
+                }
+            }
             s.clip_pairs.insert((vs, fs), Some((vm, fm)));
             Some((vm, fm))
         }
@@ -623,7 +775,8 @@ fn stages_pick(st: &mut [PnPsoStageInfo], a2c: i32, alpha_func: i32) -> i32 {
         (s.fold, s.clip_lower)
     };
     let ret = stages_pick_inner(st, a2c, alpha_func, fold);
-    if clip_lower {
+    // When `relay_for` replaced both stages (`ret == 1`), it already ran `ClipDistance` lowering before `make_module`.
+    if clip_lower && ret == 0 {
         clip_lower_pick(st);
     }
     ret
@@ -865,31 +1018,50 @@ pub unsafe extern "C" fn pn_pso_relay_note(
                 state().keep(m, words, vertex);
             }
         }
-        if clip_lower && w.len() <= KEEP_MAX_WORDS {
+        if clip_lower {
             let is_clip_vs =
                 has_model(w, MODEL_VERTEX) && crate::clip_dist::clip_dist_scan(w) != 0;
             let is_clip_fs = has_model(w, MODEL_FRAGMENT);
-            if is_clip_vs {
-                let words = match &shared_words {
-                    Some(sw) => Arc::clone(sw),
-                    None => {
-                        let nw: Arc<[u32]> = Arc::from(w); // copied outside the lock
-                        shared_words = Some(Arc::clone(&nw));
-                        nw
+            if is_clip_vs || is_clip_fs {
+                if w.len() > CLIP_MAX_WORDS {
+                    let warn = state().clip_note_oversized();
+                    if warn {
+                        use std::io::Write as _;
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "[dm] [RED] shader: oversized ClipDistance module skipped (>{} MB)",
+                            CLIP_MAX_WORDS * 4 / (1 << 20)
+                        );
                     }
-                };
-                state().clip_vs.insert(m, words);
-            }
-            if is_clip_fs {
-                let in_kept = state().kept.contains_key(&m);
-                if !in_kept {
-                    let words = match shared_words {
-                        Some(sw) => sw,
-                        None => Arc::from(w), // copied outside the lock
-                    };
-                    let mut s = state();
-                    if !s.kept.contains_key(&m) {
-                        s.clip_fs.insert(m, words);
+                } else {
+                    // Always retain in `clip_vs`/`clip_fs` (sharing the `Arc` when already built for fold/kept)
+                    // so `s.kept` eviction never drops a needed fragment module out from under `clip_lower`.
+                    let mut drop_warn = false;
+                    if is_clip_vs {
+                        let words = match &shared_words {
+                            Some(sw) => Arc::clone(sw),
+                            None => {
+                                let nw: Arc<[u32]> = Arc::from(w);
+                                shared_words = Some(Arc::clone(&nw));
+                                nw
+                            }
+                        };
+                        drop_warn |= state().clip_keep(m, words, true);
+                    }
+                    if is_clip_fs {
+                        let words = match shared_words {
+                            Some(sw) => sw,
+                            None => Arc::from(w),
+                        };
+                        drop_warn |= state().clip_keep(m, words, false);
+                    }
+                    if drop_warn {
+                        use std::io::Write as _;
+                        let _ = writeln!(
+                            std::io::stderr(),
+                            "[dm] [RED] shader: ClipDistance cache exceeded {CLIP_MAX_ENTRIES} entries or {} MB; evicting oldest entries",
+                            CLIP_MAX_WORDS * 4 / (1 << 20)
+                        );
                     }
                 }
             }
@@ -961,12 +1133,22 @@ pub extern "C" fn pn_pso_relay_forget(m: u64) {
                 }
             }
             gone.extend(gone_alpha);
-            s.clip_vs.remove(&m);
-            s.clip_fs.remove(&m);
+            let mut clip_forget = vec![m];
+            if let Some(aliases) = s.clip_alias.remove(&m) {
+                clip_forget.extend(aliases);
+            }
+            for &id in &clip_forget {
+                if let Some(e) = s.clip_vs.remove(&id) {
+                    s.clip_words_total = s.clip_words_total.saturating_sub(e.words.len());
+                }
+                if let Some(e) = s.clip_fs.remove(&id) {
+                    s.clip_words_total = s.clip_words_total.saturating_sub(e.words.len());
+                }
+            }
             let clip_keys: Vec<(u64, u64)> = s
                 .clip_pairs
                 .keys()
-                .filter(|k| k.0 == m || k.1 == m)
+                .filter(|k| clip_forget.contains(&k.0) || clip_forget.contains(&k.1))
                 .copied()
                 .collect();
             for k in clip_keys {

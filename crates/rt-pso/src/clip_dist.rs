@@ -26,7 +26,10 @@ const OP_ENTRY_POINT: u32 = 15;
 const OP_TYPE_BOOL: u32 = 20;
 const OP_TYPE_INT: u32 = 21;
 const OP_TYPE_FLOAT: u32 = 22;
+const OP_TYPE_VECTOR: u32 = 23;
+const OP_TYPE_MATRIX: u32 = 24;
 const OP_TYPE_ARRAY: u32 = 28;
+const OP_TYPE_RUNTIME_ARRAY: u32 = 29;
 const OP_TYPE_STRUCT: u32 = 30;
 const OP_TYPE_POINTER: u32 = 32;
 const OP_CONSTANT: u32 = 43;
@@ -52,10 +55,43 @@ const SC_INPUT: u32 = 1;
 const SC_OUTPUT: u32 = 3;
 const SC_PRIVATE: u32 = 6;
 const SC_FUNCTION: u32 = 7;
+const DEC_RELAXED_PRECISION: u32 = 0;
 const DEC_BUILTIN: u32 = 11;
-const DEC_INVARIANT: u32 = 13;
+const DEC_NOPERSPECTIVE: u32 = 13;
+const DEC_FLAT: u32 = 14;
+const DEC_PATCH: u32 = 15;
+const DEC_CENTROID: u32 = 16;
+const DEC_SAMPLE: u32 = 17;
+const DEC_INVARIANT: u32 = 23;
 const DEC_LOCATION: u32 = 30;
+const DEC_COMPONENT: u32 = 31;
+const DEC_INDEX: u32 = 32;
+const DEC_OFFSET: u32 = 35;
+const DEC_XFB_BUFFER: u32 = 36;
+const DEC_XFB_STRIDE: u32 = 37;
+const DEC_STREAM: u32 = 38;
 const BUILTIN_CLIP_DISTANCE: u32 = 3;
+
+fn is_forbidden_private_deco(deco: u32) -> bool {
+    matches!(
+        deco,
+        DEC_RELAXED_PRECISION
+            | DEC_BUILTIN
+            | DEC_NOPERSPECTIVE
+            | DEC_FLAT
+            | DEC_PATCH
+            | DEC_CENTROID
+            | DEC_SAMPLE
+            | DEC_INVARIANT
+            | DEC_LOCATION
+            | DEC_COMPONENT
+            | DEC_INDEX
+            | DEC_OFFSET
+            | DEC_XFB_BUFFER
+            | DEC_XFB_STRIDE
+            | DEC_STREAM
+    )
+}
 
 /// Scan bit: module declares `OpCapability ClipDistance`.
 pub const PN_PSO_CLIP_CAP: u32 = 1 << 0;
@@ -141,29 +177,230 @@ pub fn clip_dist_scan(w: &[u32]) -> u32 {
     flags | (free_loc << 8)
 }
 
-/// Scans `OP_DECORATE` / `DEC_LOCATION` in both `vs` and `fs` and returns the lowest unused
-/// location `< min(max_locations, 32)`. When `max_locations == 0`, falls back to
-/// `(clip_dist_scan(vs) >> 8) & 0xff`.
+enum LocType {
+    Scalar64,
+    ScalarSmall,
+    Vector { elem: u32, count: u32 },
+    Matrix { col: u32, count: u32 },
+    Array { elem: u32, len_id: u32 },
+    RuntimeArray,
+    Struct { members: Vec<u32> },
+}
+
+fn loc_type_span(
+    ty_id: u32,
+    types: &std::collections::HashMap<u32, LocType>,
+    consts: &std::collections::HashMap<u32, u64>,
+    builtin_members: &[(u32, u32)],
+    depth: u32,
+) -> Option<u32> {
+    if depth > 16 {
+        return None;
+    }
+    match types.get(&ty_id)? {
+        LocType::ScalarSmall | LocType::Scalar64 => Some(1),
+        LocType::Vector { elem, count } => {
+            if *count == 0 {
+                return None;
+            }
+            match types.get(elem)? {
+                LocType::Scalar64 if *count >= 3 => Some(2),
+                LocType::Scalar64 | LocType::ScalarSmall => Some(1),
+                _ => None,
+            }
+        }
+        LocType::Matrix { col, count } => {
+            let col_span = loc_type_span(*col, types, consts, builtin_members, depth + 1)?;
+            col_span.checked_mul(*count)
+        }
+        LocType::Array { elem, len_id } => {
+            let len = *consts.get(len_id)?;
+            if len == 0 || len > 32 {
+                return None;
+            }
+            let elem_span = loc_type_span(*elem, types, consts, builtin_members, depth + 1)?;
+            elem_span.checked_mul(len as u32)
+        }
+        LocType::RuntimeArray => None,
+        LocType::Struct { members } => {
+            let mut total = 0u32;
+            for (idx, &m_ty) in members.iter().enumerate() {
+                if builtin_members.contains(&(ty_id, idx as u32)) {
+                    continue;
+                }
+                let s = loc_type_span(m_ty, types, consts, builtin_members, depth + 1)?;
+                total = total.checked_add(s)?;
+            }
+            Some(total)
+        }
+    }
+}
+
+fn mark_used_locs_in_module(w: &[u32], limit: u32, used_locs: &mut u32) -> Option<()> {
+    let mut types: std::collections::HashMap<u32, LocType> = std::collections::HashMap::new();
+    let mut int_widths: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+    let mut consts: std::collections::HashMap<u32, u64> = std::collections::HashMap::new();
+    let mut ptrs: std::collections::HashMap<u32, (u32, u32)> = std::collections::HashMap::new();
+    let mut vars: std::collections::HashMap<u32, (u32, u32)> = std::collections::HashMap::new();
+    let mut var_locs: Vec<(u32, u32)> = Vec::new();
+    let mut member_locs: Vec<(u32, u32, u32)> = Vec::new();
+    let mut builtin_members: Vec<(u32, u32)> = Vec::new();
+
+    let mut i = 5;
+    while i < w.len() {
+        let op = word_op(w[i]);
+        let len = word_len(w[i]);
+        match op {
+            OP_TYPE_BOOL if len == 2 => {
+                types.insert(w[i + 1], LocType::ScalarSmall);
+            }
+            OP_TYPE_INT if len == 4 => {
+                int_widths.insert(w[i + 1], w[i + 2]);
+                types.insert(
+                    w[i + 1],
+                    if w[i + 2] > 32 {
+                        LocType::Scalar64
+                    } else {
+                        LocType::ScalarSmall
+                    },
+                );
+            }
+            OP_TYPE_FLOAT if len == 3 => {
+                types.insert(
+                    w[i + 1],
+                    if w[i + 2] > 32 {
+                        LocType::Scalar64
+                    } else {
+                        LocType::ScalarSmall
+                    },
+                );
+            }
+            OP_TYPE_VECTOR if len == 4 => {
+                types.insert(
+                    w[i + 1],
+                    LocType::Vector {
+                        elem: w[i + 2],
+                        count: w[i + 3],
+                    },
+                );
+            }
+            OP_TYPE_MATRIX if len == 4 => {
+                types.insert(
+                    w[i + 1],
+                    LocType::Matrix {
+                        col: w[i + 2],
+                        count: w[i + 3],
+                    },
+                );
+            }
+            OP_TYPE_ARRAY if len == 4 => {
+                types.insert(
+                    w[i + 1],
+                    LocType::Array {
+                        elem: w[i + 2],
+                        len_id: w[i + 3],
+                    },
+                );
+            }
+            OP_TYPE_RUNTIME_ARRAY if len == 3 => {
+                types.insert(w[i + 1], LocType::RuntimeArray);
+            }
+            OP_TYPE_STRUCT if len >= 2 => {
+                types.insert(
+                    w[i + 1],
+                    LocType::Struct {
+                        members: w[i + 2..i + len].to_vec(),
+                    },
+                );
+            }
+            OP_TYPE_POINTER if len == 4 => {
+                ptrs.insert(w[i + 1], (w[i + 2], w[i + 3]));
+            }
+            OP_CONSTANT if len >= 4 => {
+                if let Some(&width) = int_widths.get(&w[i + 1]) {
+                    if width <= 32 && len == 4 {
+                        consts.insert(w[i + 2], w[i + 3] as u64);
+                    } else if width == 64 && len == 5 {
+                        consts.insert(w[i + 2], (w[i + 3] as u64) | ((w[i + 4] as u64) << 32));
+                    }
+                }
+            }
+            OP_VARIABLE if len >= 4 => {
+                vars.insert(w[i + 2], (w[i + 1], w[i + 3]));
+            }
+            OP_DECORATE if len >= 4 && w[i + 2] == DEC_LOCATION => {
+                var_locs.push((w[i + 1], w[i + 3]));
+            }
+            OP_MEMBER_DECORATE if len >= 5 && w[i + 3] == DEC_LOCATION => {
+                member_locs.push((w[i + 1], w[i + 2], w[i + 4]));
+            }
+            OP_MEMBER_DECORATE if len >= 5 && w[i + 3] == DEC_BUILTIN => {
+                builtin_members.push((w[i + 1], w[i + 2]));
+            }
+            _ => {}
+        }
+        i += len;
+    }
+
+    for (target, loc) in var_locs {
+        if loc >= limit {
+            continue;
+        }
+        let span = if let Some(&(ptr_ty, _sc)) = vars.get(&target) {
+            let &(_, elem_ty) = ptrs.get(&ptr_ty)?;
+            loc_type_span(elem_ty, &types, &consts, &builtin_members, 0)?
+        } else {
+            // Bare OpDecorate without an OpVariable declaration (e.g. minimal synthetic modules).
+            1
+        };
+        if span == 0 {
+            continue;
+        }
+        let end = loc.saturating_add(span).min(32);
+        for l in loc..end {
+            *used_locs |= 1u32 << l;
+        }
+    }
+
+    for (struct_ty, member_idx, loc) in member_locs {
+        if loc >= limit {
+            continue;
+        }
+        let span = match types.get(&struct_ty) {
+            Some(LocType::Struct { members }) => {
+                let &member_ty = members.get(member_idx as usize)?;
+                loc_type_span(member_ty, &types, &consts, &builtin_members, 0)?
+            }
+            None => 1,
+            Some(_) => return None,
+        };
+        if span == 0 {
+            continue;
+        }
+        let end = loc.saturating_add(span).min(32);
+        for l in loc..end {
+            *used_locs |= 1u32 << l;
+        }
+    }
+
+    Some(())
+}
+
+/// Scans `OpDecorate Location` and `OpMemberDecorate Location` (accounting for type spans such as
+/// matrices, arrays, and structs) in both `vs` and `fs` and returns the lowest unused location
+/// `< min(max_locations, 32)`. Returns `None` when `max_locations == 0`, inputs are invalid, a
+/// location span cannot be proven free, or all locations `< min(max_locations, 32)` are occupied.
 pub(crate) fn clip_dist_joint_free_loc(vs: &[u32], fs: &[u32], max_locations: u32) -> Option<u32> {
     if max_locations == 0 {
-        return Some((clip_dist_scan(vs) >> 8) & 0xff);
+        return None;
     }
     if parse_valid_header(vs).is_err() || parse_valid_header(fs).is_err() {
         return None;
     }
     let limit = max_locations.min(32);
     let mut used_locs = 0u32;
-    for w in [vs, fs] {
-        let mut i = 5;
-        while i < w.len() {
-            let op = word_op(w[i]);
-            let len = word_len(w[i]);
-            if op == OP_DECORATE && len >= 4 && w[i + 2] == DEC_LOCATION && w[i + 3] < 32 {
-                used_locs |= 1u32 << w[i + 3];
-            }
-            i += len;
-        }
-    }
+    mark_used_locs_in_module(vs, limit, &mut used_locs)?;
+    mark_used_locs_in_module(fs, limit, &mut used_locs)?;
     (0..limit).find(|&loc| (used_locs & (1u32 << loc)) == 0)
 }
 
@@ -190,6 +427,7 @@ struct ModuleFacts {
     first_type_idx: Option<usize>,
     first_fn_idx: usize,
     entry_fn_id: u32,
+    entry_point_count: usize,
     ptr_to: Vec<(u32, u32, u32)>, // (ptr_ty_id, storage_class, elem_ty_id)
     arr_elem: Vec<(u32, u32)>,    // (arr_ty_id, elem_ty_id)
     structs: Vec<(u32, Vec<u32>)>, // (struct_ty_id, member_ty_ids)
@@ -213,6 +451,7 @@ fn scan_facts(w: &[u32]) -> Result<ModuleFacts, &'static str> {
         first_type_idx: None,
         first_fn_idx: w.len(),
         entry_fn_id: 0,
+        entry_point_count: 0,
         ptr_to: Vec::new(),
         arr_elem: Vec::new(),
         structs: Vec::new(),
@@ -225,22 +464,17 @@ fn scan_facts(w: &[u32]) -> Result<ModuleFacts, &'static str> {
     while i < w.len() {
         let op = word_op(w[i]);
         let len = word_len(w[i]);
-        if f.first_type_idx.is_none()
-            && matches!(
-                op,
-                OP_TYPE_BOOL
-                    | OP_TYPE_INT
-                    | OP_TYPE_FLOAT
-                    | OP_TYPE_ARRAY
-                    | OP_TYPE_STRUCT
-                    | OP_TYPE_POINTER
-            )
-        {
+        if f.first_type_idx.is_none() && matches!(op, 19..=33 | OP_CONSTANT | OP_VARIABLE) {
             f.first_type_idx = Some(i);
         }
         match op {
             OP_CAPABILITY if len == 2 && w[i + 1] == CAP_CLIP_DISTANCE => f.has_cap = true,
-            OP_ENTRY_POINT if len >= 3 && f.entry_fn_id == 0 => f.entry_fn_id = w[i + 2],
+            OP_ENTRY_POINT if len >= 3 => {
+                f.entry_point_count += 1;
+                if f.entry_fn_id == 0 {
+                    f.entry_fn_id = w[i + 2];
+                }
+            }
             OP_DECORATE
                 if len >= 4 && w[i + 2] == DEC_BUILTIN && w[i + 3] == BUILTIN_CLIP_DISTANCE =>
             {
@@ -329,9 +563,118 @@ pub fn lower_clip_dist_vertex(w: &[u32], out_loc: u32) -> Result<Option<Vec<u32>
             if f.t_f32 == 0 || f.entry_fn_id == 0 {
                 return Err("missing f32 type or entry point");
             }
+            if f.entry_point_count != 1 {
+                return Err("unsupported multiple entry points for ClipDistance lowering");
+            }
             if find_arr_elem(&f, arr_ty) != Some(f.t_f32) {
                 return Err("unsupported non-float ClipDistance array element type");
             }
+
+            // Collect optional OpVariable initializer and reject unexpected extra operands.
+            let mut clip_var_init: Option<u32> = None;
+            {
+                let mut i = 5;
+                while i < w.len() {
+                    let op = word_op(w[i]);
+                    let len = word_len(w[i]);
+                    if op == OP_VARIABLE && len >= 4 && w[i + 2] == clip_var {
+                        if len == 5 {
+                            clip_var_init = Some(w[i + 4]);
+                        } else if len > 5 {
+                            return Err("unsupported OpVariable operands for ClipDistance");
+                        }
+                    }
+                    i += len;
+                }
+            }
+
+            // Propagate Private storage class across OpCopyObject and OpAccessChain /
+            // OpInBoundsAccessChain inside function bodies and reject unsupported pointer uses.
+            // Map value: true = pointer to array (`arr_ty`), false = pointer to scalar `f32`.
+            let mut priv_kind: std::collections::HashMap<u32, bool> =
+                std::collections::HashMap::new();
+            priv_kind.insert(clip_var, true);
+            loop {
+                let mut changed = false;
+                let mut i = f.first_fn_idx;
+                while i < w.len() {
+                    let op = word_op(w[i]);
+                    let len = word_len(w[i]);
+                    if op == OP_COPY_OBJECT && len == 4 {
+                        if let Some(&is_arr) = priv_kind.get(&w[i + 3])
+                            && !priv_kind.contains_key(&w[i + 2])
+                        {
+                            priv_kind.insert(w[i + 2], is_arr);
+                            changed = true;
+                        }
+                    } else if (op == OP_ACCESS_CHAIN || op == OP_IN_BOUNDS_ACCESS_CHAIN)
+                        && len >= 4
+                        && let Some(&is_arr) = priv_kind.get(&w[i + 3])
+                    {
+                        let res_is_arr = if len == 4 {
+                            is_arr
+                        } else if len == 5 && is_arr {
+                            false
+                        } else {
+                            return Err("unsupported ClipDistance access chain");
+                        };
+                        if let std::collections::hash_map::Entry::Vacant(e) =
+                            priv_kind.entry(w[i + 2])
+                        {
+                            e.insert(res_is_arr);
+                            changed = true;
+                        }
+                    }
+                    i += len;
+                }
+                if !changed {
+                    break;
+                }
+            }
+            // Reject any unsupported use of a derived/original Private ClipDistance pointer.
+            {
+                let mut i = f.first_fn_idx;
+                while i < w.len() {
+                    let op = word_op(w[i]);
+                    let len = word_len(w[i]);
+                    match op {
+                        OP_LOAD if len >= 4 => {
+                            // Only pointer operand (index 3) may be a ClipDistance pointer.
+                            for &operand in &w[i + 4..i + len] {
+                                if priv_kind.contains_key(&operand) {
+                                    return Err("unsupported ClipDistance pointer use");
+                                }
+                            }
+                        }
+                        OP_STORE if len >= 3 => {
+                            // Only pointer operand (index 1) may be a ClipDistance pointer.
+                            for &operand in &w[i + 2..i + len] {
+                                if priv_kind.contains_key(&operand) {
+                                    return Err("unsupported ClipDistance pointer use");
+                                }
+                            }
+                        }
+                        OP_ACCESS_CHAIN | OP_IN_BOUNDS_ACCESS_CHAIN if len >= 4 => {
+                            // Index operands must not be ClipDistance pointers.
+                            for &operand in &w[i + 4..i + len] {
+                                if priv_kind.contains_key(&operand) {
+                                    return Err("unsupported ClipDistance pointer use");
+                                }
+                            }
+                        }
+                        OP_COPY_OBJECT if len == 4 => {}
+                        _ => {
+                            for &operand in &w[i + 1..i + len] {
+                                if priv_kind.contains_key(&operand) {
+                                    return Err("unsupported ClipDistance pointer use");
+                                }
+                            }
+                        }
+                    }
+                    i += len;
+                }
+            }
+
             let mut next_id = f.bound;
             let mut alloc_id = || {
                 let id = next_id;
@@ -369,7 +712,17 @@ pub fn lower_clip_dist_vertex(w: &[u32], out_loc: u32) -> Result<Option<Vec<u32>
                 &[ptr_priv_f32, SC_PRIVATE, f.t_f32],
             ));
             // Reuse `clip_var` ID as the Private backing array so existing OpName/OpLoad/OpStore stay valid.
-            extra_types.extend_from_slice(&ins(OP_VARIABLE, &[ptr_priv_arr, clip_var, SC_PRIVATE]));
+            if let Some(init_id) = clip_var_init {
+                extra_types.extend_from_slice(&ins(
+                    OP_VARIABLE,
+                    &[ptr_priv_arr, clip_var, SC_PRIVATE, init_id],
+                ));
+            } else {
+                extra_types.extend_from_slice(&ins(
+                    OP_VARIABLE,
+                    &[ptr_priv_arr, clip_var, SC_PRIVATE],
+                ));
+            }
             let out_clip_var = alloc_id();
             extra_types.extend_from_slice(&ins(
                 OP_VARIABLE,
@@ -380,7 +733,6 @@ pub fn lower_clip_dist_vertex(w: &[u32], out_loc: u32) -> Result<Option<Vec<u32>
             out.extend_from_slice(&w[..5]);
             let mut inserted_globals = false;
             let mut in_entry = false;
-            let mut priv_ptrs = vec![clip_var];
             let mut i = 5;
             while i < w.len() {
                 let op = word_op(w[i]);
@@ -399,7 +751,7 @@ pub fn lower_clip_dist_vertex(w: &[u32], out_loc: u32) -> Result<Option<Vec<u32>
                     let mut replaced = false;
                     for &id in &w[i + iface_start..i + len] {
                         if id == clip_var {
-                            if w[i + 2] == f.entry_fn_id && !replaced {
+                            if !replaced {
                                 ep.push(out_clip_var);
                                 replaced = true;
                             }
@@ -407,7 +759,7 @@ pub fn lower_clip_dist_vertex(w: &[u32], out_loc: u32) -> Result<Option<Vec<u32>
                             ep.push(id);
                         }
                     }
-                    if w[i + 2] == f.entry_fn_id && !replaced {
+                    if !replaced {
                         ep.push(out_clip_var);
                     }
                     ep[0] = ((ep.len() as u32) << 16) | OP_ENTRY_POINT;
@@ -415,8 +767,8 @@ pub fn lower_clip_dist_vertex(w: &[u32], out_loc: u32) -> Result<Option<Vec<u32>
                     i += len;
                     continue;
                 }
-                if op == OP_DECORATE && len >= 4 && w[i + 1] == clip_var {
-                    if w[i + 2] == DEC_BUILTIN && w[i + 3] == BUILTIN_CLIP_DISTANCE {
+                if op == OP_DECORATE && len >= 3 && w[i + 1] == clip_var {
+                    if len >= 4 && w[i + 2] == DEC_BUILTIN && w[i + 3] == BUILTIN_CLIP_DISTANCE {
                         out.extend_from_slice(&ins(
                             OP_DECORATE,
                             &[out_clip_var, DEC_LOCATION, out_loc],
@@ -424,7 +776,7 @@ pub fn lower_clip_dist_vertex(w: &[u32], out_loc: u32) -> Result<Option<Vec<u32>
                         i += len;
                         continue;
                     }
-                    if w[i + 2] == DEC_INVARIANT {
+                    if is_forbidden_private_deco(w[i + 2]) {
                         i += len;
                         continue;
                     }
@@ -433,18 +785,22 @@ pub fn lower_clip_dist_vertex(w: &[u32], out_loc: u32) -> Result<Option<Vec<u32>
                     i += len;
                     continue;
                 }
-                if op == OP_COPY_OBJECT && len == 4 && priv_ptrs.contains(&w[i + 3]) {
-                    priv_ptrs.push(w[i + 2]);
-                    out.extend_from_slice(&ins(OP_COPY_OBJECT, &[ptr_priv_arr, w[i + 2], w[i + 3]]));
+                if op == OP_COPY_OBJECT
+                    && len == 4
+                    && let Some(&is_arr) = priv_kind.get(&w[i + 3])
+                {
+                    let ty = if is_arr { ptr_priv_arr } else { ptr_priv_f32 };
+                    out.extend_from_slice(&ins(OP_COPY_OBJECT, &[ty, w[i + 2], w[i + 3]]));
                     i += len;
                     continue;
                 }
                 if (op == OP_ACCESS_CHAIN || op == OP_IN_BOUNDS_ACCESS_CHAIN)
                     && len >= 4
-                    && priv_ptrs.contains(&w[i + 3])
+                    && priv_kind.contains_key(&w[i + 3])
                 {
                     let mut ac = w[i..i + len].to_vec();
-                    ac[1] = if len == 4 { ptr_priv_arr } else { ptr_priv_f32 };
+                    let res_is_arr = priv_kind.get(&w[i + 2]).copied().unwrap_or(false);
+                    ac[1] = if res_is_arr { ptr_priv_arr } else { ptr_priv_f32 };
                     out.extend_from_slice(&ac);
                     i += len;
                     continue;
@@ -472,6 +828,23 @@ pub fn lower_clip_dist_vertex(w: &[u32], out_loc: u32) -> Result<Option<Vec<u32>
             }
             out[3] = next_id;
             return Ok(Some(out));
+        }
+
+        // Scalar fallback: validate strictly that the variable is `Output float`.
+        if !f.standalone_clip.is_empty() {
+            if f.standalone_clip.len() != 1 {
+                return Err("unsupported multiple ClipDistance declarations");
+            }
+            let clip_var = f.standalone_clip[0];
+            let valid_scalar_out_f32 = f.t_f32 != 0
+                && f.vars.iter().any(|&(vid, pty, sc)| {
+                    vid == clip_var
+                        && sc == SC_OUTPUT
+                        && find_ptr_elem(&f, pty) == Some((SC_OUTPUT, f.t_f32))
+                });
+            if !valid_scalar_out_f32 {
+                return Err("unsupported standalone ClipDistance variable type");
+            }
         }
 
         let mut out = Vec::with_capacity(w.len());
@@ -911,8 +1284,46 @@ mod tests {
         );
         assert_eq!(clip_dist_joint_free_loc(&vs, &fs, 8), Some(3));
         assert_eq!(clip_dist_joint_free_loc(&vs, &fs, 3), None);
-        // max_locations == 0 falls back to clip_dist_scan(vs)'s suggestion (ignores fs).
-        assert_eq!(clip_dist_joint_free_loc(&vs, &fs, 0), Some(1));
+        // max_locations == 0 returns None.
+        assert_eq!(clip_dist_joint_free_loc(&vs, &fs, 0), None);
+    }
+
+    #[test]
+    fn joint_free_loc_accounts_for_member_decorates_and_multi_loc_types() {
+        // VS has mat4 Output at Location 0 (occupies 0..4) and struct Output with member Location 4 as vec4[2] (4..6).
+        let vs = mod_with(
+            30,
+            &[
+                ins(OP_CAPABILITY, &[CAP_CLIP_DISTANCE]),
+                ins(OP_DECORATE, &[10, DEC_LOCATION, 0]),
+                ins(OP_MEMBER_DECORATE, &[12, 0, DEC_LOCATION, 4]),
+                ins(OP_TYPE_FLOAT, &[1, 32]),
+                ins(OP_TYPE_VECTOR, &[2, 1, 4]),
+                ins(OP_TYPE_MATRIX, &[3, 2, 4]), // mat4 -> 4 locations
+                ins(OP_TYPE_INT, &[4, 32, 0]),
+                ins(OP_CONSTANT, &[4, 5, 2]),
+                ins(OP_TYPE_ARRAY, &[6, 2, 5]), // vec4[2] -> 2 locations
+                ins(OP_TYPE_POINTER, &[7, SC_OUTPUT, 3]),
+                ins(OP_VARIABLE, &[7, 10, SC_OUTPUT]),
+                ins(OP_TYPE_STRUCT, &[12, 6]),
+            ],
+        );
+        let fs = mod_with(10, &[ins(OP_DECORATE, &[1, DEC_LOCATION, 6])]);
+        assert_eq!(clip_dist_joint_free_loc(&vs, &fs, 8), Some(7));
+        assert_eq!(clip_dist_joint_free_loc(&vs, &fs, 7), None);
+
+        // RuntimeArray output has unknown span -> returns None conservatively.
+        let rt_vs = mod_with(
+            15,
+            &[
+                ins(OP_DECORATE, &[10, DEC_LOCATION, 0]),
+                ins(OP_TYPE_FLOAT, &[1, 32]),
+                ins(OP_TYPE_RUNTIME_ARRAY, &[2, 1]),
+                ins(OP_TYPE_POINTER, &[3, SC_OUTPUT, 2]),
+                ins(OP_VARIABLE, &[3, 10, SC_OUTPUT]),
+            ],
+        );
+        assert_eq!(clip_dist_joint_free_loc(&rt_vs, &fs, 8), None);
     }
 
     #[test]

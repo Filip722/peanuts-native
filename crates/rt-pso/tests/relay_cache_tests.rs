@@ -957,3 +957,179 @@ fn clip_lower_rewrites_caches_skips_unrelated_and_forgets_cleanly() {
     pn_pso_relay_forget(plain_vs);
     pn_pso_relay_init(1, PN_PSO_PFB_EARLY, 64, 64, Some(make), Some(drop_module), 0);
 }
+
+#[test]
+fn clip_lower_handles_alpha_fold_spec_fold_and_relay() {
+    let _g = setup();
+
+    // 1) fold=1 (alpha freeze) + bit 3 (8) = 9: folded FS paired with ClipDistance VS must still lower both.
+    pn_pso_relay_init(0, 0, 64, 64, Some(make), Some(drop_module), 9);
+    let (vs, fs) = (0xe_0001, 0xe_0002);
+    let vw = clip_vs_with_loc(0);
+    let fw = alpha_module();
+    note(vs, &vw, None);
+    note(fs, &fw, None);
+    let mut st = [stage(0x1, vs), stage(0x10, fs)];
+    assert_eq!(pick(&mut st, 0, 5), 0);
+    assert_ne!(st[0].module, vs);
+    assert_ne!(st[1].module, fs);
+    let made = MADE.lock().unwrap().clone();
+    let vs_words = made.iter().find(|(h, _)| *h == st[0].module).unwrap().1.clone();
+    let fs_words = made.iter().find(|(h, _)| *h == st[1].module).unwrap().1.clone();
+    assert_eq!(rt_pso::clip_dist_scan(&vs_words), 0, "ClipDistance must be lowered with fold=1");
+    assert_eq!(count_op(&fs_words, 50), 0, "SpecConstant must stay folded");
+    assert!(has_location_deco(&vs_words, 1));
+    assert!(has_location_deco(&fs_words, 1));
+    pn_pso_relay_forget(vs);
+    pn_pso_relay_forget(fs);
+
+    // 2) fold=3 (spec fold) + bit 3 (8) = 11: folded VS with ClipDistance + folded FS must both be lowered.
+    MADE.lock().unwrap().clear();
+    MAKE_CALLS.store(0, Ordering::SeqCst);
+    pn_pso_relay_init(0, 0, 64, 64, Some(make), Some(drop_module), 11);
+    let mut spec_vs = vec![0x0723_0203, 0x0001_0300, 0, 40, 0];
+    spec_vs.extend(ins(17, &[1])); // Shader
+    spec_vs.extend(ins(17, &[32])); // ClipDistance
+    spec_vs.extend(ins(15, &[0, 4, 0x6e69_616d, 0, 10]));
+    spec_vs.extend(ins(71, &[10, 11, 3])); // BuiltIn ClipDistance
+    spec_vs.extend(ins(71, &[12, 1, 0])); // SpecId 0
+    spec_vs.extend(ins(19, &[2]));
+    spec_vs.extend(ins(33, &[3, 2]));
+    spec_vs.extend(ins(22, &[5, 32]));
+    spec_vs.extend(ins(32, &[6, 3, 5]));
+    spec_vs.extend(ins(20, &[7]));
+    spec_vs.extend(ins(49, &[7, 12])); // SpecConstantFalse %12
+    spec_vs.extend(ins(59, &[6, 10, 3]));
+    spec_vs.extend(ins(54, &[2, 4, 0, 3]));
+    spec_vs.extend(ins(248, &[8]));
+    spec_vs.extend(ins(253, &[]));
+    spec_vs.extend(ins(56, &[]));
+
+    let (svs, sfs) = (0xe_0011, 0xe_0012);
+    note(svs, &spec_vs, None);
+    note(sfs, &fw, None);
+    let on: u32 = 1;
+    let entry = SpecEntry { id: 0, offset: 0, size: 4 };
+    let info = SpecInfo { count: 1, entries: &entry, data_size: 4, data: (&on as *const u32).cast() };
+    let mut st2 = [stage(0x1, svs), stage(0x10, sfs)];
+    st2[0].p_spec = (&info as *const SpecInfo).cast();
+    assert_eq!(pick(&mut st2, 0, 0), 0);
+    let made2 = MADE.lock().unwrap().clone();
+    let svs_words = made2.iter().find(|(h, _)| *h == st2[0].module).unwrap().1.clone();
+    let sfs_words = made2.iter().find(|(h, _)| *h == st2[1].module).unwrap().1.clone();
+    assert_eq!(rt_pso::clip_dist_scan(&svs_words), 0);
+    assert_eq!(count_op(&svs_words, 49), 0, "VS SpecConstantFalse must stay folded");
+    assert!(has_location_deco(&svs_words, 0));
+    assert!(has_location_deco(&sfs_words, 0));
+    pn_pso_relay_forget(svs);
+    pn_pso_relay_forget(sfs);
+
+    // 3) pool_relay=1 + clip_lower=1 (fold=8): relay pair lowers ClipDistance before make_module.
+    MADE.lock().unwrap().clear();
+    pn_pso_relay_init(1, PN_PSO_PFB_EARLY, 64, 64, Some(make), Some(drop_module), 8);
+    let mut rvs = reads();
+    // Inject OpCapability ClipDistance and standalone Output float BuiltIn ClipDistance into `rvs`.
+    let cap_pos = 5;
+    rvs.splice(cap_pos..cap_pos, ins(17, &[32]));
+    let ep_pos = rvs.iter().position(|&w| w & 0xffff == 15).unwrap();
+    let ep_len = (rvs[ep_pos] >> 16) as usize;
+    let clip_id = rvs[3];
+    let clip_ptr = clip_id + 1;
+    let clip_f32 = 6; // already f32 in `reads()`
+    rvs[3] = clip_id + 2;
+    rvs[ep_pos] = (((ep_len + 1) as u32) << 16) | 15;
+    rvs.insert(ep_pos + ep_len, clip_id);
+    let dec_pos = rvs.iter().position(|&w| w & 0xffff == 71).unwrap();
+    rvs.splice(dec_pos..dec_pos, ins(71, &[clip_id, 11, 3]));
+    let fn_pos = rvs.iter().position(|&w| w & 0xffff == 54).unwrap();
+    let mut extra_v = ins(32, &[clip_ptr, 3, clip_f32]);
+    extra_v.extend(ins(59, &[clip_ptr, clip_id, 3]));
+    rvs.splice(fn_pos..fn_pos, extra_v);
+
+    let (rv, rf) = (0xe_0021, 0xe_0022);
+    note(rv, &rvs, Some(REFUSAL));
+    note(rf, &SPV_PFB_FRAG, None);
+    let mut st3 = [stage(0x1, rv), stage(0x10, rf)];
+    let rc = pick(&mut st3, 0, 0);
+    pn_pso_relay_forget(rv);
+    pn_pso_relay_forget(rf);
+    assert_eq!(rc, 1);
+    let made3 = MADE.lock().unwrap().clone();
+    assert_eq!(made3.len(), 2);
+    assert_eq!(rt_pso::clip_dist_scan(&made3[0].1), 0, "relay VS must have ClipDistance lowered");
+    // `reads()` uses Location 0 (vec4) and Location 1..3 (vec4[2]); relay uses 3; ClipDistance gets 4 (or higher).
+    let shared_loc = (4..32u32)
+        .find(|&loc| has_location_deco(&made3[0].1, loc) && has_location_deco(&made3[1].1, loc));
+    assert!(
+        shared_loc.is_some(),
+        "relay VS and FS must share a lowered ClipDistance location >= 4"
+    );
+
+    pn_pso_relay_init(1, PN_PSO_PFB_EARLY, 64, 64, Some(make), Some(drop_module), 0);
+}
+
+#[test]
+fn clip_lower_edge_cases_eviction_no_relay_stages_and_make_failure() {
+    let _g = setup();
+
+    // STAGES_NO_RELAY skips lowering without creating modules.
+    pn_pso_relay_init(0, 0, 64, 64, Some(make), Some(drop_module), 8);
+    let (vs, fs) = (0xf_0001, 0xf_0002);
+    note(vs, &clip_vs_with_loc(0), None);
+    note(fs, &clip_fs_with_loc(1), None);
+    let mut st_geom = [stage(0x1, vs), stage(0x8, 0xf_0003), stage(0x10, fs)];
+    assert_eq!(pick(&mut st_geom, 0, 0), 0);
+    assert_eq!((st_geom[0].module, st_geom[2].module), (vs, fs));
+    assert_eq!(MAKE_CALLS.load(Ordering::SeqCst), 0);
+
+    // make failure caches None so it is never retried.
+    FAIL_MAKE.store(true, Ordering::SeqCst);
+    let mut st_fail = [stage(0x1, vs), stage(0x10, fs)];
+    assert_eq!(pick(&mut st_fail, 0, 0), 0);
+    assert_eq!((st_fail[0].module, st_fail[1].module), (vs, fs));
+    assert_eq!(MAKE_CALLS.load(Ordering::SeqCst), 1);
+    FAIL_MAKE.store(false, Ordering::SeqCst);
+    assert_eq!(pick(&mut st_fail, 0, 0), 0);
+    assert_eq!(MAKE_CALLS.load(Ordering::SeqCst), 1, "refused pair must not retry");
+    pn_pso_relay_forget(vs);
+    pn_pso_relay_forget(fs);
+
+    // Bounded clip_fs eviction: 4096 FS + 1 VS drops oldest FS (0xf_1001) while keeping VS.
+    let vw = clip_vs_with_loc(0);
+    let fw = clip_fs_with_loc(1);
+    note(0xf_1000, &vw, None);
+    for m in 0xf_1001..=0xf_2000u64 {
+        note(m, &fw, None);
+    }
+    let mut st_evicted = [stage(0x1, 0xf_1000), stage(0x10, 0xf_1001)];
+    pick(&mut st_evicted, 0, 0);
+    assert_eq!(st_evicted[0].module, 0xf_1000, "oldest FS must have been evicted");
+    let mut st_kept = [stage(0x1, 0xf_1000), stage(0x10, 0xf_2000)];
+    pick(&mut st_kept, 0, 0);
+    assert_ne!(st_kept[0].module, 0xf_1000, "VS and newest FS must remain retained");
+    for m in 0xf_1000..=0xf_2000u64 {
+        pn_pso_relay_forget(m);
+    }
+
+    // s.kept eviction with pool_relay=1 does NOT drop FS out from under clip_lower.
+    pn_pso_relay_init(1, PN_PSO_PFB_EARLY, 64, 64, Some(make), Some(drop_module), 8);
+    let (pvs, pfs) = (0xf_3000, 0xf_3001);
+    note(pvs, &vw, None); // not refused vertex -> only in clip_vs, not s.kept
+    note(pfs, &fw, None); // in both s.kept and clip_fs
+    // Flood s.kept to evict pfs (wait: clip_fs cap is also 4096, so test pfs directly via non-clip dummy vs?
+    // Even simpler: verify pfs survives eviction from s.kept when 4096 vertex modules evict pfs from s.kept).
+    let rv_dummy = reads();
+    for m in 0xf_3002..=0xf_4001u64 {
+        note(m, &rv_dummy, Some(REFUSAL));
+    }
+    assert_eq!(relay_kept(pfs), None, "pfs should be evicted from s.kept");
+    let mut st_survive = [stage(0x1, pvs), stage(0x10, pfs)];
+    pick(&mut st_survive, 0, 0);
+    assert_ne!(st_survive[0].module, pvs, "pvs/pfs must still lower after s.kept eviction");
+    assert_ne!(st_survive[1].module, pfs);
+    for m in 0xf_3000..=0xf_4001u64 {
+        pn_pso_relay_forget(m);
+    }
+
+    pn_pso_relay_init(1, PN_PSO_PFB_EARLY, 64, 64, Some(make), Some(drop_module), 0);
+}

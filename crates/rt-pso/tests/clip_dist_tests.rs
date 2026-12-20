@@ -300,3 +300,158 @@ fn lowers_standalone_float_array_to_scalar_output_copying_elem_zero() {
     }
     assert!(loc3_is_out_scalar_f32, "new Location 3 variable must be Output float");
 }
+
+#[test]
+fn standalone_array_copy_object_zero_index_strips_decos_and_preserves_init() {
+    let vs = mod_with(
+        30,
+        &[
+            ins(OP_CAPABILITY, &[1]),
+            ins(OP_CAPABILITY, &[32]), // ClipDistance
+            ins(OP_ENTRY_POINT, &[0, 4, 0x6e69616d, 0, 12]),
+            ins(OP_DECORATE, &[12, 11, 3]), // BuiltIn ClipDistance
+            ins(OP_DECORATE, &[12, 23]),    // Invariant (forbidden on Private)
+            ins(OP_DECORATE, &[12, 14]),    // Flat (forbidden on Private)
+            ins(OP_TYPE_VOID, &[1]),
+            ins(OP_TYPE_FUNCTION, &[2, 1]),
+            ins(OP_TYPE_FLOAT, &[3, 32]),
+            ins(OP_TYPE_INT, &[5, 32, 0]),
+            ins(OP_CONSTANT, &[5, 6, 4]), // array len 4
+            ins(OP_CONSTANT, &[5, 7, 0]), // index 0
+            ins(OP_CONSTANT, &[3, 8, 0]), // 0.0f
+            ins(OP_TYPE_ARRAY, &[9, 3, 6]),
+            ins(44, &[9, 18, 8, 8, 8, 8]),      // OpConstantComposite float[4]
+            ins(OP_TYPE_POINTER, &[10, 3, 9]),  // Output float[4]*
+            ins(OP_TYPE_POINTER, &[11, 3, 3]),  // Output float*
+            ins(OP_VARIABLE, &[10, 12, 3, 18]), // with initializer %18
+            ins(OP_FUNCTION, &[1, 4, 0, 2]),
+            ins(OP_LABEL, &[13]),
+            ins(83, &[10, 16, 12]),                  // OpCopyObject %16 = %12
+            ins(OP_ACCESS_CHAIN, &[10, 17, 16]),     // 0-index OpAccessChain %17 = %16
+            ins(OP_ACCESS_CHAIN, &[11, 15, 17, 7]),  // OpAccessChain %15 = &%17[0]
+            ins(OP_STORE, &[15, 8]),
+            ins(OP_RETURN, &[]),
+            ins(OP_FUNCTION_END, &[]),
+        ],
+    );
+    let out = lower_clip_dist_vertex(&vs, 2).unwrap().unwrap();
+    assert!(!has_cap(&out, 32));
+
+    let mut priv_ptr_arr = None;
+    let mut priv_ptr_f32 = None;
+    let mut var_12_init = None;
+    let mut var_12_forbidden_deco = false;
+    let mut copy_16_ty = None;
+    let mut ac_17_ty = None;
+    let mut ac_15_ty = None;
+    let mut i = 5;
+    while i < out.len() {
+        let op = out[i] & 0xffff;
+        let len = (out[i] >> 16) as usize;
+        match op {
+            OP_TYPE_POINTER if len == 4 && out[i + 2] == 6 && out[i + 3] == 9 => {
+                priv_ptr_arr = Some(out[i + 1]);
+            }
+            OP_TYPE_POINTER if len == 4 && out[i + 2] == 6 && out[i + 3] == 3 => {
+                priv_ptr_f32 = Some(out[i + 1]);
+            }
+            OP_DECORATE if len >= 3 && out[i + 1] == 12 => {
+                if matches!(out[i + 2], 11 | 13 | 14 | 23 | 30) {
+                    var_12_forbidden_deco = true;
+                }
+            }
+            OP_VARIABLE if len >= 4 && out[i + 2] == 12 => {
+                assert_eq!(out[i + 3], 6);
+                var_12_init = (len == 5).then(|| out[i + 4]);
+            }
+            83 if len == 4 && out[i + 2] == 16 => copy_16_ty = Some(out[i + 1]),
+            OP_ACCESS_CHAIN if len == 4 && out[i + 2] == 17 => ac_17_ty = Some(out[i + 1]),
+            OP_ACCESS_CHAIN if len == 5 && out[i + 2] == 15 => ac_15_ty = Some(out[i + 1]),
+            _ => {}
+        }
+        i += len;
+    }
+    assert!(!var_12_forbidden_deco, "forbidden interface decorations must be stripped from Private var");
+    assert_eq!(var_12_init, Some(18), "OpVariable initializer must be preserved");
+    assert_eq!(copy_16_ty, priv_ptr_arr);
+    assert_eq!(ac_17_ty, priv_ptr_arr);
+    assert_eq!(ac_15_ty, priv_ptr_f32);
+}
+
+#[test]
+fn standalone_array_rejects_multiple_entry_points_and_bad_uses_and_scalar_rejects_non_f32() {
+    // Multiple OpEntryPoints must return Err.
+    let multi_ep = mod_with(
+        20,
+        &[
+            ins(OP_CAPABILITY, &[1]),
+            ins(OP_CAPABILITY, &[32]),
+            ins(OP_ENTRY_POINT, &[0, 4, 0x6e69616d, 0, 12]),
+            ins(OP_ENTRY_POINT, &[0, 14, 0x326e696d, 0, 12]),
+            ins(OP_DECORATE, &[12, 11, 3]),
+            ins(OP_TYPE_VOID, &[1]),
+            ins(OP_TYPE_FUNCTION, &[2, 1]),
+            ins(OP_TYPE_FLOAT, &[3, 32]),
+            ins(OP_TYPE_INT, &[5, 32, 0]),
+            ins(OP_CONSTANT, &[5, 6, 4]),
+            ins(OP_TYPE_ARRAY, &[9, 3, 6]),
+            ins(OP_TYPE_POINTER, &[10, 3, 9]),
+            ins(OP_VARIABLE, &[10, 12, 3]),
+            ins(OP_FUNCTION, &[1, 4, 0, 2]),
+            ins(OP_LABEL, &[13]),
+            ins(OP_RETURN, &[]),
+            ins(OP_FUNCTION_END, &[]),
+            ins(OP_FUNCTION, &[1, 14, 0, 2]),
+            ins(OP_LABEL, &[15]),
+            ins(OP_RETURN, &[]),
+            ins(OP_FUNCTION_END, &[]),
+        ],
+    );
+    assert!(lower_clip_dist_vertex(&multi_ep, 2).is_err());
+
+    // Passing ClipDistance pointer to OpFunctionCall (opcode 57) must return Err.
+    let bad_call = mod_with(
+        20,
+        &[
+            ins(OP_CAPABILITY, &[1]),
+            ins(OP_CAPABILITY, &[32]),
+            ins(OP_ENTRY_POINT, &[0, 4, 0x6e69616d, 0, 12]),
+            ins(OP_DECORATE, &[12, 11, 3]),
+            ins(OP_TYPE_VOID, &[1]),
+            ins(OP_TYPE_FUNCTION, &[2, 1]),
+            ins(OP_TYPE_FLOAT, &[3, 32]),
+            ins(OP_TYPE_INT, &[5, 32, 0]),
+            ins(OP_CONSTANT, &[5, 6, 4]),
+            ins(OP_TYPE_ARRAY, &[9, 3, 6]),
+            ins(OP_TYPE_POINTER, &[10, 3, 9]),
+            ins(OP_VARIABLE, &[10, 12, 3]),
+            ins(OP_FUNCTION, &[1, 4, 0, 2]),
+            ins(OP_LABEL, &[13]),
+            ins(57, &[1, 14, 15, 12]), // OpFunctionCall with %12
+            ins(OP_RETURN, &[]),
+            ins(OP_FUNCTION_END, &[]),
+        ],
+    );
+    assert!(lower_clip_dist_vertex(&bad_call, 2).is_err());
+
+    // Scalar fallback must reject non-float Output variable.
+    let bad_scalar = mod_with(
+        20,
+        &[
+            ins(OP_CAPABILITY, &[1]),
+            ins(OP_CAPABILITY, &[32]),
+            ins(OP_ENTRY_POINT, &[0, 4, 0x6e69616d, 0, 10]),
+            ins(OP_DECORATE, &[10, 11, 3]),
+            ins(OP_TYPE_VOID, &[1]),
+            ins(OP_TYPE_FUNCTION, &[2, 1]),
+            ins(OP_TYPE_INT, &[3, 32, 0]),
+            ins(OP_TYPE_POINTER, &[6, 3, 3]),
+            ins(OP_VARIABLE, &[6, 10, 3]),
+            ins(OP_FUNCTION, &[1, 4, 0, 2]),
+            ins(OP_LABEL, &[5]),
+            ins(OP_RETURN, &[]),
+            ins(OP_FUNCTION_END, &[]),
+        ],
+    );
+    assert!(lower_clip_dist_vertex(&bad_scalar, 2).is_err());
+}

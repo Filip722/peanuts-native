@@ -121,4 +121,27 @@ fn null_pointers_and_null_retype_match_c_semantics() {
     // SAFETY: writable locals.
     assert_eq!(unsafe { pn_pso_vin_format(0x100, TYPE_UINT, false, &mut ch, &mut rt, &mut cv) }, 0);
     assert_eq!((ch, rt, cv), (0, 0, 0));
+
+    // Exhaustive null-retype parity across all 1,536 combinations.
+    for fmt in 0..=0xff {
+        for want in 0..3 {
+            for vin_scaled_cvt in [false, true] {
+                let (mut c, mut v) = (-1, -1);
+                // SAFETY: writable locals; null retype permitted.
+                let got = unsafe {
+                    pn_pso_vin_format(fmt, want, vin_scaled_cvt, &mut c, std::ptr::null_mut(), &mut v)
+                };
+                let (eg, ec, _, ev) = ref_vin_format(fmt, want, vin_scaled_cvt, false);
+                assert_eq!((got, c, v), (eg, ec, ev), "null retype mismatch fmt={fmt:#x} want={want} cvt={vin_scaled_cvt}");
+            }
+        }
+    }
+
+    // Invalid `want` values match C fallback behavior without panicking.
+    for bad_want in [-1, 3, 99] {
+        let (mut c, mut r, mut v) = (-1, -1, -1);
+        // SAFETY: writable locals.
+        let got = unsafe { pn_pso_vin_format(0x01, bad_want, false, &mut c, &mut r, &mut v) };
+        assert_eq!((got, c, r, v), ref_vin_format(0x01, bad_want, false, true));
+    }
 }
