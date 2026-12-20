@@ -8,11 +8,13 @@ pub mod abi;
 pub mod draw_texture;
 pub mod gbar;
 pub mod graph;
+pub mod helpers;
 pub mod lower;
 pub mod overwrite;
 pub mod plan;
 pub mod replay;
 pub mod shadow;
+pub mod ub_defer;
 pub mod ubtrk;
 pub mod vk_bits;
 
@@ -21,5 +23,7 @@ pub use graph::{
     HazardTracker, PnRgBarrier, PnRgImageUse, PnRgRangeUse, PnRgResKey, PnRgResKind, PnRgStats,
     PnRgWatch,
 };
+pub use helpers::*;
+pub use ub_defer::*;
 pub use vk_bits::*;
 mod selftest;

@@ -23,7 +23,7 @@ use rt_ir::{PSetRt, Segments, SubmissionView};
 use crate::abi::{
     PN_RG_DS_DEPTH, PN_RG_DS_STENCIL, PN_RG_END_CAUSE_MASK, PN_RG_END_SUBMISSION,
     PN_RG_FB_BAR_DEPTH, PN_RG_FB_BAR_SHADER, PN_RG_FB_DS_WROTE, PN_RG_RULE_L2_CLEAR,
-    PN_RG_RULE_NO_COMPARE, PnRenderGraph, ds_bits,
+    PN_RG_RULE_NO_COMPARE, PN_RG_RULE_RT_SERIAL_KEEP, PnRenderGraph, ds_bits,
 };
 use crate::lower::{
     Bindings, COND_GPU, Facts, FsFacts, Lowered, MdiGpu, ProgramFacts, QueueState,
@@ -248,6 +248,8 @@ pub(crate) struct ShadowState {
     ds_open: Option<(u32, u32)>,
     /// `PN_RG_RULE_NO_COMPARE` is among the rules: no planning again at done, no comparison.
     no_compare: bool,
+    /// `PN_RG_RULE_RT_SERIAL_KEEP` is among the rules: identify targets by non-zero serial.
+    serial_keep: bool,
 }
 
 /// Inline updates of compared submissions (task 1.8, not part of the C ABI).
@@ -369,9 +371,13 @@ impl Hooks {
     }
 }
 
-struct HookFacts<'h>(&'h Hooks, MdiGpu);
+struct HookFacts<'h>(&'h Hooks, MdiGpu, bool);
 
 impl Facts for HookFacts<'_> {
+    fn serial_keep(&self) -> bool {
+        self.2
+    }
+
     fn mdi_gpu(&self, indexed: bool, prim: i32, n: u32, stride: u32) -> bool {
         self.1.issues(indexed, prim, n, stride)
     }
@@ -383,11 +389,17 @@ impl Facts for HookFacts<'_> {
         let mut set = RtSet::from(&out);
         for (i, a) in set.colors.iter_mut().enumerate() {
             if let Some(a) = a {
-                a.view = view_identity(rt.color[i], rt.has_cview[i] != 0, &rt.cview[i]);
+                a.view = att_identity(
+                    rt.color[i],
+                    a.serial,
+                    rt.has_cview[i] != 0,
+                    &rt.cview[i],
+                    self.2,
+                );
             }
         }
         if let Some(a) = set.depth.as_mut() {
-            a.view = view_identity(rt.depth, rt.has_dview != 0, &rt.dview);
+            a.view = att_identity(rt.depth, a.serial, rt.has_dview != 0, &rt.dview, self.2);
         }
         set
     }
@@ -420,6 +432,21 @@ impl Facts for HookFacts<'_> {
 /// (nvn_obj.h) as 8 halfwords: flags in the low byte of 0 (bit 0 levels, 1 layers, 2 format, as
 /// AArch64 lays out bit-fields), base level and level count in 1, format in 2, first layer and
 /// layer count in 3 and 4.
+pub(crate) fn att_identity(
+    tex_ptr: u64,
+    serial: u64,
+    has_view: bool,
+    view: &[u16; 8],
+    use_serial: bool,
+) -> u64 {
+    let key = if use_serial && serial != 0 {
+        serial
+    } else {
+        tex_ptr
+    };
+    view_identity(key, has_view, view)
+}
+
 pub(crate) fn view_identity(tex: u64, has_view: bool, view: &[u16; 8]) -> u64 {
     let flags = view[0] & 7;
     let pick = |bit: u16, v: u64| if flags & bit != 0 { v } else { 0 };
@@ -615,7 +642,7 @@ impl ShadowState {
         });
         let segs = HookSegments(hooks);
         let view = SubmissionView::new(handles, &segs);
-        match lower(view.ops(), &mut HookFacts(hooks, mdi), q) {
+        match lower(view.ops(), &mut HookFacts(hooks, mdi, self.serial_keep), q) {
             Ok(lowered) => {
                 let ops = u32::try_from(lowered.ops.len()).unwrap_or(u32::MAX);
                 let uncertain = lowered.uncertain_why;
@@ -919,6 +946,7 @@ pub unsafe extern "C" fn pn_rg_shadow_submit(
     });
     let r = inner.guarded(|g| {
         g.shadow.no_compare = g.rules() & PN_RG_RULE_NO_COMPARE != 0;
+        g.shadow.serial_keep = g.rules() & PN_RG_RULE_RT_SERIAL_KEEP != 0;
         g.shadow.start(sub);
         match parsed {
             Some((Some(hooks), mut cfg, mdi, handles)) => {
@@ -1744,6 +1772,108 @@ mod tests {
         v[5] = 0x1234;
         v[2] = 0x55;
         assert_eq!(view_identity(0x10, true, &v), fmt);
+    }
+
+    #[test]
+    fn att_identity_switches_between_serial_and_pointer() {
+        let mut v = [0u16; 8];
+        v[0] = 1; // levels set
+        v[1] = 2 | 1 << 8;
+        // Different tex_ptr, same non-zero serial -> equal iff use_serial.
+        assert_eq!(
+            att_identity(0x100, 77, true, &v, true),
+            att_identity(0x200, 77, true, &v, true)
+        );
+        assert_ne!(
+            att_identity(0x100, 77, true, &v, false),
+            att_identity(0x200, 77, true, &v, false)
+        );
+        // serial == 0, different tex_ptr -> unequal always.
+        assert_ne!(
+            att_identity(0x100, 0, true, &v, true),
+            att_identity(0x200, 0, true, &v, true)
+        );
+        assert_ne!(
+            att_identity(0x100, 0, true, &v, false),
+            att_identity(0x200, 0, true, &v, false)
+        );
+        // Same non-zero serial, different view fields -> unequal.
+        let mut v2 = v;
+        v2[1] = 3 | 1 << 8;
+        assert_ne!(
+            att_identity(0x100, 77, true, &v, true),
+            att_identity(0x100, 77, true, &v2, true)
+        );
+        // Same tex_ptr, different non-zero serial -> unequal when use_serial.
+        assert_ne!(
+            att_identity(0x100, 77, true, &v, true),
+            att_identity(0x100, 78, true, &v, true)
+        );
+        assert_eq!(
+            att_identity(0x100, 77, true, &v, false),
+            att_identity(0x100, 78, true, &v, false)
+        );
+    }
+
+    #[test]
+    fn copied_handle_set_rt_keeps_pass_open_with_rt_serial_keep() {
+        unsafe extern "C" fn aliased_targets_cb(
+            _ctx: *mut c_void,
+            rt: *const c_void,
+            out: *mut PnRgTargets,
+        ) {
+            let rt = unsafe { &*(rt as *const PSetRt) };
+            let out = unsafe { &mut *out };
+            out.n_colors = rt.n.clamp(0, 8) as u8;
+            out.width = 1280;
+            out.height = 720;
+            out.layers = 1;
+            if rt.color[0] != 0 {
+                // Both 0x1000 and 0x2000 are value copies of the same texture (serial 55).
+                let serial = if rt.color[0] == 0x1000 || rt.color[0] == 0x2000 {
+                    55
+                } else {
+                    rt.color[0]
+                };
+                out.colors[0] = PnRgAttachment {
+                    serial,
+                    view: 1,
+                    width: 1280,
+                    height: 720,
+                    layers: 1,
+                    channels: 0xf,
+                    present: true,
+                };
+            }
+        }
+
+        let w = world(&[set_rt(0x1000), draw(), set_rt(0x2000), draw()]);
+        let h = PnRgShadowHooks {
+            ctx: (&w as *const World).cast_mut().cast(),
+            segment: Some(seg_cb),
+            targets: Some(aliased_targets_cb),
+            bind: Some(bind_cb),
+        };
+        let s = switches();
+        let handles = [0x1000u64];
+
+        for (rules, want_passes) in [(0u32, 2u64), (PN_RG_RULE_RT_SERIAL_KEEP, 1u64)] {
+            let cfg = PnRgConfig {
+                abi_version: pn_rg_abi_version(),
+                rule_mask: rules,
+                ..Default::default()
+            };
+            let rg = unsafe { pn_rg_create(&cfg) };
+            assert!(!rg.is_null());
+            assert_eq!(
+                unsafe { pn_rg_shadow_submit(rg, 1, S1, handles.as_ptr(), 1, &h, &s) },
+                0
+            );
+            let inner = unsafe { (*rg).enter() }.unwrap();
+            let plan = inner.shadow.plan_of(S1).unwrap();
+            assert_eq!(plan.passes.len() as u64, want_passes, "rules={rules:#x}");
+            unsafe { pn_rg_destroy(rg) };
+        }
     }
 
     #[test]

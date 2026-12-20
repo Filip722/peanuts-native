@@ -161,7 +161,6 @@
     "engine/gfx/vk_android/vka_bcn_fallback.c": 74,
     "engine/gfx/vk_android/vka_bind.c": 261,
     "engine/gfx/vk_android/vka_bind.h": 92,
-    "engine/gfx/vk_android/vka_bindprog.h": 20,
     "engine/gfx/vk_android/vka_block_linear_spv.h": 108,
     "engine/gfx/vk_android/vka_capture.c": 644,
     "engine/gfx/vk_android/vka_capture.h": 47,
@@ -182,7 +181,6 @@
     },
     "engine/gfx/vk_android/vka_dgate.h": 28,
     "engine/gfx/vk_android/vka_dgates.h": 9,
-    "engine/gfx/vk_android/vka_dloop.h": 29,
     "engine/gfx/vk_android/vka_dlss.c": 258,
     "engine/gfx/vk_android/vka_dlss_fsr.h": 1448,
     "engine/gfx/vk_android/vka_draw.c": {
@@ -191,7 +189,6 @@
       "platform_lines": 12,
       "platform_exception": "x86_64 desktop replay (testlab level 2): cntvct() and tick_us() without the ARM64 counter"
     },
-    "engine/gfx/vk_android/vka_draw_range.h": 21,
     "engine/gfx/vk_android/vka_driver.c": 120,
     "engine/gfx/vk_android/vka_dynsrc.h": 346,
     "engine/gfx/vk_android/vka_enc.c": {
@@ -249,7 +246,6 @@
     "engine/gfx/vk_android/vka_imgdecl.h": 74,
     "engine/gfx/vk_android/vka_imgfam.h": 126,
     "engine/gfx/vk_android/vka_imgmem.c": 240,
-    "engine/gfx/vk_android/vka_imgstore.h": 14,
     "engine/gfx/vk_android/vka_linger.h": 13,
     "engine/gfx/vk_android/vka_livemap.h": 63,
     "engine/gfx/vk_android/vka_mapbudget.h": 153,
@@ -319,7 +315,7 @@
       "ceiling": 10,
       "exception": "upstream/dev intake ba5eb6f58a"
     },
-    "engine/gfx/vk_android/vka_rg_facts.c": 165,
+    "engine/gfx/vk_android/vka_rg_facts.c": 164,
     "engine/gfx/vk_android/vka_rt_config.c": 163,
     "engine/gfx/vk_android/vka_sampfilter.h": 20,
     "engine/gfx/vk_android/vka_selftest.c": {
@@ -358,7 +354,6 @@
       "ceiling": 32,
       "exception": "upstream/dev intake ba5eb6f58a"
     },
-    "engine/gfx/vk_android/vka_ub_defer.h": 179,
     "engine/gfx/vk_android/vka_warmnote.h": 29,
     "engine/gfx/vk_android/vka_wbfollow.h": 31,
     "engine/gfx/vk_android/vka_worker.c": 474,
@@ -507,7 +502,6 @@
     "engine/host/sa_align.h": 56,
     "engine/host/save_sync.c": 563,
     "engine/host/save_sync.h": 47,
-    "engine/host/tests/bench_android_ubdefer.c": 51,
     "engine/host/tests/memory_profile/game_profile.h": 16,
     "engine/host/tests/memu/memu_fixtures.h": 105,
     "engine/host/tests/nup_fixture_zst.h": 55,
@@ -523,7 +517,6 @@
     "engine/host/tests/t_android_acqwait.c": 24,
     "engine/host/tests/t_android_auto.c": 123,
     "engine/host/tests/t_android_av.c": 343,
-    "engine/host/tests/t_android_bindprog.c": 46,
     "engine/host/tests/t_android_cmdhandle.c": 46,
     "engine/host/tests/t_android_compwake.c": 47,
     "engine/host/tests/t_android_csalias.c": 157,
@@ -534,8 +527,6 @@
     "engine/host/tests/t_android_cubeview.c": 38,
     "engine/host/tests/t_android_depth_resolve.c": 27,
     "engine/host/tests/t_android_dgate.c": 27,
-    "engine/host/tests/t_android_dloop.c": 54,
-    "engine/host/tests/t_android_draw_range.c": 33,
     "engine/host/tests/t_android_dynsrc.c": 210,
     "engine/host/tests/t_android_fgbackend.c": {
       "ceiling": 108,
@@ -558,7 +549,6 @@
       "exception": "upstream/dev intake ba5eb6f58a"
     },
     "engine/host/tests/t_android_imgmem.c": 51,
-    "engine/host/tests/t_android_imgstore_dc.c": 28,
     "engine/host/tests/t_android_input.c": 395,
     "engine/host/tests/t_android_linger.c": 20,
     "engine/host/tests/t_android_livemap.c": 65,
@@ -622,7 +612,6 @@
     "engine/host/tests/t_android_tf.c": 129,
     "engine/host/tests/t_android_thread_name.c": 67,
     "engine/host/tests/t_android_tlsig.c": 29,
-    "engine/host/tests/t_android_ubdefer.c": 238,
     "engine/host/tests/t_android_vprange.c": {
       "ceiling": 50,
       "exception": "upstream/dev intake ba5eb6f58a"

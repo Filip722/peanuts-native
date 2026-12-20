@@ -7,7 +7,6 @@
 // replay thread alone calls in here (the render graph refuses other threads). A build without its library (PN_HAS_RT_RENDERGRAPH unset) plans nothing.
 #if defined(__ANDROID__)
 #include "vka.h"
-#include "vka_bindprog.h"
 #include "vka_cmdhandle.h"
 #include "vka_hal.h"
 #include "vka_tf.h"
@@ -16,8 +15,8 @@
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
 #include "../../include/pn_engine_config.h"
 #define RG_LIVE_ON() ({ struct PnLiveControls *l_ = vka_rt_live(); l_ && atomic_load_explicit(&l_->rg_shadow, memory_order_relaxed); })
-// DM_VK_RG_RULES: the rules applied, of those with an apply side in the plan (L2, B3 and its early answers, L7); -1, the default (pn_rg_rules: B3 of these)
-#define RG_RULES() ({ struct PnLiveControls *l_ = vka_rt_live(); int32_t r_ = l_ ? atomic_load_explicit(&l_->rg_rules, memory_order_relaxed) : -1; pn_rg_rules(r_) & (PN_RG_RULE_L2_CLEAR | PN_RG_RULE_B3_END_NARROW | PN_RG_RULE_L7_DS_NONE | PN_RG_RULE_B3_EARLY | PN_RG_RULE_B3_BUFFERS); })
+// DM_VK_RG_RULES: the rules applied, of those with an apply side in the plan (L2, B3 and its early answers, L7, RT_SERIAL_KEEP); -1, the default (pn_rg_rules: B3 of these)
+#define RG_RULES() ({ struct PnLiveControls *l_ = vka_rt_live(); int32_t r_ = l_ ? atomic_load_explicit(&l_->rg_rules, memory_order_relaxed) : -1; pn_rg_rules(r_) & (PN_RG_RULE_L2_CLEAR | PN_RG_RULE_B3_END_NARROW | PN_RG_RULE_L7_DS_NONE | PN_RG_RULE_B3_EARLY | PN_RG_RULE_B3_BUFFERS | PN_RG_RULE_RT_SERIAL_KEEP); })
 #else
 #define RG_LIVE_ON() 0
 #define RG_RULES() 0u
@@ -83,10 +82,10 @@ static uint32_t bind_cb(void *ctx, uint64_t prog, uint32_t stages, PnRgProgramFa
     (void)ctx;
     const prog_t *p = (const prog_t *)(uintptr_t)prog;
     unsigned m = stages;
-    if (!p) return m & ~VKA_BINDPROG_COMPUTE;
+    if (!p) return m & ~PN_RG_BINDPROG_COMPUTE;
     vka_progsh ps = {0}; int known = p->serial && vka_prog_shaders_peek(p, &ps) && !(ps.bad & VKA_BAD_MISSING);
-    if (m & 1) m = vka_bindprog_mask(m, 1, known, known && (ps.sh[0] || (ps.bad & 1)), known && (ps.sh[6] || ps.sh[7] || (ps.bad & 0xc0)));
-    else m &= ~VKA_BINDPROG_COMPUTE;
+    if (m & 1) m = pn_rg_bindprog_mask(m, 1, known, known && (ps.sh[0] || (ps.bad & 1)), known && (ps.sh[6] || ps.sh[7] || (ps.bad & 0xc0)));
+    else m &= ~PN_RG_BINDPROG_COMPUTE;
     out->key = p->serial;
     out->bound = true;
     out->known = known;

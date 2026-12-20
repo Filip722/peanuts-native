@@ -27,7 +27,7 @@ use crate::plan::{
     READ_INDEX, READ_INDEX_GPU, READ_INDIRECT, READ_SSBO, READ_UBO, READ_VBUF, Rect, RtSet,
     SkeletonConfig, SkeletonPlan, plan_flushed, plan_with_reads,
 };
-use crate::shadow::view_identity;
+use crate::shadow::att_identity;
 
 /// Stages a program has, by NVN stage bit (vertex 0, fragment 1, geometry 2, tess control 3,
 /// tess evaluation 4, compute 5, task 6, mesh 7).
@@ -90,6 +90,10 @@ pub trait Facts {
     /// Whether the replay issues an indirect-count multi-draw of `n` records `stride` bytes apart
     /// as one native multi-draw (`vka_mdi_gpu`); its later records then record nothing.
     fn mdi_gpu(&self, _indexed: bool, _prim: i32, _n: u32, _stride: u32) -> bool {
+        false
+    }
+    /// Whether `PN_RG_RULE_RT_SERIAL_KEEP` is enabled for render-target identity comparisons.
+    fn serial_keep(&self) -> bool {
         false
     }
 }
@@ -839,7 +843,13 @@ fn lower_one(
             let p = r.read::<PSetRt>();
             let rt = facts.targets(&p);
             q.targets = Some(rt);
-            q.ds_key = Some(view_identity(p.depth, p.has_dview != 0, &p.dview));
+            q.ds_key = Some(att_identity(
+                p.depth,
+                rt.depth.map_or(0, |d| d.serial),
+                p.has_dview != 0,
+                &p.dview,
+                facts.serial_keep(),
+            ));
             PlanOp::SetRt(out.intern(rt))
         }
         OP_SCISSOR => {
@@ -2264,5 +2274,86 @@ mod tests {
         assert_eq!(p.ds_uses_at(1), Some(DS_ALL));
         assert_eq!(p.ds_uses_at(3), Some(DS_DEPTH_READ));
         assert_eq!(p.ds_uses_at(6), Some(DEPTH));
+    }
+
+    #[test]
+    fn l7_groups_value_copied_depth_handles_by_serial() {
+        struct SerialMock(bool);
+        impl Facts for SerialMock {
+            fn serial_keep(&self) -> bool {
+                self.0
+            }
+            fn targets(&mut self, rt: &PSetRt) -> RtSet {
+                let serial = if rt.depth == 0x100 || rt.depth == 0x200 {
+                    99
+                } else {
+                    rt.depth
+                };
+                let mut r = RtSet {
+                    n_colors: rt.n.clamp(0, 8) as u8,
+                    width: W,
+                    height: H,
+                    layers: 1,
+                    ..Default::default()
+                };
+                if rt.color[0] != 0 {
+                    r.colors[0] = Some(AttId {
+                        serial: rt.color[0],
+                        view: 1,
+                        width: W,
+                        height: H,
+                        layers: 1,
+                        channels: 0xf,
+                    });
+                }
+                if rt.depth != 0 {
+                    r.depth = Some(AttId {
+                        serial,
+                        view: att_identity(
+                            rt.depth,
+                            serial,
+                            rt.has_dview != 0,
+                            &rt.dview,
+                            self.0,
+                        ),
+                        width: W,
+                        height: H,
+                        layers: 1,
+                        channels: 0,
+                    });
+                    r.depth_aspect = true;
+                }
+                r
+            }
+            fn bind(&mut self, prog: u64, stages: u32) -> (u32, Option<ProgramFacts>) {
+                Mock.bind(prog, stages)
+            }
+        }
+
+        let ops = [
+            set_rt(7, 0x100),             // 0: depth ptr 0x100, serial 99
+            ds_state(true, false, false), // 1
+            draw(),                       // 2: reads depth
+            set_rt(7, 0x200),             // 3: depth ptr 0x200, same serial 99
+            ds_state(true, true, false),  // 4
+            draw(),                       // 5: writes depth
+        ];
+        let mut seg: Vec<u8> = ops.concat();
+        seg.extend(rec(OP_END, &[]));
+        let segs: HashMap<u64, &[u8]> = HashMap::from([(0x1000u64, seg.as_slice())]);
+        let handles = [0x1000u64];
+        let view = SubmissionView::new(&handles, &segs);
+
+        let mut q_off = QueueState::default();
+        let p_off = lower(view.ops(), &mut SerialMock(false), &mut q_off)
+            .unwrap()
+            .plan(turnip());
+        assert_eq!(p_off.ds_uses_at(2), Some(DS_DEPTH_READ));
+
+        let mut q_on = QueueState::default();
+        let p_on = lower(view.ops(), &mut SerialMock(true), &mut q_on)
+            .unwrap()
+            .plan(turnip());
+        assert_eq!(p_on.ds_uses_at(2), Some(DEPTH));
     }
 }

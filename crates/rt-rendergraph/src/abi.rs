@@ -19,7 +19,7 @@ use crate::shadow::PnRgProgramFacts;
 use crate::vk_bits::*;
 
 pub const PN_RG_ABI_MAJOR: u32 = 1;
-pub const PN_RG_ABI_MINOR: u32 = 8;
+pub const PN_RG_ABI_MINOR: u32 = 9;
 
 /// Rule bits for `PnRgConfig::rule_mask`. Only L1 and L2 have planner code for load and store ops
 /// (`pn_rg_plan_*`, ABI 1.2), B3 for the pass end's barrier (`pn_rg_plan_quiet`, ABI 1.4); with
@@ -66,6 +66,9 @@ pub const PN_RG_RULE_NO_COMPARE: u32 = 1 << 12;
 /// buffer memory only through copies and dispatches, which settle a pending pass end; a pass
 /// whose shaders wrote memory is never left narrow (`gbar.rs`). Images and textures stay loud.
 pub const PN_RG_RULE_B3_BUFFERS: u32 = 1 << 13;
+/// ABI 1.9: identify render-target textures by their initialization serial (when both serials
+/// are non-zero) rather than raw object pointer, keeping passes open across value-copied handles.
+pub const PN_RG_RULE_RT_SERIAL_KEEP: u32 = 1 << 14;
 /// The rules every GPU applies while `DM_VK_RG_RULES` is -1, its default (`pn_rg_rules`):
 /// B1, B2, B3, L7 (`STORE_OP_NONE`), B3-early and B3-buffers.
 pub const PN_RG_RULES_DEFAULT: u32 = 0x2f80;
@@ -1405,6 +1408,23 @@ pub extern "C" fn pn_rg_use_loud(use_: u32, rules: u32) -> bool {
     use_ & loud != 0
 }
 
+/// Compare two render-target texture handles: by initialization serial when `use_serial` is set
+/// and both serials are non-zero, otherwise by raw pointer value.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_rg_tex_same(
+    ptr_a: u64,
+    serial_a: u64,
+    ptr_b: u64,
+    serial_b: u64,
+    use_serial: bool,
+) -> bool {
+    if use_serial && serial_a != 0 && serial_b != 0 {
+        serial_a == serial_b
+    } else {
+        ptr_a == ptr_b
+    }
+}
+
 /// Returns `true` if the plan for `sub` schedules a command buffer part split before `op_seq`.
 ///
 /// # Safety
@@ -2392,5 +2412,27 @@ mod tests {
         // B1 alone, no copy next: unchanged
         let b = pn_rg_end_barrier(false, false, false, PN_RG_RULE_B1_UB_BARRIER as i32);
         assert_eq!(b.src_stage, PN_RG_STAGE_COLOR_ATT_OUTPUT);
+    }
+
+    #[test]
+    fn pn_rg_tex_same_covers_zero_and_reused_serials() {
+        // Different pointers, same non-zero serial: equal iff use_serial is true.
+        assert!(pn_rg_tex_same(0x100, 42, 0x200, 42, true));
+        assert!(!pn_rg_tex_same(0x100, 42, 0x200, 42, false));
+        // Serial 0 on either or both sides always falls back to pointer comparison.
+        assert!(!pn_rg_tex_same(0x100, 0, 0x200, 42, true));
+        assert!(!pn_rg_tex_same(0x100, 42, 0x200, 0, true));
+        assert!(!pn_rg_tex_same(0x100, 0, 0x200, 0, true));
+        assert!(pn_rg_tex_same(0x100, 0, 0x100, 0, true));
+        assert!(pn_rg_tex_same(0x100, 0, 0x100, 42, true));
+        // Same pointer, different non-zero serials (re-initialized object): unequal with use_serial.
+        assert!(!pn_rg_tex_same(0x100, 42, 0x100, 43, true));
+        assert!(pn_rg_tex_same(0x100, 42, 0x100, 43, false));
+        // Different pointers and different non-zero serials: always unequal.
+        assert!(!pn_rg_tex_same(0x100, 42, 0x200, 43, true));
+        assert!(!pn_rg_tex_same(0x100, 42, 0x200, 43, false));
+        // Default rule mask keeps RT_SERIAL_KEEP opt-in.
+        assert_eq!(PN_RG_RULES_DEFAULT, 0x2f80);
+        assert_eq!(PN_RG_RULES_DEFAULT & PN_RG_RULE_RT_SERIAL_KEEP, 0);
     }
 }
