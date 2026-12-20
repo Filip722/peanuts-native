@@ -3,6 +3,14 @@
 
 Base game v0 (1.0.0, SDK 16.2.0), update 1.0.1 (v65536, SDK 16.2.0; short Mac crash regression only) and update 1.2.1 (v327680, a new `main` build on SDK 16.2.12); the profile records these builds and packs 1.2.1 by default. Nintendo EPD's engine (sead, agl), on NVN 55 (it requires 55.x with minor ≥ 15). Modules `main` and `sdk`. The first game of this repository, after Diablo II: Resurrected in d2r-mobile: much of the host was brought up on it. Plays on the iPhone. The README lists its IPA at about 4 GB.
 
+## Status
+
+On Android, the [talk window delay](#a-bouncing-chest-with-no-next-line) now advances at fractional frame steps in the Badge House and Master Poplin's House.
+
+## Tested on
+
+AYN Thor (Snapdragon 8 Gen 2, Adreno 740, Android 13), 1.2.1, frame generation off. After Florian's question in the Badge House, one press brought up Poplin's reply at 90 and 120 fps on Turnip 27.0.0-R2 and at 60 on the system driver. At Master Poplin's House on Turnip at 120, the conversation finished, the chest opened and the player returned to the map with the Wonder Seed. The original 0.1.8 report at 60 fps did not reproduce on this build. Wonder effects, musical levels and Bowser remain unverified.
+
 ## What it needs
 
 | Setting | Where | Why |
@@ -13,7 +21,7 @@ Base game v0 (1.0.0, SDK 16.2.0), update 1.0.1 (v65536, SDK 16.2.0; short Mac cr
 
 No game-specific executable cuts. `packer/sdk_patches.py`'s SDK-wide rules cut its `sdk` builds (`3053b229…` v0, Sea of Stars' build; `e4bd58ca…` 1.2.1): the node area and 2 MB alignment of large regions. `render_cond` (the default for every game): a minute's boot counted 65,536 or more clears under render conditions; drawn unconditionally the game looked right, and the default's Thor A/B on this game is pending. No `pad_layout`: the virtual gamepad starts in the 2D layout.
 
-## Versions
+## Builds
 
 - On Android the app builds and plays 1.2.0 and 1.2.1 (`android_builds v262144 v327680` in `game.tsv`): the launcher reads 1.0.0 and 1.0.1 as versions it does not have, and its sheet asks before building one anyway.
 - v0 (1.0.0), 1.0.1 (v65536), 1.2.0 (v262144) and 1.2.1 (v327680). Update 1.2.0 shares the exact `main` (`ff773e90972d544eb79406eaa65396d5`) and `sdk` (`e4bd58cac28cf13a08fb417aa013cdcb`) build IDs and all 12,817 shaders with 1.2.1 (the direct targeted split on Android matches `v327680`'s tables byte for byte in 11 s), so the 1.2.1 real-time FPS plan and companion apply to 1.2.0 as well. With 1.2.1 layered over v0, unchanged files become APFS clones, so the merged RomFS adds only about 114 MB to the 3.5 GB base.
@@ -50,8 +58,6 @@ The original clock checks covered both branches in an Android ARM64 fixture, inc
 In [#628](https://github.com/igawa6/peanuts-native/issues/628) and [#2995](https://github.com/igawa6/peanuts-native/issues/2995), the talk window waits for a signed number of 60 Hz ticks between lines. At `main+0x1729094` it truncated each step before subtracting it. At a steady 120 or 90 fps the step is 1/2 or 2/3, so every update subtracted zero. The room kept animating. Changing the cap to 60 let the next line appear without another press.
 
 The same build-checked plan now converts the initial count at `main+0x1728f6c` to a float in the action's own remaining-time field (+0x24). The update at `main+0x1729080` tests for a nonpositive count and subtracts the full step. It still checks for expiry before the subtraction. An already elapsed delay finishes immediately. The clock, input and Game owned timing are unchanged.
-
-Checked on an AYN Thor with 1.2.1 and frame generation off. After Florian's question in the Badge House, one press brought up Poplin's reply at 90 and 120 fps on Turnip 27.0.0-R2 and at 60 on the system driver. At Master Poplin's House on Turnip at 120, the conversation finished, the chest opened and the player returned to the map with the Wonder Seed. The original 0.1.8 report at 60 fps did not reproduce on this build. Wonder effects, musical levels and Bowser remain unverified.
 
 ### Original interval timing
 
