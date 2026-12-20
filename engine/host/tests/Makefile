@@ -109,7 +109,6 @@ run: $(B)/t_motion $(B)/t_hid $(B)/t_touch $(B)/t_gesture $(B)/t_sf $(B)/t_vorbi
 # A BindProgram record's own copy of the program and its keys (nvn_progsnap.h)
 	$(B)/t_nvn_progsnap
 	$(B)/t_android_t2tpath
-	$(B)/t_android_imgstore_dc
 	$(B)/t_android_cmdhandle
 	$(B)/t_android_wbfollow
 	$(B)/t_android_acqwait
@@ -127,22 +126,14 @@ run: $(B)/t_motion $(B)/t_hid $(B)/t_touch $(B)/t_gesture $(B)/t_sf $(B)/t_vorbi
 	$(B)/t_android_csalias
 # cube views' layers, NVN cubes as Vulkan faces
 	$(B)/t_android_cubeview
-# depth feedback loop keep-pass without fb_loop
-	$(B)/t_android_dloop
 # occlusion queries out of tile memory (DM_VK_OQ_SYSMEM)
 	$(B)/t_android_oqsys
 # render conditions the GPU decides (DM_VK_RC_GPU)
 	$(B)/t_android_rcgpu
 # sampler chosen by the view format
 	$(B)/t_android_sampfilter
-# bounded draw ranges
-	$(B)/t_android_draw_range
-# the stages a BindProgram record replaces (a program with no vertex shader leaves the vertex stage bound)
-	$(B)/t_android_bindprog
 # the viewport range of SetViewports and SetViewportSwizzles records
 	$(B)/t_android_vprange
-# coalesced inline uniform buffer updates
-	$(B)/t_android_ubdefer
 	$(B)/t_android_place
 	$(B)/t_android_ovl
 	$(B)/t_android_pace
@@ -267,7 +258,6 @@ no-host-build: $(addprefix $(B)/,$(NO_HOST_BUILD)) fs-directory audio-device res
 # A BindProgram record's own copy of the program and its keys (nvn_progsnap.h)
 	$(B)/t_nvn_progsnap
 	$(B)/t_android_t2tpath
-	$(B)/t_android_imgstore_dc   # PEANUTS(upstream-candidate)
 	$(B)/t_android_cmdhandle
 	$(B)/t_android_wbfollow
 	$(B)/t_android_acqwait
@@ -284,20 +274,12 @@ no-host-build: $(addprefix $(B)/,$(NO_HOST_BUILD)) fs-directory audio-device res
 	$(B)/t_android_csalias
 # PEANUTS(upstream-candidate): cube views' layers, NVN cubes as Vulkan faces
 	$(B)/t_android_cubeview
-# PEANUTS: depth feedback loop keep-pass without fb_loop
-	$(B)/t_android_dloop
 # PEANUTS: occlusion queries out of tile memory (DM_VK_OQ_SYSMEM)
 	$(B)/t_android_oqsys
 # PEANUTS: render conditions the GPU decides (DM_VK_RC_GPU)
 	$(B)/t_android_rcgpu
 # PEANUTS: sampler chosen by the view format
 	$(B)/t_android_sampfilter
-# PEANUTS: bounded draw ranges
-	$(B)/t_android_draw_range
-# PEANUTS: the stages a BindProgram record replaces (a program with no vertex shader leaves the vertex stage bound)
-	$(B)/t_android_bindprog
-# PEANUTS: coalesced inline uniform buffer updates
-	$(B)/t_android_ubdefer
 	$(B)/t_android_place
 	$(B)/t_android_ovl
 	$(B)/t_android_pace
@@ -729,10 +711,6 @@ run: $(B)/t_nvn_progsnap
 $(B)/t_android_t2tpath: t_android_t2tpath.c $(VKA)/vka_t2tpath.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_t2tpath.c
 run: $(B)/t_android_t2tpath
-# image-store-only draws keep storeOp DONT_CARE on loaded colour attachments (vka_imgstore.h; vka_draw.c rp_begin)
-$(B)/t_android_imgstore_dc: t_android_imgstore_dc.c $(VKA)/vka_imgstore.h | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_imgstore_dc.c
-run: $(B)/t_android_imgstore_dc
 # multisample depth resolve SPIR-V shader validation (vka_depthcopy_spv.h; vka_exec.c t2t_depth_draw)
 $(B)/t_android_depth_resolve: t_android_depth_resolve.c $(VKA)/vka_depthcopy_spv.h $(VKA)/vka_t2tpath.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_depth_resolve.c
@@ -806,10 +784,6 @@ $(B)/t_android_csalias: t_android_csalias.c $(VKA)/vka_csalias.h | $(B)
 run: $(B)/t_android_cubeview
 $(B)/t_android_cubeview: t_android_cubeview.c $(VKA)/vka_cubeview.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_cubeview.c
-# depth feedback loop keep-pass without fb_loop, and depth feedback splits (vka_dloop.h; vka_draw.c draw_body)
-run: $(B)/t_android_dloop
-$(B)/t_android_dloop: t_android_dloop.c $(VKA)/vka_dloop.h | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ $<
 # occlusion queries out of tile memory on Turnip (vka_oqsys.h; vka_draw.c draw_body, DM_VK_OQ_SYSMEM)
 run: $(B)/t_android_oqsys
 $(B)/t_android_oqsys: t_android_oqsys.c $(VKA)/vka_oqsys.h | $(B)
@@ -827,14 +801,6 @@ android-rcgpu-vk: $(B)/t_android_rcgpu_vk
 run: $(B)/t_android_sampfilter
 $(B)/t_android_sampfilter: t_android_sampfilter.c $(VKA)/vka_sampfilter.h ../../gfx/nvn/nvn_obj.h ../../gfx/nvn/include/nvn.h | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I../../gfx/nvn/include -o $@ $<
-# bounded draw ranges
-run: $(B)/t_android_draw_range
-$(B)/t_android_draw_range: t_android_draw_range.c $(VKA)/vka_draw_range.h | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -o $@ $<
-# the stages a BindProgram record replaces at replay (vka_bindprog.h; vka_dstate.c vka_state_op)
-run: $(B)/t_android_bindprog
-$(B)/t_android_bindprog: t_android_bindprog.c $(VKA)/vka_bindprog.h | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -fsanitize=address,undefined -o $@ $<
 # the viewport range of SetViewports and SetViewportSwizzles records (nvn_vprange.h; nvn_record.c, vka_dstate.c vka_state_op)
 run: $(B)/t_android_vprange
 $(B)/t_android_vprange: t_android_vprange.c ../../gfx/nvn/nvn_vprange.h ../../gfx/nvn/nvn_obj.h | $(B)
@@ -1044,10 +1010,6 @@ run: $(B)/t_android_memuahead
 # The replay's SPIR-V rewrite of integer-fed vertex inputs (vka_spvpatch.c): the selftest's vertex shader, validated by spirv-val when it is on the PATH; DM_VK_SPV_DIR=<.spv folder> adds those modules; DM_VK_I64_SPV_DIR=<.spv folder> runs the address-only 64-bit integer rewrite (vka_spv_lower_addr64) on those
 $(B)/t_android_spvpatch: t_android_spvpatch.c $(VKA)/vka_spvpatch.c $(VKA)/vka_spvpatch.h $(VKA)/vka_spv_operands.h $(VKA)/vka_selftest_spv.h $(RT_LIB) | $(B)
 	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_spvpatch.c $(VKA)/vka_spvpatch.c $(call RT_LINK,pso)
-# PEANUTS begin: coalesced inline uniform buffer updates (engine/gfx/vk_android/vka_ub_defer.h)
-run: $(B)/t_android_ubdefer
-$(B)/t_android_ubdefer: t_android_ubdefer.c $(VKA)/vka_ub_defer.h | $(B)
-	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_ubdefer.c
 
 # Optional local-wireless host checks. COOP_DIR is the separately pinned module;
 # the default test run does not require it or open any network connection.
