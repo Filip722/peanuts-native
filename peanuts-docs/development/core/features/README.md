@@ -20,6 +20,7 @@ This directory collects focused engineering deep dives for runtime, rendering, m
 | [sparse-bss-file-backing.md](sparse-bss-file-backing.md) | `rt-memory`, `plat_android.c`, `loader.c`, `vka_fileback.h` | Sparse module `.bss` file-backing over unlinked flash `O_TMPFILE` + `fallocate` (never `memfd_create`) with `statvfs` headroom guard, `TMPFS`/`RAMFS` skip, and 10 s aged hole-punch sweep | 5 unit tests passed; device check pending |
 | [radix-gmem-page-table.md](radix-gmem-page-table.md) | `rt-memory` | 3-level (`9+9+9`) radix page table over 39-bit Android VA (`0..512 GiB`) for `gmem_map` guest-to-BDA lookup with lazy allocation, table pruning, flat run export, and sink fallback | 6 unit/ABI tests passed; C hot-path hookup and device check pending |
 | [gml-coalescing-and-alias-flush-skip.md](gml-coalescing-and-alias-flush-skip.md) | `rt-memory` | Overflow-safe guest-memory range coalescer with `max_gap_bytes`/`max_merged_bytes` caps and strict single-tenant alias flush skip policy across all `PnMemChoice` strategies | 5 unit/ABI tests passed; C hot-path hookup and device check pending |
+| [out-of-the-box-auto-adaptation.md](out-of-the-box-auto-adaptation.md) | `rt-gpu-hal`, `rt-config`, `vka_mem.c` | Tri-state `DM_VK_VMIRROR` plumbing (auto resolves to off pending device proof), `6` ms `pso_miss_frame_budget_ms` on pre-512.800 Qualcomm drivers, and `upload_mt_bcn = bcn_fallback` | Host tests, clippy, and guard checks passed; Mali/PanVK/PowerVR, old Qualcomm, and non-Mali BCn device checks pending |
 
 ## Conventions for feature docs
 

@@ -52,8 +52,9 @@ MEM_STUBS = r'''
 #include <stdatomic.h>
 #include <stdbool.h>
 #define MEM_CFG_BOOL(field, def) (def)
-static int g_live_mirror, g_copy_ok = 1, g_copies, g_news, g_win_mirror; static uint64_t g_lo;
-#define MEM_LIVE_BOOL(field, def) (g_live_mirror)
+static int g_live_mirror = -1, g_copy_ok = 1, g_copies, g_news, g_win_mirror; static uint64_t g_lo;
+#define MEM_LIVE_I32(field, def) (g_live_mirror)
+static inline bool pn_mem_switch_on(int32_t live, int hal_default) { return live < 0 ? (hal_default != 0) : (live != 0); }
 static _Atomic(void *) g_rlc_tp; static int g_me;
 #define __builtin_thread_pointer() ((void *)&g_me)
 int vks_timeline(void) { return 1; }
@@ -116,9 +117,13 @@ int main(void) {
 MIRROR_MAIN = r'''
 int main(void) {
     VkBuffer b = 0; VkDeviceSize o = 7; V.sparse_buf = 0; g_np = 2;
-    uint64_t off = vka_vwin_run(0x80008000, 0x100000, &b, &o);   // no sparse, mirrors off: nothing, no window made
+    g_live_mirror = -1;
+    uint64_t auto_off = vka_vwin_run(0x80008000, 0x100000, &b, &o);   // auto (-1) resolves to off: nothing, no window made
+    printf("auto %llu %d\n", (unsigned long long)auto_off, g_news);
+    g_live_mirror = 0;
+    uint64_t off = vka_vwin_run(0x80008000, 0x100000, &b, &o);   // explicit off (0): nothing, no window made
     printf("off %llu %d\n", (unsigned long long)off, g_news);
-    g_live_mirror = 1; atomic_store(&g_rlc_tp, (void *)1);   // mirrors on, but another thread records
+    g_live_mirror = 1; atomic_store(&g_rlc_tp, (void *)1);   // explicit on (1), but another thread records
     uint64_t other = vka_vwin_run(0x80008000, 0x100000, &b, &o);
     printf("other %llu %d\n", (unsigned long long)other, g_news);
     atomic_store(&g_rlc_tp, (void *)&g_me);   // the replay thread
@@ -130,7 +135,7 @@ int main(void) {
     g_live_mirror = 0; g_copy_ok = 1;
     uint64_t later = vka_vwin_run(0x80008000, 0x1000, &b, &o);   // switched off live: the mirror is not used
     printf("later %llu %d\n", (unsigned long long)later, g_copies);
-    V.sparse_buf = 1; b = 0;   // sparse windows on, mirrors off: the mirror window that holds the range is not used either
+    g_live_mirror = -1; V.sparse_buf = 1; b = 0;   // sparse windows on, mirror auto (off): the mirror window that holds the range is not used either
     uint64_t sparse_on = vka_vwin_run(0x80008000, 0x1000, &b, &o);
     printf("sparse %llu %d %d\n", (unsigned long long)sparse_on, b == WIN, g_copies);
     return 0;
@@ -165,12 +170,13 @@ class VirtualPoolWindow(unittest.TestCase):
 
     def test_mirror(self):
         out = run_c(PRELUDE + MEM_STUBS + c_function(VKA / 'vka_mem.c', 'uint64_t vka_vwin_run(') + MIRROR_MAIN).splitlines()
-        self.assertEqual(out[0], 'off 0 0')                          # no sparse binding and DM_VK_VMIRROR off: cut as before, no window
-        self.assertEqual(out[1], 'other 0 0')                        # mirrors on, but not the replay thread (its upload batch): none
-        self.assertEqual(out[2], f'on {0x100000} 1 1 0 1')           # the replay thread: a mirror, the whole range, copied once
-        self.assertEqual(out[3], 'nobatch 0 0 2')                    # its copies could not be recorded: 0, the caller keeps its first run
-        self.assertEqual(out[4], 'later 0 2')                        # switched off: a mirror window is not used, nothing copied
-        self.assertEqual(out[5], 'sparse 0 0 2')                     # sparse on but mirrors off: an existing mirror window is not used
+        self.assertEqual(out[0], 'auto 0 0')                         # no sparse binding and DM_VK_VMIRROR auto (-1): resolves to off, no window
+        self.assertEqual(out[1], 'off 0 0')                          # no sparse binding and DM_VK_VMIRROR=0: cut as before, no window
+        self.assertEqual(out[2], 'other 0 0')                        # DM_VK_VMIRROR=1, but not the replay thread (its upload batch): none
+        self.assertEqual(out[3], f'on {0x100000} 1 1 0 1')           # the replay thread: a mirror, the whole range, copied once
+        self.assertEqual(out[4], 'nobatch 0 0 2')                    # its copies could not be recorded: 0, the caller keeps its first run
+        self.assertEqual(out[5], 'later 0 2')                        # switched off (0): a mirror window is not used, nothing copied
+        self.assertEqual(out[6], 'sparse 0 0 2')                     # sparse on and mirror auto (off): an existing mirror window is not used
 
 
 if __name__ == '__main__':

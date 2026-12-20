@@ -1259,7 +1259,7 @@ static int vw_copy(int w, const PnVwInfo *wi) {
 // [addr, addr + len) of a virtual pool as one range of a window's buffer (*buf at *off), len bytes of it; 0: not possible (the caller keeps what vka_gpu_addr_run gave)
 uint64_t vka_vwin_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off) {
     static int sparse = -1; if (sparse < 0) sparse = V.sparse_buf && MEM_CFG_BOOL(mem.vwin, 1) && vks_timeline();
-    int mirror = pn_mem_switch_on(MEM_LIVE_I32(vmirror, -1), !V.sparse_buf) && __builtin_thread_pointer() == atomic_load_explicit(&g_rlc_tp, memory_order_relaxed);   // (copies go into the replay thread's batch)
+    int mirror = pn_mem_switch_on(MEM_LIVE_I32(vmirror, -1), 0) && __builtin_thread_pointer() == atomic_load_explicit(&g_rlc_tp, memory_order_relaxed);   // (copies go into the replay thread's batch)
     if ((!sparse && !mirror) || !len || vka_hung()) return 0;
     uint64_t r = 0; PnVwInfo wi;   // (a window starts at addr itself, not at its granule: crates/rt-memory vwin.rs)
     pthread_mutex_lock(&g_vwmu);
