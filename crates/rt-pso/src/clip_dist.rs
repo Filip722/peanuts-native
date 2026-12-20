@@ -62,14 +62,14 @@ const DEC_FLAT: u32 = 14;
 const DEC_PATCH: u32 = 15;
 const DEC_CENTROID: u32 = 16;
 const DEC_SAMPLE: u32 = 17;
-const DEC_INVARIANT: u32 = 23;
+const DEC_INVARIANT: u32 = 18;
+const DEC_STREAM: u32 = 29;
 const DEC_LOCATION: u32 = 30;
 const DEC_COMPONENT: u32 = 31;
 const DEC_INDEX: u32 = 32;
 const DEC_OFFSET: u32 = 35;
 const DEC_XFB_BUFFER: u32 = 36;
 const DEC_XFB_STRIDE: u32 = 37;
-const DEC_STREAM: u32 = 38;
 const BUILTIN_CLIP_DISTANCE: u32 = 3;
 
 fn is_forbidden_private_deco(deco: u32) -> bool {

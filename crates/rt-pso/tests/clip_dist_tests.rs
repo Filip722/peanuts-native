@@ -310,7 +310,7 @@ fn standalone_array_copy_object_zero_index_strips_decos_and_preserves_init() {
             ins(OP_CAPABILITY, &[32]), // ClipDistance
             ins(OP_ENTRY_POINT, &[0, 4, 0x6e69616d, 0, 12]),
             ins(OP_DECORATE, &[12, 11, 3]), // BuiltIn ClipDistance
-            ins(OP_DECORATE, &[12, 23]),    // Invariant (forbidden on Private)
+            ins(OP_DECORATE, &[12, 18]),    // Invariant (forbidden on Private)
             ins(OP_DECORATE, &[12, 14]),    // Flat (forbidden on Private)
             ins(OP_TYPE_VOID, &[1]),
             ins(OP_TYPE_FUNCTION, &[2, 1]),
@@ -356,7 +356,7 @@ fn standalone_array_copy_object_zero_index_strips_decos_and_preserves_init() {
                 priv_ptr_f32 = Some(out[i + 1]);
             }
             OP_DECORATE if len >= 3 && out[i + 1] == 12 => {
-                if matches!(out[i + 2], 11 | 13 | 14 | 23 | 30) {
+                if matches!(out[i + 2], 11 | 13 | 14 | 18 | 29 | 30) {
                     var_12_forbidden_deco = true;
                 }
             }

@@ -662,7 +662,8 @@ fn clip_for(vs: u64, fs: u64) -> Option<(u64, u64)> {
             };
             match crate::pool_fb(&lowered_fs, &a) {
                 Ok(Some(o)) => o.words,
-                _ => lowered_fs,
+                Ok(None) => lowered_fs,
+                Err(_) => return None,
             }
         } else {
             lowered_fs
