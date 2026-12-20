@@ -1,3 +1,3 @@
 line	ref	note	disposition	proof	phase	function
-1	note	keep render-pass colour storeOp consistent when draws write via raster vs shader imageStore (vka_draw.c rp_begin)	open		intake	vka_rp_keeps_color_store
+1	note	keep render-pass colour storeOp consistent when draws write via raster vs shader imageStore (vka_draw.c rp_begin)	obsolete	header moved to crates/rt-rendergraph/src/helpers.rs (pn_rg_keeps_color_store)	intake	vka_rp_keeps_color_store
 -	PEANUTS	PEANUTS(upstream-candidate): keep render-pass colour storeOp consistent when draws write via raster vs shader imageStore (vka_draw.c rp_begin)	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		vka_rp_keeps_color_store
