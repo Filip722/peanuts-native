@@ -273,12 +273,7 @@ static PFN_vkCreateShaderModule g_csm_next; static PFN_vkDestroyShaderModule g_d
 static int g_has_demote;
 static _Atomic uint64_t g_pfb_mods, g_pfb_sites, g_pfb_early, g_pfb_blind;
 static int shader_has_demote(void) {
-    if (V.props.apiVersion < VK_API_VERSION_1_3 || !V.pd || !vk.vkGetPhysicalDeviceFeatures2)
-        return 0;
-    VkPhysicalDeviceVulkan13Features f13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
-    VkPhysicalDeviceFeatures2 f2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f13};
-    vk.vkGetPhysicalDeviceFeatures2(V.pd, &f2);
-    return f13.shaderDemoteToHelperInvocation != VK_FALSE;
+    return V.demote;
 }
 static VkResult VKAPI_CALL demote_csm_next(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
     if (!g_has_demote || !ci || !ci->pCode || ci->codeSize < 20)

@@ -117,6 +117,8 @@ pub fn demote_early_kill_counted(w: &[u32], has_demote: bool) -> Option<(Vec<u32
     }
 
     let mut is_fragment = false;
+    let mut frag_entry_ids = HashSet::new();
+    let mut other_entry_ids = HashSet::new();
     let mut has_cap = false;
     let mut has_ext = false;
     let mut last_cap_end = 5usize;
@@ -127,6 +129,7 @@ pub fn demote_early_kill_counted(w: &[u32], has_demote: bool) -> Option<(Vec<u32
     let mut rewrite_kills = HashSet::new();
     let mut in_fn = false;
     let mut fn_is_void = false;
+    let mut fn_id = 0u32;
     let mut fn_kills: Vec<usize> = Vec::new();
     let mut fn_last_deriv: Option<usize> = None;
 
@@ -156,17 +159,28 @@ pub fn demote_early_kill_counted(w: &[u32], has_demote: bool) -> Option<(Vec<u32
             }
         }
 
-        if op == OP_ENTRY_POINT && len >= 2 && w[i + 1] == MODEL_FRAGMENT {
-            is_fragment = true;
+        if op == OP_ENTRY_POINT && len >= 3 {
+            if w[i + 1] == MODEL_FRAGMENT {
+                is_fragment = true;
+                frag_entry_ids.insert(w[i + 2]);
+            } else {
+                other_entry_ids.insert(w[i + 2]);
+            }
         } else if op == OP_TYPE_VOID && len == 2 {
             void_types.insert(w[i + 1]);
         } else if op == OP_FUNCTION {
             in_fn = true;
-            fn_is_void = len >= 2 && void_types.contains(&w[i + 1]);
+            fn_is_void = len >= 3 && void_types.contains(&w[i + 1]);
+            fn_id = if len >= 3 { w[i + 2] } else { 0 };
             fn_kills.clear();
             fn_last_deriv = None;
         } else if op == OP_FUNCTION_END {
-            if in_fn && fn_is_void && let Some(last_d) = fn_last_deriv {
+            if in_fn
+                && fn_is_void
+                && frag_entry_ids.contains(&fn_id)
+                && !other_entry_ids.contains(&fn_id)
+                && let Some(last_d) = fn_last_deriv
+            {
                 for &k in &fn_kills {
                     if k < last_d {
                         rewrite_kills.insert(k);
@@ -175,6 +189,7 @@ pub fn demote_early_kill_counted(w: &[u32], has_demote: bool) -> Option<(Vec<u32
             }
             in_fn = false;
             fn_is_void = false;
+            fn_id = 0;
             fn_kills.clear();
             fn_last_deriv = None;
         } else if in_fn {
@@ -283,8 +298,9 @@ pub unsafe extern "C" fn pn_pso_demote_kill_alloc(
     }
     // SAFETY: non-null with `nw` readable words per contract.
     let words = unsafe { core::slice::from_raw_parts(w, nw) };
-    let Some(rewritten) =
-        std::panic::catch_unwind(|| demote_early_kill(words, has_demote)).ok().flatten()
+    let Some(rewritten) = std::panic::catch_unwind(|| demote_early_kill(words, has_demote))
+        .ok()
+        .flatten()
     else {
         return core::ptr::null_mut();
     };
@@ -315,7 +331,14 @@ mod tests {
         v
     }
 
-    fn build_module(version: u32, model: u32, caps: &[u32], exts: &[&[u8]], ret_type: u32, body: &[Vec<u32>]) -> Vec<u32> {
+    fn build_module(
+        version: u32,
+        model: u32,
+        caps: &[u32],
+        exts: &[&[u8]],
+        ret_type: u32,
+        body: &[Vec<u32>],
+    ) -> Vec<u32> {
         let mut w = vec![SPV_MAGIC, version, 0, 100, 0];
         for &c in caps {
             w.extend(ins(OP_CAPABILITY, &[c]));
@@ -339,7 +362,10 @@ mod tests {
         while i < w.len() {
             let op = w[i] & 0xffff;
             let len = (w[i] >> 16) as usize;
-            assert!(len > 0 && i + len <= w.len(), "malformed instruction at {i}");
+            assert!(
+                len > 0 && i + len <= w.len(),
+                "malformed instruction at {i}"
+            );
             out.push((op, w[i + 1..i + len].to_vec()));
             i += len;
         }
@@ -398,7 +424,10 @@ mod tests {
             .unwrap();
         let ext_idx = ops.iter().position(|(op, _)| *op == OP_EXTENSION).unwrap();
         assert!(cap_idx < ext_idx, "OpCapability must precede OpExtension");
-        assert!(ops.iter().any(|(op, _)| *op == OP_DEMOTE_TO_HELPER_INVOCATION));
+        assert!(
+            ops.iter()
+                .any(|(op, _)| *op == OP_DEMOTE_TO_HELPER_INVOCATION)
+        );
         assert!(ops.iter().any(|(op, _)| *op == OP_RETURN));
         assert!(!ops.iter().any(|(op, _)| *op == OP_KILL));
     }
@@ -468,7 +497,14 @@ mod tests {
         );
         assert!(demote_early_kill(&after, true).is_none());
 
-        let none = build_module(SPV_VERSION_1_6, MODEL_FRAGMENT, &[1], &[], 1, &[ins(OP_KILL, &[])]);
+        let none = build_module(
+            SPV_VERSION_1_6,
+            MODEL_FRAGMENT,
+            &[1],
+            &[],
+            1,
+            &[ins(OP_KILL, &[])],
+        );
         assert!(demote_early_kill(&none, true).is_none());
     }
 
@@ -489,7 +525,12 @@ mod tests {
         let (out, count) = demote_early_kill_counted(&m, true).expect("should rewrite early only");
         assert_eq!(count, 1);
         let ops = parse_ops(&out);
-        assert_eq!(ops.iter().filter(|(op, _)| *op == OP_DEMOTE_TO_HELPER_INVOCATION).count(), 1);
+        assert_eq!(
+            ops.iter()
+                .filter(|(op, _)| *op == OP_DEMOTE_TO_HELPER_INVOCATION)
+                .count(),
+            1
+        );
         assert_eq!(ops.iter().filter(|(op, _)| *op == OP_KILL).count(), 1);
     }
 
@@ -540,10 +581,78 @@ mod tests {
     }
 
     #[test]
+    fn helper_function_opkill_is_left_untouched() {
+        let mut m = vec![SPV_MAGIC, SPV_VERSION_1_6, 0, 100, 0];
+        m.extend(ins(OP_CAPABILITY, &[1]));
+        m.extend(ins(OP_ENTRY_POINT, &[MODEL_FRAGMENT, 4, 0x6e69_616d]));
+        m.extend(ins(OP_TYPE_VOID, &[1]));
+        // Void helper function (id 5 != entry point id 4) containing early OpKill + OpDPdx.
+        m.extend(ins(OP_FUNCTION, &[1, 5, 0, 3]));
+        m.extend(ins(OP_KILL, &[]));
+        m.extend(ins(OP_DPDX, &[10, 11, 12]));
+        m.extend(ins(OP_FUNCTION_END, &[]));
+        // Empty fragment entry point (id 4).
+        m.extend(ins(OP_FUNCTION, &[1, 4, 0, 3]));
+        m.extend(ins(OP_RETURN, &[]));
+        m.extend(ins(OP_FUNCTION_END, &[]));
+        assert!(demote_early_kill(&m, true).is_none());
+    }
+
+    #[test]
+    fn multi_entry_point_vs_fs_rewrites_only_fragment_entry_point() {
+        let mut m = vec![SPV_MAGIC, SPV_VERSION_1_6, 0, 100, 0];
+        m.extend(ins(OP_CAPABILITY, &[1]));
+        m.extend(ins(OP_ENTRY_POINT, &[0, 2, 0x7376])); // Vertex entry id 2
+        m.extend(ins(OP_ENTRY_POINT, &[MODEL_FRAGMENT, 4, 0x7366])); // Fragment entry id 4
+        m.extend(ins(OP_TYPE_VOID, &[1]));
+        // Vertex entry point (id 2): must NOT be rewritten.
+        m.extend(ins(OP_FUNCTION, &[1, 2, 0, 3]));
+        m.extend(ins(OP_KILL, &[]));
+        m.extend(ins(OP_DPDX, &[10, 11, 12]));
+        m.extend(ins(OP_FUNCTION_END, &[]));
+        // Fragment entry point (id 4): MUST be rewritten.
+        m.extend(ins(OP_FUNCTION, &[1, 4, 0, 3]));
+        m.extend(ins(OP_KILL, &[]));
+        m.extend(ins(OP_DPDX, &[10, 11, 12]));
+        m.extend(ins(OP_FUNCTION_END, &[]));
+        let (out, count) = demote_early_kill_counted(&m, true).expect("should rewrite FS only");
+        assert_eq!(count, 1);
+        let ops = parse_ops(&out);
+        assert_eq!(
+            ops.iter()
+                .filter(|(op, _)| *op == OP_DEMOTE_TO_HELPER_INVOCATION)
+                .count(),
+            1
+        );
+        assert_eq!(ops.iter().filter(|(op, _)| *op == OP_KILL).count(), 1);
+    }
+
+    #[test]
+    fn shared_entry_point_with_non_fragment_stage_is_skipped() {
+        let mut m = vec![SPV_MAGIC, SPV_VERSION_1_6, 0, 100, 0];
+        m.extend(ins(OP_CAPABILITY, &[1]));
+        m.extend(ins(OP_ENTRY_POINT, &[0, 4, 0x7376])); // Vertex using id 4
+        m.extend(ins(OP_ENTRY_POINT, &[MODEL_FRAGMENT, 4, 0x7366])); // Fragment using same id 4
+        m.extend(ins(OP_TYPE_VOID, &[1]));
+        m.extend(ins(OP_FUNCTION, &[1, 4, 0, 3]));
+        m.extend(ins(OP_KILL, &[]));
+        m.extend(ins(OP_DPDX, &[10, 11, 12]));
+        m.extend(ins(OP_FUNCTION_END, &[]));
+        assert!(demote_early_kill(&m, true).is_none());
+    }
+
+    #[test]
     fn invalid_and_truncated_modules_return_none() {
         assert!(demote_early_kill(&[], true).is_none());
         assert!(demote_early_kill(&[0, 0, 0, 0, 0], true).is_none());
-        let bad_len = vec![SPV_MAGIC, SPV_VERSION_1_6, 0, 10, 0, (5 << 16) | OP_CAPABILITY];
+        let bad_len = vec![
+            SPV_MAGIC,
+            SPV_VERSION_1_6,
+            0,
+            10,
+            0,
+            (5 << 16) | OP_CAPABILITY,
+        ];
         assert!(demote_early_kill(&bad_len, true).is_none());
         let zero_len = vec![SPV_MAGIC, SPV_VERSION_1_6, 0, 10, 0, OP_CAPABILITY];
         assert!(demote_early_kill(&zero_len, true).is_none());
@@ -563,14 +672,21 @@ mod tests {
             &[ins(OP_KILL, &[]), ins(OP_DPDX, &[10, 11, 12])],
         );
         let mut out_nw = 0usize;
-        assert!(unsafe { pn_pso_demote_kill_alloc(core::ptr::null(), 0, true, &mut out_nw) }.is_null());
-        assert!(unsafe { pn_pso_demote_kill_alloc(m.as_ptr(), m.len(), false, &mut out_nw) }.is_null());
+        assert!(
+            unsafe { pn_pso_demote_kill_alloc(core::ptr::null(), 0, true, &mut out_nw) }.is_null()
+        );
+        assert!(
+            unsafe { pn_pso_demote_kill_alloc(m.as_ptr(), m.len(), false, &mut out_nw) }.is_null()
+        );
         let ptr = unsafe { pn_pso_demote_kill_alloc(m.as_ptr(), m.len(), true, &mut out_nw) };
         assert!(!ptr.is_null());
         assert!(out_nw > m.len());
         let slice = unsafe { core::slice::from_raw_parts(ptr, out_nw) };
         let ops = parse_ops(slice);
-        assert!(ops.iter().any(|(op, _)| *op == OP_DEMOTE_TO_HELPER_INVOCATION));
+        assert!(
+            ops.iter()
+                .any(|(op, _)| *op == OP_DEMOTE_TO_HELPER_INVOCATION)
+        );
         unsafe { free(ptr.cast()) };
     }
 }

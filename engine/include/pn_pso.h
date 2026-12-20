@@ -373,12 +373,14 @@ uint64_t pn_pso_cache_blob_hash(const uint8_t *data, size_t len);
 
 /**
  * C ABI of [`should_save_blob`]: returns `true` when the blob should be written and stores its
- * hash in `*out_hash` (when non-null).
+ * hash in `*out_hash` (when non-null). Requires both `prev_hash == hash` and `prev_len == len`
+ * to skip a write.
  *
  * # Safety
  * `data` must be null or point to `len` readable bytes; `out_hash` must be null or writable.
  */
 bool pn_pso_cache_should_save(uint64_t prev_hash,
+                              size_t prev_len,
                               const uint8_t *data,
                               size_t len,
                               uint64_t *out_hash);

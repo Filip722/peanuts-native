@@ -2,7 +2,7 @@
 
 Author: `davdxpx` (clean-room implementation in `rt-pso` and `vka_shader.c`).
 
-Status: Rust SPIR-V lowering pass, C ABI exports, `relay_cache.rs` integration, and `vka_shader.c` Vulkan 1.3 capability probing are implemented and unit-tested. `vka_dev.c` does not yet expose a cached `V.demote` field or enable `VK_EXT_shader_demote_to_helper_invocation` on pre-1.3 devices. On-device visual and frame-time verification has not yet been performed.
+Status: Rust SPIR-V lowering pass, C ABI exports, `relay_cache.rs` integration, `V.demote` device feature caching in `vka_dev.c`, and `vka_shader.c` wiring are implemented and unit-tested. On-device visual and frame-time verification has not yet been performed.
 
 ## Problem and Motivation
 
@@ -56,7 +56,7 @@ Three candidate replacements exist:
 | `OpDemoteToHelperInvocation; OpUnreachable` | Valid in void and non-void functions | Identical CFG | Rejected for void functions because executing `OpUnreachable` is technically undefined behavior under strict SPIR-V rules |
 | `OpDemoteToHelperInvocation; OpReturn` | Valid in `void` functions (every fragment entry point is `void`) | Identical CFG (zero outgoing edges, same merge blocks and `OpPhi` lists) | **Selected** |
 
-For non-void helper functions (where `OpReturn` would be invalid because a return value is required), the pass leaves `OpKill` untouched as a safe conservative fallback.
+For non-void helper functions, non-entry helper functions (which return to a caller instead of terminating the fragment invocation), and entry points shared with any non-Fragment execution model, the pass leaves `OpKill` untouched as a safe conservative fallback.
 
 ## SPIR-V Encoding Details
 
@@ -130,18 +130,16 @@ Exports generated into `engine/include/pn_pso.h` via `cbindgen`:
   - Returns `NULL` when `has_demote` is `false`, `w` is `NULL`, `nw < 5`, the module is invalid, or no early `OpKill` needs rewriting.
   - Otherwise returns a `malloc`-allocated buffer of `*out_nw` words that the C caller releases with `free()`.
 
-In `engine/gfx/vk_android/vka_shader.c`:
+In `engine/gfx/vk_android/vka_dev.c` and `engine/gfx/vk_android/vka_shader.c`:
 
-1. `shader_has_demote()` queries `VkPhysicalDeviceVulkan13Features::shaderDemoteToHelperInvocation` when `V.props.apiVersion >= VK_API_VERSION_1_3`. This matches `vka_dev.c`, which populates `VkPhysicalDeviceVulkan13Features` via `vkGetPhysicalDeviceFeatures2` and passes the struct chain directly into `vkCreateDevice` on Vulkan 1.3 devices.
-2. `vka_shader_relay_init()` caches the result in `g_has_demote` and sets `PN_PSO_INIT_DEMOTE_KILL` in the `flags` argument of `pn_pso_relay_init()`.
-3. `demote_csm_next()` wraps `g_csm_next` for all module creation paths inside `csm_pfb` (no pool feedback, pool feedback rewrite, pool feedback refusal, and late twin creation), keeping early and late twins symmetric.
+1. `vka_dev.c` caches `V.demote = dev_v13 ? (int)f13.shaderDemoteToHelperInvocation : 0;` directly from the `dev_v13`-gated `VkPhysicalDeviceVulkan13Features` struct passed to `vkCreateDevice` (never from physical-device properties alone).
+2. `shader_has_demote()` in `vka_shader.c` returns `V.demote`.
+3. `vka_shader_relay_init()` caches the result in `g_has_demote` and sets `PN_PSO_INIT_DEMOTE_KILL` in the `flags` argument of `pn_pso_relay_init()`.
+4. `demote_csm_next()` wraps `g_csm_next` for all module creation paths inside `csm_pfb` (no pool feedback, pool feedback rewrite, pool feedback refusal, and late twin creation), keeping early and late twins symmetric.
 
-### Pending `vka_dev.c` Follow-Up
+### Optional Pre-1.3 Extension Follow-Up
 
-`vka_dev.c` is intentionally untouched by this patch. Follow-up integration may optionally:
-
-- Store `V.demote` on the device struct during `vka_dev.c` initialization so `vka_shader.c` reads a cached flag instead of re-querying `vkGetPhysicalDeviceFeatures2`.
-- Probe and enable `VK_EXT_shader_demote_to_helper_invocation` on Vulkan 1.2 devices that expose the extension without full Vulkan 1.3 support.
+On Vulkan 1.2 devices that expose `VK_EXT_shader_demote_to_helper_invocation` without Vulkan 1.3, `V.demote` stays `0` today. A future patch can optionally probe and enable that extension in `vka_dev.c`.
 
 ## Multi-GPU Matrix
 
@@ -180,6 +178,9 @@ Unit tests in `crates/rt-pso/src/demote_kill.rs`:
 - `mixed_early_and_late_kills_rewrite_only_early`
 - `vertex_and_compute_stages_are_skipped`
 - `already_demote_is_idempotent_and_existing_decls_not_duplicated`
+- `helper_function_opkill_is_left_untouched`
+- `multi_entry_point_vs_fs_rewrites_only_fragment_entry_point`
+- `shared_entry_point_with_non_fragment_stage_is_skipped`
 - `non_void_helper_function_is_skipped`
 - `invalid_and_truncated_modules_return_none`
 - `c_abi_alloc_and_null_safety`
@@ -198,7 +199,7 @@ Note: `spirv-val.exe` was not present on `PATH` in this Windows build environmen
 ### Not Yet Verified on Device
 
 - No real-device rendering or frame-time measurements have been collected yet.
-- Optional `vka_dev.c` `V.demote` caching and Vulkan 1.2 `VK_EXT_shader_demote_to_helper_invocation` enablement remain pending follow-up work.
+- Optional Vulkan 1.2 `VK_EXT_shader_demote_to_helper_invocation` enablement remains pending follow-up work.
 
 ## Author
 

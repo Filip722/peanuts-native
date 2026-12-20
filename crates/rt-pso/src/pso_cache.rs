@@ -36,14 +36,14 @@ pub fn blob_hash(bytes: &[u8]) -> u64 {
 
 /// Decides whether a pipeline cache blob should be persisted to flash.
 ///
-/// Returns `(false, prev_hash)` when `bytes` is empty or matches a non-zero `prev_hash`, skipping
-/// redundant writes. Otherwise returns `(true, new_hash)`.
-pub fn should_save_blob(prev_hash: u64, bytes: &[u8]) -> (bool, u64) {
+/// Returns `(false, prev_hash)` when `bytes` is empty or matches both a non-zero `prev_hash` and
+/// `prev_len`, skipping redundant writes. Otherwise returns `(true, new_hash)`.
+pub fn should_save_blob(prev_hash: u64, prev_len: usize, bytes: &[u8]) -> (bool, u64) {
     if bytes.is_empty() {
         return (false, prev_hash);
     }
     let h = blob_hash(bytes);
-    if prev_hash != 0 && h == prev_hash {
+    if prev_hash != 0 && h == prev_hash && prev_len == bytes.len() {
         (false, prev_hash)
     } else {
         (true, h)
@@ -106,13 +106,15 @@ pub unsafe extern "C" fn pn_pso_cache_blob_hash(data: *const u8, len: usize) -> 
 }
 
 /// C ABI of [`should_save_blob`]: returns `true` when the blob should be written and stores its
-/// hash in `*out_hash` (when non-null).
+/// hash in `*out_hash` (when non-null). Requires both `prev_hash == hash` and `prev_len == len`
+/// to skip a write.
 ///
 /// # Safety
 /// `data` must be null or point to `len` readable bytes; `out_hash` must be null or writable.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pn_pso_cache_should_save(
     prev_hash: u64,
+    prev_len: usize,
     data: *const u8,
     len: usize,
     out_hash: *mut u64,
@@ -126,8 +128,8 @@ pub unsafe extern "C" fn pn_pso_cache_should_save(
     }
     // SAFETY: non-null with `len` readable bytes per contract.
     let bytes = unsafe { core::slice::from_raw_parts(data, len) };
-    let (save, h) =
-        std::panic::catch_unwind(|| should_save_blob(prev_hash, bytes)).unwrap_or((true, 0));
+    let (save, h) = std::panic::catch_unwind(|| should_save_blob(prev_hash, prev_len, bytes))
+        .unwrap_or((true, 0));
     if !out_hash.is_null() {
         // SAFETY: non-null and writable per contract.
         unsafe { *out_hash = h };
@@ -190,25 +192,38 @@ mod tests {
 
     #[test]
     fn empty_blob_never_saved() {
-        assert_eq!(should_save_blob(0, &[]), (false, 0));
-        assert_eq!(should_save_blob(0x1234, &[]), (false, 0x1234));
+        assert_eq!(should_save_blob(0, 0, &[]), (false, 0));
+        assert_eq!(should_save_blob(0x1234, 16, &[]), (false, 0x1234));
     }
 
     #[test]
     fn identical_bytes_skipped_and_single_bit_flip_saves() {
         let mut blob = vec![0x10u8, 0x20, 0x30, 0x40, 0x55, 0xaa];
-        let (save1, h1) = should_save_blob(0, &blob);
+        let (save1, h1) = should_save_blob(0, 0, &blob);
         assert!(save1);
         assert_ne!(h1, 0);
 
-        let (save2, h2) = should_save_blob(h1, &blob);
+        let (save2, h2) = should_save_blob(h1, blob.len(), &blob);
         assert!(!save2);
         assert_eq!(h2, h1);
 
         blob[3] ^= 0x01;
-        let (save3, h3) = should_save_blob(h1, &blob);
+        let (save3, h3) = should_save_blob(h1, blob.len(), &blob);
         assert!(save3);
         assert_ne!(h3, h1);
+    }
+
+    #[test]
+    fn same_hash_different_length_still_saves() {
+        let blob = b"pipeline-cache-len-check";
+        let h = blob_hash(blob);
+        let (save_diff_len, h_out) = should_save_blob(h, blob.len() + 1, blob);
+        assert!(save_diff_len);
+        assert_eq!(h_out, h);
+
+        let (save_same_len, h_same) = should_save_blob(h, blob.len(), blob);
+        assert!(!save_same_len);
+        assert_eq!(h_same, h);
     }
 
     #[test]
@@ -247,20 +262,33 @@ mod tests {
     fn c_abi_dedup_and_null_safety() {
         let mut h = 99u64;
         assert_eq!(unsafe { pn_pso_cache_blob_hash(core::ptr::null(), 16) }, 0);
-        assert!(!unsafe { pn_pso_cache_should_save(7, core::ptr::null(), 0, &mut h) });
+        assert!(!unsafe { pn_pso_cache_should_save(7, 8, core::ptr::null(), 0, &mut h) });
         assert_eq!(h, 7);
 
         let data = b"pipeline-cache-blob-v1";
-        assert!(unsafe { pn_pso_cache_should_save(0, data.as_ptr(), data.len(), &mut h) });
+        assert!(unsafe { pn_pso_cache_should_save(0, 0, data.as_ptr(), data.len(), &mut h) });
         assert_ne!(h, 0);
         let first_h = h;
-        assert!(!unsafe { pn_pso_cache_should_save(first_h, data.as_ptr(), data.len(), &mut h) });
+        assert!(!unsafe {
+            pn_pso_cache_should_save(first_h, data.len(), data.as_ptr(), data.len(), &mut h)
+        });
+        assert_eq!(h, first_h);
+        // Same hash but mismatched length must still trigger a save.
+        assert!(unsafe {
+            pn_pso_cache_should_save(first_h, data.len() - 1, data.as_ptr(), data.len(), &mut h)
+        });
         assert_eq!(h, first_h);
 
         let mut flipped = *data;
         flipped[data.len() - 1] ^= 0x80;
         assert!(unsafe {
-            pn_pso_cache_should_save(first_h, flipped.as_ptr(), flipped.len(), &mut h)
+            pn_pso_cache_should_save(
+                first_h,
+                flipped.len(),
+                flipped.as_ptr(),
+                flipped.len(),
+                &mut h,
+            )
         });
         assert_ne!(h, first_h);
     }
