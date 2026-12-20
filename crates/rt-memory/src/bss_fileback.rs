@@ -55,7 +55,7 @@ pub fn evaluate_bss_fileback(
     if size_bytes < PN_MEM_BSS_MIN_BYTES {
         return PnBssDecision::TooSmall;
     }
-    if mem_total_mb > 0 && mem_total_mb >= PN_MEM_BSS_RAM_CEIL_MB {
+    if mem_total_mb >= PN_MEM_BSS_RAM_CEIL_MB {
         return PnBssDecision::HighRam;
     }
     if free_disk_bytes == 0 {
