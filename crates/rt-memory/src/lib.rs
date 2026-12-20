@@ -23,6 +23,8 @@
 //!   hole-punch sweep tracker.
 //! - [`gmem_radix`]: 3-level (`9+9+9`) radix page table for 39-bit `gmem_map` guest-to-BDA
 //!   translation with sink fallback.
+//! - [`gml_coalesce`]: guest-memory range coalescing with gap/size caps and single-tenant alias
+//!   flush skip policy.
 //! - [`ffi`]: the C ABI (`engine/include/pn_memory.h`), called per resource lifetime event, per
 //!   prune and once at device setup.
 
@@ -30,6 +32,7 @@ pub mod bounds;
 pub mod bss_fileback;
 pub mod ffi;
 pub mod gmem_radix;
+pub mod gml_coalesce;
 pub mod guest;
 pub mod lifetime;
 pub mod pool_policy;
@@ -51,6 +54,11 @@ pub use gmem_radix::{
     GmemRadix, PN_MEM_RADIX_ENTRIES, PN_MEM_RADIX_LEVEL_BITS, PN_MEM_RADIX_LEVEL_MASK,
     PN_MEM_RADIX_PAGE_MASK, PN_MEM_RADIX_PAGE_SHIFT, PN_MEM_RADIX_PAGE_SIZE, PN_MEM_RADIX_VA_BITS,
     PN_MEM_RADIX_VA_LIMIT, PnRadixRun, PnRadixStats,
+};
+pub use gml_coalesce::{
+    PN_MEM_GML_DEFAULT_MAX_GAP, PN_MEM_GML_DEFAULT_MAX_MERGED, PnAliasFlushIn, PnFlushDecision,
+    PnGmlCoalesceCfg, PnGmlRange, can_merge, coalesce_ranges, decide_alias_flush, make_range,
+    strategy_supports_alias_flush_skip, total_bytes,
 };
 pub use guest::{GuestMap, PnHoles, PnMemRange};
 pub use lifetime::{Fence, Lifetimes, PnResHandle, ReleaseError};

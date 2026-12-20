@@ -12,6 +12,7 @@ use std::sync::{Mutex, RwLock};
 use crate::bounds::{self, BoundsTable, PnBoundHit};
 use crate::bss_fileback::{self, HolePunchSweep, PnBssDecision, PnPunchRange};
 use crate::gmem_radix::{GmemRadix, PnRadixRun, PnRadixStats};
+use crate::gml_coalesce::{self, PnAliasFlushIn, PnFlushDecision, PnGmlCoalesceCfg, PnGmlRange};
 use crate::guest::{self, Found, GuestMap, PnHoles, PnMemRange, ReleasePlan, Segment};
 use crate::lifetime::{Lifetimes, PnResHandle, ReleaseError};
 use crate::pool_policy::{self, PnPoolKind, PnPoolPlan, PnPoolPolicyCfg, PnPoolState, PnRamTier};
@@ -1835,4 +1836,92 @@ pub unsafe extern "C" fn pn_mem_radix_stats(r: *const PnGmemRadix, out: *mut PnR
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pn_mem_radix_clear(r: *mut PnGmemRadix) {
     radix_write(r, (), GmemRadix::clear)
+}
+
+// ---------- guest-memory range coalescing and alias flush skip (gml_coalesce.rs) ----------
+
+/// Sorts, deduplicates, and coalesces `n` intervals from `input` into `out` (up to `out_cap`).
+/// A null `cfg` uses [`PnGmlCoalesceCfg::default`]. Writes the total coalesced count into
+/// `*total_out` when non-null; passing `out == NULL` or `out_cap == 0` queries the total without
+/// copying. Returns the number of ranges written (`0` on null `input` or panic).
+///
+/// # Safety
+/// `input` holds `n` ranges (or is null when `n == 0`); `cfg` and `total_out` are null or valid;
+/// `out` holds `out_cap` slots (or is null when `out_cap == 0`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_gml_coalesce(
+    input: *const PnGmlRange,
+    n: usize,
+    cfg: *const PnGmlCoalesceCfg,
+    out: *mut PnGmlRange,
+    out_cap: usize,
+    total_out: *mut usize,
+) -> usize {
+    // SAFETY: caller passes null or valid writable pointer.
+    if let Some(tot) = unsafe { total_out.as_mut() } {
+        *tot = 0;
+    }
+    if n == 0 || input.is_null() {
+        return 0;
+    }
+    guard(0, || {
+        // SAFETY: `input` is non-null and holds `n` valid `PnGmlRange` values.
+        let ranges = unsafe { core::slice::from_raw_parts(input, n) };
+        // SAFETY: `cfg` is null or a valid pointer.
+        let cfg_val = unsafe { cfg.as_ref() }.copied().unwrap_or_default();
+        let mut merged = Vec::new();
+        let total = gml_coalesce::coalesce_ranges(ranges, &cfg_val, &mut merged);
+        // SAFETY: caller passes null or valid writable pointer.
+        if let Some(tot) = unsafe { total_out.as_mut() } {
+            *tot = total;
+        }
+        if out.is_null() || out_cap == 0 {
+            return 0;
+        }
+        let k = total.min(out_cap);
+        if k > 0 {
+            // SAFETY: caller guarantees `out` has room for `out_cap >= k` elements.
+            unsafe { core::slice::from_raw_parts_mut(out, k) }.copy_from_slice(&merged[..k]);
+        }
+        k
+    })
+}
+
+/// Saturating total byte count across `n` intervals in `ranges` (`0` on null or `n == 0`).
+///
+/// # Safety
+/// `ranges` holds `n` values (or is null when `n == 0`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_gml_total_bytes(ranges: *const PnGmlRange, n: usize) -> u64 {
+    if n == 0 || ranges.is_null() {
+        return 0;
+    }
+    guard(0, || {
+        // SAFETY: `ranges` is non-null and holds `n` values.
+        let slice = unsafe { core::slice::from_raw_parts(ranges, n) };
+        gml_coalesce::total_bytes(slice)
+    })
+}
+
+/// Returns true when `strategy` backs guest memory coherently and supports alias flush skipping.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_gml_strategy_supports_flush_skip(strategy: PnMemChoice) -> bool {
+    gml_coalesce::strategy_supports_alias_flush_skip(strategy)
+}
+
+/// Decides whether an alias flush can be skipped safely (`Flush` on null input or panic).
+///
+/// # Safety
+/// `input` is null or a valid pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_gml_decide_alias_flush(
+    input: *const PnAliasFlushIn,
+) -> PnFlushDecision {
+    // SAFETY: caller passes null or a valid pointer.
+    let Some(inp) = (unsafe { input.as_ref() }) else {
+        return PnFlushDecision::Flush;
+    };
+    guard(PnFlushDecision::Flush, || {
+        gml_coalesce::decide_alias_flush(inp)
+    })
 }

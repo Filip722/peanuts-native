@@ -133,6 +133,16 @@ static inline __attribute__((unused)) bool pn_mem_switch_on(int32_t live, int ha
 #define PN_MEM_RADIX_VA_LIMIT (1ull << PN_MEM_RADIX_VA_BITS)
 
 /**
+ * Default maximum gap in bytes bridged when coalescing adjacent ranges (`0` = touching only).
+ */
+#define PN_MEM_GML_DEFAULT_MAX_GAP 0
+
+/**
+ * Default maximum merged interval span in bytes (`16 MiB`). Pass `0` for unlimited.
+ */
+#define PN_MEM_GML_DEFAULT_MAX_MERGED (16 << 20)
+
+/**
  * Devices below 6 GiB of total RAM use the low-memory zero-slack tier.
  */
 #define LOW_MEM_CEIL_MB (6 * 1024)
@@ -329,6 +339,20 @@ typedef enum PnBssDecision {
      */
     PnBssDecision_DiskUnknown = 4,
 } PnBssDecision;
+
+/**
+ * Result of [`decide_alias_flush`].
+ */
+typedef enum PnFlushDecision {
+    /**
+     * Perform an explicit flush / sync (conservative safe default).
+     */
+    PnFlushDecision_Flush = 0,
+    /**
+     * Skip the redundant alias flush for this single-tenant coherent buffer.
+     */
+    PnFlushDecision_Skip = 1,
+} PnFlushDecision;
 
 /**
  * Opaque handle behind `PnGmemRadix *`.
@@ -701,6 +725,62 @@ typedef struct PnRadixStats {
      */
     uint64_t memory_bytes;
 } PnRadixStats;
+
+/**
+ * Half-open guest-memory byte interval `[lo, hi)`.
+ */
+typedef struct PnGmlRange {
+    /**
+     * Inclusive start byte offset or guest address.
+     */
+    uint64_t lo;
+    /**
+     * Exclusive end byte offset or guest address (`> lo` for valid intervals).
+     */
+    uint64_t hi;
+} PnGmlRange;
+
+/**
+ * Limits controlling [`coalesce_ranges`].
+ */
+typedef struct PnGmlCoalesceCfg {
+    /**
+     * Maximum gap between two intervals that may be bridged into one merged range.
+     * `0` merges only touching or overlapping intervals.
+     */
+    uint64_t max_gap_bytes;
+    /**
+     * Maximum byte length allowed for a merged interval. `0` disables this cap.
+     * Single input intervals already longer than this limit are kept intact without truncation.
+     */
+    uint64_t max_merged_bytes;
+} PnGmlCoalesceCfg;
+
+/**
+ * Inputs to [`decide_alias_flush`].
+ */
+typedef struct PnAliasFlushIn {
+    /**
+     * Number of active tenants sharing the underlying alias mapping.
+     */
+    uint32_t active_tenants;
+    /**
+     * Generation stamp of the active tenant snapshot (`0` = unknown/uninitialized).
+     */
+    uint64_t tenant_gen;
+    /**
+     * Generation stamp recorded on the buffer at last sync (`0` = unknown/uninitialized).
+     */
+    uint64_t buffer_gen;
+    /**
+     * True when any dirty range overlaps another tenant's live range.
+     */
+    bool cross_tenant_dirty_overlap;
+    /**
+     * Active guest memory strategy chosen by [`crate::strategy::choose`].
+     */
+    enum PnMemChoice strategy;
+} PnAliasFlushIn;
 
 #ifdef __cplusplus
 extern "C" {
@@ -1591,6 +1671,44 @@ bool pn_mem_radix_stats(const struct PnGmemRadix *r, struct PnRadixStats *out);
  * `r` is null or a live handle.
  */
 void pn_mem_radix_clear(struct PnGmemRadix *r);
+
+/**
+ * Sorts, deduplicates, and coalesces `n` intervals from `input` into `out` (up to `out_cap`).
+ * A null `cfg` uses [`PnGmlCoalesceCfg::default`]. Writes the total coalesced count into
+ * `*total_out` when non-null; passing `out == NULL` or `out_cap == 0` queries the total without
+ * copying. Returns the number of ranges written (`0` on null `input` or panic).
+ *
+ * # Safety
+ * `input` holds `n` ranges (or is null when `n == 0`); `cfg` and `total_out` are null or valid;
+ * `out` holds `out_cap` slots (or is null when `out_cap == 0`).
+ */
+size_t pn_mem_gml_coalesce(const struct PnGmlRange *input,
+                           size_t n,
+                           const struct PnGmlCoalesceCfg *cfg,
+                           struct PnGmlRange *out,
+                           size_t out_cap,
+                           size_t *total_out);
+
+/**
+ * Saturating total byte count across `n` intervals in `ranges` (`0` on null or `n == 0`).
+ *
+ * # Safety
+ * `ranges` holds `n` values (or is null when `n == 0`).
+ */
+uint64_t pn_mem_gml_total_bytes(const struct PnGmlRange *ranges, size_t n);
+
+/**
+ * Returns true when `strategy` backs guest memory coherently and supports alias flush skipping.
+ */
+bool pn_mem_gml_strategy_supports_flush_skip(enum PnMemChoice strategy);
+
+/**
+ * Decides whether an alias flush can be skipped safely (`Flush` on null input or panic).
+ *
+ * # Safety
+ * `input` is null or a valid pointer.
+ */
+enum PnFlushDecision pn_mem_gml_decide_alias_flush(const struct PnAliasFlushIn *input);
 
 #ifdef __cplusplus
 }  // extern "C"
