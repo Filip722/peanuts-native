@@ -455,8 +455,9 @@ static int view_same(const view_t *a, const view_t *b) {
            (!a->set_layers || (a->min_layer == b->min_layer && a->nlayers == b->nlayers)) && (!a->set_format || a->format == b->format);
 }
 static int tex_same(const tex_t *a, const tex_t *b, bool ser) {
-    return pn_rg_tex_same((uint64_t)(uintptr_t)a, ser && a ? a->serial : 0,
-                          (uint64_t)(uintptr_t)b, ser && b ? b->serial : 0, ser);
+    uint64_t sa = ser && a && a->magic == MAGIC('T', 'E', 'X', 0) ? a->serial : 0;
+    uint64_t sb = ser && b && b->magic == MAGIC('T', 'E', 'X', 0) ? b->serial : 0;
+    return pn_rg_tex_same((uint64_t)(uintptr_t)a, sa, (uint64_t)(uintptr_t)b, sb, ser);
 }
 static int rt_same(const p_set_rt *a, int ha, const p_set_rt *b, int hb) {
     if (!ha || !hb) return !ha && !hb;

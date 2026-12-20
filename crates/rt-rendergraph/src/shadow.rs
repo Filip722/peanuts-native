@@ -439,19 +439,25 @@ pub(crate) fn att_identity(
     view: &[u16; 8],
     use_serial: bool,
 ) -> u64 {
-    let key = if use_serial && serial != 0 {
-        serial
+    let (domain, key) = if use_serial && serial != 0 {
+        (1, serial)
     } else {
-        tex_ptr
+        (0, tex_ptr)
     };
-    view_identity(key, has_view, view)
+    view_identity_tagged(domain, key, has_view, view)
 }
 
+#[cfg(test)]
 pub(crate) fn view_identity(tex: u64, has_view: bool, view: &[u16; 8]) -> u64 {
+    view_identity_tagged(0, tex, has_view, view)
+}
+
+fn view_identity_tagged(domain: u64, tex: u64, has_view: bool, view: &[u16; 8]) -> u64 {
     let flags = view[0] & 7;
     let pick = |bit: u16, v: u64| if flags & bit != 0 { v } else { 0 };
     let fields = if has_view {
         [
+            domain,
             tex,
             1,
             u64::from(flags),
@@ -460,7 +466,7 @@ pub(crate) fn view_identity(tex: u64, has_view: bool, view: &[u16; 8]) -> u64 {
             pick(4, u64::from(view[2])),
         ]
     } else {
-        [tex, 0, 0, 0, 0, 0]
+        [domain, tex, 0, 0, 0, 0, 0]
     };
     fields.iter().fold(1469598103934665603u64, |x, &f| {
         (x ^ f).wrapping_mul(1099511628211)
@@ -1812,6 +1818,15 @@ mod tests {
         assert_eq!(
             att_identity(0x100, 77, true, &v, false),
             att_identity(0x100, 78, true, &v, false)
+        );
+        // Domain tag keeps non-zero serial and fallback tex_ptr disjoint even at equal numeric values.
+        assert_ne!(
+            att_identity(0x100, 0x100, true, &v, true),
+            att_identity(0x100, 0x100, true, &v, false)
+        );
+        assert_ne!(
+            att_identity(0x100, 0x100, false, &v, true),
+            att_identity(0x100, 0, false, &v, true)
         );
     }
 

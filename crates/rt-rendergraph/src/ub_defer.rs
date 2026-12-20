@@ -283,12 +283,11 @@ pub unsafe extern "C" fn pn_rg_ub_free(q: *mut PnRgUbQueue) {
         let qr = unsafe { &mut *q };
         for e in &mut qr.e {
             if !e.data.is_null() && e.cap > 0 {
-                if let (Ok(cap), Ok(layout)) = (
-                    usize::try_from(e.cap),
-                    Layout::from_size_align(e.cap as usize, 1),
-                ) {
-                    let _ = cap;
-                    // SAFETY: allocated with `Layout::from_size_align(e.cap, 1)`.
+                let Ok(cap) = usize::try_from(e.cap) else {
+                    continue;
+                };
+                if let Ok(layout) = Layout::from_size_align(cap, 1) {
+                    // SAFETY: allocated with `Layout::from_size_align(cap, 1)`.
                     unsafe { dealloc(e.data, layout) };
                 }
             }
@@ -394,7 +393,7 @@ pub unsafe extern "C" fn pn_rg_ub_defer(
     let mut slot: Option<usize> = None;
     for i in (0..count).rev() {
         let lo = q.e[i].dst;
-        let hi = lo + q.e[i].n;
+        let hi = lo.saturating_add(q.e[i].n);
         if lo <= dst && end <= hi {
             // SAFETY: `q.e[i].data` holds `q.e[i].n` initialized bytes and `data` holds `n_usize`.
             let cur_slice =
@@ -413,7 +412,7 @@ pub unsafe extern "C" fn pn_rg_ub_defer(
     }
     if let Some(idx) = slot {
         let lo = q.e[idx].dst;
-        let hi = lo + q.e[idx].n;
+        let hi = lo.saturating_add(q.e[idx].n);
         let new_lo = dst.min(lo);
         let new_hi = end.max(hi);
         let need = new_hi - new_lo;
@@ -841,5 +840,105 @@ mod tests {
 
         unsafe { pn_rg_ub_reset(q.as_mut_ptr()) };
         assert!(unsafe { pn_rg_ub_memo_prev(q.as_ptr(), BASE, 64, 7) } < 0);
+    }
+
+    #[test]
+    fn edge_cases_nulls_overflow_memo_clear_log_wrap_and_free() {
+        let mut ch = true;
+        let byte = 0x5Au8;
+        let mut out = [0xA5u8; 16];
+
+        // Null pointer guards across entry points.
+        unsafe {
+            pn_rg_ub_memo_clear(std::ptr::null_mut());
+            pn_rg_ub_reset(std::ptr::null_mut());
+            pn_rg_ub_free(std::ptr::null_mut());
+            pn_rg_ub_apply(std::ptr::null(), 0, out.as_mut_ptr(), out.len());
+            assert!(pn_rg_ub_touched_since(std::ptr::null(), 0, 0, 4));
+            assert_eq!(pn_rg_ub_memo_find(std::ptr::null(), 0, 4, 0), -1);
+            assert_eq!(pn_rg_ub_memo_put(std::ptr::null_mut(), 0, 4, 0), -1);
+            assert_eq!(pn_rg_ub_memo_prev(std::ptr::null(), 0, 4, 0), -1);
+            assert!(!pn_rg_ub_overlaps(std::ptr::null(), 0, 4));
+            assert!(!pn_rg_ub_defer(std::ptr::null_mut(), 100, 1, &byte, &mut ch));
+            assert!(!ch);
+        }
+
+        let mut q = OwnedQueue::new();
+        // Zeroed free and double free are safe no-ops.
+        unsafe {
+            pn_rg_ub_free(q.as_mut_ptr());
+            pn_rg_ub_free(q.as_mut_ptr());
+        }
+
+        // Invalid defer calls: null data, n == 0, dst + n overflow, null changed output.
+        unsafe {
+            ch = true;
+            assert!(!pn_rg_ub_defer(q.as_mut_ptr(), 100, 4, std::ptr::null(), &mut ch));
+            assert!(!ch);
+            ch = true;
+            assert!(!pn_rg_ub_defer(q.as_mut_ptr(), 100, 0, &byte, &mut ch));
+            assert!(!ch);
+            ch = true;
+            assert!(!pn_rg_ub_defer(q.as_mut_ptr(), u64::MAX - 3, 8, &byte, &mut ch));
+            assert!(!ch);
+            assert!(pn_rg_ub_defer(q.as_mut_ptr(), 100, 1, &byte, std::ptr::null_mut()));
+        }
+
+        // pn_rg_ub_apply: null out, size == 0, disjoint, partial overlaps at start/end.
+        let patch = [1u8, 2, 3, 4, 5, 6, 7, 8];
+        unsafe {
+            pn_rg_ub_reset(q.as_mut_ptr());
+            assert!(pn_rg_ub_defer(q.as_mut_ptr(), 104, 8, patch.as_ptr(), &mut ch));
+            pn_rg_ub_apply(q.as_ptr(), 100, std::ptr::null_mut(), 16);
+            out.fill(0xA5);
+            pn_rg_ub_apply(q.as_ptr(), 100, out.as_mut_ptr(), 0);
+            assert_eq!(out, [0xA5u8; 16]);
+            // Disjoint before and after.
+            pn_rg_ub_apply(q.as_ptr(), 80, out.as_mut_ptr(), 16);
+            pn_rg_ub_apply(q.as_ptr(), 120, out.as_mut_ptr(), 16);
+            assert_eq!(out, [0xA5u8; 16]);
+            // Partial overlap covering [108, 112) (tail of entry) at out[0..4].
+            out.fill(0xA5);
+            pn_rg_ub_apply(q.as_ptr(), 108, out.as_mut_ptr(), 8);
+            assert_eq!(&out[..4], &[5, 6, 7, 8]);
+            assert_eq!(&out[4..8], &[0xA5u8; 4]);
+            // Partial overlap covering [104, 108) (head of entry) at out[4..8].
+            out.fill(0xA5);
+            pn_rg_ub_apply(q.as_ptr(), 100, out.as_mut_ptr(), 8);
+            assert_eq!(&out[..4], &[0xA5u8; 4]);
+            assert_eq!(&out[4..8], &[1, 2, 3, 4]);
+        }
+
+        // pn_rg_ub_memo_clear invalidates slots while keeping queued updates intact.
+        unsafe {
+            let slot = pn_rg_ub_memo_put(q.as_mut_ptr(), 104, 8, 9);
+            assert_eq!(pn_rg_ub_memo_find(q.as_ptr(), 104, 8, 9), slot);
+            pn_rg_ub_memo_clear(q.as_mut_ptr());
+            assert_eq!(pn_rg_ub_memo_find(q.as_ptr(), 104, 8, 9), -1);
+            assert_eq!(q.0.n, 1);
+        }
+
+        // Exact log-wrap boundary: seq - since == PN_RG_UBL_N (128) stays exact; 129 forces stale.
+        unsafe {
+            pn_rg_ub_reset(q.as_mut_ptr());
+            let since = q.0.seq;
+            for i in 0..PN_RG_UBL_N {
+                let v = i as u8;
+                assert!(pn_rg_ub_defer(q.as_mut_ptr(), 500, 1, &v, &mut ch));
+            }
+            assert_eq!(q.0.seq - since, PN_RG_UBL_N as u64);
+            assert!(!pn_rg_ub_touched_since(q.as_ptr(), since, 100, 16));
+            assert!(pn_rg_ub_touched_since(q.as_ptr(), since, 500, 1));
+            let v = 0xEEu8;
+            assert!(pn_rg_ub_defer(q.as_mut_ptr(), 500, 1, &v, &mut ch));
+            assert_eq!(q.0.seq - since, (PN_RG_UBL_N + 1) as u64);
+            assert!(pn_rg_ub_touched_since(q.as_ptr(), since, 100, 16));
+        }
+
+        // Repeated free on populated queue.
+        unsafe {
+            pn_rg_ub_free(q.as_mut_ptr());
+            pn_rg_ub_free(q.as_mut_ptr());
+        }
     }
 }
