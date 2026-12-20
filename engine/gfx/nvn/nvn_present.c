@@ -46,6 +46,7 @@ NVN(nvnQueueSubmitCommands, void, NVNqueue *q, int n, const NVNcommandHandle *h)
     for (int i = 0; i < n; i++) { gpb_exec_rest((const uint64_t *)h + i + 1, n - i - 1); gpb_exec((const uint8_t *)h[i]); }
     gpb_exec_rest(NULL, 0);
     gpb_sub_commit();
+    nvn_cap_submit_end();
     pthread_mutex_unlock(&g_sub_mu);
     uint64_t dw = now_ns() - t0;
     atomic_fetch_add(&g_nvn_ns, dw); atomic_fetch_add(&g_sub_wall_ns, dw);
