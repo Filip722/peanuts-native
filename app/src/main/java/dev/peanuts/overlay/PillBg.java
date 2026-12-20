@@ -9,7 +9,7 @@ import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 
 /**
- * PEANUTS: the overlay pill's background (Hud.margins sets it on the stats block's view), in the in-game menu's look (dev.peanuts.ingame.Look, as the side
+ * the overlay pill's background (Hud.margins sets it on the stats block's view), in the in-game menu's look (dev.peanuts.ingame.Look, as the side
  * panel and the bottom screen stats): a flat round-ended shape in the panel's grey with its hairline edge. No gradient or glow, so the game stays first.
  * The table has the same background with firmer corners ({@code radius} px; negative: round ends).
  */

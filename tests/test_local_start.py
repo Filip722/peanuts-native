@@ -24,9 +24,9 @@ GAME = APP / 'main/java/dev/peanuts/app/GameActivity.java'
 SWITCHES = REPO / 'peanuts-docs/reference/env_switches.tsv'
 
 HOOK_A = ('user.addAll(guard(dev.peanuts.play.PlayMode.lines(this, id, LinkPlay.env(this, id)), "Link Play", false));   '
-          '// Game settings › Link Play (before the typed lines, which win)   // PEANUTS: ')
-HOOK_0 = 'if (dev.peanuts.play.PlayMode.hold(this, id, overlay, this::start)) return;   // PEANUTS: '
-HOOK_B = 'dev.peanuts.play.PlayMode.complete(this, env, user);   // PEANUTS: '
+          '// Game settings › Link Play (before the typed lines, which win)')
+HOOK_0 = 'if (dev.peanuts.play.PlayMode.hold(this, id, overlay, this::start)) return;'
+HOOK_B = 'dev.peanuts.play.PlayMode.complete(this, env, user);   // '
 PLAY = APP / 'main/java/dev/peanuts/play/PlayMode.java'
 
 HARNESS = '''package dev.peanuts.local;

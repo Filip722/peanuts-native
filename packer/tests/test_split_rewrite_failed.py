@@ -1,4 +1,4 @@
-"""PEANUTS: a split whose files could not be read is not a dump without shaders. Since 0.1.10 the rewrite runs beside the split (#120) and the game's own decoder
+"""a split whose files could not be read is not a dump without shaders. Since 0.1.10 the rewrite runs beside the split (#120) and the game's own decoder
 waits for it (rewrite_wait.py); when that rewrite fails, every compressed file the decoder was asked for is left out ("unreadable:" lines), and a game whose
 shaders are all compressed (an Unreal game's paks and containers) ends the split with an empty map. PackService.emptySplit then said "found no shaders ... Dump
 the game again" (DRAGON BALL Sparking! ZERO on 0.1.10). It now asks splitUnread first, the same words splitMatchesProfile gives for left-out files, with a branch

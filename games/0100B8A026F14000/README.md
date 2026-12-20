@@ -1,4 +1,5 @@
 # FINAL FANTASY RESONANCE, Asian release (`0100B8A026F14000`)
+<!-- games table row: name=FINAL FANTASY RESONANCE, Asian release | sdk=20.5.17 | engine=Unreal Engine 5.6.1 -->
 
 Update 1.0.1 (v65536), SDK 20.5.17, Unreal Engine 5.6.1, NVN and CRIWARE sound/movies. This is the regional build described as HK/Chinese in [PR #126](https://github.com/seedds/nxnative/pull/126) and [PR #304](https://github.com/seedds/nxnative/pull/304), and Korean in [PR #289](https://github.com/seedds/nxnative/pull/289). All three register the same title ID and `main` build, `b7f965b9d7227db8e29f04e84ea7331b`; they need one profile. Language is selected separately (`ko`, `zh-Hant` or `zh-Hans`). The [JP release's note](../0100606026F12000/README.md) describes the shared engine and mechanisms.
 
@@ -20,7 +21,7 @@ The regional `main` needs no registration of its own: the rewriter finds its all
 
 The profile retains #126's package/index ordering. All three submissions contain the same **73,496 stage/key entries** (9,253 vertex, 61,305 pixel, 2,934 compute and four geometry); #126 and #304 maps are byte-identical, and all three shader-pair tables are byte-identical. #289 orders its `#IO` extraction sources differently, so its package/index rows must not be spliced into this map. Shader facts and prewarm entries are keyed by shader hash and can be retained independently of that ordering.
 
-The shader libraries are the same engine-global and game-material libraries described in the JP note's [files section](../0100606026F12000/README.md#files): 3,542 + 70,702 shaders, extracted from IoStore through the game's own Oodle service. #289 records two type-8 library chunks and 5,919 type-9 shader groups. Its [`pso_manifest.tsv`](pso_manifest.tsv) contributes 191 shader, 111 render-pipeline and 47 compute-pipeline seeds from its Mac route. The serialized render keys still have the current 432-byte layout; shader keys refer to the retained map. These are recorded seeds, not a claim of newly measured prepare time.
+The shader libraries are the same engine-global and game-material libraries described in the JP note's [files section](../0100606026F12000/README.md#files): 3,542 + 70,702 shaders, extracted from IoStore through the game's own Oodle service. #289 records two type-8 library chunks and 5,919 type-9 shader groups. Its `pso_manifest.tsv` contributes 191 shader, 111 render-pipeline and 47 compute-pipeline seeds from its Mac route. The serialized render keys still have the current 432-byte layout; shader keys refer to the retained map. These are recorded seeds, not a claim of newly measured prepare time.
 
 The update tag is normalized to `v65536`, as used by the NSP script and #289. #126/#304 called this same module build `v1`; the display version remains 1.0.1. The earlier 73,488-shader figure in #126's description is superseded by the complete map's 73,496 entries.
 
@@ -54,16 +55,16 @@ The [JP routes](../0100606026F12000/README.md#mac-routes) were used in #289: bri
 - The production frame-limit test covers the regional build at 60 and 30 fps, disabled override, repeated writes after a level resets the interval, a mismatched build and a console pointer that is not initialized yet. Both thread copies are checked.
 - All 35 manual facts were checked against the merged generated table, every shader/compute prewarm key exists in the map, and the current production parser accepted all 111 recorded render-pipeline keys. Their embedded shader keys and stages also match the retained map.
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Open
 
-- <!-- PEANUTS --> The engine region's gate (4.06 GB instead of the 4064 MB `game_args` gave) is checked on Android: the run's `[mem] Unreal's engine region` line reads 4.06 GB (Android, below).
+- The engine region's gate (4.06 GB instead of the 4064 MB `game_args` gave) is checked on Android: the run's `[mem] Unreal's engine region` line reads 4.06 GB (Android, below).
 - **Current:** fresh regional gameplay is unavailable because its NSP/executable build is not local. The contributor reports above are the regional runtime evidence. A full Mac/iOS build of the hash-verified shared shader inputs is queued, cooperatively paused for another regression's compile/measurement window; it is not yet a green shader result. An ANIMAL WELL full regression control is queued after it. Fewer than five controls are appropriate here because the host changes add only exact-build registrations for this regional `main`; synthetic tests exercise that build and an unknown build directly, while the existing-game run checks that unrelated builds remain unaffected.
 - **Current, independent translator work:** #304's `GenerateCall` fix handles call arguments that the AST optimizer turns into constants/expressions. It reports compute translation improving from 1,102 to 2,096, with all 2,096 compiling for iPhone. Current `main` still looks every argument up as a local variable; the fix needs separate review, current translator/chain rebuilding and multi-game validation. This profile does not mask that failure or replace it with a profile switch.
 - The contributors tested opening/early field/battle scenarios, not a full playthrough. The precise shader failures and memory use on the current chain remain to be checked on this regional build.
 
-<!-- PEANUTS begin: Android -->
+<!-- Android -->
 ## Android
 
 The JP profile's Android frame rate rows apply to this build (game.tsv, *Frame rate (Android)*). FPSLocker Warehouse's [config for this main](https://github.com/masagrator/FPSLocker-Warehouse/blob/v4/SaltySD/plugins/FPSLocker/patches/0100B8A026F14000/B7F965B9D7227DB8.yaml) makes the same memory writes at the same addresses as the [JP main's](../0100606026F12000/README.md#android-fpslocker-method), so the reviewed `fpslocker` rows are the JP ones keyed to this main's build ID `b7f965b9d7227db8e29f04e84ea7331b`. The `aspect_plan` rows are left out: their code words have not been checked on this main. The fire lighting fix of #489 is no profile row any more: integer storage images over float textures are read as the Switch does for every game ([peanuts-docs/reference/shaders.md](../../peanuts-docs/reference/shaders.md#integer-storage-images-bound-to-float-textures-on-the-vulkan-replay)); not seen on this build's fire scenes.
@@ -71,4 +72,3 @@ The JP profile's Android frame rate rows apply to this build (game.tsv, *Frame r
 - **AYN Odin 3** (Snapdragon 8 Elite, Adreno 830, 16 GB, Android 15), Turnip Gen8 V39 (Mesa 27.0.0-devel), the test app built from `c10d5fea` with these rows, base 1.0.0 + update 1.0.1, Korean, 2026-11-29: from the title into play; one run of about 6.5 minutes, 59.7 fps median (frame time p50 16.6 ms), no `[RED]` lines. `DM_FPSLOCKER` carried the three writes and the log shows `frame limit 60 fps (game profile fps_limit)`. The engine region line reads `62.00 GB asked, 4.06 GB of address space, what the alias region has room for`.
 - **The same phone, Qualcomm's system driver** (Adreno Vulkan driver, build 3967b80d3b, compiler E031.47.18.49, Vulkan 1.3.284), the same app, 2026-11-29: about 1 minute of play after the shaders were prepared, 59.7 fps median (frame time p50 16.6 ms), no `[RED]` lines, the same `DM_FPSLOCKER` writes and 60 fps frame limit.
 - **Seen:** changing the voice language in the options makes the game ask for a restart through `nn::oe::ExecuteProgram(0, 39 bytes)`; the host runs one program, so the game repeats the call every frame and stops drawing (the log grew to 1.6 GB). Closing and starting the game again works. Reported separately.
-<!-- PEANUTS end -->

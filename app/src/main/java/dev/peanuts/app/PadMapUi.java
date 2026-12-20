@@ -20,15 +20,15 @@ final class PadMapUi {
 
     /** The Controllers page's Button mapping for every game: the default of every game, under each controller's own buttons */
     static void forDefault(Activity a, Runnable done) {
-        edit(a, "Button mapping", "For every game without its own mapping, from its next start.", Prefs.padMap(a), 0,   // PEANUTS: 0, Xbox button label swap removed
-                spec -> { Prefs.padMapDefault(a, spec); done.run(); }, "Reset to default", () -> { Prefs.padMapReset(a); done.run(); });   // PEANUTS: padMapReset (was padMapDefault(a, ""))
+        edit(a, "Button mapping", "For every game without its own mapping, from its next start.", Prefs.padMap(a), 0,   // 0, Xbox button label swap removed
+                spec -> { Prefs.padMapDefault(a, spec); done.run(); }, "Reset to default", () -> { Prefs.padMapReset(a); done.run(); });   // padMapReset (was padMapDefault(a, ""))
     }
 
     /** Game settings › Button mapping: this game's own; Reset follows Settings again */
     static void forGame(Activity a, Game g, Runnable done) {
         String id = g.titleId;
         edit(a, "Button mapping · " + g.name, "For " + g.name + " only, from its next start. Reset: back to Settings' mapping.", Prefs.padMap(a, id),
-                0 /* PEANUTS: Xbox button label swap removed */, spec -> { Prefs.padMap(a, id, spec); done.run(); }, "Reset to default", () -> { Prefs.padMap(a, id, null); done.run(); });
+                0 /* Xbox button label swap removed */, spec -> { Prefs.padMap(a, id, spec); done.run(); }, "Reset to default", () -> { Prefs.padMap(a, id, null); done.run(); });
     }
 
     /** The value a settings row shows */

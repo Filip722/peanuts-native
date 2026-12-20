@@ -18,13 +18,13 @@ TOOL = REPO / 'packer/vk_android_build.py'
 
 def magic():
     match = re.search(r"^RESULT_MAGIC = b'([^']+)'", TOOL.read_text(encoding='utf-8'), re.M)
-    assert match is not None   # PEANUTS(upstream-candidate): require the source pattern before reading it.
+    assert match is not None   # require the source pattern before reading it.
     return match.group(1).encode()
 
 
 def write_result(d, key, st, err, refl=None, modules=()):
     """As vk_android_build.py write_result (the same keys in the same order, the same separators)"""
-    h = {'vk': 'bdf12a2caade', 'inputs': '0123456789ab', 'raw': False, 'val': 'v2025.1', 'key': key, 'stage': 'ps', 'st': st, 'err': err, 'ps_inputs': None,
+    h = {'vk': 'bdf12a2caade', 'inputs': '0123456789ab', 'raw': False, 'zstd': 19, 'val': 'v2025.1', 'key': key, 'stage': 'ps', 'st': st, 'err': err, 'ps_inputs': None,
          'refl': refl, 'modules': [[v, len(b), len(b), 0] for v, b in modules]}
     j = json.dumps(h, separators=(',', ':')).encode()
     with open(d / f'{key}.r', 'wb') as f:
@@ -82,7 +82,7 @@ class Layout(unittest.TestCase):
         self.assertIn(f'"{magic().decode()}"', src)
         tool = TOOL.read_text(encoding='utf-8')
         match = re.search(r"h = \{'vk': TOOLS.*?\}", tool, re.S)
-        assert match is not None   # PEANUTS(upstream-candidate): require the source pattern before reading it.
+        assert match is not None   # require the source pattern before reading it.
         head = match.group(0)
         self.assertLess(head.index("'st'"), head.index("'refl'"))
 

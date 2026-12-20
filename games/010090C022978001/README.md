@@ -1,4 +1,5 @@
 # Kingdom Hearts Final Mix (`010090C022978001`)
+<!-- games table row: build=1.0.0 (program 1) | sdk=20.5.24 | engine=not identified | graphics=Vulkan (its own SPIR-V) -->
 
 Program 1 of *Kingdom Hearts HD 1.5+2.5 ReMIX* (`010090C022978000`), base v0 (1.0.0). The member's `main.npdm` identifies `010090C022978001`. The collection menu is program 0 and has another `main` build. Kingdom Hearts II Final Mix (`010090C022978003`) is program 3 and has a profile of its own. The SDK modules of the three programs match.
 
@@ -64,4 +65,4 @@ The pack needs a dump folder with program 0 (`base/exefs`, `base/romfs`) and pro
 - A campaign save and its reload.
 - No `smoke.tsv` yet: a `reach` needs the log's `[nvn] frame <n>` lines, and the guest Vulkan path logs none (checked in the 2026-11-30 and 2026-12-01 logs).
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK); device runs by the author, owner decision 2026-12-10. <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK); device runs by the author, owner decision 2026-12-10. <!-- on the 0.2.0 release list -->

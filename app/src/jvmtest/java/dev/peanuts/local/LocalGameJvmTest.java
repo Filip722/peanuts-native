@@ -1,4 +1,4 @@
-// PEANUTS: a test of the fork's own classes (Peanuts Local without choosing first: the rooms the co-op node dials while the game looks)
+// a test of the fork's own classes (Peanuts Local without choosing first: the rooms the co-op node dials while the game looks)
 package dev.peanuts.local;
 
 import java.nio.charset.StandardCharsets;

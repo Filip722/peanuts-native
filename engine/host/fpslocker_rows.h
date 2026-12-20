@@ -1,5 +1,5 @@
-// PEANUTS begin: restricted reviewed memory-row evaluator and dynamic timing extensions.
-// PEANUTS: reviewed FPSLocker Warehouse operations; no runtime YAML or
+// restricted reviewed memory-row evaluator and dynamic timing extensions.
+// reviewed FPSLocker Warehouse operations; no runtime YAML or
 // arbitrary expression evaluation.
 #ifndef DM_FPSLOCKER_ROWS_H
 #define DM_FPSLOCKER_ROWS_H
@@ -13,11 +13,11 @@
 struct fpw_row {
   uint64_t offset, chain[4]; // Four offsets after the module-relative pointer.
   unsigned nchain, kind, copies, direct, aux;
-  union { // PEANUTS: keep integer tick scales exact.
+  union { // keep integer tick scales exact.
     float a;
     uint32_t ticks;
   };
-  union { // PEANUTS: an elapsed tick row has an exact integer ceiling.
+  union { // an elapsed tick row has an exact integer ceiling.
     float b;
     uint32_t ticks_max;
   };
@@ -87,11 +87,11 @@ static inline int fpw_parse(const char *spec, const char *build,
                            "frame_scaled_f32", "target_scaled_f32",
                            "time_ratio_f32",   "flag_cap_u8", "target_i32", "zero_u16",
                            "time_step_pair_f32", "constant_i32",
-                           "elapsed_fps_f32", "flag_cap_u32_gt", "step_ticks_u32", // PEANUTS: integer fixed step
-                           "target_offset_f32", "frame_offset_ms_f32", // PEANUTS: (fps + a) * b and b * 1000 / (fps + a)
-                           "vsync_index_u32", // PEANUTS: 60 / fps - 1, a vsync count's index (Kirby Star Allies: 0 for 60, 1 for 30, 3 for 15)
-                           "vsync_floor_u32", // PEANUTS: Use a 60 Hz integer engine interval of at least one.
-                           "zero_u8"}; // PEANUTS: one byte cleared, at any alignment (fpw_apply_bytes): INAZUMA ELEVEN: Victory Road's FPS lock flag
+                           "elapsed_fps_f32", "flag_cap_u32_gt", "step_ticks_u32", // integer fixed step
+                           "target_offset_f32", "frame_offset_ms_f32", // (fps + a) * b and b * 1000 / (fps + a)
+                           "vsync_index_u32", // 60 / fps - 1, a vsync count's index (Kirby Star Allies: 0 for 60, 1 for 30, 3 for 15)
+                           "vsync_floor_u32", // Use a 60 Hz integer engine interval of at least one.
+                           "zero_u8"}; // one byte cleared, at any alignment (fpw_apply_bytes): INAZUMA ELEVEN: Victory Road's FPS lock flag
     for (unsigned i = 0; i < sizeof kinds / sizeof *kinds; i++)
       if (!strcmp(f[1], kinds[i]))
         r.kind = i + 1;
@@ -106,7 +106,7 @@ static inline int fpw_parse(const char *spec, const char *build,
     if (slash)
       *slash = 0;
     if (!fpw_hex(path, &r.offset) || (!r.aux && !r.offset) ||
-        (r.offset & (r.direct ? (r.kind == 22 ? 0 : 3) : 7)))   // PEANUTS: a zero_u8 field at any byte
+        (r.offset & (r.direct ? (r.kind == 22 ? 0 : 3) : 7)))   // a zero_u8 field at any byte
       return -1;
     if (r.direct && slash)
       return -1;
@@ -124,7 +124,7 @@ static inline int fpw_parse(const char *spec, const char *build,
     if (!r.copies || (r.kind == 13 && r.copies != 1) ||
         (r.kind == 13 && r.direct && (r.offset & 7)))
       return -1;
-    if (r.kind == 17) { // PEANUTS: ticks per second, then 1 for a fixed step or the maximum elapsed step in ticks.
+    if (r.kind == 17) { // ticks per second, then 1 for a fixed step or the maximum elapsed step in ticks.
       size_t digits = strspn(f[4], "0123456789");
       if (!digits || f[4][digits] != ':')
         return -1;
@@ -139,14 +139,14 @@ static inline int fpw_parse(const char *spec, const char *build,
         return -1;
       r.ticks = (uint32_t)ticks;
       r.ticks_max = (uint32_t)ceiling;
-    } else if ((r.kind >= 6 && r.kind <= 10) || (r.kind >= 13 && r.kind != 20 && r.kind != 21 && r.kind != 22)) { // PEANUTS: Integer vsync rows take no factors
+    } else if ((r.kind >= 6 && r.kind <= 10) || (r.kind >= 13 && r.kind != 20 && r.kind != 21 && r.kind != 22)) { // Integer vsync rows take no factors
       if (!fpw_factors(f[4], &r.a, &r.b) ||
           (r.kind != 10 && r.kind != 14 && r.kind != 16 && r.a == 0))
         return -1;
       if ((r.kind == 14 || r.kind == 16) &&
           (r.a > 16777215 || truncf(r.a) != r.a))
         return -1;
-      // PEANUTS: an offset added to the rate keeps fps + a above zero for every
+      // an offset added to the rate keeps fps + a above zero for every
       // supported rate (15 to 120)
       if ((r.kind == 18 || r.kind == 19) && (r.a <= -15 || r.a > 1000 || r.b == 0))
         return -1;
@@ -197,7 +197,7 @@ struct fpw_step_filter {
   double carry;
   unsigned count, next;
 };
-#define FPW_STEP_SNAP 0.1   // PEANUTS: fpw_step_whole: a pair step within 10 % of 1/fps is published in whole frames, with the difference carried
+#define FPW_STEP_SNAP 0.1   // fpw_step_whole: a pair step within 10 % of 1/fps is published in whole frames, with the difference carried
 // A pause or an invalid interval clears history and leaves the current pair.
 static inline int fpw_step_filter_push(struct fpw_step_filter *filter,
                                        double elapsed, double *step) {
@@ -216,7 +216,7 @@ static inline int fpw_step_filter_push(struct fpw_step_filter *filter,
   *step = total / filter->count;
   return 1;
 }
-// PEANUTS: Wonder truncates the ratio to whole frames, so 0.98 becomes 0 (#533).
+// Wonder truncates the ratio to whole frames, so 0.98 becomes 0 (#533).
 // Carry the rounding difference so a phone holding about 55 fps at a 60 fps target
 // still advances the game clock in real time. Bound the debt from fast frames.
 static inline void fpw_step_whole(struct fpw_step_filter *filter, int fps,
@@ -238,11 +238,11 @@ static inline int fpw_rate_ok(const struct fpw_rows *rows, int fps) {
   if (fps < 15 || fps > 120)
     return 0;
   for (unsigned i = 0; i < rows->n; i++)
-    if ((rows->row[i].kind == 5 || rows->row[i].kind == 20) && 60 % fps) // PEANUTS: vsync_index_u32
+    if ((rows->row[i].kind == 5 || rows->row[i].kind == 20) && 60 % fps) // vsync_index_u32
       return 0;
   return 1;
 }
-// PEANUTS: the seconds a time_step_pair_f32 row publishes for this frame (fpw_apply_context_storage); 0 without such a row, or with no step to publish.
+// the seconds a time_step_pair_f32 row publishes for this frame (fpw_apply_context_storage); 0 without such a row, or with no step to publish.
 static inline double fpw_pair_seconds(const struct fpw_rows *rows, int fps,
                                       double pair_elapsed) {
   if (!fpw_rate_ok(rows, fps) || !isfinite(pair_elapsed) || pair_elapsed <= 0)
@@ -252,7 +252,7 @@ static inline double fpw_pair_seconds(const struct fpw_rows *rows, int fps,
       return pair_elapsed > rows->row[i].b ? rows->row[i].b : pair_elapsed;
   return 0;
 }
-// PEANUTS: Apply the time-step ceiling even if the nominal floor exceeds it.
+// Apply the time-step ceiling even if the nominal floor exceeds it.
 static inline double fpw_clamp_step(double elapsed, double floor, double ceiling) {
   if (elapsed < floor)
     elapsed = floor;
@@ -301,7 +301,7 @@ static inline unsigned fpw_apply_context_storage(const struct fpw_rows *rows,
   unsigned applied = 0;
   for (unsigned i = 0; i < rows->n; i++) {
     const struct fpw_row *r = &rows->row[i];
-    if (r->kind == 10 || r->kind == 16 || r->kind == 22)   // PEANUTS: zero_u8: fpw_apply_bytes
+    if (r->kind == 10 || r->kind == 16 || r->kind == 22)   // zero_u8: fpw_apply_bytes
       continue;
     uint64_t ptr = fpw_address(r, base, aux, read);
     if (r->kind == 13) {
@@ -335,7 +335,7 @@ static inline unsigned fpw_apply_context_storage(const struct fpw_rows *rows,
     uint32_t value = 0;
     if (r->kind == 14)
       value = (uint32_t)r->a;
-    else if (r->kind == 17) { // PEANUTS: integer ticks per frame
+    else if (r->kind == 17) { // integer ticks per frame
       value = r->ticks / (unsigned)fps;
       if (r->ticks_max > 1 && isfinite(elapsed) && elapsed > 0) {
         double measured = elapsed * r->ticks;
@@ -347,9 +347,9 @@ static inline unsigned fpw_apply_context_storage(const struct fpw_rows *rows,
       value = (uint32_t)fps;
     else if (r->kind == 5)
       value = 60 / (unsigned)fps;
-    else if (r->kind == 20) // PEANUTS: vsync_index_u32
+    else if (r->kind == 20) // vsync_index_u32
       value = 60 / (unsigned)fps - 1;
-    else if (r->kind == 21) // PEANUTS: The host paces presents at rates that do not divide 60.
+    else if (r->kind == 21) // The host paces presents at rates that do not divide 60.
       value = fps >= 60 ? 1 : 60 / (unsigned)fps;
     else if (r->kind != 1) {
       float f = r->kind == 2 ? (float)fps : 1000.f / (float)fps;
@@ -361,17 +361,17 @@ static inline unsigned fpw_apply_context_storage(const struct fpw_rows *rows,
         f = r->a * (1000.f / (float)fps) * r->b;
       if (r->kind == 8)
         f = ((float)fps / r->a) * r->b;
-      if (r->kind == 18) // PEANUTS: target_offset_f32
+      if (r->kind == 18) // target_offset_f32
         f = ((float)fps + r->a) * r->b;
-      if (r->kind == 19) // PEANUTS: frame_offset_ms_f32
+      if (r->kind == 19) // frame_offset_ms_f32
         f = r->b * (1000.f / ((float)fps + r->a));
-      if (r->kind == 9) // PEANUTS: Shared time-step limits also apply to scaled elapsed time.
+      if (r->kind == 9) // Shared time-step limits also apply to scaled elapsed time.
         f = (float)fpw_clamp_step(elapsed * r->a, r->a / fps, r->b);
       // Reciprocal of the same clamped elapsed time used by time_ratio_f32:
       // games can consume seconds, a speed ratio and FPS in separate paths.
       if (r->kind == 15) {
         if (!isfinite(elapsed) || elapsed < 0) continue;
-        double seconds = fpw_clamp_step(elapsed, r->a / fps, r->b); // PEANUTS
+        double seconds = fpw_clamp_step(elapsed, r->a / fps, r->b);
         f = (float)(r->a / seconds);
       }
       memcpy(&value, &f, 4);
@@ -384,7 +384,7 @@ static inline unsigned fpw_apply_context_storage(const struct fpw_rows *rows,
   }
   return applied;
 }
-// PEANUTS: the zero_u8 rows, a byte each cleared through write8 (an atomic byte store: the neighbouring bytes are the game's), at any address; the
+// the zero_u8 rows, a byte each cleared through write8 (an atomic byte store: the neighbouring bytes are the game's), at any address; the
 // other kinds are fpw_apply_context_storage's. Returns how many bytes were written
 typedef void (*fpw_write8_fn)(uint64_t, uint8_t);
 static inline unsigned fpw_apply_bytes(const struct fpw_rows *rows, uint64_t base, uint64_t aux, int fps, fpw_read_fn read, fpw_write8_fn write8) {
@@ -641,4 +641,4 @@ static inline int dfl_parse(const char *spec, const char *build, struct dfl_row 
 }
 #endif
 
-// PEANUTS end
+

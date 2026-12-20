@@ -1,5 +1,8 @@
 line	ref	note	disposition	proof	phase	function
-89	PEANUTS	PEANUTS(upstream-candidate): accept sample_interval override when display/FIFO backpressure throttles arrival	open			lsfg_pacer_plan_paced
-99	PEANUTS	PEANUTS(upstream-candidate): wall-clock arrival vs paced sample_interval	open			lsfg_pacer_plan_paced
-107	PEANUTS	PEANUTS(upstream-candidate): reject short drained-queue bursts (< 5 frames) while allowing sustained rate recoveries, clamped to the burst bound	open			lsfg_pacer_plan_paced
-144	PEANUTS	PEANUTS(upstream-candidate): preserve existing signature for callers without backpressure sensing	open			lsfg_pacer_plan
+89	note	accept sample_interval override when display/FIFO backpressure throttles arrival	open		intake	lsfg_pacer_plan_paced
+99	note	wall-clock arrival vs paced sample_interval	open		intake	lsfg_pacer_plan_paced
+107	note	reject short drained-queue bursts (< 5 frames) while allowing sustained rate recoveries, clamped to the burst bound	open		intake	lsfg_pacer_plan_paced
+-	PEANUTS	PEANUTS(upstream-candidate): accept sample_interval override when display/FIFO backpressure throttles arrival	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		lsfg_pacer_plan_paced
+-	PEANUTS	PEANUTS(upstream-candidate): wall-clock arrival vs paced sample_interval	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		lsfg_pacer_plan_paced
+-	PEANUTS	PEANUTS(upstream-candidate): reject short drained-queue bursts (< 5 frames) while allowing sustained rate recoveries, clamped to the burst bound	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		lsfg_pacer_plan_paced
+-	PEANUTS	PEANUTS(upstream-candidate): preserve existing signature for callers without backpressure sensing	obsolete	upstream #3581 removed dead lsfg_pacer_plan		lsfg_pacer_plan

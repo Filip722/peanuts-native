@@ -1,6 +1,5 @@
 // The Vulkan device of the replay: instance, the one queue, the timeline that fences submissions, the completion thread that runs their CPU-side effects, and scratch memory.
 // Feature and extension choices follow the probe of android/spike (results/honor-pnm-n49.md): placed memory maps, buffer device addresses, update-after-bind arrays, display timing
-#if defined(__ANDROID__)
 #include "vka.h"
 #include <dlfcn.h>
 #include <sys/mman.h>
@@ -9,10 +8,10 @@
 #include <string.h>
 #include <time.h>
 #include "vka_fd_alias.h"
-#include "../../peanuts/peanuts_memory_probe.h"   // PEANUTS: guest-buffer remap probe (#47)
+#include "../../peanuts/peanuts_memory_probe.h"   // guest-buffer remap probe (#47)
 #include "vka_tlsig.h"
 #include "vka_compwake.h"
-#include "vk_android.h"   // PEANUTS: vka_guest_enabled
+#include "vk_android.h"   // vka_guest_enabled
 #include "vka_auto.h"
 #include "vka_hal.h"
 #include "../../include/pn_memory.h"   // the upload batches' staging cap under the HAL's advice (pn_mem_up_cap, crates/rt-memory trim.rs)
@@ -132,7 +131,7 @@ uint64_t vka_fp_host(const char *who) {
 }
 // The calls of vk.* that compile go through these, so they compile with the host's FPCR on whatever thread calls them (the replay, presents, the NaN scan, NDSR,
 // a replay run inline on the game's thread), and the caller's FPCR is put back afterwards
-// PEANUTS begin: optional driver-call tracing also covers helper pipelines and shader variants outside vka_pso.c.
+// optional driver-call tracing also covers helper pipelines and shader variants outside vka_pso.c.
 static int g_compile_trace;
 static void compile_trace(const char *kind, uint64_t begin, uint64_t end, VkResult result, uint32_t count, size_t bytes) {
     VLOG("compile trace kind=%s start=%llu end=%llu duration=%llu tid=%ld result=%d count=%u bytes=%zu", kind,
@@ -173,9 +172,9 @@ static void fp_wrap_compiles(void) {
     if ((g_cgp = vk.vkCreateGraphicsPipelines)) vk.vkCreateGraphicsPipelines = fp_cgp;
     if ((g_ccp = vk.vkCreateComputePipelines)) vk.vkCreateComputePipelines = fp_ccp;
 }
-// PEANUTS end
 
-// PEANUTS begin: DM_VK_DESC_LOCK, descriptor writes one thread at a time on Qualcomm's driver before 512.800 (#888, #907, peanuts-docs/reference/rendering.md)
+
+// DM_VK_DESC_LOCK, descriptor writes one thread at a time on Qualcomm's driver before 512.800 (#888, #907, peanuts-docs/reference/rendering.md)
 // The encoder thread (vka_enc.c) makes the replay's vkCmdPushDescriptorSetKHR calls while the replay thread goes on with its own vkUpdateDescriptorSets (texture
 // pool, sets of layouts past maxPushDescriptors, the presenter's). Vulkan allows that: the two calls name different objects. 512.676.53 (AYN Thor) crashed in one
 // place shared by both calls (vulkan.adreno.so+0x1ed124, a read at 0xa8: once from vkCmdPushDescriptorSetKHR on vk-enc, four times from vkUpdateDescriptorSets on
@@ -218,7 +217,7 @@ static void desc_lock_install(const char *driver_name) {
              set ? (vka_desc_lock_on ? "DM_VK_DESC_LOCK=1" : "DM_VK_DESC_LOCK=0") : "Qualcomm's driver before 512.800", driver_name && *driver_name ? driver_name : "?", V.driver_id,
              V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY ? ver : "n/a", vka_hal_defaults()->qcom_old ? ", before 512.800" : "");
 }
-// PEANUTS end
+
 static int init_once(void) {
     void *lib = vka_driver_open();   // DM_VK_DRIVER: a custom driver through libadrenotools (vka_driver.c); NULL = the system's
     if (!lib) lib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
@@ -271,7 +270,7 @@ static int init_once(void) {
            (unsigned long long)V.props.limits.bufferImageGranularity);
       // Sparse residency images (vka_sparse.c) need it all: binding on the replay's queue, 2D residency, the standard block shape (NVN's 64 KB tiles) and strict non-resident reads
       // (an unbound tile reads 0, as an unmapped NVN page). The features are enabled with every other supported one (vkGetPhysicalDeviceFeatures2 below)
-      V.sparse_buf = pf.sparseBinding && pf.sparseResidencyBuffer && V.qf < nq && (qp[V.qf].queueFlags & VK_QUEUE_SPARSE_BINDING_BIT);   // PEANUTS: buffer windows over a virtual pool (vka_vwin_run)
+      V.sparse_buf = pf.sparseBinding && pf.sparseResidencyBuffer && V.qf < nq && (qp[V.qf].queueFlags & VK_QUEUE_SPARSE_BINDING_BIT);   // buffer windows over a virtual pool (vka_vwin_run)
       V.sparse_res = pf.sparseBinding && pf.sparseResidencyImage2D && sp->residencyStandard2DBlockShape && sp->residencyNonResidentStrict && V.qf < nq && (qp[V.qf].queueFlags & VK_QUEUE_SPARSE_BINDING_BIT); }
     free(qp);
     if (V.qf == UINT32_MAX) { VRED("no graphics + compute queue family"); return 0; }
@@ -290,7 +289,7 @@ static int init_once(void) {
     int x_fd = has_ext(de, nde, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
     if (x_fd) dext[ndext++] = VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME;
     if (V.display_timing) dext[ndext++] = VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME;
-    // PEANUTS: a game that imports EGL may share GL textures with NVN (hle_nvn.c GL interop, vka_gl.c): their AHardwareBuffers are imported as images. Other games leave it off
+    // a game that imports EGL may share GL textures with NVN (nvn_texture.c GL interop, vka_gl.c): their AHardwareBuffers are imported as images. Other games leave it off
     V.gl_ahb = dm_game_imports("eglGetDisplay") && has_ext(de, nde, VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME) && has_ext(de, nde, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME);
     // DM_VK_AHB_ALIAS (vka_fd_alias.h vka_ahb_create): guest memory pools over AHardwareBuffers on a driver without placed maps or an exportable fd; the same two
     // extensions, then a probe once the device is made (below). -1: the HAL's default for this driver
@@ -309,7 +308,7 @@ static int init_once(void) {
     if (dm_game_imports("eglGetDisplay")) VLOG("the game imports EGL: GL textures shared with NVN through AHardwareBuffers %s", V.gl_ahb ? "on" : "off (the driver lacks VK_ANDROID_external_memory_android_hardware_buffer or VK_EXT_queue_family_foreign)");
     // The draw path (vka_draw.c): each one optional, with a fallback when absent
     int x_push = has_ext(de, nde, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME), x_vin = has_ext(de, nde, VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME);
-    int core_m5 = ai.apiVersion >= VK_API_VERSION_1_4 && V.props.apiVersion >= VK_API_VERSION_1_4;   // PEANUTS: bounded draw ranges
+    int core_m5 = ai.apiVersion >= VK_API_VERSION_1_4 && V.props.apiVersion >= VK_API_VERSION_1_4;   // bounded draw ranges
     int x_m5 = !core_m5 && has_ext(de, nde, VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
     if (x_m5) dext[ndext++] = VK_KHR_MAINTENANCE_5_EXTENSION_NAME;
     const char *x_rob = has_ext(de, nde, VK_KHR_ROBUSTNESS_2_EXTENSION_NAME) ? VK_KHR_ROBUSTNESS_2_EXTENSION_NAME : has_ext(de, nde, VK_EXT_ROBUSTNESS_2_EXTENSION_NAME) ? VK_EXT_ROBUSTNESS_2_EXTENSION_NAME : NULL;
@@ -360,18 +359,18 @@ static int init_once(void) {
     // PEANUTS: VK_EXT_transform_feedback for NVN transform feedback (vka_tf.c). DM_VK_XFB=0 (restart) leaves it off: such draws are then skipped or drawn without capture, as before
     int x_xfb = has_ext(de, nde, VK_EXT_TRANSFORM_FEEDBACK_EXTENSION_NAME) && want_xfb;
     if (x_xfb) dext[ndext++] = VK_EXT_TRANSFORM_FEEDBACK_EXTENSION_NAME;
-    // PEANUTS: VK_EXT_attachment_feedback_loop_layout + _dynamic_state: a draw that samples a level its own pass draws into (Breath of the Wild's decals read the G-buffer
+    // VK_EXT_attachment_feedback_loop_layout + _dynamic_state: a draw that samples a level its own pass draws into (Breath of the Wild's decals read the G-buffer
     // they write) says so through vkCmdSetAttachmentFeedbackLoopEnableEXT (vka_draw.c), and a tiling driver (Turnip) then renders that pass in system memory, where the reads
     // see the pass's own writes: in tile memory they read what the image held before the pass. DM_VK_FB_LOOP=0 (restart) leaves both off
     int x_fbl = has_ext(de, nde, VK_EXT_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_EXTENSION_NAME) && has_ext(de, nde, VK_EXT_ATTACHMENT_FEEDBACK_LOOP_DYNAMIC_STATE_EXTENSION_NAME) &&
                 want_fbl;
     if (x_fbl) { dext[ndext++] = VK_EXT_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_EXTENSION_NAME; dext[ndext++] = VK_EXT_ATTACHMENT_FEEDBACK_LOOP_DYNAMIC_STATE_EXTENSION_NAME; }
-    // PEANUTS: VK_EXT_image_compression_control: an image read through a view of another texel layout is made without UBWC (vka_tex.c img_create, rawv): Turnip on a7xx
+    // VK_EXT_image_compression_control: an image read through a view of another texel layout is made without UBWC (vka_tex.c img_create, rawv): Turnip on a7xx
     // keeps UBWC whatever the image's view formats (ubwc_all_formats_compatible), and a raw R32_UINT view of an A2B10G10R10 target read compressed blocks
     // On for every game (found on Xenoblade Chronicles: Definitive Edition's roads); DM_VK_UBWC_RAWVIEW=0: the device is made as before
     int x_icc = want_icc && has_ext(de, nde, VK_EXT_IMAGE_COMPRESSION_CONTROL_EXTENSION_NAME);
     if (x_icc) dext[ndext++] = VK_EXT_IMAGE_COMPRESSION_CONTROL_EXTENSION_NAME;
-    // PEANUTS: VK_EXT_conditional_rendering for render conditions the GPU decides (vka_exec.c "Render conditions", vka_rcgpu.h): only with DM_VK_RC_GPU=1 (restart), so by
+    // VK_EXT_conditional_rendering for render conditions the GPU decides (vka_exec.c "Render conditions", vka_rcgpu.h): only with DM_VK_RC_GPU=1 (restart), so by
     // default the device is made as before and conditions are decided at record time
     int x_cr = want_cr && has_ext(de, nde, VK_EXT_CONDITIONAL_RENDERING_EXTENSION_NAME);
     if (x_cr) dext[ndext++] = VK_EXT_CONDITIONAL_RENDERING_EXTENSION_NAME;
@@ -402,7 +401,7 @@ static int init_once(void) {
 
     // Every feature the device has, but robustness and capture-replay (they cost and nothing needs them); the shader side takes what it needs from the same device
     VkPhysicalDeviceMapMemoryPlacedFeaturesEXT fmp = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAP_MEMORY_PLACED_FEATURES_EXT};
-    VkPhysicalDeviceMaintenance5Features fm5 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES};   // PEANUTS: bounded draw ranges
+    VkPhysicalDeviceMaintenance5Features fm5 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES};   // bounded draw ranges
     VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT fvin = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT};
     VkPhysicalDeviceRobustness2FeaturesKHR frob = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_KHR};
     VkPhysicalDeviceIndexTypeUint8Features fi8 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_INDEX_TYPE_UINT8_FEATURES};
@@ -410,11 +409,11 @@ static int init_once(void) {
     VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT fgpl = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT};
     VkPhysicalDeviceMeshShaderFeaturesEXT fmesh = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT};
     VkPhysicalDeviceFaultFeaturesEXT ffault = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT};
-    VkPhysicalDeviceTransformFeedbackFeaturesEXT fxfb = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TRANSFORM_FEEDBACK_FEATURES_EXT};   // PEANUTS: transform feedback (vka_tf.c)
-    VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT ffbl = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_FEATURES_EXT};   // PEANUTS: feedback loops
+    VkPhysicalDeviceTransformFeedbackFeaturesEXT fxfb = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TRANSFORM_FEEDBACK_FEATURES_EXT};   // transform feedback (vka_tf.c)
+    VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT ffbl = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_FEATURES_EXT};   // feedback loops
     VkPhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT ffbd = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_DYNAMIC_STATE_FEATURES_EXT};
-    VkPhysicalDeviceImageCompressionControlFeaturesEXT ficc = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_COMPRESSION_CONTROL_FEATURES_EXT};   // PEANUTS: raw views without UBWC
-    VkPhysicalDeviceConditionalRenderingFeaturesEXT fcr = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CONDITIONAL_RENDERING_FEATURES_EXT};   // PEANUTS: DM_VK_RC_GPU (vka_exec.c)
+    VkPhysicalDeviceImageCompressionControlFeaturesEXT ficc = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_COMPRESSION_CONTROL_FEATURES_EXT};   // raw views without UBWC
+    VkPhysicalDeviceConditionalRenderingFeaturesEXT fcr = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CONDITIONAL_RENDERING_FEATURES_EXT};   // DM_VK_RC_GPU (vka_exec.c)
     void *chain = placed ? &fmp : NULL;
 #define LINK(on, st) if (on) { (st).pNext = chain; chain = &(st); }
     struct { VkStructureType sType; void *pNext; VkBool32 queuePerfHint; } fph = {(VkStructureType)1000302001};   // VkPhysicalDeviceQueuePerfHintFeaturesQCOM (not in the NDK's headers yet)
@@ -521,8 +520,8 @@ static int init_once(void) {
     if (!fm5.maintenance5) vk.vkCmdBindIndexBuffer2KHR = NULL;   // PEANUTS: bounded draw ranges
     else if (core_m5) vk.vkCmdBindIndexBuffer2KHR = (PFN_vkCmdBindIndexBuffer2KHR)vk.vkGetDeviceProcAddr(V.dev, "vkCmdBindIndexBuffer2");
     VLOG("bounded index buffer bindings: %s", vk.vkCmdBindIndexBuffer2KHR ? (core_m5 ? "core 1.4" : "KHR_maintenance5") : "unavailable");
-    if (V.xfb && !(vk.vkCmdBindTransformFeedbackBuffersEXT && vk.vkCmdBeginTransformFeedbackEXT && vk.vkCmdEndTransformFeedbackEXT)) V.xfb = 0;   // PEANUTS: transform feedback (vka_tf.c)
-    if (V.fb_loop && !vk.vkCmdSetAttachmentFeedbackLoopEnableEXT) V.fb_loop = 0;   // PEANUTS: feedback loops
+    if (V.xfb && !(vk.vkCmdBindTransformFeedbackBuffersEXT && vk.vkCmdBeginTransformFeedbackEXT && vk.vkCmdEndTransformFeedbackEXT)) V.xfb = 0;   // transform feedback (vka_tf.c)
+    if (V.fb_loop && !vk.vkCmdSetAttachmentFeedbackLoopEnableEXT) V.fb_loop = 0;   // feedback loops
     VLOG("attachment feedback loops (VK_EXT_attachment_feedback_loop_layout + _dynamic_state): %s", V.fb_loop ? "on: a draw sampling its own attachment says so (DM_VK_FB_LOOP=0: off)" :
          x_fbl ? "extensions without the features" : !want_fbl ? "off (DM_VK_FB_LOOP=0 or DM_VK_NO_FB_LOOP=1)" : "not on this device");
     fp_wrap_compiles();
@@ -552,9 +551,7 @@ static int init_once(void) {
     if (x_ph && fph.queuePerfHint) V.perf_hint = (void *)vk.vkGetDeviceProcAddr(V.dev, "vkQueueSetPerfHintQCOM");
     VLOG("GPU clock floor (VK_QCOM_queue_perf_hint): %s", V.perf_hint ? "available (DM_VK_GPU_FLOOR)" : x_ph ? "extension without the feature" : "not on this device");
     vka_kgsl_after(V.perf_hint != NULL);
-#if defined(__ANDROID__)
     { int vka_floor_adpf(void), vka_floor_kgsl(void); if (!V.perf_hint && !vka_floor_kgsl()) VLOG("GPU clock floor through ADPF: %s", vka_floor_adpf() ? "each frame's span and GPU time reported against the game's shortest period (DM_VK_GPU_FLOOR_VIA)" : "off (DM_VK_GPU_FLOOR=0 or DM_VK_GPU_FLOOR_VIA=kgsl or off)"); }
-#endif
 
     VkPhysicalDeviceMapMemoryPlacedPropertiesEXT pmp = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAP_MEMORY_PLACED_PROPERTIES_EXT};
     VkPhysicalDeviceSubgroupSizeControlPropertiesEXT p_ssc = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_PROPERTIES_EXT, .pNext = placed ? &pmp : NULL};
@@ -651,7 +648,7 @@ static int init_once(void) {
         if (vd >= 0) V.vin_dyn = vd != 0; else if (vka_hal_defaults()->vin_dyn_off) V.vin_dyn = 0;
         if (!V.vin_dyn) VLOG("vertex input dynamic state: off (%s; DM_VK_VIN_DYN=1: on), the vertex input goes into the pipeline", vd >= 0 ? "DM_VK_VIN_DYN=0" : "Qualcomm driver before 512.800");
     }
-    // PEANUTS: USCALED / SSCALED vertex formats on Qualcomm's own driver. Eden and yuzu never give them to that driver (vulkan_device.cpp must_emulate_scaled_formats:
+    // USCALED / SSCALED vertex formats on Qualcomm's own driver. Eden and yuzu never give them to that driver (vulkan_device.cpp must_emulate_scaled_formats:
     // "Qualcomm drivers require scaled vertex format emulation"; Turnip takes them): they fetch the integer format and convert in the shader. The Elder Scrolls V: Skyrim's
     // Scaleform menus and HUD lost every shape but their text on 512.676 (Adreno 740) while Turnip drew them. DM_VK_VIN_SCALED_CVT (restart): 1 converts in the vertex
     // shader (vka_draw.c vin_format, vka_spvpatch.c VKA_VIN_CVT), 0 uses the scaled formats; unset: 1 on Qualcomm's driver. The line below records what the driver reports
@@ -668,8 +665,8 @@ static int init_once(void) {
              V.vin_scaled_cvt ? "fetched as integers and converted in the vertex shader" : "used as they are", !V.vin_scaled_cvt); }   // (the value that turns it the other way)
     auto_log(&(vka_auto_in){.driver_id = V.driver_id, .d = vka_hal_defaults(), .mesh_ext = mesh_ext, .memu = V.memu, .vin_dyn_ext = vin_dyn_ext,
                             .prof_one_lane = DM_GAME_NSUBGROUP_ONE_LANE, .prof_prepass_cut = DM_GAME_NMESH_PREPASS_CUT,
-                            .prof_push_desc_off = DM_GAME_PUSH_DESC_QCOM_OLD_OFF}, pdr.driverName);   // PEANUTS: push_desc_qcom_old
-    desc_lock_install(pdr.driverName);   // PEANUTS: DM_VK_DESC_LOCK, before the encoder takes the push entry
+                            .prof_push_desc_off = DM_GAME_PUSH_DESC_QCOM_OLD_OFF}, pdr.driverName);   // push_desc_qcom_old
+    desc_lock_install(pdr.driverName);   // DM_VK_DESC_LOCK, before the encoder takes the push entry
     vka_enc_install();
     vka_gbar_install();   // on top of the encoder: sees every work command the replay records (vka_gbar.c)
     const VkPhysicalDeviceLimits *lim = &V.props.limits;
@@ -703,7 +700,7 @@ static int init_once(void) {
             if (x_fd && vka_fd_enabled()) { V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, 0, why, sizeof why); V.fd_ahb = 0; VLOG("exported guest memory alias: %s (%s)", V.fd_alias ? "on" : "unavailable", why); }
         }
     }
-    // PEANUTS end
+
     V.upload_type = V.guest_type;
     V.local_type = vka_mem_type(~0u, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
 
@@ -746,7 +743,7 @@ static int init_once(void) {
     vka_shadow_init();
     if (vka_hal_mem_strategy() != VKA_MEM_SHADOW && !V.placed && !V.fd_alias) VRED("no placed maps or exported guest memory alias: guest memory stays anonymous and the GPU sees no memory pool");
     if (!swap) VRED("no VK_KHR_swapchain: nothing is presented");
-    vka_rs_init();   // PEANUTS: DM_RES_SCALE, and the device's depth blits said in the log (vka_tex.c vka_resscale.inc)
+    vka_rs_init();   // DM_RES_SCALE, and the device's depth blits said in the log (vka_tex.c vka_resscale.inc)
     vka_present_init();
     return 1;
 }
@@ -949,8 +946,8 @@ static pthread_mutex_t g_fmu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_fcv = PTHREAD_COND_INITIALIZER, g_scv = PTHREAD_COND_INITIALIZER;
 static int g_comp_idle;   // the completion thread sleeps on g_scv (under g_fmu): vka_fence_post wakes it only then
 
-uint64_t vka_fence_last(void) { return __atomic_load_n(&g_fence, __ATOMIC_ACQUIRE); }   // PEANUTS(upstream-candidate)
-uint64_t vka_fence_next(void) { pthread_mutex_lock(&g_fmu); uint64_t f = g_fence + 1; __atomic_store_n(&g_fence, f, __ATOMIC_RELEASE); pthread_mutex_unlock(&g_fmu); return f; }   // PEANUTS(upstream-candidate)
+uint64_t vka_fence_last(void) { return __atomic_load_n(&g_fence, __ATOMIC_ACQUIRE); }
+uint64_t vka_fence_next(void) { pthread_mutex_lock(&g_fmu); uint64_t f = g_fence + 1; __atomic_store_n(&g_fence, f, __ATOMIC_RELEASE); pthread_mutex_unlock(&g_fmu); return f; }
 void vka_fence_post(uint64_t fence, void *ops, int n, void (*run)(void *, int)) {
     pthread_mutex_lock(&g_fmu);
     while (g_post[fence % POST_RING].fence && g_post[fence % POST_RING].fence != fence) pthread_cond_wait(&g_fcv, &g_fmu);   // that slot's earlier fence has not completed yet
@@ -1349,7 +1346,7 @@ static void wd_wrap(void) {   // at device creation: the driver's pointers (afte
 }
 
 // ---------- GPU hangs ----------
-// A fence that makes no progress for DM_VK_HANG_S seconds (default 6) is a hang: the GPU, or the driver's queue, will not get there. Then nothing more is submitted (mtl_sub_begin
+// A fence that makes no progress for DM_VK_HANG_S seconds (default 6) is a hang: the GPU, or the driver's queue, will not get there. Then nothing more is submitted (gpb_sub_begin
 // records no command buffer, vka_submit refuses, the present drops its frames), every fence reads as done with its CPU-side effects run, pool memory the GPU may still read is
 // kept instead of freed, and the host exits (dm_host_shutdown) unless DM_VK_HANG_EXIT=0. Before this, the completion thread logged the stall every 2 s and went on waiting, a pool
 // given back was freed anyway after 2 s, and the present waited on the queue: on the Adreno 840 phone the system server restarted (a soft reboot) a few seconds later
@@ -1490,7 +1487,7 @@ static void *completion_main(void *arg) {
         for (uint64_t f = done + 1; f <= v; f++) {
             post_rec *p = &g_post[f % POST_RING];
             if (p->fence == f) {
-                // PEANUTS: post_run frees ops. The next submission may legitimately allocate the same address;
+                // post_run frees ops. The next submission may legitimately allocate the same address;
                 // comparing it with the previous, freed address cannot diagnose a repeated completion.
                 if (p->run) p->run(p->ops, p->n); else free(p->ops);
             }
@@ -1525,8 +1522,8 @@ static int sblk_idle(const sblk *b, uint64_t done, uint64_t udone) { return b->f
 static sblk *sblk_new(VkDeviceSize n) {
     sblk *b = calloc(1, sizeof *b); b->size = n;
     VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = n, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                                                                         VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |   // expanded indices and instance tables   // PEANUTS: bounded draw ranges
-                                                                         VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT};   // indirect: the {count, 1, 1} copies of indirect mesh draws (vka_exec.c mdx_copy). PEANUTS: texel: the copy of a buffer texture (vka_draw.c tbuf_view)
+                                                                         VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |   // expanded indices and instance tables   // bounded draw ranges
+                                                                         VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT};   // indirect: the {count, 1, 1} copies of indirect mesh draws (vka_exec.c mdx_copy). texel: the copy of a buffer texture (vka_draw.c tbuf_view)
     if (vk.vkCreateBuffer(V.dev, &bi, NULL, &b->buf)) { free(b); return NULL; }
     VkMemoryRequirements mr; vk.vkGetBufferMemoryRequirements(V.dev, b->buf, &mr);
     uint32_t t = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0);
@@ -1719,9 +1716,7 @@ void vka_up_throttle(void) {
     }
 }
 void vka_up_stats(uint64_t *batches, uint64_t *waits, double *wait_ms) { if (batches) *batches = g_n_ubatch; if (waits) *waits = g_n_uwait; if (wait_ms) *wait_ms = g_uwait_ns / 1e6; }
-#endif
 
-#if defined(__ANDROID__)
 // DM_VK_GPU_FLOOR=s (live; default 100): the queue's GPU clock floor through VK_QCOM_queue_perf_hint, s % of the highest clock (100: the highest; 0: the driver's default
 // governor). The GPU's governor follows its busy time, and the replay keeps the GPU idle while it records the start of a frame, so it clocks down: the same replayed level
 // frame took 21-28 ms of GPU time with the clock up and 93-99 ms after two seconds of idle GPU (Adreno 840), and in the live level the GPU finished 23-33 ms after the
@@ -1744,7 +1739,7 @@ static double g_p90_sum; static uint64_t g_p90_n;
 // aiming at the current period (50 ms, or the 33.3 ms cap the auto floor had) sees that frame on target and never raises the clock. Aiming at the shortest period keeps the
 // clock where the game can step back up. DM_VK_GPU_FLOOR_PERIOD=<ms> (live; default 0 = the shortest period) sets it instead (33.3: the cap before 2026-11-05)
 _Atomic int64_t vka_period_min_ns;   // the shortest present period the game asked for (vka_perf.c vka_perf_frame); 0 = none yet
-// PEANUTS: a period no shorter than the active frame cap's (hle_fpslock.c dm_fps_cap_get, else the frame limit): the GPU floor's period here and the ADPF target (vka_perf.c), one rule
+// a period no shorter than the active frame cap's (hle_fpslock.c dm_fps_cap_get, else the frame limit): the GPU floor's period here and the ADPF target (vka_perf.c), one rule
 int64_t vka_cap_period_clamp(int64_t ns) {
     int dm_fps_cap_get(void) __attribute__((weak)), nxhost_fps_limit_get(void) __attribute__((weak));
     int cap = &dm_fps_cap_get ? dm_fps_cap_get() : (&nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0);
@@ -1763,7 +1758,7 @@ int64_t vka_floor_period_ns(void) {
 #endif
     if (ms >= 4 && ms <= 200) return (int64_t)(ms * 1e6);
     int64_t m = atomic_load_explicit(&vka_period_min_ns, memory_order_relaxed), v = 16666667;
-    return vka_cap_period_clamp(m >= 4000000 && m < v ? m : v);   // PEANUTS: (vka_cap_period_clamp)
+    return vka_cap_period_clamp(m >= 4000000 && m < v ? m : v);   // (vka_cap_period_clamp)
 }
 void vka_floor_span(uint64_t frame, uint64_t ns) {           // the completion thread: a submission of frame ended ns after the frame began
     unsigned k = frame % FSPAN;
@@ -1771,7 +1766,7 @@ void vka_floor_span(uint64_t frame, uint64_t ns) {           // the completion t
     if (ns > atomic_load(&g_fspan[k])) atomic_store(&g_fspan[k], ns);
 }
 uint64_t vka_floor_span_of(uint64_t frame) { unsigned k = frame % FSPAN; return atomic_load(&g_fspan_f[k]) == frame ? atomic_load(&g_fspan[k]) : 0; }   // 0 = not in (vka_perf.c DM_VK_ADPF_SPAN)
-// PEANUTS: recent game-frame present intervals for host-DCVS floor_auto (vka_present.c vka_present_reserve)
+// recent game-frame present intervals for host-DCVS floor_auto (vka_present.c vka_present_reserve)
 enum { FPRES = 32 };
 static _Atomic uint64_t g_fpres[FPRES]; static _Atomic uint32_t g_fpres_n;
 void vka_floor_present(uint64_t dt_ns) {
@@ -1790,23 +1785,23 @@ static inline uint32_t dev_gpu_floor_log(void) {
 #endif
 }
 static int floor_auto(int top, uint64_t f) {
-    double mtl_gpu_ms(uint64_t f);   // PEANUTS: GPU busy time for host-DCVS headroom check
+    double gpb_gpu_ms(uint64_t f);   // GPU busy time for host-DCVS headroom check
     static int cur = -1; static uint64_t last_f, changed_f;
     if (cur < 0 || cur > top) cur = top;
     if (f == last_f) return cur;
     last_f = f;
-    uint64_t v[30], gv[30]; int n = 0, ng = 0;   // PEANUTS: collect GPU busy alongside frame span
+    uint64_t v[30], gv[30]; int n = 0, ng = 0;   // collect GPU busy alongside frame span
     for (uint64_t g = f > 3 ? f - 3 : 0; g > 0 && g + 34 > f && n < 30; g--) {
         unsigned k = g % FSPAN;
         if (atomic_load(&g_fspan_f[k]) == g && atomic_load(&g_fspan[k])) {
             v[n++] = atomic_load(&g_fspan[k]);
-            double gm = mtl_gpu_ms(g); if (gm > 0 && ng < 30) gv[ng++] = (uint64_t)(gm * 1e6);   // PEANUTS
+            double gm = gpb_gpu_ms(g); if (gm > 0 && ng < 30) gv[ng++] = (uint64_t)(gm * 1e6);
         }
     }
     if (n < 20) return cur;
     qsort(v, n, sizeof *v, cmp_u64);
     double p90 = v[n * 9 / 10] / 1e6, per = vka_floor_period_ns() / 1e6;
-    // PEANUTS: GPU busy p90 and outlier-resistant 30-frame mean present interval for host-DCVS floor_auto
+    // GPU busy p90 and outlier-resistant 30-frame mean present interval for host-DCVS floor_auto
     int has_gpu = ng >= 20; double gp90 = 0; if (has_gpu) { qsort(gv, ng, sizeof *gv, cmp_u64); gp90 = gv[ng * 9 / 10] / 1e6; }
     uint64_t pv[30]; int np = 0;
     uint32_t pn = atomic_load_explicit(&g_fpres_n, memory_order_relaxed);
@@ -1823,7 +1818,7 @@ static int floor_auto(int top, uint64_t f) {
     }
     int was = cur;
     g_p90_sum += p90; g_p90_n++;
-    // KGSL host DCVS accepts only 0 (governor) and 1 (highest); stepping by 25 keeps the GPU at highest through 75/50/25,   // PEANUTS: #506
+    // KGSL host DCVS accepts only 0 (governor) and 1 (highest); stepping by 25 keeps the GPU at highest through 75/50/25,   // #506
     // and jumping straight to max clock is expensive, so only boost within 1 ms of the period by default.
     int host_bin = !V.perf_hint && g_kg_host;
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
@@ -1843,8 +1838,8 @@ static int floor_auto(int top, uint64_t f) {
     // 840 a floor of 75 instead of 100 added 5-15 ms to the level's span at once, and on host-DCVS the KGSL idle hysteresis + 30-frame window can take ~100-150 frames
     // to reflect a failed drop.
     static uint64_t hold_until, backoff = 300, lowered_f;
-    int step = host_bin ? top : 25;   // PEANUTS: #506
-    // PEANUTS: on host-DCVS ("highest only") kernels, avoid latching max clock when CPU recording overlap
+    int step = host_bin ? top : 25;   // #506
+    // on host-DCVS ("highest only") kernels, avoid latching max clock when CPU recording overlap
     // stretches span p90 while frames still hit target FPS with GPU headroom (TotK 60 fps on Odin 3)
     double over = over_set ? (double)over_raw : (per * 0.03 < 0.5 ? per * 0.03 : 0.5);
     double gpu_lo = lo_set ? lo : (lo < per * 0.20 ? lo : per * 0.20);
@@ -1861,10 +1856,10 @@ static int floor_auto(int top, uint64_t f) {
     uint64_t min_hold = (host_bin && changed_f > 0) ? 180 : 60;
     uint64_t fail_win = host_bin ? 180 : 300;
     if (host_bin ? host_raise : p90 > per - 0.5) cur = top;
-    // PEANUTS: a step down only from above 0 (cur > 0): at 0 the calm frames rewrote lowered_f every frame, so a drop never counted as held (the
+    // a step down only from above 0 (cur > 0): at 0 the calm frames rewrote lowered_f every frame, so a drop never counted as held (the
     // reset below), the backoff only doubled and each boost held the highest clock up to 4,800 frames (#606, 2026-12-08; found in #1799)
     else if (host_bin) { if (cur > 0 && host_drop && f - changed_f >= min_hold && f >= hold_until) { cur = 0; lowered_f = f; } }
-    else if (p90 > per - hi) cur = cur + step > top ? top : cur + step;   // PEANUTS: #506
+    else if (p90 > per - hi) cur = cur + step > top ? top : cur + step;   // #506
     else if (cur > 0 && p90 < per - lo && f - changed_f >= 60 && f >= hold_until) { cur = cur - step < 0 ? 0 : cur - step; lowered_f = f; }
     if (cur > was && lowered_f && f - lowered_f < fail_win) { hold_until = f + backoff; backoff = backoff * 2 > 4800 ? 4800 : backoff * 2; lowered_f = 0; }
     if (lowered_f && f - lowered_f > 600) { backoff = 300; lowered_f = 0; }   // a step down that held
@@ -1901,7 +1896,7 @@ struct kgsl_gp { unsigned int type; void *value; size_t sizebytes; };
 #define KGSL_IOCTL_SETPROPERTY _IOW(0x09, 0x32, struct kgsl_gp)
 enum { KG_FDS = 4, KG_IDS = 1024, KG_CTX = 8 };
 static int g_kg_fd[KG_FDS], g_kg_nfd; static uint8_t g_kg_own[KG_FDS][KG_IDS / 8];
-static struct { int fd; unsigned id; } g_kg[KG_CTX]; static int g_kg_n;   // the queue's contexts   // PEANUTS: #506
+static struct { int fd; unsigned id; } g_kg[KG_CTX]; static int g_kg_n;   // the queue's contexts   // #506
 static int kg_set(int fd, unsigned id, int type, unsigned level) {
     unsigned lv = level; struct kgsl_dc c = {(unsigned)type, id, &lv, sizeof lv}; struct kgsl_gp g = {0x12, &c, sizeof c};   // KGSL_PROP_PWR_CONSTRAINT
     int r; do r = ioctl(fd, KGSL_IOCTL_SETPROPERTY, &g); while (r < 0 && (errno == EINTR || errno == EAGAIN));
@@ -2001,7 +1996,7 @@ static void floor_set_(int s, int tail, int again) {   // again: send it even if
 // every such submission handed over has completed. A submission is counted when its span op is posted (vka_floor_tail_add) and the count is given back by that op on
 // completion, so the two always pair: before 2026-11-03 every completed submission with draws took one off, also those committed before a live switch to mode 2 or whose
 // end failed, and the floor could drop with a counted submission still on the GPU
-// PEANUTS: DM_VK_GPU_FLOOR_AUTO's default is 1 on "highest only" kernels (8 Gen 2 / 8 Gen 3 with Turnip, g_kg_host), where the fixed floor is the highest clock in
+// DM_VK_GPU_FLOOR_AUTO's default is 1 on "highest only" kernels (8 Gen 2 / 8 Gen 3 with Turnip, g_kg_host), where the fixed floor is the highest clock in
 // every scene (the beat, engine/peanuts/peanuts_gpufloor.c) and phones ran warmer from 0.1.8 (#606); 0 elsewhere as before
 static int floor_mode(void) {
     if (!V.perf_hint && !g_kg_n) return -1;
@@ -2068,4 +2063,3 @@ void vka_gpu_floor(void) {
         }
     }
 }
-#endif

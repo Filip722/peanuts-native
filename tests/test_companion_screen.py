@@ -1,4 +1,4 @@
-"""The companion on the built-in display (dev.peanuts.CompanionScreen, GitHub issue #183): its activity's window takes the display's focus but no touch, hides the
+"""The companion on the built-in display (dev.peanuts.companion.CompanionScreen, GitHub issue #183): its activity's window takes the display's focus but no touch, hides the
 system bars and takes Back as the game's Back; the page is a panel above it that never takes the focus. Where the game and the companion go when Android moves
 the game (Recents) or a display goes away is ScreenPlace. Both rules (ScreenKeys, ScreenPlace) run on the JVM with app/src/jvmtest's tests;
 skipped without a JDK."""
@@ -9,8 +9,8 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-PEANUTS = REPO / 'app/src/main/java/dev/peanuts'
-JVMTEST = REPO / 'app/src/jvmtest/java/dev/peanuts'
+PEANUTS = REPO / 'app/src/main/java/dev/peanuts/companion'
+JVMTEST = REPO / 'app/src/jvmtest/java/dev/peanuts/companion'
 GAME = REPO / 'app/src/main/java/dev/peanuts/app/GameActivity.java'
 
 
@@ -19,7 +19,7 @@ class Keys(unittest.TestCase):
     def jvm(self, name):
         with tempfile.TemporaryDirectory(prefix='screen_') as t:
             subprocess.run(['javac', '-encoding', 'UTF-8', '-Xlint:all', '-Werror', '-d', t, str(PEANUTS / (name + '.java')), str(JVMTEST / (name + 'JvmTest.java'))], check=True)
-            r = subprocess.run(['java', '-cp', t, 'dev.peanuts.' + name + 'JvmTest'], capture_output=True, text=True)
+            r = subprocess.run(['java', '-cp', t, 'dev.peanuts.companion.' + name + 'JvmTest'], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertEqual(r.stdout.strip(), 'ok')
 
@@ -80,8 +80,7 @@ class Placement(unittest.TestCase):
         game = GAME.read_text(encoding='utf-8')
         hook = [l for l in game.splitlines() if 'onTopResumedActivityChanged' in l]
         self.assertEqual(len(hook), 1, hook)
-        self.assertIn('if (top) dev.peanuts.Companion.gameOnTop(this);', hook[0])
-        self.assertIn('// PEANUTS:', hook[0])
+        self.assertIn('if (top) dev.peanuts.companion.Companion.gameOnTop(this);', hook[0])
 
     def test_back_and_on_top_decide_with_screenplace(self):
         back = self.companion[self.companion.index('public void back()'):self.companion.index('public void gameOnTop')]

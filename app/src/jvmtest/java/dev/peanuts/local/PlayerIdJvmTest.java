@@ -1,4 +1,4 @@
-// PEANUTS: a test of the fork's own classes (Peanuts Local: the player ID, CONTRACT C5)
+// a test of the fork's own classes (Peanuts Local: the player ID, CONTRACT C5)
 package dev.peanuts.local;
 
 import java.util.Random;

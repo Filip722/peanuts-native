@@ -1,15 +1,15 @@
-"""The CRT filter on the bottom screen's companion page (dev.peanuts.CompanionCrt): the same looks as the top screen's present (crt.frag, vka_present.c
+"""The CRT filter on the bottom screen's companion page (dev.peanuts.companion.CompanionCrt): the same looks as the top screen's present (crt.frag, vka_present.c
 crt_copy), drawn as an AGSL RuntimeShader on the page's ImageView. The two copies are kept in step by hand; these checks catch them drifting apart."""
 import re
 import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-CRT_JAVA = REPO / 'app/src/main/java/dev/peanuts/CompanionCrt.java'
+CRT_JAVA = REPO / 'app/src/main/java/dev/peanuts/companion/CompanionCrt.java'
 PRESENT = REPO / 'engine/gfx/vk_android/vka_present.c'
 FRAG = REPO / 'engine/gfx/vk_android/crt/crt.frag'
 FILTER = REPO / 'app/src/main/java/dev/peanuts/app/CrtFilter.java'
-PAGE = REPO / 'app/src/main/java/dev/peanuts/CompanionPage.java'
+PAGE = REPO / 'app/src/main/java/dev/peanuts/companion/CompanionPage.java'
 
 
 def rows(text):

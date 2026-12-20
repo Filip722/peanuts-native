@@ -1,4 +1,4 @@
-// PEANUTS: GameAreas on the JVM (tests/test_game_page.py); prints "ok <n>" or throws
+// GameAreas on the JVM (tests/test_game_page.py); prints "ok <n>" or throws
 package dev.peanuts.ui;
 
 import java.util.ArrayList;
@@ -29,7 +29,7 @@ public final class GameAreasJvmTest {
             yes(!ar.line.contains("·") && !ar.line.contains("—") && !ar.line.contains("–"), ar.key + "'s line has no separator glyph or dash");
             eq(ar, GameAreas.area(ar.key));
         }
-        eq("[Graphics, Mods & Cheats, Saves, Game options, Controls, amiibo, Companion, Build, Files, Help, Peanuts Online, Advanced]", labels);   // PEANUTS: the Build area
+        eq("[Graphics, Mods & Cheats, Saves, Game options, Controls, amiibo, Companion, Build, Files, Help, Peanuts Online, Advanced]", labels);   // the Build area
         eq(null, GameAreas.area("nope"));
 
         // L1 / R1: round, among the areas the page has
@@ -54,7 +54,7 @@ public final class GameAreasJvmTest {
         eq("options/Game options/language", GameAreas.place("Game language", "Game options", "🌐"));
         eq("saves/Saves/save-up", GameAreas.place("Back up saves", null, "💾"));
         eq("saves/Saves/users", GameAreas.place("Copy to another user", null, ""));
-        eq("build/Prepare/prism", GameAreas.place("Prepare again", "Pack", "🔁"));   // PEANUTS: upstream's Prepare rows in the Build area
+        eq("build/Prepare/prism", GameAreas.place("Prepare again", "Pack", "🔁"));   // upstream's Prepare rows in the Build area
         eq("build/Prepare/hourglass", GameAreas.place("Preparing", "Pack", "⏳"));
         eq("files/Pack/pack-out", GameAreas.place("Export pack…", "Pack", "📦"));
         eq("files/On this device/shortcut", GameAreas.place("Add to home screen", "More", "🏠"));
@@ -62,7 +62,7 @@ public final class GameAreasJvmTest {
         eq("help/Help/share", GameAreas.place("Share log…", "More", "📨"));
         eq("advanced/Advanced/search", GameAreas.place("Advanced switches", "Advanced", "🛠️"));
         eq("advanced/Advanced/memory", GameAreas.place("RAM saver", "Advanced", "💾"));
-        eq("companion/Companion/companion", GameAreas.place("Dual-screen companion", null, "🖥️"));   // PEANUTS: the row's title
+        eq("companion/Companion/companion", GameAreas.place("Dual-screen companion", null, "🖥️"));   // the row's title
         eq("companion/Companion/pack-in", GameAreas.place("Install from file", null, "📦"));
         eq("companion/Companion/screens-cover", GameAreas.place("Second screen", null, "📱"));
 
@@ -82,7 +82,7 @@ public final class GameAreasJvmTest {
         // the groups of an area in their order, More last
         eq("[Driver, Picture, Speed, More]", GameAreas.groups(GameAreas.GRAPHICS));
         eq("[Pack, On this device, More]", GameAreas.groups(GameAreas.FILES));
-        eq("[Prepare, More]", GameAreas.groups(GameAreas.BUILD));   // PEANUTS: upstream's Prepare rows, in the Build area
+        eq("[Prepare, More]", GameAreas.groups(GameAreas.BUILD));   // upstream's Prepare rows, in the Build area
         eq("[More]", GameAreas.groups(GameAreas.MODS));
 
         // icons that follow the value

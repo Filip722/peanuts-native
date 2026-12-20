@@ -1,4 +1,5 @@
 # Good Job! (0100B0500FE4E000)
+<!-- games table row: sdk=9.3.1 | engine=Unity 2018.4.14f1 IL2CPP, FMOD | comment=PEANUTS: Peanuts-only profile -->
 
 ## Status
 

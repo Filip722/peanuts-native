@@ -1,4 +1,5 @@
 # 80's OVERDRIVE (`01006B1011B9E000`)
+<!-- games table row: sdk=9.4.1 | engine=MonoGame -->
 
 Insane Code's retro racing game. Update 1.1.0 (v65536) over the base game. SDK 9.4.1, MonoGame for the Switch (Microsoft.Xna.Framework over NVN), sound through `nn::audio` (XNB sound effects, Opus music). 64-bit; modules `main` and `sdk`.
 

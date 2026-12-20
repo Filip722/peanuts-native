@@ -1,4 +1,5 @@
 # Dying Light Platinum Edition (01008C8012920000)
+<!-- games table row: sdk=12.3 | engine=Chrome Engine 6 (Techland) -->
 
 Chrome Engine 6 (Techland), NintendoSDK 12.3, NVN. Update v327680 (1.0.5). The main build is 8c93b930348c9787.
 

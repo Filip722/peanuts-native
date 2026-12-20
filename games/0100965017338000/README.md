@@ -1,4 +1,5 @@
 # Super Mario Party Jamboree (`0100965017338000`)
+<!-- games table row: sdk=17.5.9 | engine=NintendoWare Bezel Engine 2.9 -->
 
 Update 2.3.0 (`v458752`), SDK 17.5.9. NintendoWare Bezel Engine 2.9 on NVN, by NDcube. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`; the boards, minigames and modes are 139 NROs (`nro/NX_Release/*.nro`, registered by one NRR) that the game loads with `ro::LoadModule`. No `patches.py`: the standard rewriter covers `main`, `sdk` and every NRO.
 

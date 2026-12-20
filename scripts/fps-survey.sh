@@ -1,5 +1,5 @@
 #!/bin/sh
-# PEANUTS: lists every profile's FPS rows, grouped by method, from a Peanuts checkout.
+# lists every profile's FPS rows, grouped by method, from a Peanuts checkout.
 # Usage: sh scripts/fps-survey.sh [checkout]   (default: the checkout this script is in). The methods: peanuts-docs/development/FPS-METHODS.md
 src=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 cd "$src/games" || exit 1

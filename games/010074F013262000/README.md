@@ -1,4 +1,5 @@
 # Xenoblade Chronicles 3
+<!-- games table row: sdk=12.3.9 | engine=Monolith's engine -->
 
 Base title ID `010074F013262000`, update 2.2.1 (`v720896`), SDK 12.3.9,
 Monolith's engine, NVN. Modules: `main`, `subsdk0` (NintendoSDK_movie), `sdk`.
@@ -16,7 +17,7 @@ iOS runtime testing, DLC gameplay and later-game allocation peaks remain open.
 The supplied four DLC packs are included; their additional shaders have not been
 integrated into the base/update shader census, so DLC rendering is unvalidated.
 
-<!-- PEANUTS begin: Android results (#639, tapionallanaire), on the 0.1.10 release list -->
+<!-- Android results (#639, tapionallanaire), on the 0.1.10 release list -->
 ## Android (AYN Thor, Turnip v27.0.0-R1, 2026-11-26)
 
 On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row.
@@ -32,7 +33,6 @@ Reviewed FPSLocker Warehouse 2.2.1 (`82D187FE9EF9BE92`) rows in `game.tsv` (each
 - Measured on AYN Odin 2 (Snapdragon 8 Gen 2 / Adreno 740, 16 GB RAM, Android 13, Turnip 27.0.0-R2, `peanuts-native-0.1.9-dev` `27b9a63d68c2`, 2.2.1 EU pack built on-device): 14 minutes (44,155 frames) through New Game, opening cutscene (auto-dropped to 30.0 fps), first battle won, Everblight Plain exploration, and Level 2 combat with no crashes and no visual glitches (`VmHWM 4,168,448 kB`). SurfaceFlinger over 63.81 s of live field and combat play measured 60.01 fps (3,830 frames, p50/p95/p99/max 16.67 ms, GPU busy 9.8 to 14.5 ms). Paired 60 fps vs 30 fps camera rotation (`RRight` 1.0 s on Everblight Plain) turned identically (1.0x speed), and live cap switching (`60 -> 30 -> 60`) worked in-session. Unsupported caps (`45`, `40`, `20`) are refused.
 - Open: Qualcomm system driver (`1a285a84ae`, `0x802a4000`, `< 512.800`) renders the title at 30 fps (`GPU 9.2 ms`) but hits `VK_ERROR_DEVICE_LOST` (`-4`) at submission 1664 upon starting New Game (after unbound storage view shape `0x81` on shader `570940180d9bb760`). Heavy ether gathering (`etherFix` trigger), later chapters, DLC, and non-EU releases remain untested at 60 fps.
 - Re-verified on 0.1.10 (`95eabf400` + runtime handoff/audio-sync/streaming-eviction/`depth_mode gl`, AYN Odin 2, Turnip 27.0.0-R2, 2026-12-03): Launch-1 shader parts built `17,648/17,648` programs in `154.3 s` for `near=-w (gl)` with 0 discarded. Across 10+ minutes of active Everblight Plain combat and movement (`36,471` frames), five 2-minute SurfaceFlinger windows measured `60.00`, `60.01`, `60.00`, `60.00`, and `60.00 fps` (`med=16.67 ms`, `p99=16.67 ms`, only 4 frames at 33.33 ms, 0 frames > 35 ms); live cap toggle measured `60 -> 30` (`30.96 fps`, `med=33.33 ms`) and `30 -> 60` (`60.01 fps`, `max=16.67 ms`). Audio: 0 underruns across 810,000 device callbacks, 0 `sound follows` drift events. Image VRAM stayed flat at `607 MiB` (`1,532` images, `2,410 MiB` total Vulkan) with >1,024 overwritten compressed streaming textures evicted.
-<!-- PEANUTS end -->
 
 ## Profile and memory
 

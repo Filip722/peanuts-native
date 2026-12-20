@@ -1,4 +1,5 @@
 # Need for Speed: Hot Pursuit Remastered (`010029B0118E8000`)
+<!-- games table row: name=Need for Speed: Hot Pursuit Remastered | sdk=10.4.1 | engine=Criterion's engine (Stellar Entertainment port) -->
 
 Update 1.0.3 (v196608) over the base game (v0), SDK 10.4.1. Criterion's engine (ported by Stellar Entertainment) on NVN, with Bink movies and Criterion's Bundle 2 (`.BNDL`) files. Modules `main`, `subsdk0` (GLSLC, NVN's runtime shader compiler; not loaded, nothing calls it), `subsdk1` (NintendoSDK_movie) and `sdk`.
 

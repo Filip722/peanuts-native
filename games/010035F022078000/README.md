@@ -1,9 +1,10 @@
-<!-- PEANUTS: DRAGON BALL: Sparking! ZERO (010035F022078000) -->
+<!-- DRAGON BALL: Sparking! ZERO (010035F022078000) -->
 # DRAGON BALL: Sparking! ZERO (`010035F022078000`)
+<!-- games table row: build=1.0.0 (base) | sdk=14.3.0 | engine=Unreal Engine 4.27 | comment=PEANUTS: Peanuts-only profile -->
 
 Base 1.0.0 (`v0`), SDK 14.3.0 (`14_3_0`), Unreal Engine 4.27 (IoStore containers beside `.pak` archives, `FMallocBinned3`), NVN, CRIWARE sound and Sofdec VP9 movies.
 
-<!-- PEANUTS: 60 fps (patches.tsv) -->
+<!-- 60 fps (patches.tsv) -->
 **Status:** boots and plays battles on Android (tested on Xiaomi `25053PC47I`, Adreno 825, Turnip `Turnip_Adreno_Driver_T30_Mr_Purple_666_` and Qualcomm system driver) at 60 fps (`fps_target 60`, `fps_modes 60`, [`patches.tsv`](patches.tsv) bypassing `bUseFixedFrameRate`) with sound, movies and save commits working.
 
 ## Builds
@@ -11,9 +12,9 @@ Base 1.0.0 (`v0`), SDK 14.3.0 (`14_3_0`), Unreal Engine 4.27 (IoStore containers
 | Version | Display | `main` | `subsdk0` (`NintendoSDK_movie`) | `sdk` (`nnSdk`) |
 |---|---|---|---|---|
 | `v0` | `1.0.0` | `764daf48e0d3500e369c1baffa5159d6` | `c781dd63daf0ddcdb9975da50a198f93` | `2aef2cffb104ee7c9e212fd2f4c731e9` |
-| `v327680` | `2.0.76` (Android bring-up) | `68edafd68c7bc1a1af50b82aac838018` | `c781dd63daf0ddcdb9975da50a198f93` | `2aef2cffb104ee7c9e212fd2f4c731e9` | <!-- PEANUTS: 2.0.76 bring-up -->
+| `v327680` | `2.0.76` (Android bring-up) | `68edafd68c7bc1a1af50b82aac838018` | `c781dd63daf0ddcdb9975da50a198f93` | `2aef2cffb104ee7c9e212fd2f4c731e9` | <!-- 2.0.76 bring-up -->
 
-<!-- PEANUTS begin: 2.0.76 bring-up -->
+<!-- 2.0.76 bring-up -->
 ### Update 2.0.76
 
 The build IDs and update shader metadata come from [nxnative at `2f959ede5f1e`](https://github.com/seedds/nxnative/tree/2f959ede5f1e08f10fe214e2e61933a051bdd515/dm/games/010035F022078000) (MIT, seedds and contributors). Its notes identify Unreal Engine 5.1.1 and describe a macOS run into the tutorial with six add-on packages. Two add-on notices appeared, and character selection with add-on characters is still open there.
@@ -29,9 +30,8 @@ A separate device job in a new folder finished with `try_anyway=false`. Its spli
 On the same Odin, Qualcomm 676.53 (Vulkan 1.3.128) reached the menu and entered City Ruins. The selection background rendered green and the fighters rendered as black silhouettes. The match crashed in the driver's `vkCmdPushDescriptorSetKHR`. A repeat with background pipelines disabled still showed black fighters. Turnip T30 completed the match on this device.
 
 With the base NUP, a separate save and Turnip T30, the same APK loaded the v0 library with zero add-ons and reached the tutorial. Five-second tutorial samples measured 59.9–60.1 fps. On the same Odin, three starts of v0 with Qualcomm 676.53 crashed before combat, including one with synchronous pipeline creation. Two reached the menu and drew recognizable character models. The reported fault PCs were in the guest main module. A later test on Turnip T30 confirmed Teen Gohan's Super Saiyan 2 proficiency star persisted after restarting.
-<!-- PEANUTS end -->
 
-<!-- PEANUTS: frame-rate behavior by game version -->
+<!-- frame-rate behavior by game version -->
 ## Frame rate
 
 - **Base 1.0.0:** 60 fps (`fps_target 60`, `fps_modes 60`, [`patches.tsv`](patches.tsv) on `v0` `main` `764daf48e0d3500e369c1baffa5159d6`).
@@ -64,5 +64,5 @@ With the base NUP, a separate save and Turnip T30, the same APK loaded the v0 li
 
 ## Open
 
-<!-- PEANUTS: Turnip observations for update 2.0.76. -->
+<!-- Turnip observations for update 2.0.76. -->
 - **Dark landscape terrain around arenas:** `DefaultEngine.ini` enables Runtime Virtual Textures (`r.VirtualTextures=True`, `PF_DXT5` / `PF_BC5` pools); the immediate landscape ground plane renders dark/black on both Turnip and Qualcomm drivers while characters, arena geometry, sky and effects render normally. The Vulkan log confirms that the backend already retypes the page-table fragment shader `17eda07e4bac39f8` to write an unsigned integer attachment. On the Odin with 2.0.76 and Turnip T30, Land of the Kais drew the terrain with visible texture in character selection and combat. The `SW_Map007_Landscape.umap` fragment shaders sampled a 512 by 512 integer page table and two 4488 by 4488 tile caches with image data. A visibly affected Android scene remains to be isolated.

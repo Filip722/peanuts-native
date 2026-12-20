@@ -185,7 +185,7 @@ static void drain(int nout) {
     md_job(&d, MDJ_QUIT); pthread_join(d.wk, NULL);
     for (int i = 0; i < MD_NOUT; i++) free(d.out[i].frm);
 }
-// PEANUTS(upstream-candidate): pictures the decoder holds beyond its reorder depth leave with no packet waiting (md_pump), one a free slot, without a flag; the
+// pictures the decoder holds beyond its reorder depth leave with no packet waiting (md_pump), one a free slot, without a flag; the
 // depth stays back, and after an end-of-stream packet the drain hands them out instead
 static void ahead(void) {
     static mdec_t d; d = (mdec_t){ .type = MD_TYPE_AVC, .fmt = MD_FMT_NV12, .nout = MD_NOUT_VIDEO, .started = 1, .fmt_sent = 1, .w = 16, .h = 16 };
@@ -291,8 +291,8 @@ int main(void) {
     puts("AVC: POC type 2 returns the final picture without EOS; other POC modes retain reordering and EOS drain");
     drain(MD_NOUT_VIDEO); drain(2);
     puts("AVC end of stream: every queued picture leaves without the flag, then an output without a picture carries it, also when the client holds the slots");
-    ahead();   // PEANUTS(upstream-candidate)
-    puts("AVC ahead: pictures past the reorder depth leave with no packet waiting, none after end of stream");   // PEANUTS(upstream-candidate)
+    ahead();
+    puts("AVC ahead: pictures past the reorder depth leave with no packet waiting, none after end of stream");
     terminal_inputs();
     puts("movie inputs: already-held inputs after EOS are returned once without another output; rejected sends keep the stream open, Flush accepts a new stream");
 }

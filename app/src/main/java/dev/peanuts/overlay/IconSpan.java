@@ -7,7 +7,7 @@ import android.graphics.RectF;
 import android.text.style.ReplacementSpan;
 
 /**
- * PEANUTS: a small icon in the overlay's pill (Hud.pill), drawn in code in one colour, so it needs no resource (the Peanuts drawables pi_temp and pi_battery are only
+ * a small icon in the overlay's pill (Hud.pill), drawn in code in one colour, so it needs no resource (the Peanuts drawables pi_temp and pi_battery are only
  * in the peanuts build's res) and follows the text's size, Size's RelativeSizeSpan included. The shapes are those icons' (24 x 24, a 1.75 round stroke); RAM is a
  * memory stick, POWER a bolt and GAME a pad in the same style (the table draws them too, RowSpan). It replaces one placeholder char; its colour is in the pill's value colours, so Overlay.key still sees a change of state.
  */

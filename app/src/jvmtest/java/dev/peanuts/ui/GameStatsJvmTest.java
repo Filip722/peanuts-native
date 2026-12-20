@@ -1,4 +1,4 @@
-// PEANUTS: GameStats on the JVM (packer/tests/test_android_game_stats.py); prints "ok" or throws
+// GameStats on the JVM (packer/tests/test_android_game_stats.py); prints "ok" or throws
 package dev.peanuts.ui;
 
 public final class GameStatsJvmTest {

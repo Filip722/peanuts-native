@@ -1,5 +1,5 @@
 package dev.peanuts.app;
-// PEANUTS: new file. Import save… from the save folder of a Switch emulator (issue #375). An emulator keeps every game's save in one tree,
+// new file. Import save… from the save folder of a Switch emulator (issue #375). An emulator keeps every game's save in one tree,
 // [nand/]user/save/0000000000000000/<user, 32 hex digits>/<title ID>/, and Import save… takes the picked folder as the save itself: a player who picked the
 // user's folder (or the tree above it) got a save folder full of other games' folders, and the game started with no save. find() looks in what was picked for
 // the folder named by this game's title ID, one for each user of the emulator that has one, and SaveUi restores from the one found (or the one the player picks).

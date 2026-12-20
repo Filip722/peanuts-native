@@ -19,7 +19,7 @@ const QCOM_512_800: u32 = (512 << 22) | (800 << 12);
 const QCOM_615_0: u32 = 615 << 22;
 
 /// The defaults as the C call sites computed them from the driver ID before the move.
-fn today(driver_id: i32, driver_version: u32, adreno_740: bool) -> PnBackendDefaults {
+fn today(driver_id: i32, driver_version: u32, _adreno_740: bool) -> PnBackendDefaults {
     let q = driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY;
     let t = driver_id == VK_DRIVER_ID_MESA_TURNIP;
     // vka_auto.h vka_qcom_old
@@ -40,7 +40,7 @@ fn today(driver_id: i32, driver_version: u32, adreno_740: bool) -> PnBackendDefa
         depth_only_blend: old,                    // vka_pso.c pstate_fill
         pso_single_slot: t,                       // vka_pso.c gate_cap / vkpg_cap_default
         cs_warm: t,                               // vka_pso.c cw_start
-        terrain_normal_centroid: t && adreno_740, // vka_pso.c (PR #164)
+        terrain_normal_centroid: t, // vka_pso.c (PR #164)
         dyn_filter: !old,                         // vka_draw.c
         push_delta: t || q,                       // vka_draw.c push_same
         mesh_prepass_skip: q,                     // vka_draw.c mesh_cut (with !memu)

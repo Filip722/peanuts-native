@@ -1,4 +1,4 @@
-// PEANUTS: the host side of the overlay's frame-time graph (peanuts_graph.h). The launcher's block (slot 1) is kept packed; every game frame the bars are painted into
+// the host side of the overlay's frame-time graph (peanuts_graph.h). The launcher's block (slot 1) is kept packed; every game frame the bars are painted into
 // the copy and the copy is given back to the host's overlay, so the graph moves at the game's frame rate while the rest of the block still changes twice a second.
 #include "peanuts_graph.h"
 #include "peanuts_frametime.h"

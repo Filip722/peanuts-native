@@ -1,4 +1,5 @@
 # Inscryption (`010027F017B12000`)
+<!-- games table row: sdk=14.3.0 | engine=Unity 2019.4.39f1 IL2CPP -->
 
 Update 1.41.2 (v196608) over the base game, SDK 14.3.0, NVN. Unity 2019.4.39f1 (IL2CPP), with FMOD; modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`. It was made from the survey with `games/profile_guess.py`, with no Mac build. Only this update is registered. `subsdk0` and `sdk` are the same builds as PICROSS S9's ([`010021A0197BA000`](../010021A0197BA000/README.md)), another Unity 2019.4 game on SDK 14.3.0.
 
@@ -62,4 +63,4 @@ The base game (`v0`) is not listed: the update is the package build. Every Andro
 - **Android, not checked.** The game past the early part of Act 1 (later Act 1 areas, the bosses, Acts 2 and 3, whose styles differ); a player's import and Prepare on the phone; Qualcomm's driver in a long run; memory as PSS (the runs give footprint only); the base game without the update; Turnip or Qualcomm's driver on any other device; phones with less than 11.0 GiB `totalMem`; a run killed by Android and resumed; the touchscreen and remapped controls; the other languages.
 - Mac and iPhone: not built or run from this profile.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

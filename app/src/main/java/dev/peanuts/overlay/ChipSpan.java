@@ -7,7 +7,7 @@ import android.graphics.Typeface;
 import android.text.style.ReplacementSpan;
 
 /**
- * PEANUTS: the pill's frame rate segment (Hud.pill): the number and "FPS" on a soft tint of the state's colour, in that colour (the in-game menu's yellow while
+ * the pill's frame rate segment (Hud.pill): the number and "FPS" on a soft tint of the state's colour, in that colour (the in-game menu's yellow while
  * the game keeps its pace, Look.BAD and red when it is slow), as the tinted highlights of the in-game menu. It makes its line a little taller, so the whole pill
  * gets room above and below its text, and keeps a ring of the pill's grey round itself. Every size follows the text's, Size's RelativeSizeSpan included.
  */

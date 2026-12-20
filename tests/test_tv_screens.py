@@ -21,36 +21,36 @@ class ScreenRoleJvm(unittest.TestCase):
     @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
     def test_jvm(self):
         with tempfile.TemporaryDirectory() as t:
-            subprocess.run(['javac', '-encoding', 'UTF-8', '-Xlint:all', '-Werror', '-d', t, str(PEANUTS / 'ScreenRole.java'), str(JVMTEST / 'ScreenRoleJvmTest.java')], check=True)
-            r = subprocess.run(['java', '-cp', t, 'dev.peanuts.ScreenRoleJvmTest'], capture_output=True, text=True)
+            subprocess.run(['javac', '-encoding', 'UTF-8', '-Xlint:all', '-Werror', '-d', t, str(PEANUTS / 'screens/ScreenRole.java'), str(JVMTEST / 'screens/ScreenRoleJvmTest.java')], check=True)
+            r = subprocess.run(['java', '-cp', t, 'dev.peanuts.screens.ScreenRoleJvmTest'], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(r.stdout.strip(), 'ok')
 
     def test_types_match_android(self):
         # android.view.Display.TYPE_INTERNAL .. TYPE_VIRTUAL (hidden, unchanged since Android 4.2)
-        self.assertIn('UNKNOWN = 0, INTERNAL = 1, EXTERNAL = 2, WIFI = 3, OVERLAY = 4, VIRTUAL = 5', (PEANUTS / 'ScreenRole.java').read_text(encoding='utf-8'))
+        self.assertIn('UNKNOWN = 0, INTERNAL = 1, EXTERNAL = 2, WIFI = 3, OVERLAY = 4, VIRTUAL = 5', (PEANUTS / 'screens/ScreenRole.java').read_text(encoding='utf-8'))
 
 
 class OnlyTheDevicesScreens(unittest.TestCase):
     def test_no_first_other_display_rule_left(self):
         # the old rule (any valid display besides the default one) took a TV for the second screen
-        for rel in ('dev/peanuts/Companion.java', 'dev/peanuts/ui/BottomScreen.java', 'dev/peanuts/Screens.java'):
+        for rel in ('dev/peanuts/companion/Companion.java', 'dev/peanuts/ui/BottomScreen.java', 'dev/peanuts/screens/Screens.java'):
             src = read(rel)
             self.assertNotRegex(src, r'if \(d\.getDisplayId\(\) != own && d\.getDisplayId\(\) != Display\.DEFAULT_DISPLAY && d\.isValid\(\)\) return d;', rel)
 
     def test_bottom_screen_and_companion_use_device_screens(self):
         bottom = read('dev/peanuts/ui/BottomScreen.java')
         second = bottom[bottom.index('static Display secondDisplay(Activity a)'):]
-        self.assertIn('dev.peanuts.Screens.deviceScreen(a, m, own)', second[:second.index('\n    }')])
+        self.assertIn('dev.peanuts.screens.Screens.deviceScreen(a, m, own)', second[:second.index('\n    }')])
         pages = read('dev/peanuts/users/Bottom.java')   # the second half of Users, the Mii editor, Picture and Who's playing
         pages = pages[pages.index('private static Display second(Activity a, DisplayManager dm)'):]
-        self.assertIn('d.isValid() && dev.peanuts.Screens.ownScreen(a, d)) return d;', pages[:pages.index('\n    }')])
-        comp = read('dev/peanuts/Companion.java')
+        self.assertIn('d.isValid() && dev.peanuts.screens.Screens.ownScreen(a, d)) return d;', pages[:pages.index('\n    }')])
+        comp = read('dev/peanuts/companion/Companion.java')
         has = comp[comp.index('public static boolean hasSecondDisplay'):comp.index('public static void env(')]
         self.assertIn('Screens.deviceScreen(c, dm, Display.DEFAULT_DISPLAY) != null', has)
 
     def test_device_screen_is_a_device_role(self):
-        src = read('dev/peanuts/Screens.java')
+        src = read('dev/peanuts/screens/Screens.java')
         dev = src[src.index('public static Display deviceScreen('):src.index('static Display tv(')]
         self.assertIn('role(c, d) == ScreenRole.DEVICE', dev)
         self.assertIn('id != Display.DEFAULT_DISPLAY && id != not', dev)
@@ -62,12 +62,12 @@ class OnlyTheDevicesScreens(unittest.TestCase):
 
     def test_screens_off_covers_only_device_screens(self):
         src = read('dev/peanuts/ui/ScreensOff.java')
-        self.assertIn('!dev.peanuts.Screens.ownScreen(a, d)) continue;', src)
+        self.assertIn('!dev.peanuts.screens.Screens.ownScreen(a, d)) continue;', src)
 
 
 class PlayOnTheTv(unittest.TestCase):
     def test_tv_first_then_swap_then_plain(self):
-        src = read('dev/peanuts/Screens.java')
+        src = read('dev/peanuts/screens/Screens.java')
         start = src[src.index('public static void startGame'):src.index('static boolean startOn')]
         tv, swap, plain = start.index('PeanutsPrefs.tvPlay(launcher)'), start.index('PeanutsPrefs.swapScreens(launcher)'), start.index('launcher.startActivity(intent);')
         self.assertLess(tv, swap)
@@ -102,7 +102,7 @@ class PlayOnTheTv(unittest.TestCase):
         self.assertIn('screenUp && screenPage', show)
 
     def test_black_screen_never_takes_the_controller(self):
-        src = (PEANUTS / 'CompanionScreen.java').read_text(encoding='utf-8')
+        src = (PEANUTS / 'companion/CompanionScreen.java').read_text(encoding='utf-8')
         content = src[src.index('private void content('):src.index('protected void onNewIntent(')]
         self.assertIn('FLAG_NOT_FOCUSABLE', content)
         self.assertIn('Color.BLACK', content)
@@ -131,10 +131,10 @@ class PlayOnTheTv(unittest.TestCase):
 
     def test_picture_hooks(self):
         game = read('dev/peanuts/app/GameActivity.java')
-        self.assertRegex(game, r'setContentView\(root\);\s+dev\.peanuts\.TvPicture\.fit\(this\);\s+// PEANUTS:')
+        self.assertRegex(game, r'setContentView\(root\);\s+dev\.peanuts\.screens\.TvPicture\.fit\(this\);')
         changed = game[game.index('public void onConfigurationChanged(Configuration c)'):]
-        self.assertRegex(changed[:changed.index('\n    }')], r'dev\.peanuts\.TvPicture\.fit\(this\);\s+// PEANUTS:')
-        pic = (PEANUTS / 'TvPicture.java').read_text(encoding='utf-8')
+        self.assertRegex(changed[:changed.index('\n    }')], r'dev\.peanuts\.screens\.TvPicture\.fit\(this\);')
+        pic = (PEANUTS / 'screens/TvPicture.java').read_text(encoding='utf-8')
         self.assertIn('setPreferMinimalPostProcessing(tv)', pic)
         self.assertIn('setSizeFromLayout()', pic)
 
@@ -187,7 +187,7 @@ class CompanionsWithoutASecondScreen(unittest.TestCase):
 
     def test_page_over_the_game_keeps_the_game_running(self):
         # the runtime does not tick while the game is suspended (rt_thread): over a paused game the page would stand still
-        dlg = read('dev/peanuts/CompanionDialog.java')
+        dlg = read('dev/peanuts/companion/CompanionDialog.java')
         self.assertNotRegex(dlg, r'pause\(|lifecycle\(')
         self.assertIn('clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)', dlg)
         self.assertIn('KeyEvent.KEYCODE_BUTTON_B', dlg)

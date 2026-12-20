@@ -1,7 +1,7 @@
 """Mesh draws through compute (engine/gfx/vk_android/vka_memu*.c; peanuts-docs/reference/rendering.md "Mesh draws through compute"): the generated headers are what their sources give
 (the helper passes' SPIR-V from memu/*.comp, the test fixtures from engine/host/tests/memu/*.spvasm; skipped without glslangValidator / spirv-as), the record words the C header and
 the GLSL passes share are one set, and the switches are documented. The SPIR-V conversion itself is checked by engine/host/tests t_android_memu."""
-# PEANUTS(upstream-candidate): omit the unused os import.
+# omit the unused os import.
 import re
 import shutil
 import subprocess
@@ -53,17 +53,19 @@ class Memu(unittest.TestCase):
     @unittest.skipUnless(shutil.which('cc'), 'needs a C compiler')
     def test_mesh_skip_formats_keys_only_when_enabled(self):
         source = (VKA / 'vka_draw.c').read_text()
-        start = source.index('{ const char *sk = getenv("DM_VK_DRAW_SKIP_KEY")')
+        start = source.index('{ const char *sk = VKA_ENV_STR("DM_VK_DRAW_SKIP_KEY")')
         code = r'''
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#define VKA_ENV_STR(k) ({ const char *e_ = getenv(k); e_ && *e_ ? e_ : NULL; })   // (vka.h: the live value; the environment here)
 static int formats, g_skipped;
 #define snprintf(...) (formats++, snprintf(__VA_ARGS__))
-static void draw(unsigned long long key) {
+static int draw(unsigned long long key) {   // (draw_shaders: a skipped draw returns 0)
     struct shader { unsigned long long key; } mesh = {key}, *sh[] = {[7] = &mesh};
 ''' + source[start:source.index('{ int c = mesh_cut(', start)] + r'''
+    return 1;
 }
 int main(void) {
     draw(0xaf);

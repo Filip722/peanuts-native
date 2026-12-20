@@ -9,8 +9,13 @@ import unittest
 DM_ROOT = os.environ.get('DM_ROOT') or os.path.expanduser('~/dm-work')   # Workspace root (game files, build outputs and run artifacts are all under it)
 
 TOOL = Path(os.environ.get('TBDR_BUDGET_TOOL', Path(__file__).resolve().parents[2] / 'tools' / 'tbdr_budget.py'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+import tables   # noqa: E402  the large tables of the games (scripts/tables.py): need() for a test that reads them
 
 class BudgetExport(unittest.TestCase):
+    def setUp(self):
+        if os.environ.get('DM_GAME'): tables.need(os.environ['DM_GAME'])   # the tool reads that game's shader_map.tsv
+
     def export(self, text):
         root = Path(DM_ROOT) / 'run/gfx'
         root.mkdir(parents=True, exist_ok=True)

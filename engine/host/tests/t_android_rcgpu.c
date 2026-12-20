@@ -1,4 +1,4 @@
-// PEANUTS: unit tests for vka_rc_plan / vka_rc_pred (vka_rcgpu.h, DM_VK_RC_GPU): with the GPU off every condition is decided as the replay always has (rc_known:
+// unit tests for vka_rc_plan / vka_rc_pred (vka_rcgpu.h, DM_VK_RC_GPU): with the GPU off every condition is decided as the replay always has (rc_known:
 // known && (mode ? x == y : x != y)); with it on only a condition with a memory side goes to the GPU, and the predicate it computes is NVN's comparison on the values the
 // GPU reads, the known sides as given. t_android_rcgpu_vk (make android-rcgpu-vk) runs the predicate pass itself on a desktop Vulkan device
 #include "../../gfx/vk_android/vka_rcgpu.h"

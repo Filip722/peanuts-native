@@ -106,8 +106,8 @@ game or a pack brings can start networking or stand in for the account. `PN_NET_
 |---|---|
 | `PN_ONLINE=1` | online on (the launcher writes it for a game and version its signed catalog accepts) |
 | `PN_NET_TRACE=1` | every socket and ssl call on the game's connections, with its result and the game's call site |
-| `PN_NEXTENDO_SERVER`, `PN_NEXTENDO_NAT` | the redirect's addresses (default: Nextendo Network's) |
-| `PN_NEXTENDO_PIN` | more pinned server keys, each for one host: `host=key`, comma-separated (the key: SHA-256 of the SubjectPublicKeyInfo, 64 hex digits), for a Nextendo server whose self-signed key changed |
+| `PN_NEXTENDO_SERVER`, `PN_NEXTENDO_NAT` | test hooks: the redirect's addresses (default: Nextendo Network's). The launcher never writes them, so they have no effect on a phone |
+| `PN_NEXTENDO_PIN` | test hook: more pinned server keys, each for one host: `host=key`, comma-separated (the key: SHA-256 of the SubjectPublicKeyInfo, 64 hex digits); `tests/pn_trust_test.c` sets it. The launcher never writes it, so it has no effect on a phone |
 | `PN_NEXTENDO_PID`, `PN_NEXTENDO_TOKEN` | the signed-in account, from the launcher; never logged |
 | `PN_NEXTENDO_COUNTRY` | the account's country, an ISO 3166-1 alpha-2 code (`US`, `GB`, ...): Mario Kart 8 Deluxe's flag |
 

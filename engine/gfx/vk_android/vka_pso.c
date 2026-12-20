@@ -3,8 +3,7 @@
 // topology class and the depth convention (SpecId 0 on the last pre-raster stage), with vertex input in the key only on a device without VK_EXT_vertex_input_dynamic_state.
 // Everything else is dynamic (EDS1 / EDS2): viewport and scissor (one of each), cull mode, front face, topology, depth and stencil tests, depth bias, rasterizer discard,
 // primitive restart, blend constants. Pipelines and set layouts live as long as the process; the VkPipelineCache goes to the app's files (DM_TEMP, the game's own temp folder)
-// so the next start builds from it. Layouts follow dmsh_abi_vk.h: set 0 the per-draw records of every stage (push descriptors when they fit), set 1 the pools (vka_tex.c)
-#if defined(__ANDROID__)
+// so the next start builds from it. Layouts follow dmsh_abi_vk.h: set 0 the per-draw records of every stage (push descriptors when they fit), set 1 the pools (vka_tex_desc.c)
 #include "vka.h"
 #include "vka_hal.h"
 #include "../../include/pn_pso.h"
@@ -16,13 +15,13 @@
 #include "vka_memu_abi.h"
 #include "vka_pwlist.h"
 #include "vka_psogate.h"
-#include "vka_zonly.h"   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND
-#include "vka_psoguard.h"   // PEANUTS: the preparing step leaves out a program a killed run ended in, and stops under a MemAvailable floor
-#include "vka_pwquiesce.h"  // PEANUTS: pause detached vk-prewarm workers during pp_prepare so shader modules can be dropped safely
-#include "vka_psosync.h"   // PEANUTS: the draws that are not skipped while their pipeline is made in the background (vka_gfx_pipeline_now, below)
-#include "vka_ppcover.h"   // PEANUTS: the pixel-input cover pairs left out of the preparing step
+#include "vka_zonly.h"   // DM_VK_DEPTH_ONLY_BLEND
+#include "vka_psoguard.h"   // the preparing step leaves out a program a killed run ended in, and stops under a MemAvailable floor
+#include "vka_pwquiesce.h"  // pause detached vk-prewarm workers during pp_prepare so shader modules can be dropped safely
+#include "vka_psosync.h"   // the draws that are not skipped while their pipeline is made in the background (vka_gfx_pipeline_now, below)
+#include "vka_ppcover.h"   // the pixel-input cover pairs left out of the preparing step
 #include "vk_prewarm_seed.h"   // the profile's seed list (games/<id>/vk_prewarm.bin; games/game.py seed): dm_vk_prewarm_seed, dm_vk_prewarm_seed_len (0: none)
-#include "../nvn/nvn_mtl.h"
+#include "../nvn/nvn_gpu.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stddef.h>
@@ -86,7 +85,7 @@ static int pso_prewarm_threads(int *explicit_set) {
 }
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
-// Suspend (mtl_drain, the app going to the background): the prewarm and optimizer threads stop between pipelines until the game submits again (vka_pso_pause(0) at the next
+// Suspend (gpb_drain, the app going to the background): the prewarm and optimizer threads stop between pipelines until the game submits again (vka_pso_pause(0) at the next
 // submission), so a backgrounded app does not keep compiling on the CPU for minutes; the work done ahead also stops while the HAL's memory advice is critical (trim.rs)
 void vka_pso_pause(int on) {
     pn_mem_bg_pause(on != 0);
@@ -155,7 +154,7 @@ int vka_layout_of(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out
 }
 static int layout_slow(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout *out) {
     lkey k; memset(&k, 0, sizeof k);
-    vka_tex_bindless_ready();   // PEANUTS: the layout holds the pool's sets: made first (vka_tex.c)
+    vka_tex_bindless_ready();   // the layout holds the pool's sets: made first (vka_tex_desc.c)
     uint32_t ndesc = 0;
     for (int st = 0; st < VKA_NSTAGE; st++) {
         const vka_shader *s = sh[st];
@@ -183,7 +182,7 @@ static int layout_slow(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout
     vka_layout *L = km_get(&g_layouts, &k, h);
     if (L) { *out = *L; pthread_mutex_unlock(&g_mu); return out->layout != VK_NULL_HANDLE; }
     L = calloc(1, sizeof *L);
-    // PEANUTS: DM_VK_PUSH_DESC=0 makes draw / compute layouts allocate and bind descriptor sets instead of pushing them. Unset: off only with the profile's
+    // DM_VK_PUSH_DESC=0 makes draw / compute layouts allocate and bind descriptor sets instead of pushing them. Unset: off only with the profile's
     // push_desc_qcom_old off on Qualcomm's driver before 512.800 (#888, the older fix; those drivers now write descriptors one thread at a time, DM_VK_DESC_LOCK in
     // vka_dev.c); on everywhere else, as before the switch: off cost Breath of the Wild about 45 % more replay CPU on 512.676 (peanuts-docs/reference/rendering.md)
     int push_cfg = PSO_LIVE_GET(push_desc, -1);
@@ -195,7 +194,7 @@ static int layout_slow(vka_shader *const sh[VKA_NSTAGE], int compute, vka_layout
     VkResult r = vk.vkCreateDescriptorSetLayout(V.dev, &li, NULL, &L->set0);
     free(lb);
     if (!r) {
-        // set 1 the pool (bindless tables), set 2 the pool reads' bitmap when they are reported (vka_tex.c "Texture pool reads")
+        // set 1 the pool (bindless tables), set 2 the pool reads' bitmap when they are reported (vka_tex_desc.c "Texture pool reads")
         VkDescriptorSetLayout sets[3] = {L->set0, vka_bindless_layout(), vka_pfb_layout()};
         VkPushConstantRange pr = {(VkShaderStageFlags)k.pc, 0, VKA_MEMU_PUSH_BYTES};
         VkPipelineLayoutCreateInfo pi = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = !sets[1] ? 1 : sets[2] ? 3 : 2, .pSetLayouts = sets, .pushConstantRangeCount = k.pc ? 1 : 0, .pPushConstantRanges = &pr};
@@ -229,11 +228,11 @@ static uint64_t g_pc_lib;   // the library this run's cache file is stamped with
 static vka_pck_stamp g_pck;   // the shaders the file was read with that this library has the same, and the stale estimate (the stamp's; written again with this run's)
 static uint64_t pck_hash_of(void *ctx, uint64_t key) { (void)ctx; return vka_shader_content(key); }
 static VkPipelineCache g_pc; static char g_pc_path[1024], g_pw_path[1100]; static uint64_t g_made, g_saved_at, g_save_ns; static double g_create_ms;
-static size_t g_pc_bytes;   // PEANUTS: the pipeline cache file's size at its last read or save (vka_pso_save)
+static size_t g_pc_bytes;   // the pipeline cache file's size at its last read or save (vka_pso_save)
 static uint64_t g_ngfx, g_ncs, g_nfail, g_ncs_over, g_create_ns, g_frame_made;   // all pipelines made (frame path, background and prewarm); g_frame_made / g_create_ns: on the frame path only
 static uint64_t g_probe_hit, g_probe_miss, g_probe_miss_ns;          // GPL: the cache-only try before a link (VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT)
 static _Atomic uint64_t g_save_ns_total, g_hy_draws, g_pw_wait_ns;
-// PEANUTS: startup pipeline prewarm and its progress counters.
+// startup pipeline prewarm and its progress counters.
 static void pw_load(void); static void pw_start(int wait); static int pw_save(void);
 static void cw_start(void);   // PEANUTS: the compute warm-up (cw_main)
 static void pcl_open(void); static void pcl_save(int force); static void pcl_fold(void); static void pcl_maybe_reclaim(uint64_t now); static void pp_prepare(void); static _Atomic int g_pcl_due;   // PEANUTS: the shader parts' cache and the preparing step (below)
@@ -242,17 +241,17 @@ static _Atomic int g_pw_start_total = -1;   // -1 before the startup phase is de
 static _Atomic uint32_t g_pw_processed;
 static pthread_t g_pw_workers[4];
 static int g_pw_threads;
-static _Atomic int g_pp_skip;   // PEANUTS: Play anyway (nxhost_prewarm_skip): the startup prewarm and the preparing step stop where they are
-static _Atomic int g_pw_running;   // PEANUTS: prewarm threads not yet returned (paused via g_pw_quiesce during pp_prepare so shader modules can be dropped)
-static _Atomic int g_pp_busy;   // PEANUTS: vka_pso_prepare_launch is running pp_prepare (cw_main waits for it before using shader modules)
-static vka_pwq g_pw_quiesce = VKA_PWQ_INIT;   // PEANUTS: pauses detached pw_main workers during pp_prepare
-static _Atomic uint32_t g_sw_new; static _Atomic int g_sw_open;   // PEANUTS: the records new to the list this run, and whether pw_load has run (vka_pso_watch)
-// PEANUTS: Smoother next start, learning on (sw_*, after pw_mark_bad): the switch (-1 not read yet), the file, the records the start makes first and waits for
-static _Atomic int g_sw_on = -1, g_sw_dirty, g_sw_loaded, g_sw_wait; static char g_sw_path[1200]; static uint32_t g_sw_hot_n; static _Atomic uint32_t g_sw_hot_done; static int g_sw_only;   // PEANUTS
-static _Atomic int g_pw_counting;   // PEANUTS: the prewarm threads count into g_pw_processed: only while the start waits for them (pp_prepare counts its own there after)
-static __thread uint64_t t_sw_h;   // PEANUTS: the record a prewarm thread is making (gfx_obtain / cs_obtain keep it in the entry for sw_used)
-struct gval; static int sw_on(void); static void sw_path(void); static void sw_load(void); static void sw_save(void); static void sw_wait_hot(void); static void sw_used(struct gval *g); static void sw_run_add(uint64_t h, int learned); static void *pl_slurp(const char *path, size_t *n);   // PEANUTS
-static void sw_tf_note(vka_shader *const sh[5], const void *kb, uint32_t klen);   // PEANUTS: Smoother next start: a capture pipeline made while the game ran
+static _Atomic int g_pp_skip;   // Play anyway (nxhost_prewarm_skip): the startup prewarm and the preparing step stop where they are
+static _Atomic int g_pw_running;   // prewarm threads not yet returned (paused via g_pw_quiesce during pp_prepare so shader modules can be dropped)
+static _Atomic int g_pp_busy;   // vka_pso_prepare_launch is running pp_prepare (cw_main waits for it before using shader modules)
+static vka_pwq g_pw_quiesce = VKA_PWQ_INIT;   // pauses detached pw_main workers during pp_prepare
+static _Atomic uint32_t g_sw_new; static _Atomic int g_sw_open;   // the records new to the list this run, and whether pw_load has run (vka_pso_watch)
+// Smoother next start, learning on (sw_*, after pw_mark_bad): the switch (-1 not read yet), the file, the records the start makes first and waits for
+static _Atomic int g_sw_on = -1, g_sw_dirty, g_sw_loaded, g_sw_wait; static char g_sw_path[1200]; static uint32_t g_sw_hot_n; static _Atomic uint32_t g_sw_hot_done; static int g_sw_only;
+static _Atomic int g_pw_counting;   // the prewarm threads count into g_pw_processed: only while the start waits for them (pp_prepare counts its own there after)
+static __thread uint64_t t_sw_h;   // the record a prewarm thread is making (gfx_obtain / cs_obtain keep it in the entry for sw_used)
+struct gval; static int sw_on(void); static void sw_path(void); static void sw_load(void); static void sw_save(void); static void sw_wait_hot(void); static void sw_used(struct gval *g); static void sw_run_add(uint64_t h, int learned); static void *pl_slurp(const char *path, size_t *n);
+static void sw_tf_note(vka_shader *const sh[5], const void *kb, uint32_t klen);   // Smoother next start: a capture pipeline made while the game ran
 static pthread_mutex_t g_pw_start_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static void pw_path(char *out, size_t n) {
@@ -328,26 +327,27 @@ static void pc_open_once(void) {
     VkPipelineCacheCreateInfo ci = {VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = n, .pInitialData = n ? data : NULL};
     VkResult r = vk.vkCreatePipelineCache(V.dev, &ci, NULL, &g_pc);
     if (r && n) { ci.initialDataSize = 0; ci.pInitialData = NULL; r = vk.vkCreatePipelineCache(V.dev, &ci, NULL, &g_pc); vka_pck_free(&g_pck); n = 0; }   // (started empty after all)
-    if (!r) __atomic_store_n(&g_pc_bytes, n, __ATOMIC_RELAXED);   // PEANUTS: g_pc_bytes
+    if (!r) __atomic_store_n(&g_pc_bytes, n, __ATOMIC_RELAXED);   // g_pc_bytes
     if (r) { g_pc = VK_NULL_HANDLE; VRED("vkCreatePipelineCache %d: pipelines are built without a cache", r); }
     else VLOG("pipeline cache %s: %zu bytes read (its stamp lists %zu shaders, %llu stale)", g_pc_path[0] ? g_pc_path : pc_off ? "(none: DM_VK_PCACHE=0)" : vka_fp_guest() ? "(none: DM_VK_GUEST_FPCR=1)" : "(not kept: no DM_TEMP or HOME)", n,
               g_pck.n, (unsigned long long)g_pck.dead);
     free(data);
-    pcl_open();   // PEANUTS
+    pcl_open();
     pw_load();
-    sw_load();   // PEANUTS: Smoother next start: the pipelines the runs before used (learning on)
+    sw_load();   // Smoother next start: the pipelines the runs before used (learning on)
     pthread_t th;
     if (!pthread_create(&th, NULL, saver_main, NULL)) { pthread_detach(th); g_sv_up = 1; }
-    pw_start(g_pw_startup && !n && g_pc && g_pc_path[0]);   // PEANUTS: wait only for a cold cache that can be saved
-    atomic_store_explicit(&g_sw_open, 1, memory_order_release);   // PEANUTS: the list is read and ordered (vka_pso_watch, vka_pso_watch_learn)
-    cw_start();   // PEANUTS
+    pw_start(g_pw_startup && !n && g_pc && g_pc_path[0]);   // wait only for a cold cache that can be saved
+    atomic_store_explicit(&g_sw_open, 1, memory_order_release);   // the list is read and ordered (vka_pso_watch, vka_pso_watch_learn)
+    cw_start();
 }
 static void pc_open(void) { static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, pc_open_once); }   // (the prewarm threads it starts call it too: they wait for it)
-// PEANUTS(upstream-candidate): fclose consumes the stream even on failure; close once before renaming, and retain the old file on any failure.
+// fclose consumes the stream even on failure; close once before renaming, and retain the old file on any failure.
 static int pc_write_atomic(const char *path, const char *tmp, const void *data, size_t len) {
     FILE *f = data ? fopen(tmp, "wb") : NULL;
     if (f) {
         int ok = fwrite(data, 1, len, f) == len;
+        if (ok && (fflush(f) || fsync(fileno(f)))) ok = 0;   // the data on disk before the rename makes it the cache: a power loss must not leave an empty or torn file
         if (fclose(f)) ok = 0;
         if (ok && !rename(tmp, path)) return 1;
     }
@@ -372,22 +372,22 @@ static void save_now(void) {
         if (gr != VK_SUCCESS) { free(d); d = NULL; n = 0; static _Atomic int k; if (atomic_fetch_add(&k, 1) < 4) VRED("pipeline cache not saved: vkGetPipelineCacheData %d after 3 tries (pipelines being added meanwhile); the next save tries again", (int)gr); }
         if (d) {
             char tmp[1100]; snprintf(tmp, sizeof tmp, "%s.tmp", g_pc_path);
-            if (pc_write_atomic(g_pc_path, tmp, d, n)) {   // PEANUTS(upstream-candidate): one close on every save path
-                g_saved_at = made; __atomic_store_n(&g_pc_bytes, n, __ATOMIC_RELAXED);   // PEANUTS: g_pc_bytes
+            if (pc_write_atomic(g_pc_path, tmp, d, n)) {   // one close on every save path
+                g_saved_at = made; __atomic_store_n(&g_pc_bytes, n, __ATOMIC_RELAXED);   // g_pc_bytes
                 // Its stamp after it: the shaders it was read with that this library keeps, and those this run made. Written whole or not at all (a stamp that
                 // cannot be written is removed, and the next run starts empty)
                 char sp[1100], st[1200]; snprintf(sp, sizeof sp, "%s.lib", g_pc_path); snprintf(st, sizeof st, "%s.lib.tmp", g_pc_path);
                 size_t nr = 0, tl = 0; vka_pck_ent *run = g_pc_lib ? vka_shader_made(&nr) : NULL;
                 char *txt = g_pc_lib ? vka_pck_format(g_pc_lib, g_pck.dead, g_pck.ent, g_pck.n, run, nr, &tl) : NULL; free(run);
-                if (!pc_write_atomic(sp, st, txt, tl)) unlink(sp);   // PEANUTS(upstream-candidate): a failed stamp invalidates the newly replaced cache
+                if (!pc_write_atomic(sp, st, txt, tl)) unlink(sp);   // a failed stamp invalidates the newly replaced cache
                 free(txt);
             }
-            else { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 2) VRED("pipeline cache not written to %s", g_pc_path); free(d); d = NULL; n = 0; }   // PEANUTS(upstream-candidate): retain neither the failed blob nor a closed stream
+            else { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 2) VRED("pipeline cache not written to %s", g_pc_path); free(d); d = NULL; n = 0; }   // retain neither the failed blob nor a closed stream
         }
     }
     int keys = pw_save();
-    sw_save();   // PEANUTS: Smoother next start (learning on)
-    pcl_save(atomic_exchange(&g_pcl_due, 0));   // PEANUTS: the learned programs; the shader parts' cache when due
+    sw_save();   // Smoother next start (learning on)
+    pcl_save(atomic_exchange(&g_pcl_due, 0));   // the learned programs; the shader parts' cache when due
     uint64_t dt = now_ns() - t; atomic_fetch_add(&g_save_ns_total, dt);
     if (d || keys > 0) VLOG("pipeline cache: %zu bytes written to %s (%llu pipelines made this run), prewarm list %d keys, %.0f ms (on the saver thread)", n, g_pc_path[0] ? g_pc_path : "(none)",
                             (unsigned long long)made, keys, dt / 1e6);
@@ -412,9 +412,9 @@ void vka_pso_save(int force) {
     uint64_t t = now_ns();
     if (!force) pcl_maybe_reclaim(t);
     if (force != 1) {
-        uint64_t made = __atomic_load_n(&g_made, __ATOMIC_RELAXED);   // PEANUTS: below
-        if (made == g_saved_at && !atomic_load(&g_pcl_due) && !atomic_load(&g_sw_dirty)) return;   // PEANUTS: g_pcl_due (the shader parts' cache has something to save), g_sw_dirty (Smoother next start)
-        // PEANUTS: a large cache (over PC_BIG_MB at its last read or save) with fewer than PC_FEW new pipelines since the last save waits DM_VK_PCACHE_SAVE_BIG_S (150 s; 0
+        uint64_t made = __atomic_load_n(&g_made, __ATOMIC_RELAXED);   // below
+        if (made == g_saved_at && !atomic_load(&g_pcl_due) && !atomic_load(&g_sw_dirty)) return;   // g_pcl_due (the shader parts' cache has something to save), g_sw_dirty (Smoother next start)
+        // a large cache (over PC_BIG_MB at its last read or save) with fewer than PC_FEW new pipelines since the last save waits DM_VK_PCACHE_SAVE_BIG_S (150 s; 0
         // = no longer wait), or DM_VK_PCACHE_SAVE_S if longer. A save copies and writes the whole cache: Hogwarts Legacy's is 72 MB, and on a Galaxy S24 Ultra short of memory
         // each save of 2 or 3 new pipelines took 4.5 s and stopped the game for 2.8 s while the player walked through Hogsmeade (2026-11-24). A save of the shader parts' cache
         // alone (no new pipeline) and a small cache keep DM_VK_PCACHE_SAVE_S; the save at suspend (Home, another app) and at the end of the run stay forced, and a slow
@@ -429,7 +429,7 @@ void vka_pso_save(int force) {
         if (g_sv_up) { pthread_mutex_lock(&g_sv_mu); g_sv_want = 1; pthread_cond_signal(&g_sv_cv); pthread_mutex_unlock(&g_sv_mu); return; }
     }
     g_save_ns = t;
-    if (force == 1) atomic_store(&g_pcl_due, 1);   // PEANUTS: the shader parts' cache too
+    if (force == 1) atomic_store(&g_pcl_due, 1);   // the shader parts' cache too
     pthread_mutex_lock(&g_save_mu); save_now(); pthread_mutex_unlock(&g_save_mu);
 }
 // PEANUTS: the Android front end calls this after the profile and pack are loaded, before entering guest code.
@@ -446,9 +446,9 @@ void vka_pso_prepare_launch(void) {
         g_pw_startup = 1;
         pc_open();    // the workers use the same once too, so join only after it returns
         if (atomic_load(&g_pw_start_total) > 0) {
-            if (g_sw_wait) sw_wait_hot(); else   // PEANUTS: the pipelines the runs before used only; the rest of the list goes on in the background
+            if (g_sw_wait) sw_wait_hot(); else   // the pipelines the runs before used only; the rest of the list goes on in the background
             for (int i = 0; i < g_pw_threads; i++) pthread_join(g_pw_workers[i], NULL);
-            atomic_store(&g_pw_counting, 0);   // PEANUTS: what goes on in the background counts no more (pp_prepare's progress below is its own)
+            atomic_store(&g_pw_counting, 0);   // what goes on in the background counts no more (pp_prepare's progress below is its own)
             vka_pso_save(1);
             VLOG("startup prewarm complete: %u keys processed before guest entry", (unsigned)atomic_load(&g_pw_processed));
         }
@@ -460,23 +460,23 @@ void vka_pso_prepare_launch(void) {
     atomic_store(&g_pw_start_total, 0);
 }
 
-// PEANUTS: the launcher's Play anyway on the Preparing shaders screen: what is prepared so far is kept, the rest is prepared at the next start
+// the launcher's Play anyway on the Preparing shaders screen: what is prepared so far is kept, the rest is prepared at the next start
 void nxhost_prewarm_skip(void) { atomic_store(&g_pp_skip, 1); vka_pwq_wake(&g_pw_quiesce); }
 
 int64_t nxhost_prewarm_progress(void) {
     int total = atomic_load(&g_pw_start_total);
-    return total <= 0 ? total : ((int64_t)total << 32) | (atomic_load(&g_sw_wait) ? atomic_load(&g_sw_hot_done) : atomic_load(&g_pw_processed));   // PEANUTS: g_sw_wait (Smoother next start)
+    return total <= 0 ? total : ((int64_t)total << 32) | (atomic_load(&g_sw_wait) ? atomic_load(&g_sw_hot_done) : atomic_load(&g_pw_processed));   // g_sw_wait (Smoother next start)
 }
 
 void vka_gpl_line(char *out, size_t n);
 void vka_pso_async_line(char *out, size_t n);
-void vka_pso_prefetch_line(char *out, size_t n);   // PEANUTS
-void mtl_pso_line(char *out, size_t n) {
+void vka_pso_prefetch_line(char *out, size_t n);
+void gpb_pso_line(char *out, size_t n) {
     if (!n) return;
     int k = snprintf(out, n, "%llu graphics + %llu compute pipelines (%llu failed, %llu compute (program, layout) pairs not made for shared memory, %llu on the frame path), %llu set layouts, %.0f ms creating", (unsigned long long)g_ngfx, (unsigned long long)g_ncs,
                      (unsigned long long)g_nfail, (unsigned long long)g_ncs_over, (unsigned long long)g_frame_made, (unsigned long long)g_nlayouts, g_create_ms);
     if (V.gpl && k > 0 && (size_t)k + 3 < n) { memcpy(out + k, "; ", 3); vka_gpl_line(out + k + 2, n - (size_t)k - 2); }
-    size_t o = strlen(out); char a[960]; vka_pso_async_line(a, sizeof a);   // PEANUTS: 960, was 200: the line was cut before the counts of the draws not skipped (vka_gfx_pipeline_now)
+    size_t o = strlen(out); char a[960]; vka_pso_async_line(a, sizeof a);   // 960, was 200: the line was cut before the counts of the draws not skipped (vka_gfx_pipeline_now)
     if (a[0] && o + 2 < n) snprintf(out + o, n - o, "; %s", a);
     pn_pso_shadow_line(out + strlen(out), n - strlen(out));
     // PEANUTS: the prefetch and the frame path's links on a line of their own, when they changed (the line above is already cut by some callers)
@@ -484,21 +484,21 @@ void mtl_pso_line(char *out, size_t n) {
     { static char last[1024]; char b[1024]; vka_pso_prefetch_line(b, sizeof b); if (b[0] && strcmp(b, last)) { memcpy(last, b, sizeof last); VLOG("%s", b); } }
 }
 
-// The long-frame log's counters (hle_nvn.c): pipelines made on the frame path and the time it took, cumulative (it takes each frame's difference). Background and prewarm
+// The long-frame log's counters (nvn_present.c): pipelines made on the frame path and the time it took, cumulative (it takes each frame's difference). Background and prewarm
 // pipelines are not the frame's. Shader modules are made with the shader (vka_shader_make), not counted here
-void mtl_create_stats(uint64_t *lib, uint64_t *pso) { pthread_mutex_lock(&g_mu); if (lib) *lib = 0; if (pso) *pso = g_frame_made; pthread_mutex_unlock(&g_mu); }
-void mtl_create_ns(uint64_t *lib_ns, uint64_t *pso_ns) { pthread_mutex_lock(&g_mu); if (lib_ns) *lib_ns = 0; if (pso_ns) *pso_ns = g_create_ns; pthread_mutex_unlock(&g_mu); }
+void gpb_create_stats(uint64_t *lib, uint64_t *pso) { pthread_mutex_lock(&g_mu); if (lib) *lib = 0; if (pso) *pso = g_frame_made; pthread_mutex_unlock(&g_mu); }
+void gpb_create_ns(uint64_t *lib_ns, uint64_t *pso_ns) { pthread_mutex_lock(&g_mu); if (lib_ns) *lib_ns = 0; if (pso_ns) *pso_ns = g_create_ns; pthread_mutex_unlock(&g_mu); }
 // "draws with a hybrid pipeline" of the [longframe] line: on Android, draws recorded with a fast-linked GPL pipeline (before its optimized one took its place); made = pipelines
 // linked. (The Mac's hybrid pipelines are its pulling stand-ins; this stub returned 0 on Android until 2026-11-03, whatever GPL did)
 static uint64_t g_nlinked_pub;
-void mtl_hybrid_stats(uint64_t *draws, uint64_t *made, uint64_t *none) { if (draws) *draws = atomic_load(&g_hy_draws); if (made) *made = __atomic_load_n(&g_nlinked_pub, __ATOMIC_RELAXED); if (none) *none = 0; }
+void gpb_hybrid_stats(uint64_t *draws, uint64_t *made, uint64_t *none) { if (draws) *draws = atomic_load(&g_hy_draws); if (made) *made = __atomic_load_n(&g_nlinked_pub, __ATOMIC_RELAXED); if (none) *none = 0; }
 // Pipeline-side attribution for the [longframe] line (vka_extra.c): the saver's time, the frame path's waits for a prewarm thread making the same pipeline
 void vka_pso_waits(uint64_t *save_ns, uint64_t *pw_wait_ns) { if (save_ns) *save_ns = atomic_load(&g_save_ns_total); if (pw_wait_ns) *pw_wait_ns = atomic_load(&g_pw_wait_ns); }
 
 // ---------- Graphics pipelines ----------
 // The map's value: the pipeline (VK_NULL_HANDLE = failed, its draws skipped), whether it is a fast-linked one, and whether a thread is still making it (busy: the frame path
 // waits for that thread instead of making it a second time). p and linked change in place when the optimized pipeline replaces the linked one
-typedef struct gval { VkPipeline p; uint8_t linked, busy, pw; pid_t tid; uint64_t swh; } gval;   // pw, tid: a prewarm thread is making it (busy), that thread (busy_wait); PEANUTS: swh, the list record it was made from (sw_used)
+typedef struct gval { VkPipeline p; uint8_t linked, busy, pw; pid_t tid; uint64_t swh; } gval;   // pw, tid: a prewarm thread is making it (busy), that thread (busy_wait); swh, the list record it was made from (sw_used)
 typedef struct { vka_shader *sh[VKA_NSTAGE]; VkPipelineLayout layout; vka_gkey k; } gkey_full;   // (sh[5], compute, stays NULL)
 static kmap g_gfx = {.klen = sizeof(gkey_full)};
 static pthread_cond_t g_busy_cv = PTHREAD_COND_INITIALIZER;
@@ -507,7 +507,7 @@ typedef struct {
     VkPipelineShaderStageCreateInfo ss[5]; uint32_t ns; VkPipelineShaderStageRequiredSubgroupSizeCreateInfo rsg[5];
     VkBool32 gl_true; uint32_t afunc; VkSpecializationMapEntry me, ae; VkSpecializationInfo spec, aspec;
     VkVertexInputBindingDescription vb[33]; VkVertexInputAttributeDescription va[32]; VkVertexInputBindingDivisorDescription vd[33];
-    VkPipelineVertexInputDivisorStateCreateInfo vds; VkPipelineVertexInputStateCreateInfo vi; VkPipelineInputAssemblyStateCreateInfo ia; VkPipelineTessellationStateCreateInfo ts; VkPipelineTessellationDomainOriginStateCreateInfo tdo;   /* PEANUTS(upstream-candidate): tdo */
+    VkPipelineVertexInputDivisorStateCreateInfo vds; VkPipelineVertexInputStateCreateInfo vi; VkPipelineInputAssemblyStateCreateInfo ia; VkPipelineTessellationStateCreateInfo ts; VkPipelineTessellationDomainOriginStateCreateInfo tdo;   /* tdo */
     VkPipelineViewportStateCreateInfo vp; VkPipelineRasterizationStateCreateInfo rs; VkPipelineMultisampleStateCreateInfo ms; VkPipelineDepthStencilStateCreateInfo ds;
     VkPipelineColorBlendAttachmentState cb[8]; VkPipelineColorBlendStateCreateInfo bs; VkDynamicState dyn[24]; VkPipelineDynamicStateCreateInfo dy;
     VkFormat cf[8]; VkPipelineRenderingCreateInfo ri; VkGraphicsPipelineCreateInfo ci; int tess, mesh;   // mesh: a task / mesh pipeline (pstate_fill)
@@ -546,13 +546,15 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
         vka_shader *s = sh[order[i]]; if (!s) continue;
         int fs = order[i] == 1, gl = k->gl_depth && order[i] == last_pre && (s->e->flags & DMSH_VK_F_GL_DEPTH);
         uint32_t fu = 0, fsm = 0; if (fs && k->fs_variant == VKA_FS_RETYPE) fout_masks(s, k, &fu, &fsm);
-        int variant = fs ? k->fs_variant : DMSH_VK_MOD_BASE; // PEANUTS (PR #164)
-        if (fs && variant == DMSH_VK_MOD_UINT_MIXED && k->samples <= 1 && s->key == UINT64_C(0x8094803e3085cb63) &&
-            vka_hal_defaults()->terrain_normal_centroid)
-            variant = VKA_MOD_TERRAIN_NORMAL;
+        int variant = fs ? k->fs_variant : DMSH_VK_MOD_BASE;
+        // the profile's centroid_input on Turnip, single-sample only (where Centroid is the pixel centre, so a driver that interpolates right draws the same)
+        if (fs && variant == DMSH_VK_MOD_UINT_MIXED && k->samples <= 1 &&
+            vka_hal_defaults()->terrain_normal_centroid &&
+            vka_shader_centroid_loc(s->key) >= 0)
+            variant = VKA_MOD_CENTROID_INPUT;
         VkShaderModule mod = order[i] == 0 && (k->vin_u | k->vin_s) ? vka_shader_vin_module(s, k->vin_u, k->vin_s) : order[i] == 2 && k->gs_fx ? vka_shader_gs_module(s)
                            : fs && k->fs_variant == VKA_FS_RETYPE ? (fu | fsm ? vka_shader_fout_module(s, fu, fsm) : vka_shader_module(s, DMSH_VK_MOD_BASE))
-                           : vka_shader_module(s, variant); // PEANUTS (PR #164)
+                           : vka_shader_module(s, variant);
         if (!mod && order[i] == 2 && k->gs_fx) mod = vka_shader_module(s, DMSH_VK_MOD_BASE);   // no module with the claim (logged): the shader as it is
         if (mod && order[i] == 2 && sh[1]) {   // the pixel shader's inputs the geometry shader does not write, added (vka_shader_gs_link_module); none: the module above
             VkShaderModule lm = vka_shader_gs_link_module(s, sh[0], sh[1], k->gs_fx && mod == vka_shader_gs_module(s));
@@ -593,10 +595,10 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
     P->vi = (VkPipelineVertexInputStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, .pNext = nvd ? &P->vds : NULL, .vertexBindingDescriptionCount = nvb, .pVertexBindingDescriptions = P->vb,
                                                    .vertexAttributeDescriptionCount = nva, .pVertexAttributeDescriptions = P->va};
     P->ia = (VkPipelineInputAssemblyStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, .topology = (VkPrimitiveTopology)k->topo};
-    // PEANUTS(upstream-candidate): the translated domain shaders take OpenGL's tessellation coordinates (Ryujinx's Vulkan backend draws them with a lower-left domain
+    // the translated domain shaders take OpenGL's tessellation coordinates (Ryujinx's Vulkan backend draws them with a lower-left domain
     // origin): with Vulkan's default, upper-left, the vertex order the module declares (the control section's, vk_android_build.py tess_modes_set) comes out reversed
     P->tdo = (VkPipelineTessellationDomainOriginStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_DOMAIN_ORIGIN_STATE_CREATE_INFO, .domainOrigin = VK_TESSELLATION_DOMAIN_ORIGIN_LOWER_LEFT};
-    P->ts = (VkPipelineTessellationStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO, .pNext = &P->tdo, .patchControlPoints = k->patch_cp ? k->patch_cp : 3};   // PEANUTS(upstream-candidate): the game's patch size (OP_PATCH_SIZE, vka_gkey.patch_cp)
+    P->ts = (VkPipelineTessellationStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO, .pNext = &P->tdo, .patchControlPoints = k->patch_cp ? k->patch_cp : 3};   // the game's patch size (OP_PATCH_SIZE, vka_gkey.patch_cp)
     P->vp = (VkPipelineViewportStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};   // one viewport, as nvn_mtl.m draws
     P->rs = (VkPipelineRasterizationStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .depthClampEnable = k->depth_clamp && V.depth_clamp,
         .polygonMode = (VkPolygonMode)k->poly_mode, .lineWidth = 1.0f};
@@ -639,7 +641,7 @@ static int pstate_fill(pstate *P, vka_shader *const sh[VKA_NSTAGE], const vka_la
     for (size_t i = 0; i < sizeof base / sizeof *base; i++)   // (a mesh pipeline may not name the primitive topology or restart: it has no input assembly)
         if (!mesh || (base[i] != VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY && base[i] != VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE)) P->dyn[nd++] = base[i];
     if (!k->vin_static && !mesh) P->dyn[nd++] = VK_DYNAMIC_STATE_VERTEX_INPUT_EXT;
-    if (V.fb_loop) P->dyn[nd++] = VK_DYNAMIC_STATE_ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT;   // PEANUTS: set at each draw (vka_draw.c: a draw sampling its own attachment)
+    if (V.fb_loop) P->dyn[nd++] = VK_DYNAMIC_STATE_ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT;   // set at each draw (vka_draw.c: a draw sampling its own attachment)
     P->dy = (VkPipelineDynamicStateCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = nd, .pDynamicStates = P->dyn};
     for (int i = 0; i < k->ncolor; i++) P->cf[i] = (VkFormat)k->cfmt[i];
     P->ri = (VkPipelineRenderingCreateInfo){VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = k->ncolor, .pColorAttachmentFormats = P->cf,
@@ -693,7 +695,7 @@ static void heavy_add(uint64_t k, int save) {
     pthread_mutex_unlock(&g_heavy_mu);
 }
 static void heavy_load(void) {
-    static _Atomic int once; if (!g_pc_path[0] || atomic_exchange(&once, 1)) return;   // PEANUTS: once (pw_start and cw_main)
+    static _Atomic int once; if (!g_pc_path[0] || atomic_exchange(&once, 1)) return;   // once (pw_start and cw_main)
     pthread_mutex_lock(&g_heavy_mu); snprintf(g_heavy_path, sizeof g_heavy_path, "%s.heavy", g_pc_path); pthread_mutex_unlock(&g_heavy_mu);
     FILE *f = fopen(g_heavy_path, "r"); if (!f) return;
     char ln[64]; while (fgets(ln, sizeof ln, f)) { uint64_t k = strtoull(ln, NULL, 16); if (k) heavy_add(k, 0); }
@@ -790,8 +792,9 @@ static VkPipeline full_pipeline(pstate *P, vka_shader *const sh[VKA_NSTAGE], con
 enum { L_VI, L_PRE, L_FS, L_FO, L_PREFS, NLIB };
 typedef struct { uint8_t topo; uint32_t vin_static; uint8_t va[sizeof(((vka_gkey *)0)->va)], vb[sizeof(((vka_gkey *)0)->vb)]; } vikey;
 // rp: with classic render passes (DM_VK_CLASSIC_RP) the shader parts are made against the pipeline's render pass (vka_rp_compat), which must be the same for every part
-// of one link; the fragment output's key holds the formats and samples that pick it
-typedef struct { VkShaderModule mod[4]; VkShaderStageFlagBits stage[4]; uint32_t pin[4]; uint8_t gl[4]; VkPipelineLayout layout; VkRenderPass rp; uint8_t depth_clamp, poly_mode, tess, vin_static; } prekey;
+// of one link; the fragment output's key holds the formats and samples that pick it. patch_cp: the tessellation state's patch size (not dynamic state here), else two
+// patch sizes with the same shaders shared one library
+typedef struct { VkShaderModule mod[4]; VkShaderStageFlagBits stage[4]; uint32_t pin[4]; uint8_t gl[4]; VkPipelineLayout layout; VkRenderPass rp; uint8_t depth_clamp, poly_mode, tess, vin_static, patch_cp; } prekey;
 typedef struct { VkShaderModule mod; uint32_t pin, afunc; VkPipelineLayout layout; VkRenderPass rp; uint8_t samples, a2c, vin_static; } fskey;
 typedef struct { uint32_t cfmt[8], dfmt, sfmt; uint8_t ncolor, samples, a2c, logic_en, logic_op, vin_static, att[8][8]; } fokey;
 typedef struct { prekey pre; fskey fs; } prefskey;
@@ -811,7 +814,7 @@ static int gpl_on(void) { return V.gpl && !atomic_load(&g_gpl_off); }
 #define LIB_REFUSED ((void *)(uintptr_t)1)
 #define LIB_BUSY ((void *)(uintptr_t)2)
 static pthread_cond_t g_lib_cv = PTHREAD_COND_INITIALIZER;
-// PEANUTS begin: how: LM_MAKE as before; LM_FETCH (the frame path, gfx_obtain): from the maps or the driver's cache only (FAIL_ON_PIPELINE_COMPILE_REQUIRED), never a
+// how: LM_MAKE as before; LM_FETCH (the frame path, gfx_obtain): from the maps or the driver's cache only (FAIL_ON_PIPELINE_COMPILE_REQUIRED), never a
 // compile and never a wait for another thread's: VK_NULL_HANDLE then, the entry left free; LM_DISCARD (the preparing step and the prefetch, prog_parts): compiled
 // into the driver's cache and destroyed, the maps untouched (a game has tens of thousands of shader parts and draws with a few hundred). The shader parts go into
 // their own cache (g_pcl, pcl_open), saved apart from the pipelines' cache (pcl_save: every 30 s of the preparing step and at its end, then when the background thread has caught up)
@@ -822,7 +825,7 @@ static size_t g_pcl_bytes;
 static uint64_t g_pcl_fold_ns, g_pcl_last_act_ns, g_pcl_last_act_cnt, g_pcl_chk_ns;
 static _Atomic uint64_t g_ft_pre_miss, g_ft_fs_miss;   // PEANUTS: the fetches that missed by part: pre-rasterization (or both in one library), fragment shader (its pre-rasterization part found)
 #define GPL_YES ((VkPipeline)(uintptr_t)1)
-// PEANUTS: the in-game parts cache. Once the game runs (pcl_ingame, after the preparing step) the main parts cache is only read: a part it holds is made from it
+// the in-game parts cache. Once the game runs (pcl_ingame, after the preparing step) the main parts cache is only read: a part it holds is made from it
 // (FAIL_ON_PIPELINE_COMPILE_REQUIRED, no compile, nothing added), any other part compiles into g_pcl_dt, a small cache saved alone (<parts>.delta). A save copied
 // and wrote the whole main cache while the game ran: Tears of the Kingdom's 418 MB seven times in seven minutes, and a frame-path fetch waited 78-129 ms behind
 // the copy (vkGetPipelineCacheData holds the driver's cache). The next start merges the delta into the main cache before the game (pcl_open, pcl_fold)
@@ -850,8 +853,8 @@ static VkResult parts_create(int cache_mode, const VkGraphicsPipelineCreateInfo 
     *p = VK_NULL_HANDLE;
     return vk.vkCreateGraphicsPipelines(V.dev, g_pcl_dt ? g_pcl_dt : g_pc, 1, ci, NULL, p);   // (a fetch keeps its FAIL flag: from the delta or not at all)
 }
-// PEANUTS end
-static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPipelineCreateInfo *ci, VkGraphicsPipelineLibraryFlagsEXT part, int *refused, uint64_t vs, uint64_t fs, int how) {   // PEANUTS: how
+
+static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPipelineCreateInfo *ci, VkGraphicsPipelineLibraryFlagsEXT part, int *refused, uint64_t vs, uint64_t fs, int how) {   // how
     uint64_t h = fnv(key, klen, 1469598103934665603ull);
     int shp = kind == L_PRE || kind == L_PREFS;
     // PEANUTS begin
@@ -875,25 +878,25 @@ static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPip
     if (!hit) { if (sl) *sl = LIB_BUSY; else km_put(&g_lib[kind], key, h, LIB_BUSY); }   // (an entry a fetch left free is taken again)
     pthread_mutex_unlock(&g_mu);
     if (hit) return hit == LIB_REFUSED ? VK_NULL_HANDLE : (VkPipeline)hit;
-    // PEANUTS end
+
     VkGraphicsPipelineLibraryCreateInfoEXT li = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT, .pNext = shp && (g_pre_adapt & A_NORI) ? NULL : ci->pNext, .flags = part};
     ci->pNext = &li; ci->flags |= VK_PIPELINE_CREATE_LIBRARY_BIT_KHR | (g_pre_adapt & A_RETAIN ? VK_PIPELINE_CREATE_RETAIN_LINK_TIME_OPTIMIZATION_INFO_BIT_EXT : 0)
-                                  | (how == LM_FETCH ? VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT : 0);   // PEANUTS: LM_FETCH
+                                  | (how == LM_FETCH ? VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT : 0);   // LM_FETCH
     uint64_t t0 = now_ns();
     int bs = how == LM_FETCH ? -1 : build_begin(g_lib_name[kind], vs, fs);   // PEANUTS: (a fetch compiles nothing)
     VkPipeline p = VK_NULL_HANDLE; VkResult r = parts_create(shp && (g_pre_adapt & A_NOCACHE) ? -1 : pmode, ci, &p);   // PEANUTS: parts_create (the in-game cache)
     if (bs >= 0) build_end(bs);   // PEANUTS
     ci->pNext = li.pNext;
     double ms_ = (now_ns() - t0) / 1e6;
-    int nofetch = how == LM_FETCH && (r || !p);   // PEANUTS: not in the driver's cache (VK_PIPELINE_COMPILE_REQUIRED): the entry is left free
+    int nofetch = how == LM_FETCH && (r || !p);   // not in the driver's cache (VK_PIPELINE_COMPILE_REQUIRED): the entry is left free
     pthread_mutex_lock(&g_mu);
     if (r) p = VK_NULL_HANDLE; else g_nlib[kind]++;
-    if (how != LM_FETCH) g_lib_ms += ms_;   // PEANUTS: (the fetches are counted apart, below)
+    if (how != LM_FETCH) g_lib_ms += ms_;   // (the fetches are counted apart, below)
     void **slot = km_slot(&g_lib[kind], key, h);   // (gone if an adaptation emptied the map while it was made: then not kept, as it was made without the adaptation)
-    if (slot) *slot = p ? (void *)p : nofetch ? NULL : LIB_REFUSED;   // PEANUTS: nofetch
+    if (slot) *slot = p ? (void *)p : nofetch ? NULL : LIB_REFUSED;   // nofetch
     pthread_cond_broadcast(&g_lib_cv);
     pthread_mutex_unlock(&g_mu);
-    // PEANUTS begin
+
     if (how == LM_FETCH) {
         uint64_t d = now_ns() - t0, mx = atomic_load(&g_ft_max_ns);
         atomic_fetch_add(&g_ft_ns, d); while (d > mx && !atomic_compare_exchange_weak(&g_ft_max_ns, &mx, d)) {}
@@ -901,7 +904,7 @@ static VkPipeline lib_make(int kind, const void *key, size_t klen, VkGraphicsPip
         return p;
     }
     if (!r && (shp || kind == L_FS)) atomic_fetch_add(&g_pcl_made, 1);
-    // PEANUTS end
+
     if (r) { if (refused) *refused = r; static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("graphics pipeline library (%s): %d; the whole pipeline is made instead", g_lib_name[kind], r); }
     else if (ms_ > 50) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 100) VLOG("graphics pipeline library (%s) took %.0f ms", g_lib_name[kind], ms_); }
     return p;
@@ -913,7 +916,7 @@ static int dyn_part(VkDynamicState d) {
     case VK_DYNAMIC_STATE_VERTEX_INPUT_EXT: case VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY: case VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE: return L_VI;
     case VK_DYNAMIC_STATE_VIEWPORT: case VK_DYNAMIC_STATE_SCISSOR: case VK_DYNAMIC_STATE_LINE_WIDTH: case VK_DYNAMIC_STATE_DEPTH_BIAS: case VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE:
     case VK_DYNAMIC_STATE_CULL_MODE: case VK_DYNAMIC_STATE_FRONT_FACE: case VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE: return L_PRE;
-    case VK_DYNAMIC_STATE_BLEND_CONSTANTS: case VK_DYNAMIC_STATE_ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT: return L_FO;   // PEANUTS: feedback loops: fragment output state, as the feedback loop pipeline flags are
+    case VK_DYNAMIC_STATE_BLEND_CONSTANTS: case VK_DYNAMIC_STATE_ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT: return L_FO;   // feedback loops: fragment output state, as the feedback loop pipeline flags are
     default: return L_FS;   // depth and stencil tests, depth bounds
     }
 }
@@ -982,23 +985,23 @@ static unsigned pre_probe(const VkGraphicsPipelineCreateInfo *ci0, const pstate 
     return a;
 }
 // The parts of P, each made once; then the link. VK_NULL_HANDLE = a part failed (the caller makes the whole pipeline)
-// PEANUTS begin: mode GPL_FETCH (the frame path): the shader parts from the maps or the driver's cache only (lib_make LM_FETCH), then the link; VK_NULL_HANDLE when
+// mode GPL_FETCH (the frame path): the shader parts from the maps or the driver's cache only (lib_make LM_FETCH), then the link; VK_NULL_HANDLE when
 // one of them would have to be compiled. GPL_SHADERS (prog_parts): only the shader parts, compiled into the driver's cache and destroyed; non-null when made
 enum { GPL_LINK, GPL_FETCH, GPL_SHADERS };
-// PEANUTS end
-static VkPipeline gpl_link(pstate *P, const vka_gkey *k, int mode) {   // PEANUTS: mode
-    int how = mode == GPL_FETCH ? LM_FETCH : mode == GPL_SHADERS ? LM_DISCARD : LM_MAKE;   // PEANUTS: the shader parts' (the other parts are always made)
+
+static VkPipeline gpl_link(pstate *P, const vka_gkey *k, int mode) {   // mode
+    int how = mode == GPL_FETCH ? LM_FETCH : mode == GPL_SHADERS ? LM_DISCARD : LM_MAKE;   // the shader parts' (the other parts are always made)
     const vka_shader *pre0 = P->mesh ? P->sh[7] : P->sh[0];
     uint64_t vs_key = pre0 ? pre0->key : 0;
     uint64_t fs_key = P->sh[1] ? P->sh[1]->key : 0;
     VkDynamicState dl[NLIB][24]; VkPipelineDynamicStateCreateInfo dy[NLIB];
     for (int i = 0; i < NLIB; i++) dyn_of(P, i, dl[i], &dy[i]);
     VkPipeline part[4]; uint32_t nparts = 0;
-    if (mode != GPL_SHADERS)   // PEANUTS: (the prepared parts are the shader ones)
+    if (mode != GPL_SHADERS)   // (the prepared parts are the shader ones)
     {   vikey key; memset(&key, 0, sizeof key); key.topo = k->topo; key.vin_static = k->vin_static;
         if (k->vin_static) { memcpy(key.va, k->va, sizeof key.va); memcpy(key.vb, k->vb, sizeof key.vb); }
         VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pVertexInputState = &P->vi, .pInputAssemblyState = &P->ia, .pDynamicState = &dy[L_VI]};
-        if (!(part[nparts++] = lib_make(L_VI, &key, sizeof key, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT, NULL, 0, 0, LM_MAKE))) return VK_NULL_HANDLE; }   // PEANUTS: LM_MAKE
+        if (!(part[nparts++] = lib_make(L_VI, &key, sizeof key, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_VERTEX_INPUT_INTERFACE_BIT_EXT, NULL, 0, 0, LM_MAKE))) return VK_NULL_HANDLE; }   // LM_MAKE
     VkPipelineShaderStageCreateInfo pre[4], *fs = NULL; uint32_t npre = 0;
     for (uint32_t i = 0; i < P->ns; i++) { if (P->ss[i].stage == VK_SHADER_STAGE_FRAGMENT_BIT) fs = &P->ss[i]; else if (npre < 4) pre[npre++] = P->ss[i]; }
     VkPipelineRenderingCreateInfo ri0 = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};   // the shader parts take only the view mask (0); the formats are the output's
@@ -1007,6 +1010,7 @@ static VkPipeline gpl_link(pstate *P, const vka_gkey *k, int mode) {   // PEANUT
                                           pk.pin[i] = pre[i].pNext ? ((const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *)pre[i].pNext)->requiredSubgroupSize : 0; }
     VkRenderPass rp = P->ci.renderPass;   // (VK_NULL_HANDLE with dynamic rendering; pstate_fill sets it for classic render passes)
     pk.layout = P->ci.layout; pk.rp = rp; pk.depth_clamp = (uint8_t)P->rs.depthClampEnable; pk.poly_mode = (uint8_t)P->rs.polygonMode; pk.tess = (uint8_t)P->tess; pk.vin_static = (uint8_t)k->vin_static;
+    pk.patch_cp = P->tess ? (uint8_t)P->ts.patchControlPoints : 0;
     fskey fk; memset(&fk, 0, sizeof fk);
     if (fs) { fk.mod = fs->module; fk.afunc = fs->pSpecializationInfo ? P->afunc : 0; fk.pin = fs->pNext ? ((const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *)fs->pNext)->requiredSubgroupSize : 0; }
     fk.layout = P->ci.layout; fk.rp = rp; fk.samples = (uint8_t)P->ms.rasterizationSamples; fk.a2c = (uint8_t)P->ms.alphaToCoverageEnable; fk.vin_static = (uint8_t)k->vin_static;
@@ -1016,13 +1020,13 @@ static VkPipeline gpl_link(pstate *P, const vka_gkey *k, int mode) {   // PEANUT
         VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri0, .stageCount = nb, .pStages = both, .pTessellationState = P->tess ? &P->ts : NULL,
                                            .pViewportState = &P->vp, .pRasterizationState = &P->rs, .pMultisampleState = &P->ms, .pDepthStencilState = &P->ds, .pDynamicState = &dy[L_PREFS], .layout = P->ci.layout,
                                            .renderPass = rp};
-        if (!(part[nparts++] = lib_make(L_PREFS, &key, sizeof key, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT | VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, vs_key, fs_key, how))) return VK_NULL_HANDLE;   // PEANUTS: how
+        if (!(part[nparts++] = lib_make(L_PREFS, &key, sizeof key, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT | VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, vs_key, fs_key, how))) return VK_NULL_HANDLE;   // how
     } else {
         VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri0, .stageCount = npre, .pStages = pre, .pTessellationState = P->tess ? &P->ts : NULL,
                                            .pViewportState = &P->vp, .pRasterizationState = &P->rs, .pDynamicState = &dy[L_PRE], .layout = P->ci.layout, .renderPass = rp};
         int refused = 0;
         VkGraphicsPipelineCreateInfo ci_probe = ci;   // (lib_make chains its own structure onto ci and restores it)
-        if (!(part[nparts++] = lib_make(L_PRE, &pk, sizeof pk, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT, &refused, vs_key, 0, how))) {   // PEANUTS: how
+        if (!(part[nparts++] = lib_make(L_PRE, &pk, sizeof pk, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT, &refused, vs_key, 0, how))) {   // how
             if (refused && !__atomic_load_n(&g_nlib[L_PRE], __ATOMIC_RELAXED)) {
                 int first = 0;
                 pthread_mutex_lock(&g_mu); int nref = ++g_pre_refused; if (!g_pre_probed) { g_pre_probed = 1; first = 1; } pthread_mutex_unlock(&g_mu);
@@ -1040,19 +1044,19 @@ static VkPipeline gpl_link(pstate *P, const vka_gkey *k, int mode) {   // PEANUT
         }
         VkGraphicsPipelineCreateInfo cf = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri0, .stageCount = fs ? 1 : 0, .pStages = fs, .pMultisampleState = &P->ms,
                                            .pDepthStencilState = &P->ds, .pDynamicState = &dy[L_FS], .layout = P->ci.layout, .renderPass = rp};
-        if (!(part[nparts++] = lib_make(L_FS, &fk, sizeof fk, &cf, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, 0, fs_key, how))) return VK_NULL_HANDLE;   // PEANUTS: how
+        if (!(part[nparts++] = lib_make(L_FS, &fk, sizeof fk, &cf, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, NULL, 0, fs_key, how))) return VK_NULL_HANDLE;   // how
     }
-    if (mode == GPL_SHADERS) return GPL_YES;   // PEANUTS
+    if (mode == GPL_SHADERS) return GPL_YES;
     {   fokey key; memset(&key, 0, sizeof key);
         memcpy(key.cfmt, k->cfmt, sizeof key.cfmt); key.dfmt = k->dfmt; key.sfmt = k->sfmt; key.ncolor = k->ncolor; key.samples = (uint8_t)P->ms.rasterizationSamples; key.a2c = k->a2c;
         key.logic_en = k->logic_en; key.logic_op = k->logic_op; key.vin_static = (uint8_t)k->vin_static;
-        // PEANUTS: the blend state as P->cb has it, not k->att: DM_VK_DEPTH_ONLY_BLEND (pstate_fill) edits it by the pixel shader, which this key does not hold
+        // the blend state as P->cb has it, not k->att: DM_VK_DEPTH_ONLY_BLEND (pstate_fill) edits it by the pixel shader, which this key does not hold
         for (int i = 0; i < k->ncolor && i < 8; i++) { const VkPipelineColorBlendAttachmentState *c = &P->cb[i];
             key.att[i][0] = (uint8_t)c->blendEnable; key.att[i][1] = (uint8_t)c->srcColorBlendFactor; key.att[i][2] = (uint8_t)c->dstColorBlendFactor; key.att[i][3] = (uint8_t)c->colorBlendOp;
             key.att[i][4] = (uint8_t)c->srcAlphaBlendFactor; key.att[i][5] = (uint8_t)c->dstAlphaBlendFactor; key.att[i][6] = (uint8_t)c->alphaBlendOp; key.att[i][7] = (uint8_t)c->colorWriteMask; }
         VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &P->ri, .pMultisampleState = &P->ms, .pColorBlendState = &P->bs, .pDynamicState = &dy[L_FO],
                                            .renderPass = rp};   // (with a render pass the formats come from it; P->ri is then ignored)
-        if (!(part[nparts++] = lib_make(L_FO, &key, sizeof key, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT, NULL, 0, 0, LM_MAKE))) return VK_NULL_HANDLE; }   // PEANUTS: LM_MAKE
+        if (!(part[nparts++] = lib_make(L_FO, &key, sizeof key, &ci, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT, NULL, 0, 0, LM_MAKE))) return VK_NULL_HANDLE; }   // LM_MAKE
     VkPipelineLibraryCreateInfoKHR libs = {VK_STRUCTURE_TYPE_PIPELINE_LIBRARY_CREATE_INFO_KHR, .libraryCount = nparts, .pLibraries = part};
     VkGraphicsPipelineCreateInfo ci = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &libs, .layout = P->ci.layout, .renderPass = rp};   // no LINK_TIME_OPTIMIZATION: the fast link
     uint64_t t0 = now_ns();
@@ -1152,8 +1156,8 @@ static uint64_t gate_hold(int tok, uint64_t key) {
 // The background thread that makes the optimized pipelines, one after another, oldest first; each takes its linked pipeline's place in its map entry
 typedef struct opt_job { struct opt_job *next; gval *g; vka_shader *sh[VKA_NSTAGE]; vka_layout lay; vka_gkey k; } opt_job;
 static opt_job *g_opt_head, **g_opt_tail = &g_opt_head; static pthread_mutex_t g_opt_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_opt_cv = PTHREAD_COND_INITIALIZER;
-static _Atomic uint64_t g_opt_waiting;   // PEANUTS: _Atomic so pf_main yields to opt_main
-static _Atomic int g_as_depth;   // PEANUTS: the asynchronous queue's depth (defined with the queue, below), for opt_main
+static _Atomic uint64_t g_opt_waiting;   // _Atomic so pf_main yields to opt_main
+static _Atomic int g_as_depth;   // the asynchronous queue's depth (defined with the queue, below), for opt_main
 static void *opt_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-psopt"); vka_fp_host("vk-psopt");
     // Under the game's threads, as the prewarm and asynchronous threads: nothing waits for an optimized pipeline (its linked one draws meanwhile). Before 2026-11-10 it kept
@@ -1176,7 +1180,7 @@ static void *opt_main(void *a) {
         gate_leave(tok);
         pthread_mutex_lock(&g_mu);
         if (p) { __atomic_store_n(&j->g->p, p, __ATOMIC_RELEASE); __atomic_store_n(&j->g->linked, 0, __ATOMIC_RELEASE); g_nopt++; }   // a failure keeps the linked pipeline (logged)
-        atomic_fetch_sub(&g_opt_waiting, 1);   // PEANUTS
+        atomic_fetch_sub(&g_opt_waiting, 1);
         pthread_mutex_unlock(&g_mu);
         free(P); free(j);
     }
@@ -1189,7 +1193,7 @@ static void opt_queue(gval *g, vka_shader *const sh[VKA_NSTAGE], const vka_layou
     j->next = NULL; j->g = g; memcpy(j->sh, sh, sizeof j->sh); j->lay = *lay; j->k = *k;
     if (!ok) { pthread_t th; static _Atomic int tried; if (!atomic_exchange(&tried, 1)) { ok = !pthread_create(&th, NULL, opt_main, NULL); if (ok) pthread_detach(th); else VRED("pipeline optimizer thread not started: linked pipelines stay"); } }
     if (!ok) { free(j); return; }
-    pthread_mutex_lock(&g_mu); atomic_fetch_add(&g_opt_waiting, 1); pthread_mutex_unlock(&g_mu);   // PEANUTS
+    pthread_mutex_lock(&g_mu); atomic_fetch_add(&g_opt_waiting, 1); pthread_mutex_unlock(&g_mu);
     pthread_mutex_lock(&g_opt_mu); *g_opt_tail = j; g_opt_tail = &j->next; pthread_cond_signal(&g_opt_cv); pthread_mutex_unlock(&g_opt_mu);
 }
 void vka_gpl_line(char *out, size_t n) {
@@ -1197,7 +1201,7 @@ void vka_gpl_line(char *out, size_t n) {
     if (n) snprintf(out, n, "libraries %llu vertex input / %llu pre-rasterization / %llu fragment shader / %llu fragment output / %llu combined, %.0f ms; %llu linked (%.1f ms), %llu optimized in the background, %llu waiting; "
                     "cache-only tries %llu hit / %llu missed (%.0f ms in the misses)%s",
                     (unsigned long long)g_nlib[L_VI], (unsigned long long)g_nlib[L_PRE], (unsigned long long)g_nlib[L_FS], (unsigned long long)g_nlib[L_FO], (unsigned long long)g_nlib[L_PREFS], g_lib_ms,
-                    (unsigned long long)g_nlinked, g_link_ms, (unsigned long long)g_nopt, (unsigned long long)atomic_load(&g_opt_waiting), (unsigned long long)g_probe_hit, (unsigned long long)g_probe_miss,   // PEANUTS
+                    (unsigned long long)g_nlinked, g_link_ms, (unsigned long long)g_nopt, (unsigned long long)atomic_load(&g_opt_waiting), (unsigned long long)g_probe_hit, (unsigned long long)g_probe_miss,
                     g_probe_miss_ns / 1e6, atomic_load(&g_gpl_off) ? "; OFF for this run (pre-rasterization refused)" : "");
     pthread_mutex_unlock(&g_mu);
 }
@@ -1217,7 +1221,7 @@ static pthread_mutex_t g_pw_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint8_t *g_pw_buf; static size_t g_pw_len, g_pw_cap; static uint32_t g_pw_n; static int g_pw_dirty;   // every record (loaded, then new), under g_pw_mu
 static uint64_t *g_pw_set; static size_t g_pw_setcap, g_pw_setn;   // their hashes
 static uint8_t *g_pw_load; static size_t g_pw_load_len; static uint32_t g_pw_load_n;   // the loaded records, read by the prewarm threads (not changed after pw_load)
-// PEANUTS: share the ordered list and track progress across the workers.
+// share the ordered list and track progress across the workers.
 static size_t *g_pw_offsets; static uint32_t g_pw_limit, g_pw_mesh_count;   // one ordered list shared by the workers
 static _Atomic uint32_t g_pw_next, g_pw_next_mesh, g_pw_tix, g_pw_done, g_pw_made, g_pw_had, g_pw_bad; static uint64_t g_pw_t0; static uint32_t g_pw_seed_n;
 static size_t pw_size(const pwrec *r) { return vka_pw_size(r); }
@@ -1251,16 +1255,16 @@ static void pw_note(int kind, vka_shader *const sh[5], const void *kb, uint32_t 
     pwrec r; memset(&r, 0, sizeof r); r.kind = (uint8_t)kind; r.klen = klen;
     for (int i = 0; i < 5; i++) {   // an instanced variant: its base key and its binding, so the next run makes it ahead too (its pipeline was a frame-path hitch every run)
         if (!vka_shader_is_variant(sh[i])) { r.key[i] = sh[i] ? sh[i]->key : 0; continue; }
-        if (!i && kind == VKA_PW_GFX && vka_tf_is_variant(sh[0])) { sw_tf_note(sh, kb, klen); return; }   // PEANUTS: a capture variant's pipeline: never in the list, Smoother next start keeps it (sw_tf_note)
+        if (!i && kind == VKA_PW_GFX && vka_tf_is_variant(sh[0])) { sw_tf_note(sh, kb, klen); return; }   // a capture variant's pipeline: never in the list, Smoother next start keeps it (sw_tf_note)
         uint32_t lo = sh[i]->e->stage * DMSH_VK_STAGE_BINDINGS, b = sh[i]->inst_bind - 1;
         if (kind != VKA_PW_GFX || i > 1 || !sh[i]->inst_bind || b < lo || b - lo >= DMSH_VK_STAGE_BINDINGS) return;
         r.key[i] = sh[i]->e->key; r.inst[i] = (uint8_t)(b - lo + 1);
     }
     uint64_t h = vka_pw_hash(&r, kb);
     pthread_mutex_lock(&g_pw_mu);
-    if (pw_set_add(h)) { pw_append(&r, kb); g_pw_dirty = 1; atomic_fetch_add_explicit(&g_sw_new, 1, memory_order_relaxed); }   // PEANUTS: g_sw_new (vka_pso_watch)
+    if (pw_set_add(h)) { pw_append(&r, kb); g_pw_dirty = 1; atomic_fetch_add_explicit(&g_sw_new, 1, memory_order_relaxed); }   // g_sw_new (vka_pso_watch)
     pthread_mutex_unlock(&g_pw_mu);
-    if (sw_on()) sw_run_add(h, 1);   // PEANUTS: Smoother next start: made while the game ran
+    if (sw_on()) sw_run_add(h, 1);   // Smoother next start: made while the game ran
 }
 // The records of one list into the run's (caller holds g_pw_mu), those already there skipped: the count taken, *skipped those with impossible values. -1 = not read (*why)
 static int pw_take(const uint8_t *d, size_t len, uint32_t *skipped, const char **why) {
@@ -1316,8 +1320,8 @@ static int pw_save(void) {   // the saver thread or a forced save: the list when
     pthread_mutex_unlock(&g_pw_mu);
     pwhdr2 h; memset(&h, 0, sizeof h); memcpy(h.magic, VKA_PW_MAGIC2, 8); h.gkey_size = sizeof(vka_gkey); h.n = n; h.layout = vka_pw_layout(); memcpy(out, &h, sizeof h);
     char tmp[1200]; snprintf(tmp, sizeof tmp, "%s.tmp", g_pw_path);
-    int ok = pc_write_atomic(g_pw_path, tmp, out, sizeof h + len);   // PEANUTS(upstream-candidate): the prewarm list uses the same close-once transaction
-    if (!ok) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 2) VRED("prewarm list not written to %s", g_pw_path); pthread_mutex_lock(&g_pw_mu); g_pw_dirty = 1; pthread_mutex_unlock(&g_pw_mu); }   // PEANUTS(upstream-candidate): failed writes stay dirty for retry
+    int ok = pc_write_atomic(g_pw_path, tmp, out, sizeof h + len);   // the prewarm list uses the same close-once transaction
+    if (!ok) { static _Atomic int k; if (atomic_fetch_add(&k, 1) < 2) VRED("prewarm list not written to %s", g_pw_path); pthread_mutex_lock(&g_pw_mu); g_pw_dirty = 1; pthread_mutex_unlock(&g_pw_mu); }   // failed writes stay dirty for retry
     free(out);
     return ok ? (int)n : -1;
 }
@@ -1326,7 +1330,7 @@ static void pw_mark_bad(size_t off) {   // the record at off of the loaded list:
     if (off + sizeof(pwrec) <= g_pw_len) { g_pw_buf[off + offsetof(pwrec, bad)] = 1; g_pw_dirty = 1; }
     pthread_mutex_unlock(&g_pw_mu);
 }
-// PEANUTS begin: Smoother next start, learning on (the quick menu's Peanuts tab, a switch per game: PN_SHADERWATCH=1 from dev.peanuts.shaders.HostWatch at the start,
+// Smoother next start, learning on (the quick menu's Peanuts tab, a switch per game: PN_SHADERWATCH=1 from dev.peanuts.shaders.HostWatch at the start,
 // Bridge.shaderWatchLearn while the game runs; engine/peanuts/peanuts_shaderwatch.c). The prewarm list above holds every pipeline any run made, and the next start makes all
 // of it ahead, except where that is off: on Qualcomm's driver before 512.800 (the HAL's qcom_old) a pipeline holds about 6 MB outside the process, so the whole list made ahead ran
 // games out of memory, and every start there made its pipelines again while it played, its draws skipped until each was there (the AYN Thor's own driver, 512.676:
@@ -1499,7 +1503,7 @@ static void sw_wait_hot(void) {
          atomic_load(&g_pp_skip) ? " (Play anyway)" : done < g_sw_hot_n ? " (the threads stopped: memory)" : "",
          g_sw_only ? "; the rest of the list is not made ahead on this driver" : "; the rest of the list follows in the background");
 }
-// PEANUTS end
+
 // Why a pipeline the frame path made was not made ahead (the first DM_VK_PREWARM_WHY of them, 64; 0 = none): the loaded list's records with the same shaders, and the
 // fields in which the nearest of them differs from the key asked for. "no record with these shaders" = new to the list (an area or effect no earlier run reached: prewarm
 // cannot help, only GPL or a faster compile); fields named = the list held a pipeline of the same shaders in another state (a state the key keeps that earlier runs did
@@ -1538,7 +1542,7 @@ static void pw_explain(int kind, vka_shader *const sh[5], const vka_gkey *k, uin
               ms, linked ? ", linked" : "", same_sh, d[0] ? d : "nothing: the same key (the prewarm threads had not reached it yet)");
 }
 static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, int prewarm, int *made);
-static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, int *made, uint64_t umask, uint64_t smask, uint64_t fmask, uint64_t h4mask, uint64_t h2mask, int frame);   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
+static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, int *made, uint64_t umask, uint64_t smask, uint64_t fmask, uint64_t h4mask, uint64_t h2mask, int frame);   // fmask / h4mask / h2mask (vka_spv_img_floatize)
 // MemAvailable in MiB (/proc/meminfo; 0 = not known)
 static uint64_t mem_avail_mb(void) {
     FILE *f = fopen("/proc/meminfo", "r"); char line[128]; uint64_t kb = 0;
@@ -1553,7 +1557,7 @@ static int pw_memu_rec(const pwrec *r) {
     for (int s = 0; s < (r->kind == VKA_PW_CS ? 1 : 5); s++) if (r->key[s] && vka_shader_memu_key(r->key[s])) return 1;
     return 0;
 }
-// PEANUTS begin: Smoother next start (the quick menu's Peanuts tab: dev.peanuts.shaders.HostWatch through Bridge.shaderWatch, engine/peanuts/peanuts_shaderwatch.c).
+// Smoother next start (the quick menu's Peanuts tab: dev.peanuts.shaders.HostWatch through Bridge.shaderWatch, engine/peanuts/peanuts_shaderwatch.c).
 // What the host learned while the game ran and what the next start makes ahead of the game, from the prewarm list itself, so the tab's numbers are this list's:
 //   out[0]  1: this run keeps a prewarm list; 0: it keeps none (no DM_TEMP); -1: not read yet (the game has not drawn its first program)
 //   out[1]  learning on: the pipelines this run made while the game ran (pw_note: on the frame path or in the background), which the next start makes first;
@@ -1591,8 +1595,8 @@ void vka_pso_watch(int out[4]) {
     else out[2] = 0;
     out[3] = (int)all;
 }
-// PEANUTS end
-// PEANUTS begin: Smoother next start (learning on): one of the capture pipelines the runs before made (sw_tf_*), by a prewarm thread before the list's records: its
+
+// Smoother next start (learning on): one of the capture pipelines the runs before made (sw_tf_*), by a prewarm thread before the list's records: its
 // shaders from the library, the capture variant made with the layout it was learned with (vka_tf_learned), its pipeline as the frame path asks for it (the variant
 // takes the base shader's layout, vka_draw.c). One whose shaders the library no longer has, which this device cannot capture, or of the other vertex input form, is
 // skipped and ages out
@@ -1617,11 +1621,11 @@ static void sw_tf_make(uint32_t t) {
     if (made) { atomic_fetch_add(&g_pw_made, 1); atomic_fetch_add(&g_sw_tf_made, 1); } else atomic_fetch_add(&g_pw_had, 1);
     atomic_fetch_add(&g_sw_hot_done, 1);
 }
-// PEANUTS end
+
 static void *pw_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-prewarm"); vka_fp_host("vk-prewarm");
     setpriority(PRIO_PROCESS, 0, 10);   // this thread (Linux: per-thread nice), under the game's threads
-    // PEANUTS: wait for the starter to publish how many threads it created.
+    // wait for the starter to publish how many threads it created.
     pthread_mutex_lock(&g_pw_start_mu); pthread_mutex_unlock(&g_pw_start_mu);
     const size_t *offs = g_pw_offsets;
     uint32_t n = g_pw_load_n, nm = g_pw_mesh_count, limit = g_pw_limit, me = atomic_fetch_add(&g_pw_tix, 1);
@@ -1638,11 +1642,11 @@ static void *pw_main(void *a) {
         if (g_sw_only && mem_mb) { uint64_t av = mem_avail_mb(); if (av && av < mem_mb) { static _Atomic int once; if (!atomic_exchange(&once, 1)) VLOG("Smoother next start: the prewarm stopped at %llu MB available (DM_VK_PREWARM_MEM_MB=%u): this driver holds memory for each pipeline", (unsigned long long)av, mem_mb); break; } }   // PEANUTS: on a driver that does not prewarm, every thread stops (before the wait below, which would wait for a thread that stopped)
         if (me > 0 && mem_mb && !g_sw_only) { uint64_t t0 = 0, av; while ((av = mem_avail_mb()) && av < mem_mb && nm < limit && atomic_load(&g_pw_next) < limit - nm) { if (!t0) t0 = now_ns(); usleep(250000); pause_point(!atomic_load(&g_pw_counting)); }   // PEANUTS: !g_sw_only
                                 if (t0) atomic_fetch_add(&g_pw_memwait_ns, now_ns() - t0); }
-        if (g_sw_tf_n && !atomic_load(&g_pp_skip)) { uint32_t t = atomic_fetch_add(&g_sw_tf_next, 1); if (t < g_sw_tf_n) { if (!vka_pwq_worker_enter(&g_pw_quiesce, &g_pp_skip)) break; sw_tf_make(t); vka_pwq_worker_leave(&g_pw_quiesce); continue; } }   // PEANUTS: Smoother next start's capture pipelines first (sw_tf_make)
+        if (g_sw_tf_n && !atomic_load(&g_pp_skip)) { uint32_t t = atomic_fetch_add(&g_sw_tf_next, 1); if (t < g_sw_tf_n) { if (!vka_pwq_worker_enter(&g_pw_quiesce, &g_pp_skip)) break; sw_tf_make(t); vka_pwq_worker_leave(&g_pw_quiesce); continue; } }   // Smoother next start's capture pipelines first (sw_tf_make)
         uint32_t i = me == 0 ? atomic_fetch_add(&g_pw_next_mesh, 1) : nm;   // the mesh thread: the next mesh record while there is one
         if (i >= nm) { uint32_t q = atomic_fetch_add(&g_pw_next, 1); i = nm + q; }
-        if (i >= limit || atomic_load(&g_pp_skip)) break;   // PEANUTS: match the startup progress total; Play anyway
-        sw_cur = i;   // PEANUTS
+        if (i >= limit || atomic_load(&g_pp_skip)) break;   // match the startup progress total; Play anyway
+        sw_cur = i;
         pwrec r; memcpy(&r, g_pw_load + offs[i], sizeof r);
         const uint8_t *kb = g_pw_load + offs[i] + sizeof r;
         vka_shader *sh[VKA_NSTAGE]; memset(sh, 0, sizeof sh); int bad = !vka_pw_rec_ok(&r, kb);
@@ -1678,15 +1682,15 @@ static void *pw_main(void *a) {
             atomic_fetch_add(&g_pw_heavywait_ns, gate_hold(tok, key));
         }
         int made = 0;
-        t_sw_h = !bad && sw_on() ? vka_pw_hash(&r, kb) : 0;   // PEANUTS: the entry made from this record notes it (sw_used)
+        t_sw_h = !bad && sw_on() ? vka_pw_hash(&r, kb) : 0;   // the entry made from this record notes it (sw_used)
         if (bad) { atomic_fetch_add(&g_pw_bad, 1); pw_mark_bad(offs[i]); }
         else if (!vka_pwq_worker_enter(&g_pw_quiesce, &g_pp_skip)) { gate_leave(tok); break; }
         else {
-            if (r.kind == VKA_PW_CS) { uint64_t m5[5] = {0, 0, 0, 0, 0}; if (r.klen == 16 || r.klen == 40) memcpy(m5, kb, r.klen); cs_obtain(sh[5], &lay, 1, &made, m5[0], m5[1], m5[2], m5[3], m5[4], 0); }   // PEANUTS: the retyped variant's masks (40: with float images)
+            if (r.kind == VKA_PW_CS) { uint64_t m5[5] = {0, 0, 0, 0, 0}; if (r.klen == 16 || r.klen == 40) memcpy(m5, kb, r.klen); cs_obtain(sh[5], &lay, 1, &made, m5[0], m5[1], m5[2], m5[3], m5[4], 0); }   // the retyped variant's masks (40: with float images)
             else {
                 vka_gkey k; memset(&k, 0, sizeof k); memcpy(&k, kb, r.klen < sizeof k ? r.klen : sizeof k);
                 if (k.vin_static != (uint32_t)!V.vin_dyn) {
-                    // PEANUTS: count this as dropped on this driver, and keep the other vertex-input mode's key on disk.
+                    // count this as dropped on this driver, and keep the other vertex-input mode's key on disk.
                     bad = 1;
                     atomic_fetch_add(&g_pw_bad, 1);
                 } else {
@@ -1710,8 +1714,8 @@ static void *pw_main(void *a) {
              (unsigned)(atomic_load(&g_pw_made) + atomic_load(&g_pw_had) + atomic_load(&g_pw_bad)), n, (now_ns() - g_pw_t0) / 1e9, g_pw_threads, (unsigned)atomic_load(&g_pw_made),
              (unsigned)atomic_load(&g_pw_had), (unsigned)atomic_load(&g_pw_bad), atomic_load(&g_pw_wait_ns) / 1e6, atomic_load(&g_pw_memwait_ns) / 1e9,
              atomic_load(&g_pw_heavywait_ns) / 1e9);
-    }   // PEANUTS: end of the last-worker block
-    atomic_fetch_sub(&g_pw_running, 1);   // PEANUTS
+    }   // end of the last-worker block
+    atomic_fetch_sub(&g_pw_running, 1);
     return NULL;
 }
 // DM_VK_PREWARM threads (default 4, at most 4; 2 before 2026-11-08). With the pipeline cache warm a key costs a few milliseconds (297 in 0.1 s on 2 threads); with it
@@ -1719,7 +1723,7 @@ static void *pw_main(void *a) {
 // done before the game's first 3D frame only on more threads. They run at nice 10, under the game's threads, during logos and menus that leave most cores idle.
 // Default off on Qualcomm's driver before 512.800 (the HAL's qcom_old): 512.676 appears to keep about 6 MB of memory outside the process per pipeline (MemAvailable against the pipeline count), and the list's ~650 pipelines
 // took MemAvailable from 3.3 GB to 1.1-1.6 GB in Fire Emblem Fortune's Weave's opening (321 made without it); the low-memory killer then ended the game in the class showcase. DM_VK_PREWARM=<n> wins
-// PEANUTS: prepare one ordered list, then either detach or join its workers.
+// prepare one ordered list, then either detach or join its workers.
 static void pw_start(int wait) {
     int prewarm_set = 0;
     int nt = pso_prewarm_threads(&prewarm_set);
@@ -1729,7 +1733,7 @@ static void pw_start(int wait) {
     uint32_t max = PSO_CFG_GET(prewarm_max, 8192u);
     if (nt <= 0 || !g_pw_load_n || !max) { if (g_pw_load_n) VLOG("prewarm: off (%s): %u keys not made ahead", prewarm_set ? "DM_VK_PREWARM=0" : "the HAL's default (Qualcomm's driver before 512.800) or the guard (DM_VK_ADAPT); DM_VK_PREWARM=4 on", g_pw_load_n); return; }
     g_pw_limit = max < g_pw_load_n ? max : g_pw_load_n;
-    if (sw_on()) g_pw_limit = g_pw_load_n;   // PEANUTS: Smoother next start: every record ordered, the cap after sw_order (the runs before's records are never the ones it cuts)
+    if (sw_on()) g_pw_limit = g_pw_load_n;   // Smoother next start: every record ordered, the cap after sw_order (the runs before's records are never the ones it cuts)
     g_pw_offsets = malloc(g_pw_limit * sizeof *g_pw_offsets);
     if (!g_pw_offsets) return;
     // Mesh first (compiled by one worker), then compute, then graphics. Within each kind keep the first-use order.
@@ -1745,7 +1749,7 @@ static void pw_start(int wait) {
         if (!k) g_pw_mesh_count = iout;
     }
     g_pw_limit = iout;
-    // PEANUTS begin: Smoother next start (learning on): the records the runs before used first, and the start waits for them alone (sw_wait_hot), with a cold
+    // Smoother next start (learning on): the records the runs before used first, and the start waits for them alone (sw_wait_hot), with a cold
     // pipeline cache too; on a driver that does not prewarm, only those are made
     g_sw_hot_n = sw_order(g_pw_offsets, &g_pw_limit, &g_pw_mesh_count, sw_only);
     if (g_pw_limit > max) { g_pw_limit = max; if (g_pw_mesh_count > max) g_pw_mesh_count = max; }
@@ -1756,21 +1760,21 @@ static void pw_start(int wait) {
     if (sw_on()) VLOG("Smoother next start: %u of the list's %u pipelines are ones the runs before used, and %u transform feedback capture pipelines: made first%s%s", g_sw_hot_n - g_sw_tf_n, g_pw_load_n, g_sw_tf_n,
                       g_sw_wait ? ", before the game starts" : wait ? ", the start waits for the whole list (a cold pipeline cache)" : "", sw_only ? ", and only they (this driver does not prewarm)" : "");
     if (!g_pw_limit && !g_sw_tf_n) { free(g_pw_offsets); g_pw_offsets = NULL; return; }
-    // PEANUTS end
+
     heavy_load();   // the shaders earlier runs found long on this driver (build_end)
     g_pw_t0 = now_ns();
-    pthread_mutex_lock(&g_pw_start_mu);   // PEANUTS: publish worker count before workers enter the loop
+    pthread_mutex_lock(&g_pw_start_mu);   // publish worker count before workers enter the loop
     for (int i = 0; i < nt; i++) {
         pthread_t *thread = &g_pw_workers[g_pw_threads];
-        atomic_fetch_add(&g_pw_running, 1);   // PEANUTS
-        if (pthread_create(thread, NULL, pw_main, NULL)) { atomic_fetch_sub(&g_pw_running, 1); continue; }   // PEANUTS: g_pw_running
-        if (!wait && !g_sw_wait) pthread_detach(*thread);   // PEANUTS: g_sw_wait (sw_wait_hot detaches them)
+        atomic_fetch_add(&g_pw_running, 1);
+        if (pthread_create(thread, NULL, pw_main, NULL)) { atomic_fetch_sub(&g_pw_running, 1); continue; }   // g_pw_running
+        if (!wait && !g_sw_wait) pthread_detach(*thread);   // g_sw_wait (sw_wait_hot detaches them)
         g_pw_threads++;
     }
-    if ((wait || g_sw_wait) && g_pw_threads) {   // PEANUTS: g_sw_wait
-        atomic_store(&g_pw_counting, 1);   // PEANUTS (the threads wait on g_pw_start_mu until it is unlocked below)
-        atomic_store(&g_pw_start_total, (int)(wait ? g_pw_limit : g_sw_hot_n));   // PEANUTS: g_sw_hot_n
-        VLOG("startup prewarm: preparing %u pipeline keys before guest entry", wait ? g_pw_limit : g_sw_hot_n);   // PEANUTS: g_sw_hot_n (the rest of the list goes on in the background)
+    if ((wait || g_sw_wait) && g_pw_threads) {   // g_sw_wait
+        atomic_store(&g_pw_counting, 1);   // (the threads wait on g_pw_start_mu until it is unlocked below)
+        atomic_store(&g_pw_start_total, (int)(wait ? g_pw_limit : g_sw_hot_n));   // g_sw_hot_n
+        VLOG("startup prewarm: preparing %u pipeline keys before guest entry", wait ? g_pw_limit : g_sw_hot_n);   // g_sw_hot_n (the rest of the list goes on in the background)
     }
     if (!g_pw_threads) free(g_pw_offsets);
     if (g_pw_threads && !prewarm_set) pn_guard_enter(PN_GUARD_PREWARM);
@@ -1796,19 +1800,19 @@ static void busy_wait(gval *g) {
 // shaders do. A skipped draw is missing from that frame only, except where the game keeps what it drew (a texture drawn once and reused): that stays wrong until redrawn.
 // Mesh pipelines are still made on the frame path; compute pipelines go through the same queue (DM_VK_CS_ASYNC, cs_obtain). Open: the cause, slow library compiles on
 // Turnip, is not addressed. cs: a compute job (sh[5] its shader, g an entry of g_cs; len, k unused)
-typedef struct as_job { struct as_job *next; gval *g; size_t len; vka_shader *sh[VKA_NSTAGE]; vka_layout lay; vka_gkey k; uint64_t t0, cost; int cs; uint64_t um, sm, fm, h4, h2; } as_job;   // PEANUTS: um, sm (a retyped compute variant)
+typedef struct as_job { struct as_job *next; gval *g; size_t len; vka_shader *sh[VKA_NSTAGE]; vka_layout lay; vka_gkey k; uint64_t t0, cost; int cs; uint64_t um, sm, fm, h4, h2; } as_job;   // um, sm (a retyped compute variant)
 static as_job *g_as_head, **g_as_tail = &g_as_head; static pthread_mutex_t g_as_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_as_cv = PTHREAD_COND_INITIALIZER;
 static _Atomic uint64_t g_as_queued, g_as_made, g_as_skips, g_as_ns, g_as_lat_max_ns; static _Atomic int g_as_depth, g_as_depth_max;
-// PEANUTS begin: whether the frame path's last lookup that returned no pipeline did so because a background thread is to make it, not because the driver refused it
+// whether the frame path's last lookup that returned no pipeline did so because a background thread is to make it, not because the driver refused it
 // (the replay thread's only, as the lookups), and how many pipelines the asynchronous threads have queued or are making: vka_draw.c counts those skips apart from the
 // driver's refusals, and the "Preparing graphics" notice says while they happen (vka_warmnote.h)
 static int g_last_pending;
 int vka_pso_last_pending(void) { return g_last_pending; }
 // (a draw may also be skipped for a pipeline a prewarm thread is making, which is in no queue: counted as one while those threads run, so the notice stays up)
 int vka_pso_waiting(void) { int d = atomic_load_explicit(&g_as_depth, memory_order_relaxed); if (d < 0) d = 0; return d + (atomic_load_explicit(&g_pw_running, memory_order_relaxed) > 0 && !d ? 1 : 0); }
-// PEANUTS end
+
 // The queue's order (vka_psogate.h vkpg_take_oldest): the job of least predicted cost first, the oldest in its turn; after VKPG_FAIR_MS the oldest job takes turns with the cheapest. Under g_as_mu: g_as_credit (ns)
-// PEANUTS: the draws not skipped (vka_gfx_pipeline_now): their pipelines by reason (vka_psosync.h: a small target, memory written), the frame time they took, and
+// the draws not skipped (vka_gfx_pipeline_now): their pipelines by reason (vka_psosync.h: a small target, memory written), the frame time they took, and
 // of them those the pipeline cache held after all and those a background thread was already making (waited for)
 static _Atomic uint64_t g_sp_n[3], g_sp_ns, g_sp_cached, g_sp_waited;   // g_sp_n by reason: small target, writes memory, within the frame's budget
 static int64_t g_as_credit; static uint64_t g_as_cheap_n, g_as_old_n, g_as_lat_cheap_ns, g_as_lat_old_ns;
@@ -1825,10 +1829,10 @@ static uint64_t as_cost(vka_shader *const sh[VKA_NSTAGE]) {
     return c;
 }
 static void gfx_build(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, int prewarm, int async, uint64_t t_make);
-static int gfx_fetch_link(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, uint64_t t_make);   // PEANUTS
-static _Atomic uint64_t g_as_fetched;   // PEANUTS: queued misses linked from parts that came into the cache meanwhile, without the gate (gfx_fetch_link)
-static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, VkShaderModule csm, uint64_t umask, uint64_t smask, uint64_t fmask, uint64_t h4mask, uint64_t h2mask, int prewarm, int async);   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
-// PEANUTS begin: the compute warm-up (2026-11-21, after nx2androidX's compute_warm, gfx_vk_exec_xfb.inc). A compute pipeline depends only on its shader and the layout
+static int gfx_fetch_link(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, uint64_t t_make);
+static _Atomic uint64_t g_as_fetched;   // queued misses linked from parts that came into the cache meanwhile, without the gate (gfx_fetch_link)
+static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, VkShaderModule csm, uint64_t umask, uint64_t smask, uint64_t fmask, uint64_t h4mask, uint64_t h2mask, int prewarm, int async);   // fmask / h4mask / h2mask (vka_spv_img_floatize)
+// the compute warm-up (2026-11-21, after nx2androidX's compute_warm, gfx_vk_exec_xfb.inc). A compute pipeline depends only on its shader and the layout
 // its bindings give, so every compute shader of the game's library can be made before the game first dispatches it, with no recording: a first dispatch otherwise made
 // it on the frame path (45-105 ms each on Adreno by nx2androidX's count, Ocarina of Time's 3d0d6d61bb9076e7 3.1 s) or, asynchronous, skipped the dispatch until it was
 // there. The prewarm list covers only what earlier runs met (none on a first run of a title without a seed). One thread at nice 10 through the gate after the frame's
@@ -1865,7 +1869,7 @@ static void *cw_main(void *a) {
         if (!vka_layout_of(s7, 1, &lay)) { bad++; continue; }
         while (atomic_load(&g_as_depth) > 0) { usleep(2000); pause_point(1); }   // PEANUTS: not while a draw or dispatch waits for its pipeline (as pf_main, opt_main)
         int tok = gate_enter(0, 0); gate_hold(tok, it[i].sh->key);
-        int mk = 0; uint64_t tb = now_ns(); cs_obtain(it[i].sh, &lay, 1, &mk, 0, 0, 0, 0, 0, 0);   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
+        int mk = 0; uint64_t tb = now_ns(); cs_obtain(it[i].sh, &lay, 1, &mk, 0, 0, 0, 0, 0, 0);   // fmask / h4mask / h2mask (vka_spv_img_floatize)
         gate_leave(tok);
         if (mk) made++; else had++;
         // Cheapest first, so one build past DM_VK_CS_WARM stop=<ms> (default 1000; 0 never) means the rest cost as much or more: stopped there. Hyrule Warriors: Age of
@@ -1885,7 +1889,7 @@ static void cw_start(void) {
     if (!on) return;   // PEANUTS: Turnip only by default (above)
     pthread_t th; if (!pthread_create(&th, NULL, cw_main, NULL)) pthread_detach(th);
 }
-// PEANUTS end
+
 static void *as_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "vk-psoasync"); vka_fp_host("vk-psoasync");
     setpriority(PRIO_PROCESS, 0, 10);   // under the game's threads, as the prewarm threads: no frame waits for these builds (their draws are skipped instead)
@@ -1904,17 +1908,17 @@ static void *as_main(void *a) {
         pthread_mutex_unlock(&g_as_mu);
         const vka_shader *pre = j->cs ? j->sh[5] : j->sh[7] ? j->sh[7] : j->sh[0];
         uint64_t key = pre ? pre->key : (j->sh[1] ? j->sh[1]->key : 0);
-        pthread_mutex_lock(&g_mu); j->g->tid = gettid(); pthread_mutex_unlock(&g_mu);   // PEANUTS: a draw that is not skipped may wait for this build and raise this thread (vka_gfx_pipeline_now)
-        if (!j->cs && gfx_fetch_link(j->g, j->len, j->sh, &j->lay, &j->k, j->t0)) {   // PEANUTS: its parts came into the cache while it was queued: linked without the gate
+        pthread_mutex_lock(&g_mu); j->g->tid = gettid(); pthread_mutex_unlock(&g_mu);   // a draw that is not skipped may wait for this build and raise this thread (vka_gfx_pipeline_now)
+        if (!j->cs && gfx_fetch_link(j->g, j->len, j->sh, &j->lay, &j->k, j->t0)) {   // its parts came into the cache while it was queued: linked without the gate
             atomic_fetch_sub(&g_as_depth, 1); atomic_fetch_add(&g_as_made, 1); atomic_fetch_add(&g_as_fetched, 1); free(j); continue;
         }
         int tok = gate_enter(1, gate_heavy(pre, j->cs ? NULL : j->sh[1]));   // the frame's: its draws (dispatches) are skipped until it is made, so it goes before the speculative ones
         gate_hold(tok, key);
         uint64_t t0 = now_ns();
-        if (j->cs) cs_build(j->g, j->sh[5], &j->lay, j->um | j->sm | j->fm ? vka_shader_img_module(j->sh[5], j->um, j->sm, j->fm, j->h4, j->h2) : vka_shader_cs_module(j->sh[5]), j->um, j->sm, j->fm, j->h4, j->h2, 0, 1);   // PEANUTS: a retyped variant's module
+        if (j->cs) cs_build(j->g, j->sh[5], &j->lay, j->um | j->sm | j->fm ? vka_shader_img_module(j->sh[5], j->um, j->sm, j->fm, j->h4, j->h2) : vka_shader_cs_module(j->sh[5]), j->um, j->sm, j->fm, j->h4, j->h2, 0, 1);   // a retyped variant's module
         else gfx_build(j->g, j->len, j->sh, &j->lay, &j->k, 0, 1, j->t0);
         gate_leave(tok);
-        setpriority(PRIO_PROCESS, 0, 10);   // PEANUTS: back under the game's threads if a waiting draw raised it (vka_gfx_pipeline_now)
+        setpriority(PRIO_PROCESS, 0, 10);   // back under the game's threads if a waiting draw raised it (vka_gfx_pipeline_now)
         uint64_t t1 = now_ns(), lat = t1 - j->t0, cur = atomic_load(&g_as_lat_max_ns);
         while (lat > cur && !atomic_compare_exchange_weak(&g_as_lat_max_ns, &cur, lat)) {}
         pthread_mutex_lock(&g_as_mu);
@@ -1949,19 +1953,19 @@ void vka_pso_async_line(char *out, size_t n) {
     pthread_mutex_lock(&g_as_mu);
     uint64_t cn = g_as_cheap_n, on = g_as_old_n; double cl = cn ? g_as_lat_cheap_ns / 1e6 / cn : 0.0, ol = on ? g_as_lat_old_ns / 1e6 / on : 0.0;
     pthread_mutex_unlock(&g_as_mu);
-    // PEANUTS: "not skipped ..." (the pipelines of the draws that are not skipped: made on the frame path), after the skipped count so a cut line still has it
+    // "not skipped ..." (the pipelines of the draws that are not skipped: made on the frame path), after the skipped count so a cut line still has it
     snprintf(out, n, "asynchronous: %llu queued, %llu made (%llu of them linked from parts without the gate; %.0f ms in all, longest wait from the miss %.0f ms), deepest queue %d, draws skipped waiting %llu, "
              "not skipped %llu pipelines of small targets + %llu writing memory + %llu within the frame's budget (%.0f ms of frame time, %llu were in the cache, %llu waited for a background thread); "   // PEANUTS
              "background compiles %d at once (%s), their gate held the frame's %.0f ms and the speculative ones %.0f ms; "
              "taken least cost first, the oldest in turn: %llu cheapest (mean wait %.0f ms), %llu oldest (mean wait %.0f ms)",
-             (unsigned long long)atomic_load(&g_as_queued), (unsigned long long)atomic_load(&g_as_made), (unsigned long long)atomic_load(&g_as_fetched), atomic_load(&g_as_ns) / 1e6, atomic_load(&g_as_lat_max_ns) / 1e6,   // PEANUTS: g_as_fetched
+             (unsigned long long)atomic_load(&g_as_queued), (unsigned long long)atomic_load(&g_as_made), (unsigned long long)atomic_load(&g_as_fetched), atomic_load(&g_as_ns) / 1e6, atomic_load(&g_as_lat_max_ns) / 1e6,   // g_as_fetched
              atomic_load(&g_as_depth_max), (unsigned long long)atomic_load(&g_as_skips),
              (unsigned long long)atomic_load(&g_sp_n[0]), (unsigned long long)atomic_load(&g_sp_n[1]), (unsigned long long)atomic_load(&g_sp_n[2]), atomic_load(&g_sp_ns) / 1e6,   // PEANUTS
              (unsigned long long)atomic_load(&g_sp_cached), (unsigned long long)atomic_load(&g_sp_waited), atomic_load(&g_gate_slots), "by memory, DM_VK_PSO_SLOTS",
              atomic_load(&g_gate_frame_wait_ns) / 1e6, atomic_load(&g_gate_spec_wait_ns) / 1e6,
              (unsigned long long)cn, cl, (unsigned long long)on, ol);
 }
-// PEANUTS begin: programs prepared before they are drawn.
+// programs prepared before they are drawn.
 // The build translates a game's shaders to SPIR-V, but the GPU driver still compiles each to its own code, and until 2026-11-20 it did so at a program's first draw:
 // with DM_VK_PSO_ASYNC that draw, and every draw of the program until its parts were compiled, was skipped (black or missing geometry on a first run), and without it
 // the frame waited (10-30 ms a shader part on the AYN Thor's Turnip, one compile at a time). The compile of a shader part needs the shaders and their layout, not the
@@ -1969,7 +1973,7 @@ void vka_pso_async_line(char *out, size_t n) {
 //  - the profile lists the game's programs (games/<id>/shader_pairs.tsv, pso_pairs.tsv: the vertex and pixel shader of every variation in the game's files; the
 //    launcher makes them into <id>.pairs, DM_PROFILE_PAIRS). vka_pso_prepare_launch compiles their shader parts into the driver's cache before the game starts, behind the launcher's
 //    "Preparing shaders" progress (pp_prepare): once per driver and shader library, minutes for a large game (Super Mario Odyssey: 20,741 pairs);
-//  - a program the game sets that the list lacks (nvnProgramSetShaders, mtl_prog_prefetch) is kept in a list beside the prewarm list (<prewarm list>.programs2) and its
+//  - a program the game sets that the list lacks (nvnProgramSetShaders, gpb_prog_prefetch) is kept in a list beside the prewarm list (<prewarm list>.programs2) and its
 //    parts are compiled on a background thread while no draw waits for a pipeline (pf_main); the next start prepares what that thread did not reach;
 //  - a draw whose pipeline is missing fetches its shader parts from the driver's cache and links them on the frame path (gfx_obtain: no compile, the link 0.02 ms).
 // The parts are compiled for the state most draws have (the base modules, one sample, no alpha test, filled polygons, no depth clamp, the depth mode of the last run):
@@ -1987,19 +1991,19 @@ _Static_assert(offsetof(lrec, tex_s) == offsetof(lrec, tex_u) + sizeof(((lrec *)
 typedef struct { uint64_t magic, rec_size; } plearn_hdr;
 _Static_assert(sizeof(plearn_hdr) == 16, "plearn_hdr is 16 bytes");
 #define PLEARN_MAGIC 0x3350524750544e50ull   // "PNTPGRP3"; an older build reading a PNTPGRP3 .programs2 reads it as 64-byte prec records (misaligned entries fail n > 6 or shader lookup harmlessly)
-typedef struct { uint64_t magic, lib, pairs_id; uint32_t pairs_done, learn_done, depth_zero, learn_main; } pstamp;   // PEANUTS: learn_main (was pad, 0): of learn_done, those in the main file (the rest in <parts>.delta)
+typedef struct { uint64_t magic, lib, pairs_id; uint32_t pairs_done, learn_done, depth_zero, learn_main; } pstamp;   // learn_main (was pad, 0): of learn_done, those in the main file (the rest in <parts>.delta)
 #define PSTAMP_MAGIC 0x3250524750544e50ull   // "PNTPGRP2"
-#define PSTAMP_LM_SET 0x80000000u   // PEANUTS: learn_main written by a host with the in-game cache (an older stamp has 0 there: its pad)
+#define PSTAMP_LM_SET 0x80000000u   // learn_main written by a host with the in-game cache (an older stamp has 0 there: its pad)
 static lrec *g_pairs, *g_learn; static size_t g_npairs, g_nlearn, g_learn_cap, g_learn_saved; static uint64_t g_pairs_id; static int g_learn_upgraded;
 static uint64_t *g_pl_set; static size_t g_pl_cap, g_pl_n;   // the programs known (pairs and learned), by a hash free of the stages' order; under g_pl_mu
 static pthread_mutex_t g_pl_mu = PTHREAD_MUTEX_INITIALIZER;
 static _Atomic uint32_t g_pairs_done, g_learn_done; static _Atomic int g_prep_depth_zero = -1;   // -1: no run has said yet
 static char g_pcl_path[1100], g_pl_path[1200]; static uint64_t g_pcl_saved, g_pcl_save_ns;
-static char g_pcd_path[1200]; static uint32_t g_learn_main; static int g_pcl_fold;   // PEANUTS: the in-game parts cache's file, the learned programs the main file holds, a delta merged at the start (pcl_fold saves the main file)
-static _Atomic uint64_t g_pp_made, g_pp_none, g_pp_ns, g_pp_quick;   // PEANUTS: g_pp_quick
+static char g_pcd_path[1200]; static uint32_t g_learn_main; static int g_pcl_fold;   // the in-game parts cache's file, the learned programs the main file holds, a delta merged at the start (pcl_fold saves the main file)
+static _Atomic uint64_t g_pp_made, g_pp_none, g_pp_ns, g_pp_quick;   // g_pp_quick
 static _Atomic uint64_t g_pf_set, g_pf_new, g_pf_made, g_pf_ns;
 static _Atomic uint64_t g_ln_n, g_ln_ns, g_ln_max_ns, g_ln_unready;   // the frame path's links (gfx_obtain) and the misses whose shader parts the cache lacked
-// PEANUTS: those misses by what the lists held (every one, not only the 60 logged): the program in no list, listed but drawn with another state (a vertex format retype,
+// those misses by what the lists held (every one, not only the 60 logged): the program in no list, listed but drawn with another state (a vertex format retype,
 // more samples, an alpha test...), listed with the state drawn (prepared for another depth mode or layout, or not prepared yet). And the pipeline state the frame path
 // fills before its tries (pstate_fill: the shader modules made again after the preparing step dropped them), untimed before
 static _Atomic uint64_t g_mr_unlisted, g_mr_state, g_mr_listed, g_pfill_n, g_pfill_ns, g_pfill_max_ns;
@@ -2075,10 +2079,10 @@ static void *pl_slurp(const char *path, size_t *n) {
     return d;
 }
 // The shader parts' cache, the profile's pairs and the learned programs, read once (pc_open_once, after the pipelines' cache)
-// PEANUTS: the depth mode the profile's seed was made in (its graphics keys' gl_depth, the majority; 1 = near = 0), -1 without a seed or graphics keys. Before a first
+// the depth mode the profile's seed was made in (its graphics keys' gl_depth, the majority; 1 = near = 0), -1 without a seed or graphics keys. Before a first
 // start's stamp says it, the parts were prepared for near = -w and pf_main threw them away when the game set near = 0: 18 of the 24 seeds of 2026-11-21 are near = 0
 // (Hyrule Warriors: Age of Calamity: 3,441 programs prepared in 77 s for nothing, 1,182 compiled again in the session), Super Mario Odyssey's is near = -w
-// PEANUTS: a list's graphics keys counted by gl_depth (zero: near = 0 keys, gl: near = -w keys); a list that does not read adds nothing
+// a list's graphics keys counted by gl_depth (zero: near = 0 keys, gl: near = -w keys); a list that does not read adds nothing
 static void prep_depth_count(const uint8_t *d, size_t len, long *zero, long *gl) {
     size_t o = 0; uint32_t n = 0;
     if (!d || !len || vka_pw_header(d, len, &o, &n) != VKA_PW_OK) return;
@@ -2091,7 +2095,7 @@ static int prep_depth_seed(void) {
     prep_depth_count(dm_vk_prewarm_seed, dm_vk_prewarm_seed_len, &zero, &gl);
     return zero + gl ? zero > gl : -1;
 }
-// PEANUTS: the same from this device's prewarm list (<cache>.keys of earlier runs, or the file DM_VK_PREWARM_FILE names: a seed tried without a reinstall), -1 without
+// the same from this device's prewarm list (<cache>.keys of earlier runs, or the file DM_VK_PREWARM_FILE names: a seed tried without a reinstall), -1 without
 // one or graphics keys. Yoshi's Crafted World run with its seed from DM_VK_PREWARM_FILE (2026-11-22) still prepared for near = -w: only the compiled-in seed was read
 static int prep_depth_list(void) {
     if (!g_pw_path[0]) return -1;
@@ -2102,7 +2106,7 @@ static int prep_depth_list(void) {
     free(d); fclose(f);
     return zero + gl ? zero > gl : -1;
 }
-// PEANUTS: the pixel-input cover pairs (vka_ppcover.h) are prepared by default: their vertex shaders' parts are reused by the real programs' background builds. Hyrule
+// the pixel-input cover pairs (vka_ppcover.h) are prepared by default: their vertex shaders' parts are reused by the real programs' background builds. Hyrule
 // Warriors: Age of Calamity unseeded on the AYN Thor (2026-12-06): with them 22 misses, 681 draws skipped, longest wait 91 ms, ~7 ms a background build; without
 // them 115 misses, 42,240 draws skipped, longest wait 6.0 s, ~150 ms a build. Yoshi's Crafted World (seeded) lost nothing without them but gained 29 s of start.
 // DM_VK_PSO_PREP_COVER=0 leaves them out
@@ -2159,7 +2163,7 @@ static void pcl_open(void) {
     char sp[1200]; snprintf(sp, sizeof sp, "%s.done", g_pcl_path);
     size_t sn = 0; pstamp *st = g_pcl_path[0] ? pl_slurp(sp, &sn) : NULL;
     uint32_t pdone = 0, ldone = 0;
-    // PEANUTS: a cache of another library or list, or one whose stamp is gone, is kept (it was started empty): the driver keys the parts by their shaders' bytes and state,
+    // a cache of another library or list, or one whose stamp is gone, is kept (it was started empty): the driver keys the parts by their shaders' bytes and state,
     // so the lists are walked again and the parts of unchanged shaders are found in it instead of compiled (a fraction of a millisecond each against 10-22 ms); only
     // what changed compiles. Every app update changes the library and often the lists (6 shader chain changes and 101 pair table commits from 2026-11-12 to 11-30),
     // and each one prepared every program again: Tears of the Kingdom's 20,016 in 303 s. Over DM_VK_PSO_PARTS_KEEP_MB (default 640; 0 = never kept) it starts empty,
@@ -2170,10 +2174,10 @@ static void pcl_open(void) {
     size_t orig_n = n;
     if (st && sn == sizeof *st && st->magic == PSTAMP_MAGIC) {
         atomic_store(&g_prep_depth_zero, st->depth_zero ? 1 : 0);   // (the last run's depth mode holds whatever the cache)
-        if (n && st->lib == vka_shader_lib_id() && st->pairs_id == g_pairs_id) { pdone = st->pairs_done; ldone = st->learn_done; uint32_t lm = st->learn_main & PSTAMP_LM_SET ? st->learn_main & ~PSTAMP_LM_SET : ldone; g_learn_main = lm <= ldone ? lm : ldone; }   // PEANUTS: an older host's stamp (no flag): all in the main file
-        else if (n && n <= keep_max) kept = 1;   // PEANUTS: another library's or another list's parts: kept, walked again (above)
+        if (n && st->lib == vka_shader_lib_id() && st->pairs_id == g_pairs_id) { pdone = st->pairs_done; ldone = st->learn_done; uint32_t lm = st->learn_main & PSTAMP_LM_SET ? st->learn_main & ~PSTAMP_LM_SET : ldone; g_learn_main = lm <= ldone ? lm : ldone; }   // an older host's stamp (no flag): all in the main file
+        else if (n && n <= keep_max) kept = 1;   // another library's or another list's parts: kept, walked again (above)
         else n = 0;   // started empty
-    } else if (n && n <= keep_max) kept = 1; else n = 0;   // PEANUTS: kept (above)
+    } else if (n && n <= keep_max) kept = 1; else n = 0;   // kept (above)
     if (kept) VLOG("shader parts cache %s (%zu bytes) is of another shader library or list, or its stamp is gone: kept, the lists are walked again; the parts of unchanged "
                    "shaders are found in it, not compiled (over DM_VK_PSO_PARTS_KEEP_MB it starts empty)", g_pcl_path, n);
     else if (orig_n > keep_max && !n)
@@ -2183,8 +2187,8 @@ static void pcl_open(void) {
         int dz = PSO_CFG_GET(pso_prep_depth0, -1); const char *src = "DM_VK_PSO_PREP_DEPTH0";
         if (dz < 0) { dz = prep_depth_list(); src = "this device's prewarm list"; }   // PEANUTS: then the list, the seed, the profile's depth_mode, else near = 0 (the mode of most games)
         if (dz < 0) { dz = prep_depth_seed(); src = "the profile's seed"; }
-        if (dz < 0 && DM_GAME_DEPTH_MODE) { dz = DM_GAME_DEPTH_MODE == 2 ? 1 : 0; src = DM_GAME_DEPTH_MODE == 2 ? "the profile's depth_mode zero" : "the profile's depth_mode gl"; }   // PEANUTS: avoid compiling launch-1 shader parts for the wrong depth mode on unseeded titles
-        if (dz < 0) { dz = 1; src = "no list or seed says: near = 0, the mode of 18 of the 24 seeded games; DM_VK_PSO_PREP_DEPTH0=0 for near = -w"; }   // PEANUTS
+        if (dz < 0 && DM_GAME_DEPTH_MODE) { dz = DM_GAME_DEPTH_MODE == 2 ? 1 : 0; src = DM_GAME_DEPTH_MODE == 2 ? "the profile's depth_mode zero" : "the profile's depth_mode gl"; }   // avoid compiling launch-1 shader parts for the wrong depth mode on unseeded titles
+        if (dz < 0) { dz = 1; src = "no list or seed says: near = 0, the mode of 18 of the 24 seeded games; DM_VK_PSO_PREP_DEPTH0=0 for near = -w"; }
         if (dz >= 0) { atomic_store(&g_prep_depth_zero, dz ? 1 : 0); VLOG("shader parts: prepared for depth mode %s (%s)", dz ? "near = 0" : "near = -w", src); }
     }
     if (pdone > g_npairs) pdone = (uint32_t)g_npairs;
@@ -2197,7 +2201,7 @@ static void pcl_open(void) {
     if (!n) { atomic_store(&g_pairs_done, 0); atomic_store(&g_learn_done, 0); }
     g_pcl_bytes = g_pcl ? n : 0;
     free(data);
-    // PEANUTS: the parts the last runs compiled while the game ran (<parts>.delta, pcl_save): merged into the main cache, which pcl_fold saves before the game. A delta that
+    // the parts the last runs compiled while the game ran (<parts>.delta, pcl_save): merged into the main cache, which pcl_fold saves before the game. A delta that
     // does not read or merge: the learned programs it held count as not prepared (the stamp's learn_main), so this start prepares them again
     if (g_pcl_path[0]) snprintf(g_pcd_path, sizeof g_pcd_path, "%s.delta", g_pcl_path);
     size_t dn = 0; void *dd = g_pcl ? pl_slurp(g_pcd_path, &dn) : NULL; int dok = 0;
@@ -2244,7 +2248,7 @@ static void pcl_save(int force) {
     if (made == g_pcl_saved) return;
     // (the copy holds the driver's cache for its 250 MB: a fetch on the frame path waited 78 ms for one. Not every minute: when the background thread has caught
     // up with the game's programs (pf_main), at a forced save, else every ten minutes)
-    // PEANUTS: once the game runs, only the in-game cache is copied and written (<parts>.delta, small): no ten-minute floor then, a minute
+    // once the game runs, only the in-game cache is copied and written (<parts>.delta, small): no ten-minute floor then, a minute
     int ig = atomic_load(&g_pcl_ig) && g_pcl_dt && g_pcd_path[0];
     if (!force && t - g_pcl_save_ns < (ig ? 60000000000ull : 600000000000ull)) return;
     g_pcl_save_ns = t;
@@ -2266,7 +2270,7 @@ static void pcl_save(int force) {
     if (!ig) pthread_rwlock_unlock(&g_pcl_rw);
     if (gr == VK_SUCCESS) {
         char tmp[1300], sp[1200], stt[1300]; snprintf(tmp, sizeof tmp, "%s.tmp", path); snprintf(sp, sizeof sp, "%s.done", g_pcl_path); snprintf(stt, sizeof stt, "%s.done.tmp", g_pcl_path);
-        if (!ig) unlink(sp);   // (a cache file without its stamp is walked again: never a stamp ahead of its file)   // PEANUTS: a delta is written before its stamp instead (an older stamp holds less)
+        if (!ig) unlink(sp);   // (a cache file without its stamp is walked again: never a stamp ahead of its file)   // a delta is written before its stamp instead (an older stamp holds less)
         if (pc_write_atomic(path, tmp, d, n) && pc_write_atomic(sp, stt, &st, sizeof st)) {
             g_pcl_saved = made;
             if (!ig) { g_learn_main = ld; if (g_pcd_path[0]) unlink(g_pcd_path); g_pcl_fold = 0; g_pcl_bytes = n; }   // PEANUTS: the main file holds the merged delta now
@@ -2275,7 +2279,7 @@ static void pcl_save(int force) {
     }
     free(d);
 }
-// PEANUTS: before the game (vka_pso_prepare_launch): a delta merged at the start is saved into the main file (when the preparing step did not save it already), then the
+// before the game (vka_pso_prepare_launch): a delta merged at the start is saved into the main file (when the preparing step did not save it already), then the
 // in-game cache is made: from here on parts compile into it (parts_create) and saves write it alone
 static void pcl_fold(void) {
     if (!PSO_CFG_GET(glslc_capture, false) && vka_init()) pc_open();   // (the preparing step may not have opened it: DM_VK_PSO_PREP=0)
@@ -2378,7 +2382,7 @@ static void *pp_main(void *a) {
         pn_prep_slot(me, 0);
         if (pn_prep_gone(me)) return NULL;   // given up while it compiled: the step went on without this thread
         if (pm) atomic_fetch_add(&g_pp_made, 1); else atomic_fetch_add(&g_pp_none, 1);
-        uint64_t dpp = now_ns() - t0; if (pm && dpp < 3000000ull) atomic_fetch_add(&g_pp_quick, 1);   // PEANUTS: under 3 ms: found in the driver's cache (a kept cache walked again)
+        uint64_t dpp = now_ns() - t0; if (pm && dpp < 3000000ull) atomic_fetch_add(&g_pp_quick, 1);   // under 3 ms: found in the driver's cache (a kept cache walked again)
         atomic_fetch_add(&g_pp_ns, dpp);
         atomic_fetch_add(&g_pw_processed, 1);
         if ((i & 15u) == 15u) {
@@ -2437,7 +2441,7 @@ static void pp_prepare(void) {
     if (atomic_load(&g_pg_skipped)) VLOG("preparing shaders: %u program(s) left out (a run ended inside them)", (unsigned)atomic_load(&g_pg_skipped));
     if (made_to < g_pp_total) VLOG("preparing shaders: stopped at %u of %u programs (Play anyway): the rest is prepared at the next start", made_to, g_pp_total);
     pthread_mutex_lock(&g_save_mu); pcl_save(1); pthread_mutex_unlock(&g_save_mu);
-    // PEANUTS: pause detached vk-prewarm workers during pp_prepare and wait only for any already-in-flight build
+    // pause detached vk-prewarm workers during pp_prepare and wait only for any already-in-flight build
     // (at most one key on 1-slot Turnip, typically already 0), drop shader modules while quiesced, then resume prewarm
     int quiesced = vka_pwq_wait_quiesced(&g_pw_quiesce, &g_pp_skip);
     pthread_mutex_lock(&g_mu); int kept = g_lib[L_PRE].n || g_lib[L_FS].n || g_lib[L_PREFS].n; pthread_mutex_unlock(&g_mu);
@@ -2445,7 +2449,7 @@ static void pp_prepare(void) {
     vka_pwq_resume(&g_pw_quiesce);
     VLOG("preparing shaders: done, %u programs in %.1f s (%llu with their shader parts made, %llu of them in under 3 ms: found in the cache; %llu without: a shader the library lacks or the driver refused; %.0f ms of compiles over %d threads); "
          "%zu shader modules made for it dropped", g_pp_total, (now_ns() - t0) / 1e9, (unsigned long long)atomic_load(&g_pp_made), (unsigned long long)atomic_load(&g_pp_quick), (unsigned long long)atomic_load(&g_pp_none),
-         atomic_load(&g_pp_ns) / 1e6, up, dropped);   // PEANUTS: g_pp_quick
+         atomic_load(&g_pp_ns) / 1e6, up, dropped);   // g_pp_quick
 }
 // The programs the game sets (nvnProgramSetShaders): one the lists lack is added to the learned list and its shader parts are compiled here, while no draw waits for
 // a pipeline (the asynchronous queue is empty: Turnip compiles one at a time, and a draw's pipeline goes first)
@@ -2568,7 +2572,7 @@ static void pf_learn_draw(vka_shader *const sh[VKA_NSTAGE], const vka_gkey *k) {
     memcpy(r.tex_u, k->tex_u, sizeof r.tex_u); memcpy(r.tex_s, k->tex_s, sizeof r.tex_s);
     pf_push(&r, 0);
 }
-// On a line of its own beside the pipelines line (mtl_pso_line)
+// On a line of its own beside the pipelines line (gpb_pso_line)
 void vka_pso_prefetch_line(char *out, size_t n) {
     if (!n) return;
     out[0] = 0;
@@ -2581,20 +2585,20 @@ void vka_pso_prefetch_line(char *out, size_t n) {
              g_npairs, (unsigned)atomic_load(&g_pairs_done), (unsigned long long)q, (unsigned long long)atomic_load(&g_pf_new), (unsigned long long)atomic_load(&g_pf_made),
              atomic_load(&g_pf_ns) / 1e6, (unsigned long long)ln, atomic_load(&g_ln_ns) / 1e6, atomic_load(&g_ln_max_ns) / 1e6, (unsigned long long)un,
              (unsigned long long)fn, (unsigned long long)fm, atomic_load(&g_ft_ns) / 1e6, atomic_load(&g_ft_max_ns) / 1e6,
-             (unsigned long long)atomic_load(&g_ft_pre_miss), (unsigned long long)atomic_load(&g_ft_fs_miss),   // PEANUTS
+             (unsigned long long)atomic_load(&g_ft_pre_miss), (unsigned long long)atomic_load(&g_ft_fs_miss),
              (unsigned long long)atomic_load(&g_mr_unlisted), (unsigned long long)atomic_load(&g_mr_state), (unsigned long long)atomic_load(&g_mr_listed),
              (unsigned long long)atomic_load(&g_pfill_n), atomic_load(&g_pfill_ns) / 1e6, atomic_load(&g_pfill_max_ns) / 1e6);
 }
-// PEANUTS: for the [longframe] line (vka_perf.c mtl_frame_extra), cumulative: the frame path's waits for kept-result draws' pipelines (vka_gfx_pipeline_now), the draws and
+// for the [longframe] line (vka_perf.c gpb_frame_extra), cumulative: the frame path's waits for kept-result draws' pipelines (vka_gfx_pipeline_now), the draws and
 // dispatches skipped for a pipeline not made yet, and the pipeline states the frame path filled (with the shader modules made again)
 void vka_pso_frame_waits(uint64_t *kept_ns, uint64_t *skips, uint64_t *fill_ns) {
     if (kept_ns) *kept_ns = atomic_load(&g_sp_ns);
     if (skips) *skips = atomic_load_explicit(&g_as_skips, memory_order_relaxed);
     if (fill_ns) *fill_ns = atomic_load(&g_pfill_ns);
 }
-// PEANUTS end
+
 static void ln_miss_note(vka_shader *const sh[VKA_NSTAGE], const vka_gkey *k) {
-    // PEANUTS: every miss by what the lists held (g_mr_*); the first 60 logged
+    // every miss by what the lists held (g_mr_*); the first 60 logged
     prec r; memset(&r, 0, sizeof r); r.samples = 1;
     for (int st = 0; st < VKA_NSTAGE; st++) if (sh[st] && r.n < 6) { uint64_t kk = sh[st]->key; for (int b = 0; b < 8; b++) r.md[r.n][b] = (uint8_t)(kk >> (56 - 8 * b)); r.n++; }
     uint64_t hh = prec_hash(&r); int known = 0; size_t nl = 0;
@@ -2618,25 +2622,26 @@ static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader 
     pthread_mutex_lock(&g_mu);
     gval *g = km_get(&g_gfx, fk, h);
     if (g) {
-        if (!prewarm && g->swh) sw_used(g);   // PEANUTS: Smoother next start: a pipeline made ahead from the list, used
+        if (!prewarm && g->swh) sw_used(g);   // Smoother next start: a pipeline made ahead from the list, used
         if (g->busy && (prewarm || async)) { pthread_mutex_unlock(&g_mu); return prewarm ? NULL : g; }
         if (g->busy) busy_wait(g);
         pthread_mutex_unlock(&g_mu);
         return g;
     }
-    g = calloc(1, sizeof *g); g->busy = 1; g->pw = (uint8_t)(prewarm != 0); g->tid = prewarm ? gettid() : 0; km_put(&g_gfx, fk, h, g);
-    if (g && prewarm) g->swh = t_sw_h;   // PEANUTS: the record it is made from (Smoother next start)
+    g = calloc(1, sizeof *g); if (!g) { pthread_mutex_unlock(&g_mu); return NULL; }   // (out of memory: no pipeline, the draw is skipped)
+    g->busy = 1; g->pw = (uint8_t)(prewarm != 0); g->tid = prewarm ? gettid() : 0; km_put(&g_gfx, fk, h, g);
+    if (prewarm) g->swh = t_sw_h;   // the record it is made from (Smoother next start)
     pthread_mutex_unlock(&g_mu);
     uint64_t t_make = now_ns();
     if (async) {
         pc_open();
         VkPipeline p = VK_NULL_HANDLE;
         pstate *P = malloc(sizeof *P);
-        int filled = 0;   // PEANUTS: P is whole (pstate_fill counts its stages before it can fail: a count alone does not say so)
-        uint64_t tf = now_ns();   // PEANUTS: the fill's time (g_pfill_ns)
+        int filled = 0;   // P is whole (pstate_fill counts its stages before it can fail: a count alone does not say so)
+        uint64_t tf = now_ns();   // the fill's time (g_pfill_ns)
         if (P && gpl_on()) { filled = pstate_fill(P, sh, lay, k); uint64_t d = now_ns() - tf, mx = atomic_load(&g_pfill_max_ns);
                              atomic_fetch_add(&g_pfill_n, 1); atomic_fetch_add(&g_pfill_ns, d); while (d > mx && !atomic_compare_exchange_weak(&g_pfill_max_ns, &mx, d)) {} }
-        if (filled) {   // PEANUTS: filled   // (the cache-only try needs pipelineCreationCacheControl, which GPL is on with)
+        if (filled) {   // filled   // (the cache-only try needs pipelineCreationCacheControl, which GPL is on with)
             P->ci.flags |= VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT;
             uint64_t t0 = now_ns();
             VkResult r = vk.vkCreateGraphicsPipelines(V.dev, g_pc, 1, &P->ci, NULL, &p);
@@ -2647,7 +2652,7 @@ static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader 
             g_create_ns += dns;
             pthread_mutex_unlock(&g_mu);
         }
-        // PEANUTS begin: the cache lacks the whole pipeline, but its shader parts are in the maps or in the driver's cache (compiled by the preparing step, the
+        // the cache lacks the whole pipeline, but its shader parts are in the maps or in the driver's cache (compiled by the preparing step, the
         // prefetch or an earlier run: prog_parts): fetched and linked here, on the frame path, without a compile (the link itself: 0.02 ms each in the AYN Thor's
         // Turnip logs), so the draw is neither skipped nor waited for; the optimized twin follows in the background as after any link. A part the driver would have
         // to compile: queued and skipped as before. DM_VK_PSO_LINK_NOW=0: always queued
@@ -2674,7 +2679,7 @@ static gval *gfx_obtain(const gkey_full *fk, uint64_t h, size_t len, vka_shader 
                 return g;
             }
         }
-        // PEANUTS end
+
         free(P);
         if (p) {
             pw_note(VKA_PW_GFX, sh, k, (uint32_t)(len - offsetof(gkey_full, k))); pw_explain(VKA_PW_GFX, sh, k, (uint32_t)(len - offsetof(gkey_full, k)), (now_ns() - t_make) / 1e6, 0, " on the frame path");
@@ -2698,7 +2703,7 @@ static void gfx_build(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], con
     if (P && pstate_fill(P, sh, lay, k)) {   // (else logged by vka_shader_module)
         if (async && gpl_on() && !P->mesh) {
             uint64_t t1 = now_ns();
-            p = gpl_link(P, k, GPL_LINK);   /* PEANUTS: GPL_LINK */
+            p = gpl_link(P, k, GPL_LINK);   /* GPL_LINK */
             if (p) { linked = 1; pthread_mutex_lock(&g_mu); g_ngfx++; g_create_ms += (now_ns() - t1) / 1e6; pthread_mutex_unlock(&g_mu); }
         }
         else if (!prewarm && !async && gpl_on() && !P->mesh) {   // (a mesh pipeline is made whole: the libraries here are cut for vertex input pipelines)
@@ -2716,7 +2721,7 @@ static void gfx_build(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], con
                 pthread_mutex_lock(&g_mu); g_probe_miss++; g_probe_miss_ns += dns; g_create_ns += dns; pthread_mutex_unlock(&g_mu);
                 p = VK_NULL_HANDLE;
                 uint64_t t1 = now_ns();
-                p = gpl_link(P, k, GPL_LINK);   /* PEANUTS: GPL_LINK */
+                p = gpl_link(P, k, GPL_LINK);   /* GPL_LINK */
                 if (p) { uint64_t d2 = now_ns() - t1; linked = 1; pthread_mutex_lock(&g_mu); g_ngfx++; g_frame_made++; g_create_ms += d2 / 1e6; g_create_ns += d2; pthread_mutex_unlock(&g_mu); }
                 else { uint64_t d2 = now_ns() - t1; pthread_mutex_lock(&g_mu); g_create_ns += d2; pthread_mutex_unlock(&g_mu); }   // the refused parts' time is the frame's too
             }
@@ -2732,7 +2737,7 @@ static void gfx_build(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], con
     pthread_mutex_unlock(&g_mu);
     if (linked) opt_queue(g, sh, lay, k);
 }
-// PEANUTS: an asynchronous job before the gate (as_main): its parts from the maps or the caches only, then the link (0.02 ms), as the frame path tried at the miss. A part
+// an asynchronous job before the gate (as_main): its parts from the maps or the caches only, then the link (0.02 ms), as the frame path tried at the miss. A part
 // another job or the prefetch made while it was queued lets it skip the wait for the one background slot. 1 = made and published (linked; the optimized twin queued)
 static int gfx_fetch_link(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k, uint64_t t_make) {
     if (!gpl_on() || sh[7] || !link_now_on()) return 0;
@@ -2750,14 +2755,14 @@ static int gfx_fetch_link(gval *g, size_t len, vka_shader *const sh[VKA_NSTAGE],
     return 1;
 }
 static inline VkPipeline gval_use(gval *g) {
-    g_last_pending = 0;   // PEANUTS
+    g_last_pending = 0;
     if (!g) return VK_NULL_HANDLE;
     if (__atomic_load_n(&g->linked, __ATOMIC_ACQUIRE)) atomic_fetch_add_explicit(&g_hy_draws, 1, memory_order_relaxed);
     VkPipeline p = __atomic_load_n(&g->p, __ATOMIC_ACQUIRE);
-    if (!p && __atomic_load_n(&g->busy, __ATOMIC_ACQUIRE)) { atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed); g_last_pending = 1; }   // PEANUTS: g_last_pending
+    if (!p && __atomic_load_n(&g->busy, __ATOMIC_ACQUIRE)) { atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed); g_last_pending = 1; }   // g_last_pending
     return p;
 }
-static gval *last_g;   // PEANUTS: at file scope (was vka_gfx_pipeline's own): vka_gfx_pipeline_now makes the entry of the last lookup
+static gval *last_g;   // at file scope (was vka_gfx_pipeline's own): vka_gfx_pipeline_now makes the entry of the last lookup
 VkPipeline vka_gfx_pipeline(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k) {
     static gkey_full fk, last;
     // With vertex input dynamic state the key's static vertex input (va, vb: two thirds of it) stays zero: only what comes before it is hashed and compared with the
@@ -2771,7 +2776,7 @@ VkPipeline vka_gfx_pipeline(vka_shader *const sh[VKA_NSTAGE], const vka_layout *
     memcpy(&last, &fk, len); last_g = g;
     return gval_use(g);
 }
-// PEANUTS begin: the pipeline of the last vka_gfx_pipeline call made now, on the frame path, when that call returned none because a background thread is to make it
+// the pipeline of the last vka_gfx_pipeline call made now, on the frame path, when that call returned none because a background thread is to make it
 // (DM_VK_PSO_ASYNC). For the draws whose result the game keeps (vka_psosync.h vkps_why, decided in vka_draw.c draw_body): skipped, they
 // left Super Mario Odyssey black for a whole first run. The queued job is taken back from the asynchronous threads and built here as with DM_VK_PSO_ASYNC=0 (the
 // cache-only try, then linked from parts); when a thread has it already, the frame waits for that build, the thread raised to the frame's priority meanwhile (as
@@ -2819,10 +2824,10 @@ VkPipeline vka_gfx_pipeline_now(vka_shader *const sh[VKA_NSTAGE], int why, long 
                    waited ? ", waited for a background thread that had it" : "", p ? "" : ", refused");
     return p;
 }
-// PEANUTS end
+
 
 // ---------- Compute pipelines ----------
-typedef struct { vka_shader *cs; VkPipelineLayout layout; uint64_t umask, smask, fmask, h4mask, h2mask; } ckey;   // masks: storage images retyped for integer textures (vka_shader_img_module)   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
+typedef struct { vka_shader *cs; VkPipelineLayout layout; uint64_t umask, smask, fmask, h4mask, h2mask; } ckey;   // masks: storage images retyped for integer textures (vka_shader_img_module)   // fmask / h4mask / h2mask (vka_spv_img_floatize)
 static kmap g_cs = {.klen = sizeof(ckey)};
 // DM_VK_CS_ASYNC (live; default 1, effective only with DM_VK_PSO_ASYNC threads; 0 = the frame waits): a compute pipeline a dispatch needs and the map lacks is made on the
 // asynchronous threads (as_main, the graphics misses' queue and its order: least predicted cost first, a .heavy shader last), its dispatches skipped until
@@ -2832,7 +2837,7 @@ static kmap g_cs = {.klen = sizeof(ckey)};
 // shot: a 3.7 s frame mid-play). A skipped dispatch leaves its outputs as they were: a particle effect is missing or frozen for those frames; work the game keeps (a
 // buffer written once, indirect arguments) stays stale until dispatched again. Pipelines with retyped images (umask / smask) stay on the frame path (the base pipeline in
 // their place would read the integer texels as floats)
-// PEANUTS begin: the compute lane (DM_VK_CS_LANE, default 2 threads). A dispatch's compute pipeline made in the background goes to a queue of its own, built by one thread outside the
+// the compute lane (DM_VK_CS_LANE, default 2 threads). A dispatch's compute pipeline made in the background goes to a queue of its own, built by one thread outside the
 // graphics gate, so one compute and the gate's graphics builds run at once. On Turnip the gate has one slot (vka_psogate.h): Hyrule Warriors: Age of Calamity's
 // retyped compute variants (1.5-2.4 s each, asynchronous since DM_VK_CS_ASYNC_RETYPE) held it while the draws' graphics pipelines queued behind them, 88,553 draws skipped
 // and one waiting 16.6 s in its first battle without a seed (2026-11-21). The lane waits while the phone has less than DM_VK_CS_LANE mem=<MiB> (default 1024) available
@@ -2851,7 +2856,7 @@ static void *cq_main(void *a) {
         uint64_t av; while (mem_mb && (av = mem_avail_mb()) && av < mem_mb) { usleep(100000); pause_point(0); }
         pthread_mutex_lock(&g_mu); j->g->tid = gettid(); pthread_mutex_unlock(&g_mu);
         uint64_t t0 = now_ns();
-        cs_build(j->g, j->sh[5], &j->lay, j->um | j->sm | j->fm ? vka_shader_img_module(j->sh[5], j->um, j->sm, j->fm, j->h4, j->h2) : vka_shader_cs_module(j->sh[5]), j->um, j->sm, j->fm, j->h4, j->h2, 0, 1);   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
+        cs_build(j->g, j->sh[5], &j->lay, j->um | j->sm | j->fm ? vka_shader_img_module(j->sh[5], j->um, j->sm, j->fm, j->h4, j->h2) : vka_shader_cs_module(j->sh[5]), j->um, j->sm, j->fm, j->h4, j->h2, 0, 1);   // fmask / h4mask / h2mask (vka_spv_img_floatize)
         setpriority(PRIO_PROCESS, 0, 10);
         uint64_t t1 = now_ns(), lat = t1 - j->t0, cur = atomic_load(&g_as_lat_max_ns);
         while (lat > cur && !atomic_compare_exchange_weak(&g_as_lat_max_ns, &cur, lat)) {}
@@ -2872,12 +2877,12 @@ static int cq_on(void) { static int on = -1; if (on < 0) on = PSO_CFG_GET(cs_lan
 static int cs_async_on(void) { return PSO_LIVE_GET(cs_async, true) && as_threads() > 0; }
 static void cs_queue(gval *g, vka_shader *cs, const vka_layout *lay, VkShaderModule csm, uint64_t um, uint64_t sm, uint64_t fm, uint64_t h4, uint64_t h2) {   // PEANUTS: csm, um, sm
     as_job *j = calloc(1, sizeof *j);
-    if (!j) { cs_build(g, cs, lay, csm, um, sm, fm, h4, h2, 0, 0); return; }   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
+    if (!j) { cs_build(g, cs, lay, csm, um, sm, fm, h4, h2, 0, 0); return; }   // fmask / h4mask / h2mask (vka_spv_img_floatize)
     j->g = g; j->sh[5] = cs; j->lay = *lay; j->t0 = now_ns(); j->cost = as_cost(j->sh); j->cs = 1; j->um = um; j->sm = sm; j->fm = fm; j->h4 = h4; j->h2 = h2;
     int d = atomic_fetch_add(&g_as_depth, 1) + 1, m = atomic_load(&g_as_depth_max);
     while (d > m && !atomic_compare_exchange_weak(&g_as_depth_max, &m, d)) {}
     atomic_fetch_add(&g_as_queued, 1);
-    if (cq_on()) {   // PEANUTS: the compute lane
+    if (cq_on()) {   // the compute lane
         static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, cq_start);
         if (g_cq_up) {
         pthread_mutex_lock(&g_cq_mu); j->next = g_cq_head; g_cq_head = j; pthread_cond_signal(&g_cq_cv); pthread_mutex_unlock(&g_cq_mu);
@@ -2891,21 +2896,21 @@ static void cs_note(vka_shader *cs, uint64_t um, uint64_t sm, uint64_t fm, uint6
     vka_shader *s5[5] = {cs, NULL, NULL, NULL, NULL}; uint64_t m[5] = {um, sm, fm, h4, h2};
     pw_note(VKA_PW_CS, s5, m, fm ? 40 : um | sm ? 16 : 0);
 }
-static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, int *made, uint64_t umask, uint64_t smask, uint64_t fmask, uint64_t h4mask, uint64_t h2mask, int frame) {   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
+static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, int *made, uint64_t umask, uint64_t smask, uint64_t fmask, uint64_t h4mask, uint64_t h2mask, int frame) {   // fmask / h4mask / h2mask (vka_spv_img_floatize)
     *made = 0;
     if (PSO_LIVE_GET(skip_ndve, true) && vka_is_ndve_key(cs->key)) return VK_NULL_HANDLE;
     VkShaderModule csm = umask | smask | fmask ? vka_shader_img_module(cs, umask, smask, fmask, h4mask, h2mask) : vka_shader_cs_module(cs);   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
     if (!csm) return VK_NULL_HANDLE;   // (a retyped module that cannot be made: the caller takes the base pipeline)
-    ckey k; memset(&k, 0, sizeof k); k.cs = cs; k.layout = lay->layout; k.umask = umask; k.smask = smask; k.fmask = fmask; k.h4mask = h4mask; k.h2mask = h2mask;   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
+    ckey k; memset(&k, 0, sizeof k); k.cs = cs; k.layout = lay->layout; k.umask = umask; k.smask = smask; k.fmask = fmask; k.h4mask = h4mask; k.h2mask = h2mask;   // fmask / h4mask / h2mask (vka_spv_img_floatize)
     uint64_t h = fnv(&k, sizeof k, 1469598103934665603ull);
-    // PEANUTS: a retyped variant too (DM_VK_CS_ASYNC_RETYPE, default 1): its dispatch is skipped while it is made (vka_draw.c img_retype answers no pipeline then, not the
+    // a retyped variant too (DM_VK_CS_ASYNC_RETYPE, default 1): its dispatch is skipped while it is made (vka_draw.c img_retype answers no pipeline then, not the
     // base one, which would read the integer texels as floats). Before 2026-11-21 it was made on the frame path: Hyrule Warriors: Age of Calamity's seven heavy compute
     // shaders froze its first battle for 1.3-2.4 s each on a first launch without a seed
     int async = frame && !prewarm && (!(umask | smask | fmask) || PSO_LIVE_GET(cs_async_retype, true)) && cs_async_on();   // (a variant with float images too: vka_spv_img_floatize, its job and prewarm record carry the five masks)
     pthread_mutex_lock(&g_mu);
     gval *g = km_get(&g_cs, &k, h);
     if (g) {
-        if (!prewarm && g->swh) sw_used(g);   // PEANUTS: Smoother next start: a pipeline made ahead from the list, used
+        if (!prewarm && g->swh) sw_used(g);   // Smoother next start: a pipeline made ahead from the list, used
         if (g->busy && (prewarm || async)) {   // (a frame dispatch: skipped while another thread makes it)
             pthread_mutex_unlock(&g_mu);
             if (async) atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed);
@@ -2914,8 +2919,9 @@ static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, 
         if (g->busy) busy_wait(g);
         VkPipeline p = g->p; pthread_mutex_unlock(&g_mu); return p;
     }
-    g = calloc(1, sizeof *g); g->busy = 1; g->pw = (uint8_t)(prewarm != 0); g->tid = prewarm ? gettid() : 0; km_put(&g_cs, &k, h, g);
-    if (g && prewarm) g->swh = t_sw_h;   // PEANUTS: the record it is made from (Smoother next start)
+    g = calloc(1, sizeof *g); if (!g) { pthread_mutex_unlock(&g_mu); return VK_NULL_HANDLE; }   // (out of memory: no pipeline, the dispatch is skipped)
+    g->busy = 1; g->pw = (uint8_t)(prewarm != 0); g->tid = prewarm ? gettid() : 0; km_put(&g_cs, &k, h, g);
+    if (prewarm) g->swh = t_sw_h;   // the record it is made from (Smoother next start)
     pthread_mutex_unlock(&g_mu);
     *made = 1;
     if (async) {
@@ -2936,17 +2942,17 @@ static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, 
             if (p) { g_ncs++; g_made++; g_frame_made++; g_probe_hit++; g_create_ms += dns / 1e6; g->p = p; g->busy = 0; pthread_cond_broadcast(&g_busy_cv); }
             else { g_probe_miss++; g_probe_miss_ns += dns; }
             pthread_mutex_unlock(&g_mu);
-            if (p) { cs_note(cs, umask, smask, fmask, h4mask, h2mask); return p; }   // PEANUTS: a retyped one's masks
+            if (p) { cs_note(cs, umask, smask, fmask, h4mask, h2mask); return p; }   // a retyped one's masks
         }
         cs_queue(g, cs, lay, csm, umask, smask, fmask, h4mask, h2mask);
         atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed);
         return VK_NULL_HANDLE;
     }
-    cs_build(g, cs, lay, csm, umask, smask, fmask, h4mask, h2mask, prewarm, 0);   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
+    cs_build(g, cs, lay, csm, umask, smask, fmask, h4mask, h2mask, prewarm, 0);   // fmask / h4mask / h2mask (vka_spv_img_floatize)
     return __atomic_load_n(&g->p, __ATOMIC_ACQUIRE);
 }
 // A new compute entry g (busy) made and published. async: a frame-path miss made on an asynchronous thread (cs_queue), its time not the frame's
-static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, VkShaderModule csm, uint64_t umask, uint64_t smask, uint64_t fmask, uint64_t h4mask, uint64_t h2mask, int prewarm, int async) {   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
+static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, VkShaderModule csm, uint64_t umask, uint64_t smask, uint64_t fmask, uint64_t h4mask, uint64_t h2mask, int prewarm, int async) {   // fmask / h4mask / h2mask (vka_spv_img_floatize)
     pc_open();
     uint64_t t0 = now_ns();
     uint32_t pin = (cs->e->flags & DMSH_VK_F_SUBGROUP) ? vka_shader_sg_pin(DMSH_VK_STAGE_CS) : 0;
@@ -2975,23 +2981,22 @@ static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, VkShaderMod
     { double ms_ = (now_ns() - t0) / 1e6; static _Atomic int n; if (!r && ms_ > 50 && atomic_fetch_add(&n, 1) < 200) VLOG("compute pipeline %016llx took %.0f ms%s", (unsigned long long)cs->key, ms_, prewarm ? " (prewarm)" : async ? " in the background (asynchronous)" : "");
       // (noted before the save, so the save that follows a long one has its key: until 2026-11-15 the save came first and the key waited for the next one)
       if (!prewarm && !over && !(umask | smask | fmask)) cs_note(cs, 0, 0, 0, 0, 0);   // (one not made stays out of the prewarm list)
-      // PEANUTS: a retyped variant (integer images bound) as a record with its masks: before, it never reached the list, so no seed made it ahead and every first start built it
+      // a retyped variant (integer images bound) as a record with its masks: before, it never reached the list, so no seed made it ahead and every first start built it
       // on the frame path (Hyrule Warriors: Age of Calamity: 7 programs, 0.8-3.9 s each, ~15 s of frozen frames at its first battle) while the prewarm made the base variant no draw used
       // A variant with float images (vka_spv_img_floatize) as a record of klen 40 with its five masks; an older host skips it
       if (!prewarm && !over && (umask | smask | fmask) && !r) cs_note(cs, umask, smask, fmask, h4mask, h2mask);
       if (!prewarm && !r && ms_ > 1000) vka_pso_save(2); }
 }
-VkPipeline vka_cs_pipeline(vka_shader *cs, const vka_layout *lay) { int made; return cs_obtain(cs, lay, 0, &made, 0, 0, 0, 0, 0, 0); }   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
-VkPipeline vka_cs_pipeline_frame(vka_shader *cs, const vka_layout *lay) {   // PEANUTS: g_last_pending, from the skips cs_obtain counted for this dispatch
+VkPipeline vka_cs_pipeline(vka_shader *cs, const vka_layout *lay) { int made; return cs_obtain(cs, lay, 0, &made, 0, 0, 0, 0, 0, 0); }   // fmask / h4mask / h2mask (vka_spv_img_floatize)
+VkPipeline vka_cs_pipeline_frame(vka_shader *cs, const vka_layout *lay) {   // g_last_pending, from the skips cs_obtain counted for this dispatch
     int made; uint64_t s0 = atomic_load_explicit(&g_as_skips, memory_order_relaxed);
-    VkPipeline p = cs_obtain(cs, lay, 0, &made, 0, 0, 0, 0, 0, 1);   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
+    VkPipeline p = cs_obtain(cs, lay, 0, &made, 0, 0, 0, 0, 0, 1);   // fmask / h4mask / h2mask (vka_spv_img_floatize)
     g_last_pending = !p && atomic_load_explicit(&g_as_skips, memory_order_relaxed) != s0;
     return p;
 }
-VkPipeline vka_cs_pipeline_img(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint64_t smask, uint64_t fmask, uint64_t h4mask, uint64_t h2mask) {   // PEANUTS: a dispatch's (frame 1): g_last_pending as vka_cs_pipeline_frame
+VkPipeline vka_cs_pipeline_img(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint64_t smask, uint64_t fmask, uint64_t h4mask, uint64_t h2mask) {   // a dispatch's (frame 1): g_last_pending as vka_cs_pipeline_frame
     int made; uint64_t s0 = atomic_load_explicit(&g_as_skips, memory_order_relaxed);
-    VkPipeline p = cs_obtain(cs, lay, 0, &made, umask, smask, fmask, h4mask, h2mask, 1);   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
+    VkPipeline p = cs_obtain(cs, lay, 0, &made, umask, smask, fmask, h4mask, h2mask, 1);   // fmask / h4mask / h2mask (vka_spv_img_floatize)
     g_last_pending = !p && atomic_load_explicit(&g_as_skips, memory_order_relaxed) != s0;
     return p;
 }
-#endif

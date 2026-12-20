@@ -15,7 +15,7 @@ HLE_FORCE("_ZN2nn2oe15SetCpuBoostModeENS0_12CpuBoostModeE", "CPU boost mode; the
 // DisplayVersion = char[16] (the application's display version): the value from that version's control data (NACP), chosen by main's build ID (the game profile's build rows); unknown builds get 1.0.0
 HLE_FORCE("_ZN2nn2oe17GetDisplayVersionEPNS0_14DisplayVersionE", "display version (by the main build ID)", void, h_oe_DispVer, char *v) {
     const char *ver = "1.0.0";
-#ifdef DM_RUNTIME_PROFILE   // PEANUTS: the generic host reads the profile's own table instead of a static const initialized from the macro
+#ifdef DM_RUNTIME_PROFILE   // the generic host reads the profile's own table instead of a static const initialized from the macro
     for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main"))
         for (unsigned j = 0; j < g_profile.ndisplay_versions; j++) if (!strcmp(g_mod[i].build_id, g_profile.display_versions[j].build)) ver = g_profile.display_versions[j].ver;
 #else
@@ -128,19 +128,12 @@ static font_t font_first(const char *env, const char *file, const char *fallback
     return (font_t){0};
 }
 // The standard font (types 0 and the fallback of every other): DM_SHARED_FONT, then $DM_FONT_DIR/standard.ttf (Android: the APK's Noto Sans Regular, third_party/fonts), then the system's own (SYSTEM_FONT), last
-// because it differs per phone: macOS's Arial Unicode; Android's RobotoStatic-Regular.ttf (Android 13 and later) before Roboto-Regular.ttf, which since Android 12 is a variable font (fvar, gvar, no kern)
-#ifdef __ANDROID__
+// because it differs per phone: Android's RobotoStatic-Regular.ttf (Android 13 and later) before Roboto-Regular.ttf, which since Android 12 is a variable font (fvar, gvar, no kern)
 #define SYSTEM_FONT "/system/fonts/RobotoStatic-Regular.ttf:/system/fonts/Roboto-Regular.ttf"
 // Types 1-4 (Chinese, Korean): a plain TrueType CJK font of the phone, if it has one (older Androids: DroidSansFallback; some ROMs: NotoSans<script>-Regular.ttf); the stock Noto Sans CJK is a CFF .ttc and is skipped
 #define SYSTEM_FONT_SC "/system/fonts/NotoSansSC-Regular.ttf:/system/fonts/NotoSansHans-Regular.ttf:/system/fonts/DroidSansFallbackFull.ttf:/system/fonts/DroidSansFallback.ttf"
 #define SYSTEM_FONT_TC "/system/fonts/NotoSansTC-Regular.ttf:/system/fonts/NotoSansHant-Regular.ttf:/system/fonts/DroidSansFallbackFull.ttf:/system/fonts/DroidSansFallback.ttf"
 #define SYSTEM_FONT_KR "/system/fonts/NotoSansKR-Regular.ttf:/system/fonts/NotoSansKorean-Regular.ttf:/system/fonts/DroidSansFallbackFull.ttf:/system/fonts/DroidSansFallback.ttf"
-#else
-#define SYSTEM_FONT "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"   // has the CJK characters itself
-#define SYSTEM_FONT_SC NULL
-#define SYSTEM_FONT_TC NULL
-#define SYSTEM_FONT_KR NULL
-#endif
 // Per shared-font type: its name for the log, the file in $DM_FONT_DIR (the downloaded or bundled CJK fonts, one TTF each), the phone's own plain-TTF CJK fonts. Types 1 and 2 share a file
 static const struct { const char *name, *file, *sys; } FONT_TYPE[6] = {
     {"standard", "standard.ttf", NULL}, {"ChineseSimplified", "cjk_sc.ttf", SYSTEM_FONT_SC}, {"ExtChineseSimplified", "cjk_sc.ttf", SYSTEM_FONT_SC},
@@ -174,7 +167,7 @@ static font_t font_resolve(int t) {
             f = g;
         }
     }
-    // PEANUTS end
+
     if (!f.p && t) { f = font_resolve(0); fallback = 1; }
     else if (f.p) for (int u = 0; u < t; u++) if (type_f[u].p && !strcmp(type_f[u].src, f.src)) { munmap(f.p, f.n); f = type_f[u]; break; }
     type_f[t] = f;
@@ -200,7 +193,7 @@ static const void *font_payload(const void *p) {
     pthread_mutex_unlock(&font_mu);
     return r;
 }
-// PEANUTS: hle_fontll.c sets these when it is part of the host (a test of this file alone leaves them NULL)
+// hle_fontll.c sets these when it is part of the host (a test of this file alone leaves them NULL)
 void *(*dm_fontll_enter)(void *engine, const char *what);
 void (*dm_fontll_leave)(void *slot);
 static uint32_t (*font_load)(void *, char *, const void *, unsigned, unsigned);
@@ -212,9 +205,9 @@ static void font_load_init(void) {
 HLE_FORCE("_ZN2nn6fontll18ScalableFontEngine8LoadFontEPcPKvjj", "shared font BFTTF allocation base → TTF payload; parsing and errors stay in the SDK", uint32_t, h_font_LoadFont, void *self, char *name, const void *data, unsigned index, unsigned capacity) {
     pthread_once(&font_load_once, font_load_init);
     const void *q = font_payload(data);
-    void *fe = dm_fontll_enter ? dm_fontll_enter(self, "LoadFont") : NULL;   // PEANUTS: one thread at a time in an engine (hle_fontll.c)
+    void *fe = dm_fontll_enter ? dm_fontll_enter(self, "LoadFont") : NULL;   // one thread at a time in an engine (hle_fontll.c)
     uint32_t r = font_load(self, name, q, index, capacity);
-    if (fe) dm_fontll_leave(fe);   // PEANUTS
+    if (fe) dm_fontll_leave(fe);
     if (q != data) { static int logged; if (r && !__atomic_exchange_n(&logged, 1, __ATOMIC_RELAXED)) LOG("[RED] shared font: ScalableFontEngine::LoadFont(%s) of the host's stand-in returned %u", name ? name : "?", r); }
     return r;
 }
@@ -239,9 +232,9 @@ HLE_FORCE("_ZN2nn6fontll18ScalableFontEngine10InitializeEPvj", "a work buffer th
         } else LOG("[RED] more than %d font engines with a small work buffer: this one keeps the game's", FONT_ENGINES);
         pthread_mutex_unlock(&font_mu);
     }
-    void *fe = dm_fontll_enter ? dm_fontll_enter(self, "Initialize") : NULL;   // PEANUTS: one thread at a time in an engine (hle_fontll.c)
+    void *fe = dm_fontll_enter ? dm_fontll_enter(self, "Initialize") : NULL;   // one thread at a time in an engine (hle_fontll.c)
     init(self, buf, size);
-    if (fe) dm_fontll_leave(fe);   // PEANUTS
+    if (fe) dm_fontll_leave(fe);
 }
 HLE_FORCE("_ZN2nn6fontll18ScalableFontEngine22GetPointerToWorkBufferEv", "the game's own buffer, also when the engine runs on host memory", void *, h_font_WorkBuffer, void *self) {
     static void *(*get)(void *);
@@ -320,8 +313,8 @@ HLE_FORCE("_ZN2nn2pl9EndVrModeEv", "leave VR mode (through am)", void, h_pl_EndV
 
 // ---------- ec: shop applet (the upgrade-to-Switch-2-Edition page) ----------
 // The shop is out of scope: no-op. The game does not look at the return value (both overloads are handled as returning nothing)
-HLE_FORCE_BIG("_ZN2nn2ec40ShowShopApplicationInformationForUpgradeENS0_14UpgradeEditionE", "shop upgrade page, out of scope; no-op", void, h_ec_ShowUpg, int ed) { DM_APPLET("shop"); LOG("ec::ShowShopApplicationInformationForUpgrade(%d) (cut)", ed); }   // PEANUTS: big stack (DM_APPLET logs; a game thread's small stack overflowed in AppendMii)
-HLE_FORCE_BIG("_ZN2nn2ec40ShowShopApplicationInformationForUpgradeENS0_14UpgradeEditionERKNS_7account10UserHandleE", "shop upgrade page (given user), out of scope; no-op", void, h_ec_ShowUpgU, int ed, const void *user) { DM_APPLET("shop"); (void)user; LOG("ec::ShowShopApplicationInformationForUpgrade(%d, user) (cut)", ed); }   // PEANUTS: big stack (DM_APPLET logs; a game thread's small stack overflowed in AppendMii)
+HLE_FORCE_BIG("_ZN2nn2ec40ShowShopApplicationInformationForUpgradeENS0_14UpgradeEditionE", "shop upgrade page, out of scope; no-op", void, h_ec_ShowUpg, int ed) { DM_APPLET("shop"); LOG("ec::ShowShopApplicationInformationForUpgrade(%d) (cut)", ed); }   // big stack (DM_APPLET logs; a game thread's small stack overflowed in AppendMii)
+HLE_FORCE_BIG("_ZN2nn2ec40ShowShopApplicationInformationForUpgradeENS0_14UpgradeEditionERKNS_7account10UserHandleE", "shop upgrade page (given user), out of scope; no-op", void, h_ec_ShowUpgU, int ed, const void *user) { DM_APPLET("shop"); (void)user; LOG("ec::ShowShopApplicationInformationForUpgrade(%d, user) (cut)", ed); }   // big stack (DM_APPLET logs; a game thread's small stack overflowed in AppendMii)
 
 // ---------- nfc: the NFC library beside nfp ----------
 // A game can call nn::nfc itself next to nn::nfp (Hyrule Warriors: Definitive Edition, on entering amiibo); left in the SDK, nfc::Initialize connects to nfc:user, which the host lacks → abort.
@@ -407,17 +400,15 @@ static int vsync_tick(vsync_event_t *v) {   // 0: the event is gone and this thr
     LOG("vi: vsync event %p destroyed by the game, its thread ends", v->ev);
     return 0;
 }
-__attribute__((weak)) int mtl_link_wait_vsync(uint64_t *seen, uint64_t timeout_ns) { (void)seen; (void)timeout_ns; return 0; }   // nvn_mtl.m
 static void *vsync_thread(void *arg) {
     vsync_event_t *v = arg;
     dm_host_helper_qos(PLAT_QOS_USER_INTERACTIVE);   // the game paces frames on this event
     const char *e = pn_env_get("DM_VSYNC_HZ"); double hz = e ? atof(e) : 60.0; if (hz <= 0) hz = 60.0;
     uint64_t period = (uint64_t)(1e9 / hz), next = now_ns() + period, seen = 0;
     for (;;) {
-        if (!e && mtl_link_wait_vsync(&seen, 2 * period)) { if (!vsync_tick(v)) break; next = now_ns() + period; continue; }
         uint64_t t = now_ns(); if (next > t) { struct timespec ts = {(time_t)((next - t) / 1000000000ull), (long)((next - t) % 1000000000ull)}; nanosleep(&ts, NULL); }
         if (!vsync_tick(v)) break;
-        // PEANUTS: DM_VK_PACE_PANEL: without DM_VSYNC_HZ the event ticks in the panel's measured refreshes like the acquire pacer (vka_present.c), so a game that
+        // DM_VK_PACE_PANEL: without DM_VSYNC_HZ the event ticks in the panel's measured refreshes like the acquire pacer (vka_present.c), so a game that
         // waits for both does not see them drift against each other (0.28 % apart on a 59.83 Hz panel: one tick every six seconds)
         { uint64_t vka_panel_tick(uint64_t) __attribute__((weak)); if (!e && &vka_panel_tick) period = vka_panel_tick((uint64_t)(1e9 / hz)); }
         next += period; if (now_ns() > next + 4 * period) next = now_ns() + period;   // do not try to catch up when far behind
@@ -443,7 +434,7 @@ HLE_FORCE("_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7Displa
 }
 
 // ---------- diag ----------
-// PEANUTS begin: #976, identical consecutive game log lines collapse into a repeat count (flushed at the next other line or every 10 s)
+// #976, identical consecutive game log lines collapse into a repeat count (flushed at the next other line or every 10 s)
 // The text after LogMetaData (NN_LOG) goes straight into the host log, collapsing identical consecutive lines; an abort prints the call site and exits with a failure
 static pthread_mutex_t g_diag_mu = PTHREAD_MUTEX_INITIALIZER;
 static char g_diag_last[512];
@@ -491,11 +482,11 @@ HLE_FORCE("_ZN2nn4diag6detail7PutImplERKNS0_11LogMetaDataEPKcm", "game log → h
     }
     pthread_mutex_unlock(&g_diag_mu);
 }
-// PEANUTS end
+
 // Abort: report the call site (module + offset) and the guest backtrace, then exit
 static void diag_abort(uint32_t res, void *lr) {
     module_t *m = module_of(lr);
-    diag_flush_repeats(0);   // PEANUTS: #976, the repeated line's count before the abort's lines
+    diag_flush_repeats(0);   // #976, the repeated line's count before the abort's lines
     LOG("game called nn::diag abort: Result %#x, call site %s+%#llx", res, m ? m->name : "?", m ? (unsigned long long)((uint8_t *)lr - m->base) : (unsigned long long)(uintptr_t)lr);
     dm_backtrace((uint64_t)__builtin_frame_address(1));
     die("game aborted");

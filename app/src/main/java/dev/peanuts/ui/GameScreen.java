@@ -150,7 +150,7 @@ public final class GameScreen extends Presentation {
         bg.setVisibility(off ? android.view.View.GONE : android.view.View.VISIBLE);
         start.setVisibility(live || off ? android.view.View.GONE : android.view.View.VISIBLE);
         stats.setVisibility(live ? android.view.View.VISIBLE : android.view.View.GONE);
-        if (live) stats.bind(name, icon, dev.peanuts.Companion.startedAt());
+        if (live) stats.bind(name, icon, dev.peanuts.companion.Companion.startedAt());
         stats.setRunning(live);
         start.bind(name, icon);
         start.status(starting ? "Starting the game" : loading ? "Starting the companion" : "Now playing");

@@ -1,4 +1,4 @@
-// PEANUTS: a test of the fork's own classes (Peanuts Local: the Players tab's rows and texts)
+// a test of the fork's own classes (Peanuts Local: the Players tab's rows and texts)
 package dev.peanuts.ingame;
 
 import java.util.List;

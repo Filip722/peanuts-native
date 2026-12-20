@@ -1,5 +1,5 @@
 // An image's format list (vka_tex.c img_create): the formats its views may take besides its own, free of Vulkan so the Mac's unit test
-// (engine/host/tests/t_android_fmtlist.c) can check it. Formats are VkFormat values. One record, so an image remade in place (vka_tex.c img_storage_upgrade, img_own,
+// (engine/host/tests/t_android_fmtlist.c) can check it. Formats are VkFormat values. One record, so an image remade in place (vka_tex_desc.c img_storage_upgrade, vka_tex.c img_own,
 // img_rebase: the new VkImage swapped into the old vka_img) takes the new image's list whole with one assignment: the list is a property of the VkImage, and a record that
 // kept the old image's list while the new one had more formats said "not listed" for a view the image could take. Ocarina of Time's 960x540 RGBA8 target, bound as an
 // r32ui shader image, was remade with R32_UINT in its list on every bind and still read as unbound ("has no view of shape 0x81 (storage)")
@@ -7,7 +7,7 @@
 #define VKA_FMTLIST_H
 #include <stdint.h>
 
-enum { VKFL_MAX = 8 };   // learned formats one image takes at most (vka_tex.c VL_PER_IMAGE). Four were too few: EA SPORTS FC 27's 1440x816 RGBA8 target had R32_UINT, R32_SFLOAT, B10G11R11 and R16G16_SFLOAT before A2B10G10R10, which its compute pass binds as a shader image, so the remade image never listed it and the stores went nowhere
+enum { VKFL_MAX = 8 };   // learned formats one image takes at most (vka_tex_int.h VL_PER_IMAGE). Four were too few: EA SPORTS FC 27's 1440x816 RGBA8 target had R32_UINT, R32_SFLOAT, B10G11R11 and R16G16_SFLOAT before A2B10G10R10, which its compute pass binds as a shader image, so the remade image never listed it and the stores went nowhere
 typedef struct {
     int any;                 // DM_VK_UBWC=0: MUTABLE_FORMAT without a list, views of any format
     uint32_t alt;            // the one other format its views may take (its sRGB twin), or 0 (VK_FORMAT_UNDEFINED)
@@ -30,7 +30,7 @@ static inline int vkfl_entries(const vkfl *l, uint32_t own, uint32_t *out) {
     for (int k = 0; k < l->nx && k < VKFL_MAX; k++) out[n++] = l->x[k];
     return n;
 }
-// The usage a view of the image takes (vka_tex.c vka_view: VkImageViewUsageCreateInfo when it is less than the image's): the image's usage without storage when the
+// The usage a view of the image takes (vka_tex_desc.c vka_view: VkImageViewUsageCreateInfo when it is less than the image's): the image's usage without storage when the
 // view's format has no storage feature (an sRGB twin; RGB9E5 or R11G11B10 itself on an image whose storage use comes through a listed R32_UINT, EXTENDED_USAGE), and with
 // it otherwise, whatever the view's format. Storage was left out of every view in another format than the image's own (when the only other format was the sRGB twin), so
 // the R32_UINT views Ocarina of Time binds as shader images over RGB9E5, R11G11B10 and RGBA8 targets had no storage use: the compute pass that packs the scene into RGB9E5

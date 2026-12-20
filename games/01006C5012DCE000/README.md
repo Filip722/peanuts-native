@@ -1,4 +1,5 @@
 # Romance of the Three Kingdoms XIV with Power Up Kit (KR) (`01006C5012DCE000`)
+<!-- games table row: sdk=10.4.1 | engine=Koei Tecmo KTGL -->
 
 Update 1.0.8 (`v458752`, Korean edition) with 42 DLCs. SDK 10.4.1 (`NintendoSDK_NVN-10_4_1`, `NintendoSDK_gfx-10_4_1`, `NintendoSDK_movie-10_4_1`, `NintendoSdk_nnSdk-10_4_1`). Koei Tecmo KTGL engine with NVN graphics. Modules `main`, `subsdk0` (`NintendoSDK_movie`) and `sdk`.
 

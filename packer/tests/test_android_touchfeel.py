@@ -29,10 +29,10 @@ class Wiring(unittest.TestCase):
         self.assertIn('else if (nxhost_input_touch) nxhost_input_touch(action, pointer, x, y);', touch2.group(0))
         self.assertIn('if (nxhost_touch_tune) nxhost_touch_tune(', tune.group(0))
 
-    def test_jni_android_binds_them(self):
-        j = (REPO / 'engine/host/android/jni_android.c').read_text(encoding='utf-8')
-        self.assertIn('{"touch2", "(IIFFF)V", (void *)j_touch2}', j)
-        self.assertIn('{"touchTune", "(IIZII)V", (void *)j_touch_tune}', j)
+    def test_host_exports_them(self):
+        h = (REPO / 'engine/host/android/input_android.h').read_text(encoding='utf-8')
+        self.assertIn('NXHOST_API void nxhost_input_touch2(int action, int id, float x, float y, float size);', h)
+        self.assertIn('NXHOST_API void nxhost_touch_tune(int pair, int diagonal, bool dpad_slide, int method, int contact);', h)
 
 
 if __name__ == '__main__':

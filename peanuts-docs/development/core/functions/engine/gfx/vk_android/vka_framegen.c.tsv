@@ -1,0 +1,2 @@
+kind	name	function	commit	fate	where	test	why
+function	device_ok		ba5eb6f58a	gone			replaced by device_miss and vka_fg_backend in ZeroFG intake

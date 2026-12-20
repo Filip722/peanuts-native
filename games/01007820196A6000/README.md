@@ -1,4 +1,5 @@
 # Red Dead Redemption (`01007820196A6000`)
+<!-- games table row: build=v458752 | sdk=15.3.2 | engine=Rockstar RAGE | comment=PEANUTS: Peanuts-only profile -->
 
 Update v458752, SDK 15.3.2 (`nnSdk-15_3_2`, `NintendoSDK_NVN-15_3_2`), NVN. Rockstar's RAGE with the Switch port's own layer. Modules `main` and `sdk`. The update package holds the whole game: its ExeFS and the complete RomFS (138 files, 11.24 GB), so the base game's files are not read.
 
@@ -52,4 +53,4 @@ Turnip runs the same shot with push descriptors. The key changes nothing on Turn
 - Memory keys are the survey's guess (`mem_reserve 0xb0000000`, `app_pool 0xCD500000`, `sys_resource 0x0`): `main` has 1,207 MB of bss. They held for the 11 minutes played on each driver.
 - The display version string is not in the dump (no control data); 1.0.7 in `game.tsv` is the one the app shows.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK); device runs by the author, owner decision 2026-12-10. <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK); device runs by the author, owner decision 2026-12-10. <!-- on the 0.2.0 release list -->

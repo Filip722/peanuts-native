@@ -1,4 +1,4 @@
-// PEANUTS: new file. Two saves of one game compared when the saves folder changes (SaveCompare), on the JVM, run by tests/test_save_folder.py with SaveStore.
+// new file. Two saves of one game compared when the saves folder changes (SaveCompare), on the JVM, run by tests/test_save_folder.py with SaveStore.
 package dev.peanuts.app;
 
 import java.io.File;

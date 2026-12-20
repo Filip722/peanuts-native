@@ -63,7 +63,7 @@ class Wiring(unittest.TestCase):
     def test_segmented_is_upstreams(self):
         up = body((APP / 'main/java/dev/peanuts/app/Ui.java').read_text(encoding='utf-8'), 'static final class Segmented')
         ours = body((UI / 'PUi.java').read_text(encoding='utf-8'), 'public static final class Segmented')
-        up = up.replace('dev.peanuts.ui.Feel.picked(v); ', '').replace('   // PEANUTS: Feel.picked, the choice\'s haptic', '')
+        up = up.replace('dev.peanuts.ui.Feel.picked(v); ', '').replace('   // Feel.picked, the choice\'s haptic', '')
         norm = lambda s: re.sub(r'\bpublic ', '', s)
         self.assertEqual(norm(ours), norm(up))
 

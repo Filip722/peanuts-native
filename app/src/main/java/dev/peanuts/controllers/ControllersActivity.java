@@ -276,7 +276,7 @@ public final class ControllersActivity extends Activity implements InputManager.
     /** In the order a game gives them players: the chosen player 1; in the hands the handheld's own controls; external controllers; at a TV the handheld's own last */
     private static void order(Activity a, List<InputDevice> all) {
         String first = ControllersBridge.padFirst(a);
-        boolean tv = dev.peanuts.Screens.onTv(a) || dev.peanuts.Screens.tvConnected(a);
+        boolean tv = dev.peanuts.screens.Screens.onTv(a) || dev.peanuts.screens.Screens.tvConnected(a);
         Map<Integer, Integer> ranks = new HashMap<>();
         for (InputDevice d : all) ranks.put(d.getId(), rank(d, first, tv));
         all.sort((x, y) -> {

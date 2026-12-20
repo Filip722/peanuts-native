@@ -18,7 +18,7 @@
 // 23 DumpAllocatorStats, 24 IsInternallyThreadSafe, 25 ValidateHeap, 26 GetDescriptiveName, 27-29 OnMallocInitialized / OnPreFork / OnPostFork, 30-31 the free cached memory sizes (main+0x67df800;
 // the base FMalloc vtable main+0x67dff48 has 0 for the three pure slots 6 / 8 / 10, its 7 / 9 call +0x30 / +0x40, and its 11 and 12 are one function: +0x30, then memset). The zeroed slots
 // keep the guest's function, which calls Malloc through the vtable
-// PEANUTS(upstream-candidate): Unreal Engine 4.20 (BORDERLANDS 3; the getter at slot 17) has no TryMalloc / TryRealloc, which came later in Unreal Engine 4: 0-1 destructors, 2 Exec, 3 Malloc, 4 Realloc,
+// Unreal Engine 4.20 (BORDERLANDS 3; the getter at slot 17) has no TryMalloc / TryRealloc, which came later in Unreal Engine 4: 0-1 destructors, 2 Exec, 3 Malloc, 4 Realloc,
 // 5 Free, 6 QuantizeSize, 7 GetAllocationSize, 8 Trim, 9 SetupTLSCachesOnCurrentThread, 10 ClearAndDisableTLSCachesOnCurrentThread, 11 InitializeStatsMetadata, 12 UpdateStats,
 // 13 GetAllocatorStats, 14 DumpAllocatorStats, 15 IsInternallyThreadSafe, 16 ValidateHeap, 17 GetDescriptiveName. Measured on BORDERLANDS 3's update main (build
 // ae2768797e3337ee209d7eab9574d475) from the game's own FMemory wrappers: slot 3 is called with (size, 0) from FMemory::Malloc, slot 5 with one pointer from FMemory::Free;
@@ -34,8 +34,8 @@
 #include "../include/pn_rt_env.h"
 #include <sys/mman.h>
 #include <stdatomic.h>
-#include <stdbool.h>   // PEANUTS: bool (k_lay's size32, the flags below) came only through plat_apple.h's CoreFoundation, so clang-tidy could not read the file elsewhere (#2029)
-#include "ue_malloc_row.h"   // PEANUTS: the layouts by name, and a profile's fixed-address row (DM_UE_MALLOC)
+#include <stdbool.h>   // bool (k_lay's size32, the flags below) came only through plat_apple.h's CoreFoundation, so clang-tidy could not read the file elsewhere (#2029)
+#include "ue_malloc_row.h"   // the layouts by name, and a profile's fixed-address row (DM_UE_MALLOC)
 
 // Slot layouts: which slots the host fills and which do nothing (up to 6; 0 ends the list); the others keep the guest's own functions (the enum UE5 ... UE4_20 is in ue_malloc_row.h)
 // name: the slot of the name getter, which the rewriter reports (UE_MALLOC_SLOT); size32: the size arguments and results are 32-bit (UE3); try_malloc / try_realloc 0: no such slot
@@ -44,9 +44,9 @@ static const struct { int name, nslot, malloc_, try_malloc, realloc_, try_reallo
     [UE4_27] = { 19, 21, 3, 4, 5, 6, 7, 8, 9, { 10, 11, 12, 16 } },
     [UE5_6] = { 26, 32, 6, 7, 8, 9, 10, 13, 14, { 15, 16, 17, 18, 19, 23 } },   // Trim, the four TLS cache calls, DumpAllocatorStats
     [UE3] = { -1, 25, 4, 0, 5, 0, 6, 3, 20, { 13, 21, 22 }, true },   // the TLS cache flush and setup, Trim
-    [UE4_20] = { 17, 18, 3, 0, 4, 0, 5, 6, 7, { 8, 9, 10, 14 } },   // PEANUTS(upstream-candidate): Trim, the two TLS cache calls, DumpAllocatorStats; no TryMalloc / TryRealloc
+    [UE4_20] = { 17, 18, 3, 0, 4, 0, 5, 6, 7, { 8, 9, 10, 14 } },   // Trim, the two TLS cache calls, DumpAllocatorStats; no TryMalloc / TryRealloc
 };
-_Static_assert(sizeof k_lay / sizeof k_lay[0] == UE_NLAYOUT, "ue_malloc_row.h names every slot layout");   // PEANUTS
+_Static_assert(sizeof k_lay / sizeof k_lay[0] == UE_NLAYOUT, "ue_malloc_row.h names every slot layout");
 enum { NSLOT = 32 };
 
 static plat_zone_t *g_zone;
@@ -56,7 +56,7 @@ static void used(int64_t d) {
     while (after > peak && !atomic_compare_exchange_weak(&g_peak, &peak, after)) {}
     if (after > peak && after >> 28 != peak >> 28) LOG("[mem] Unreal heap (host malloc zone) up to %.2f GB in use", after / 1073741824.0);
 }
-static bool ue4_page_allocations;   // PEANUTS: page alignment outside the small pools (UE 4.27, #236)
+static bool ue4_page_allocations;   // page alignment outside the small pools (UE 4.27, #236)
 static uint32_t align_of(size_t n, uint32_t a) {
     // UE4 Binned3 uses virtual pages outside its small pools. SDK workspaces can depend on this stronger alignment.
     if (ue4_page_allocations && (a > 16 || n > 128 * 1024) && a < 4096) return 4096;
@@ -65,10 +65,10 @@ static uint32_t align_of(size_t n, uint32_t a) {
 // The size asked of the platform's malloc for a 16-byte-aligned block. C requires malloc's alignment only for the types that fit in the size, and jemalloc (some Android
 // builds use it instead of Scudo) keeps an 8-byte size class at 8-byte alignment; Unreal's FMemory promises 16 for every size, and PhysX's foundation allocator refuses a
 // pointer that is not 16-aligned (returns null). Every size class from 16 up is a multiple of 16 in both allocators, so a size of at least 16 gets 16-aligned memory
-static size_t malloc16_size(size_t n) { return n < 16 ? 16 : n; }   // PEANUTS(upstream-candidate): #455
+static size_t malloc16_size(size_t n) { return n < 16 ? 16 : n; }   // #455
 static void *alloc(size_t n, uint32_t a) {
-    a = align_of(n, a);   // PEANUTS: #236
-    void *p = a == 16 ? plat_zone_malloc(g_zone, malloc16_size(n)) : plat_zone_memalign(g_zone, a, n ? n : 1);   // PEANUTS(upstream-candidate): #455
+    a = align_of(n, a);   // #236
+    void *p = a == 16 ? plat_zone_malloc(g_zone, malloc16_size(n)) : plat_zone_memalign(g_zone, a, n ? n : 1);   // #455
     if (p) used((int64_t)plat_malloc_size(p));
     return p;
 }
@@ -88,8 +88,8 @@ static void *realloc_aligned(void *p, size_t n, uint32_t a) {
     if (!n) { release(p); return NULL; }
     size_t old = plat_malloc_size(p);
     if (free_check()) check_freed(p, "reallocated");
-    a = align_of(n, a);   // PEANUTS: #236
-    if (a == 16) { void *q = plat_zone_realloc(g_zone, p, malloc16_size(n)); if (q) used((int64_t)plat_malloc_size(q) - (int64_t)old); return q; }   // PEANUTS(upstream-candidate): #455
+    a = align_of(n, a);   // #236
+    if (a == 16) { void *q = plat_zone_realloc(g_zone, p, malloc16_size(n)); if (q) used((int64_t)plat_malloc_size(q) - (int64_t)old); return q; }   // #455
     if (!((uintptr_t)p & (a - 1)) && old >= n) return p;
     void *q = alloc(n, a); if (!q) return NULL;
     memcpy(q, p, old < n ? old : n); release(p); return q;
@@ -115,7 +115,7 @@ static void *m_Realloc32(void *self, void *p, uint32_t n, uint32_t a) { return m
 static uint32_t m_QuantizeSize32(void *self, uint32_t n, uint32_t a) { (void)self; (void)a; size_t q = plat_malloc_good_size(n); return q > UINT32_MAX ? n : (uint32_t)q; }
 static bool m_GetAllocationSize32(void *self, void *p, uint32_t *out) { (void)self; if (!p) return false; *out = (uint32_t)plat_malloc_size(p); return true; }
 static void m_Nothing(void *self) { (void)self; }   // Trim (its bool argument is ignored), the thread-local cache setup and teardown, DumpAllocatorStats
-static void *g_vt_storage[2 + NSLOT];   // PEANUTS: keep the Itanium offset-to-top and RTTI words before the address point
+static void *g_vt_storage[2 + NSLOT];   // keep the Itanium offset-to-top and RTTI words before the address point
 static void **const g_vt = g_vt_storage + 2;
 static const char *g_what;
 
@@ -154,6 +154,8 @@ int dm_ue_heap_owns(uint64_t a, uint64_t n) {
     }
     return 1;
 }
+// The game's Unreal heap is on the host: a companion's reads and writes of its objects are let through (engine/peanuts/peanuts.c rt_mem_allowed)
+int dm_ue_heap_live(void) { return g_zone != NULL; }
 
 // Why dm_ue_heap_owns refuses [a, a + n), in a sentence for MapMemory's refusal line (the host mapping the platform reports around a)
 void dm_ue_heap_why(uint64_t a, uint64_t n, char *buf, size_t len) {
@@ -172,10 +174,10 @@ void dm_ue_heap_why(uint64_t a, uint64_t n, char *buf, size_t len) {
 }
 
 // The host's vtable over the guest's (the trivial slots stay the guest's), and the zone behind it
-static int g_layout = -1;   // PEANUTS: the slot layout fill() installed (-1: none)
+static int g_layout = -1;   // the slot layout fill() installed (-1: none)
 static void fill(const uint8_t *vtable, int L, const char *what) {
     g_layout = L;
-    ue4_page_allocations = L == UE4_27 || L == UE4_20;   // PEANUTS: #236 (BORDERLANDS 3 measures the same virtual-page allocator with its own vtable)
+    ue4_page_allocations = L == UE4_27 || L == UE4_20;   // #236 (BORDERLANDS 3 measures the same virtual-page allocator with its own vtable)
     memcpy(g_vt, vtable, sizeof g_vt[0] * k_lay[L].nslot);
     bool s32 = k_lay[L].size32;
     g_vt[k_lay[L].malloc_] = s32 ? (void *)m_Malloc32 : (void *)m_Malloc; g_vt[k_lay[L].realloc_] = s32 ? (void *)m_Realloc32 : (void *)m_Realloc;
@@ -187,7 +189,7 @@ static void fill(const uint8_t *vtable, int L, const char *what) {
     g_zone = plat_zone_create("guest Unreal heap"); g_what = what;
 }
 
-// PEANUTS: the profile's ue_malloc row of this main build (DM_UE_MALLOC), installed when it parses, fits main and finds the allocator's cut there: 1; else 0, with a [RED] line for a row that is there
+// the profile's ue_malloc row of this main build (DM_UE_MALLOC), installed when it parses, fits main and finds the allocator's cut there: 1; else 0, with a [RED] line for a row that is there
 static int row_install(const module_t *m) {
     uint8_t *b = m->base;
     const char *spec = pn_env_get("DM_UE_MALLOC");
@@ -217,13 +219,13 @@ void dm_ue_malloc_install(void) {
             if (L < 0) { LOG("[RED] main: Unreal's FMallocBinned3 has its name getter at slot %u, a layout the host does not know: Unreal's own allocator runs on cut code", m->ue_malloc_slot); return; }
             if (!gate_obs_present(OBS_UE_MALLOC)) { LOG("[RED] main: the fixups name Unreal's FMallocBinned3 but main has no allocator gate: the allocator would have no vtable"); return; }
             static char what[64]; snprintf(what, sizeof what, "main %.8s", m->build_id);
-            // PEANUTS(upstream-candidate): the rewriter verified this primary header. Preserve RTTI in the replacement.
+            // the rewriter verified this primary header. Preserve RTTI in the replacement.
             memcpy(g_vt_storage, b + m->ue_malloc_vt - 2 * sizeof g_vt[0], 2 * sizeof g_vt[0]);
             fill(b + m->ue_malloc_vt, L, what);
             gate_obs_set(OBS_UE_MALLOC, obj_made);
             return;
         }
-        // PEANUTS: a main without the name to find (Unreal Engine 3) has its profile's fixed-address row (game.tsv ue_malloc, build.gradle ueMallocOf → DM_UE_MALLOC), or the
+        // a main without the name to find (Unreal Engine 3) has its profile's fixed-address row (game.tsv ue_malloc, build.gradle ueMallocOf → DM_UE_MALLOC), or the
         // rewriter's cut of its GMalloc setup (rule ue3_gmalloc: the fixups' UE3_GMALLOC_*), or both. The row comes first; a row that does not parse or fit main writes nothing
         if (row_install(m)) return;
         if (!m->ue3_gmalloc_obj) return;
@@ -239,7 +241,7 @@ void dm_ue_malloc_install(void) {
     }
 }
 
-// PEANUTS: whether the host allocator runs with the UE 4.20 layout (BORDERLANDS 3); set by host_preload before any guest code (hle_nvn.c hostseg_take)
+// whether the host allocator runs with the UE 4.20 layout (BORDERLANDS 3); set by host_preload before any guest code (nvn_cmdmem.c hostseg_take)
 int dm_ue_malloc_ue4_20(void) { return g_layout == UE4_20; }
 
 // nn::os::SetMemoryAllocatorForThreadLocal(alloc, free): the pair the SDK takes the memory of thread-local storage from, which it calls at once for the main thread.

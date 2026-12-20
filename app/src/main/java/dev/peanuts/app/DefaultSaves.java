@@ -1,5 +1,5 @@
 package dev.peanuts.app;
-// PEANUTS: new file. Settings › Library › Saves folder (dev.peanuts.folders.FolderKinds.SAVES, PeanutsPrefs.saveDir): one folder that holds every game's save,
+// new file. Settings › Library › Saves folder (dev.peanuts.folders.FolderKinds.SAVES, PeanutsPrefs.saveDir): one folder that holds every game's save,
 // <folder>/<title ID> (issue #1270), so a sync app such as Syncthing can reach them. It lives in this package because SaveStore is package-private.
 
 import android.app.Activity;

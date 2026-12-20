@@ -22,7 +22,6 @@ enum { LSFG_SH_MIPMAPS = 255, LSFG_SH_GENERATE = 256, LSFG_NATIVE_FP16_OFFSET = 
 typedef struct { uint32_t id, nwords; uint32_t *words; } lsfg_module;
 typedef struct { int n; lsfg_module m[LSFG_NMODULES]; } lsfg_modules;
 int lsfg_dll_load(const char *path, lsfg_modules *out);   // LSFG_OK: out holds the 25 modules, bindings renumbered (lsfg_modules_free)
-int lsfg_dll_validate(const char *path);
 void lsfg_modules_free(lsfg_modules *m);
 const lsfg_module *lsfg_module_get(const lsfg_modules *m, uint32_t id);
 const char *lsfg_status_name(int status);
@@ -31,15 +30,14 @@ const char *lsfg_status_name(int status);
 typedef struct {
     double last_frame, stable_until, probe_until, next_probe, deficit_since;   // seconds (CLOCK_MONOTONIC); 0 = unset
     float smoothed_interval, output_credit, probe_base_rate, unloaded_base_rate;
-    size_t issued, probe_previous_limit, limit; uint32_t probe_failures, burst_streak;   // PEANUTS(upstream-candidate): sustained rate recovery across burst filter
+    size_t issued, probe_previous_limit, limit; uint32_t probe_failures, burst_streak;   // sustained rate recovery across burst filter
     double below_since;   // decoupled: since when the base has been under min_base while generating (0 = not)
     float min_base;   // set by the caller with decoupled: the floor (DM_LSFG_MIN_FPS, default 30; 0 = none)
     int decoupled;   // set by the caller: the game's speed follows its measured rate (the host's frame limiter), so a slower base does not slow the game down
 } lsfg_pacer;
 typedef struct { size_t generations; int warm; } lsfg_plan;
-// multiplier 2..4 (images per game frame with target_rate 0), target_rate 0 or the output rate to hold (the multiplier then follows it)
-lsfg_plan lsfg_pacer_plan(lsfg_pacer *p, size_t capacity, int multiplier, int target_rate, double now);
-// PEANUTS(upstream-candidate): sample_interval > 0 overrides a longer wall-clock interval for smoothed_interval when display/FIFO backpressure throttled arrival
+// multiplier 2..4 (images per game frame with target_rate 0), target_rate 0 or the output rate to hold (the multiplier then follows it).
+// sample_interval > 0 overrides a longer wall-clock interval for smoothed_interval when display/FIFO backpressure throttled arrival
 lsfg_plan lsfg_pacer_plan_paced(lsfg_pacer *p, size_t capacity, int multiplier, int target_rate, double now, float sample_interval);
 void lsfg_pacer_reset(lsfg_pacer *p);
 

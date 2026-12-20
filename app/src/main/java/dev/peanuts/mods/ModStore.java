@@ -54,13 +54,13 @@ public final class ModStore {
         public boolean hasCheats() { return nonEmpty(cheats()); }
         public boolean hasCode() { return KIND_CODE.equals(kind); }
 
-        // PEANUTS: build-side helpers (dev.peanuts.build.ModBuild) added alongside the UI/play-time half above; additive only, nothing above this
+        // build-side helpers (dev.peanuts.build.ModBuild) added alongside the UI/play-time half above; additive only, nothing above this
         // comment is changed by them. A "code" mod's exefs/ (whole replacement or added modules) and exefs_patches/<name>/<build id>.ips(32) (byte
         // patches, packer/patch_ips.py) are independent: a mod may ship either, or both.
         public boolean hasExefs() { return nonEmpty(exefs()); }
         public boolean hasExefsPatches() { return nonEmpty(exefsPatches()); }
 
-        // PEANUTS: files for the game's add-on content (#633): aoc/<index>/romfs, one folder per add-on (its title ID's last three hex digits), read first by
+        // files for the game's add-on content (#633): aoc/<index>/romfs, one folder per add-on (its title ID's last three hex digits), read first by
         // that add-on's mount (DM_AOC_OVERLAY_<index>, hle_fs.c MountAddOnContent), never by the game's own rom
         public File addOnRomfs(int index) { return new File(new File(new File(dir, "aoc"), Integer.toString(index)), "romfs"); }
         /** The add-on indexes this mod has files for, ascending (empty for none) */
@@ -71,10 +71,10 @@ public final class ModStore {
             out.sort(null);
             return out;
         }
-        // PEANUTS: a mod's SD card files (what its zip has beside atmosphere/: Cobalt's engage/...), seen by the game under the SD card's mount (DM_SDCARD_OVERLAY)
+        // a mod's SD card files (what its zip has beside atmosphere/: Cobalt's engage/...), seen by the game under the SD card's mount (DM_SDCARD_OVERLAY)
         public File sdcard() { return new File(dir, "sdcard"); }
         public boolean hasSdcard() { return nonEmpty(sdcard()); }
-        /** PEANUTS: a game mod that went in as SD card files (atmosphere/ picked itself, or a download wrapped twice, before ModImporter.detect knew both):
+        /** a game mod that went in as SD card files (atmosphere/ picked itself, or a download wrapped twice, before ModImporter.detect knew both):
          *  its contents/&lt;title ID&gt;/ is under sdcard/, where the game never reads it. Also what {@link #list} finds unread: an add-on's folder
          *  added as the game's own files, and SD card files of a game no mod's code reads them for */
         public boolean misplaced() { return unread || gameFolderIn(sdcard(), 3); }
@@ -90,7 +90,7 @@ public final class ModStore {
             }
             return false;
         }
-        /** PEANUTS: the NRO modules a mod's code loads at run time with nn::ro, which the build with mods rewrites (pack_android.py --mod-nro): every .nro among its SD card
+        /** the NRO modules a mod's code loads at run time with nn::ro, which the build with mods rewrites (pack_android.py --mod-nro): every .nro among its SD card
          *  files (Cobalt's plugins: engage/mods/&lt;mod&gt;/&lt;name&gt;.nro) and in romfs/skyline/plugins (Skyline's), in name order */
         public List<File> nros() {
             List<File> out = new ArrayList<>();
@@ -346,7 +346,7 @@ public final class ModStore {
      *  mod's exefs/exefs_patches apply over an earlier one's, same rule as the romfs overlay) */
     public static List<Mod> enabledCodeMods(List<Mod> mods) {
         List<Mod> out = new ArrayList<>();
-        for (Mod m : mods) if (m.enabled && m.hasCode() && (m.hasExefs() || m.hasExefsPatches() || m.hasNros())) out.add(m);   // PEANUTS: || hasNros
+        for (Mod m : mods) if (m.enabled && m.hasCode() && (m.hasExefs() || m.hasExefsPatches() || m.hasNros())) out.add(m);   // || hasNros
         return out;
     }
 
@@ -387,7 +387,7 @@ public final class ModStore {
      */
     public static Set<String> reachableVariantIds(String titleId, List<Mod> mods) {
         List<Mod> code = new ArrayList<>();
-        for (Mod m : mods) if (m.hasCode() && (m.hasExefs() || m.hasExefsPatches() || m.hasNros())) code.add(m);   // PEANUTS: || hasNros
+        for (Mod m : mods) if (m.hasCode() && (m.hasExefs() || m.hasExefsPatches() || m.hasNros())) code.add(m);   // || hasNros
         if (code.size() > REACHABLE_MAX) return null;
         Set<String> out = new HashSet<>();
         for (int set = 1; set < 1 << code.size(); set++) {

@@ -65,7 +65,7 @@ static void t_sps(void) {
     uint8_t pps[4] = {0x68, 0xee, 0x3c, 0x80}; int w, h;
     CHECK(!avc_sps_size(pps, 4, &w, &h), "a PPS is not an SPS");
     CHECK(!avc_sps_size((const uint8_t *)"\x67\x64", 2, &w, &h), "a truncated SPS");
-    // PEANUTS(upstream-candidate): decode order = output order (avc_sps_in_order): the libx264 High and Main streams use POC type 0 (B-frames possible), the Baseline one is in order;
+    // decode order = output order (avc_sps_in_order): the libx264 High and Main streams use POC type 0 (B-frames possible), the Baseline one is in order;
     // Donkey Kong Country Returns HD's GI.mp4 is Main profile with POC type 2
     static const struct { const char *hex; int in_order; } o[] = {
         {"67640028acd940780227e5c044000003000400000300f03c60c658", 0},
@@ -79,7 +79,7 @@ static void t_sps(void) {
         CHECK(avc_sps_in_order(b, n) == o[i].in_order, "SPS %zu: in order %d, want %d", i, avc_sps_in_order(b, n), o[i].in_order);
     }
     CHECK(!avc_sps_in_order(pps, 4), "a PPS is not an SPS (in order)");
-    // PEANUTS(upstream-candidate): the reorder bound (avc_sps_with_bound, decbuf 0). Synthetic SPS pairs written by an independent bit writer: the stream's SPS without
+    // the reorder bound (avc_sps_with_bound, decbuf 0). Synthetic SPS pairs written by an independent bit writer: the stream's SPS without
     // bitstream_restriction, and the same SPS with it (max_num_reorder_frames r, max_dec_frame_buffering max(r, max_num_ref_frames), the other fields inferred)
     static const struct { const char *in; unsigned r; const char *want; int w, h; } rr[] = {
         {"674d001f965200a00b7602d40404050000030001000003007884", 1, "674d001f965200a00b7602d4040405000003000100000300788da0884512", 1280, 720},   // Main 720p, VUI with timing, 3 refs

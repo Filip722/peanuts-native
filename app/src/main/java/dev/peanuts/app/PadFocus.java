@@ -48,14 +48,14 @@ public final class PadFocus {
     public static void watch(Window w) {
         final View[] lit = new View[1];
         final Drawable[] old = new Drawable[1];
-        dev.peanuts.ui.FocusFrame.watch(w.getDecorView(), (was, now) -> {   // PEANUTS: one watcher per window: a relaunch that keeps the window (a chosen theme) left two, which put each other's frames back (dev.peanuts.ui.FocusFrame)
+        dev.peanuts.ui.FocusFrame.watch(w.getDecorView(), (was, now) -> {   // one watcher per window: a relaunch that keeps the window (a chosen theme) left two, which put each other's frames back (dev.peanuts.ui.FocusFrame)
             if (lit[0] != null) { lit[0].setForeground(old[0]); lit[0] = null; old[0] = null; }
             if (dev.peanuts.ui.ThemeParts.glides(w.getContext())) { dev.peanuts.ui.FocusGlide.follow(w.getDecorView(), now); return; }   // one gliding ring for the window
             dev.peanuts.ui.FocusGlide.follow(w.getDecorView(), null);   // a window kept from a gliding look (Activity.recreate): its ring goes
             if (now == null || now.isInTouchMode() || now instanceof EditText || now instanceof ListView) return;
             lit[0] = now;
             old[0] = now.getForeground();
-            now.setForeground(dev.peanuts.ui.FocusFrame.at(now, frame(now.getContext())));   // PEANUTS: where the view shows, also on a one-line button or tab, whose text scrolls far (dev.peanuts.ui.FocusFrame)
+            now.setForeground(dev.peanuts.ui.FocusFrame.at(now, frame(now.getContext())));   // where the view shows, also on a one-line button or tab, whose text scrolls far (dev.peanuts.ui.FocusFrame)
         });
     }
 

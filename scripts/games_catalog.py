@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 APP_COPY = 'app/src/main/res/raw/peanuts_games.json'
 GAMES = 'release/games.tsv'
 TABLE_PAGE = 'peanuts-docs/players/supported-games.md'   # the Supported games table, a page of its own
-# The app's companion catalog (app/src/main/java/dev/peanuts/Catalog.java): the releases and their asset names
+# The app's companion catalog (app/src/main/java/dev/peanuts/companion/Catalog.java): the releases and their asset names
 RELEASES = 'https://api.github.com/repos/igawa6/eden-duo-companions/releases?per_page=100'
 ASSET = re.compile(r'^([0-9A-Fa-f]{16})(?:-([A-Za-z0-9]+)-([0-9][0-9A-Za-z.\-]*))?\.dsmod\.zip$')
 

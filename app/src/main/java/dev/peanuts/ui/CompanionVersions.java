@@ -17,7 +17,7 @@ import java.util.Map;
 /**
  * The companion's version history (the same GitHub Releases catalog as today, every release kept instead of
  * only the newest). A Banana sheet (PUi.sheet) of every release Catalog knows for the game's title, newest first: date, release notes, size, whether it is
- * verified (dev.peanuts.Installer's sha256 check against the release's digest or a "&lt;asset&gt;.sha256" sibling - a release with neither is refused outright,
+ * verified (dev.peanuts.companion.Installer's sha256 check against the release's digest or a "&lt;asset&gt;.sha256" sibling - a release with neither is refused outright,
  * never installed as "unverified"), and which one is installed. Install / Switch to / Roll back per row - a version already on this device
  * (Installer.localVersions) switches instantly with no re-download, matching Eden Duo's companion manager. Entry point: {@link #open}, called with just the
  * title ID (GameSheet's "Versions" row); the game's name and companion root are found the same way {@link Library} does (a library scan, briefly cached - see

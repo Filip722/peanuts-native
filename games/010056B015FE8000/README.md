@@ -1,4 +1,5 @@
 # NieR:Automata The End of YoRHa Edition (`010056B015FE8000`)
+<!-- games table row: build=1.0.2, 1.0.3 | sdk=12.3.9 | engine=PlatinumGames' engine -->
 
 Update 1.0.3 (v131072) over the base cartridge dump; update 1.0.2 (v65536) is registered too ([Update 1.0.2](#update-102)). PlatinumGames' engine, SDK 12.3.9, NVN, CRI CPK archives and Sofdec USM movies, Wwise audio through `AudioOut`. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`. Mac and iPhone gameplay have been tested; platform-specific performance and integration results are recorded below.
 
@@ -14,7 +15,7 @@ Update 1.0.3 (v131072) over the base cartridge dump; update 1.0.2 (v65536) is re
 | `present_interval display` | `game.tsv` | replaces the game's interval-two presentation target with 60 Hz; the native clock already measures elapsed time |
 | `fps_target 60` | `game.tsv` (`fps_target`, and the `fps_lock` interval rows the host writes; `drs_floor` for Dynamic resolution), `hle_fpslock.c` | initializes the verified build's engine interval at 60 fps; the launcher can select 30 fps independently of resolution policy |
 | [GPU timestamps per segment](../../peanuts-docs/reference/frame-rate.md#gpu-timestamps-per-submission-segment) (host default since 0.1.11) | none | the renderer subtracts two raw timestamp reports; one timestamp for the whole submission made its measured GPU cost zero. The profile set `gpu_timestamps segment` until then |
-| [the measured join cap](../../peanuts-docs/reference/memory.md#a-range-given-to-the-gpu-across-two-placed-parts-of-a-pool-android) (host default on Android since 0.1.11, `vka_mem.c` `join_cap`) | none | buffers in the game's 1.3 GiB pool (`0x405e200000+0x53840000`) lie across two of its placed parts that join to 288 to 368 MiB, past the old fixed 256 MiB: they were not joined and their draws were skipped (missing textures, a black box; GitHub issues #394, #651). The cap is now half the memory the phone has free when the join is decided (256 to 2048 MiB), so a phone with about 740 MiB free takes them. The profile set `place_join_mb 512` until then (a player's 6 GB phone joined every range with it: 24 joins, the largest 192 MiB in 123 ms) <!-- PEANUTS: GitHub issues #394, #651 --> |
+| [the measured join cap](../../peanuts-docs/reference/memory.md#a-range-given-to-the-gpu-across-two-placed-parts-of-a-pool-android) (host default on Android since 0.1.11, `vka_mem.c` `join_cap`) | none | buffers in the game's 1.3 GiB pool (`0x405e200000+0x53840000`) lie across two of its placed parts that join to 288 to 368 MiB, past the old fixed 256 MiB: they were not joined and their draws were skipped (missing textures, a black box; GitHub issues #394, #651). The cap is now half the memory the phone has free when the join is decided (256 to 2048 MiB), so a phone with about 740 MiB free takes them. The profile set `place_join_mb 512` until then (a player's 6 GB phone joined every range with it: 24 joins, the largest 192 MiB in 123 ms) <!-- GitHub issues #394, #651 --> |
 | Four dynamic-resolution threshold cuts | [`patches.tsv`](patches.tsv) | the verified 1.0.3 main build uses 22.5 / 16.005 / 15 ms thresholds for a 60 fps budget |
 
 ## Files and shaders
@@ -87,7 +88,7 @@ The objects in `data000.cpk/shader.dat` decode as follows:
 - [Mapped-range flushes taken as uploads](../../peanuts-docs/reference/nvn-objects.md#mapped-range-flushes-taken-as-uploads-tex_flush_upload).
 - [Geometry reader viewport masks](../../peanuts-docs/reference/shaders.md#geometry-reader-viewport-masks).
 - [Geometry-stage storage-buffer table](../../peanuts-docs/reference/shaders.md#geometry-stage-storage-buffer-table).
-- [A range given to the GPU across two placed parts of a pool](../../peanuts-docs/reference/memory.md#a-range-given-to-the-gpu-across-two-placed-parts-of-a-pool-android): the profile's `place_join_mb` (Android) until the measured join cap (0.1.11). <!-- PEANUTS: GitHub issues #394, #651 -->
+- [A range given to the GPU across two placed parts of a pool](../../peanuts-docs/reference/memory.md#a-range-given-to-the-gpu-across-two-placed-parts-of-a-pool-android): the profile's `place_join_mb` (Android) until the measured join cap (0.1.11). <!-- GitHub issues #394, #651 -->
 - [Storage-buffer write flag in translation metadata](../../peanuts-docs/reference/shaders.md#storage-buffer-write-flag-in-translation-metadata).
 - [Passthrough geometry output bounds follow input topology](../../peanuts-docs/reference/shaders.md#passthrough-geometry-output-bounds-follow-input-topology).
 - [Passthrough geometry kernels lose raster vertices](../../peanuts-docs/reference/shaders.md#passthrough-geometry-kernels-lose-raster-vertices).

@@ -27,7 +27,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 /**
- * PEANUTS: a verbatim copy of dev.peanuts.app.Ui (package-private upstream) on the same resources, so Peanuts screens look the same without an upstream edit.
+ * a verbatim copy of dev.peanuts.app.Ui (package-private upstream) on the same resources, so Peanuts screens look the same without an upstream edit.
  * Check against upstream: diff Ui.java PUi.java | grep -v "^[<>] *\(package\|import dev\|public\)".
  * The launcher's building blocks, in code like the rest of the launcher (no layouts, no AndroidX), in the banana palette (res/values/colors.xml, values-night for dark
  * mode; themes.xml's Theme.Peanuts). One small design system so every screen looks the same:
@@ -188,7 +188,7 @@ public final class PUi {
             addView(text, fill());
             copy = button(c, "Copy details", Kind.QUIET, v -> {
                 android.content.ClipboardManager cm = c.getSystemService(android.content.ClipboardManager.class);
-                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Peanuts Native details", text.getText()));   // PEANUTS: rebrand
+                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("Peanuts Native details", text.getText()));   // rebrand
                 android.widget.Toast.makeText(c, "Details copied", android.widget.Toast.LENGTH_SHORT).show();
             });
             copy.setPadding(dp(c, 4), 0, dp(c, 4), 0);

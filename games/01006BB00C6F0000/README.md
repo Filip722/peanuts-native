@@ -1,4 +1,5 @@
 # The Legend of Zelda: Link's Awakening (`01006BB00C6F0000`)
+<!-- games table row: sdk=8.2.0 | engine=Grezzo's engine on NintendoWare -->
 
 Update 1.1.0 (v131072) over the base game, SDK 8.2.0. Grezzo's engine on NintendoWare (G3d / Ui2d / Vfx / Atk / Font), on NVN (API 53). Modules `main`, `subsdk0` (GLSLC, NVN's runtime shader compiler), `subsdk1` (NintendoSDK_movie) and `sdk`; Captain Toad: Treasure Tracker 1.4.2 runs the same `sdk` build ([01009BF0072D4000](../01009BF0072D4000/README.md)). Plays on the iPhone; gameplay at 60 fps as on the Switch, event cutscenes at 30 by the game's own choice. The README lists its IPA at about 6 GB.
 
@@ -17,7 +18,6 @@ Update 1.1.0 (v131072) over the base game, SDK 8.2.0. Grezzo's engine on Nintend
 
 The default remains 60 fps with the existing Grezzo controller lock. The choices are Game owned, 30 and 60 fps, all using the original game timing. Game owned leaves the native controller and timing alone.
 
-<!-- PEANUTS -->
 For [issue #113](https://github.com/igawa6/peanuts-native/issues/113), the launcher now sends the matching engine target at launch and when switching between 30 and 60 fps in play. Removing the experimental plan had left manual 30 fps changing only the host limiter, while the Grezzo controller stayed at 60 fps. The launcher policy is covered by JVM tests. Gameplay timing on the reporting device still needs verification.
 
 The experimental 120 fps mode was removed after the owner reported broken gameplay. Its main-module timing patches and associated controller-memory override are no longer shipped. The precise timing failure remains unresolved; title-screen frame counts did not validate gameplay. Previously saved 120 fps selections resolve to the 60 fps default on the next launch through the launcher's existing cap normalization. Game files are unchanged; restart any running session to use the updated profile.
@@ -64,12 +64,11 @@ Game-specific findings; the general host changes they led to are listed under [F
 - 9,698 shaders from the bfsha archives, effects and layouts.
 - **GLSLC.** `subsdk0` is NVN's runtime GLSL compiler and `main` imports `glslcCompile*`; `game.tsv` says the `*_uber.bfsha` are compiled at run time through it, but up to the house, the beach and the menus every shader the game loaded was in the offline tables.
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on 1.1.0 through 3 `aspect_plan` rows that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->
 
 ## Mac routes
 
@@ -82,12 +81,12 @@ General host changes first needed here; each applies to every game:
 
 - **Lower-left window origin** (`g_origin_ll`), **copies drawn as passes** (`copy_t2t_draw`), **compute `c0` with the dispatch size** (`encode_args_`, `nvn_refl.m`), **stencil in depth-stencil copies**: [Lower-left window origin](../../peanuts-docs/reference/rendering.md#lower-left-window-origin), [Copies a blit cannot do, drawn](../../peanuts-docs/reference/rendering.md#copies-a-blit-cannot-do-drawn), [Compute `c0`: dispatch size and uniform buffer table](../../peanuts-docs/reference/shaders.md#compute-c0-dispatch-size-and-uniform-buffer-table), [Depth-stencil copies carry the stencil](../../peanuts-docs/reference/rendering.md#depth-stencil-copies-carry-the-stencil).
 - **Per-depth-mode vertex entry points** (`vs_depth`, `main0_z`, `mtl_set_depth_zero`): [04, section 5](../../peanuts-docs/agents/04-graphics.md#5-depth-convention).
-- **The NVN present crops by the vi layer crop** (`present_crop` in `hle_nvn.c`): [The NVN present crops by the vi layer crop](../../peanuts-docs/reference/rendering.md#the-nvn-present-crops-by-the-vi-layer-crop).
+- **The NVN present crops by the vi layer crop** (`present_crop` in `nvn_present.c`): [The NVN present crops by the vi layer crop](../../peanuts-docs/reference/rendering.md#the-nvn-present-crops-by-the-vi-layer-crop).
 - **Vertex outputs start at (0, 0, 0, 1)** (`vs_init`): [Unwritten components of a written output start as (0, 0, 0, 1)](../../peanuts-docs/reference/shaders.md#unwritten-components-of-a-written-output-start-as-0-0-0-1).
 - **`shader_facts_manual.tsv`** for facts the machine code cannot tell: [games/README.md](../README.md).
 - **The DeviceSink found by its size** (`capture` in `hle_audren.c`), the SDK 8 parameter size, `oe` notifications, the npad style event: [SDK 8: command IDs numbered differently](../../peanuts-docs/reference/audio.md#sdk-8-command-ids-numbered-differently), [SDK 8's longer `AudioRendererParameter`](../../peanuts-docs/reference/audio.md#sdk-8s-longer-audiorendererparameter), [The oe notification event and its queue](../../peanuts-docs/reference/threads.md#the-oe-notification-event-and-its-queue), [Npad style set update event](../../peanuts-docs/reference/services.md#npad-style-set-update-event).
 - **Jump tables checked on another register** (`jump_offsets`): [Offset jump tables with the bounds check on another register](../../peanuts-docs/reference/rewriter.md#offset-jump-tables-with-the-bounds-check-on-another-register).
-- **Commits keep the save folder** (`plat_rename_swap` on Android): [Commits keep the Android save folder itself](../../peanuts-docs/reference/services.md#commits-keep-the-android-save-folder-itself). <!-- PEANUTS -->
+- **Commits keep the save folder** (`plat_rename_swap` on Android): [Commits keep the Android save folder itself](../../peanuts-docs/reference/services.md#commits-keep-the-android-save-folder-itself).
 - **Racy crashes under CPU load and observation gates**: [05, Racy crashes](../../peanuts-docs/agents/05-debugging.md#racy-crashes-load-trace-gates).
 
 ## Open
@@ -97,7 +96,7 @@ General host changes first needed here; each applies to every game:
 - development.md calls SDK 8.2.0 "the oldest so far"; Mario Kart 8 Deluxe (SDK 4.4.0) is older now.
 - `game.tsv` still says "In bring-up" and its memory values "until measured".
 
-- <!-- PEANUTS --> The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [35 observed RomFS files](shader_files.tsv) out of 3,836 on 1.1.0. A full split took 4.8 s and the targeted one 1.7 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [35 observed RomFS files](shader_files.tsv) out of 3,836 on 1.1.0. A full split took 4.8 s and the targeted one 1.7 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
 
 ## Engine frame-limit row (`fps_lock`)
 

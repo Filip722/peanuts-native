@@ -1,4 +1,4 @@
-"""PEANUTS: scripts/pack_android.py's folder for the library build's temporary files follows --shader-cache. A pack made with --out and --shader-cache
+"""scripts/pack_android.py's folder for the library build's temporary files follows --shader-cache. A pack made with --out and --shader-cache
 in another place than the game (a .nup read in place on a drive the pack must not be written to) still made <title ID>-work/android-shaders/work beside the
 .nup, because that folder was always taken from the game's folder. Without --shader-cache it is where it was. No game files needed."""
 import argparse
@@ -40,7 +40,7 @@ class ShaderWork(unittest.TestCase):
         self.assertNotIn("work / 'android-shaders' / 'work'", src)
         self.assertNotIn("work / 'android-shaders' / 'keys.txt'", src)
 
-    def test_optional_absences_reach_builder_without_relaxing_package_checks(self):  # PEANUTS
+    def test_optional_absences_reach_builder_without_relaxing_package_checks(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             pkg = root / 'pkg'

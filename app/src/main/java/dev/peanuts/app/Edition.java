@@ -71,7 +71,7 @@ final class Edition {
     }
 
     /**
-     * PEANUTS: another program of a card's game (a Switch 2 Edition's program 1, or program N of a multi-program application: hle_oe.c oe::ExecuteProgram,
+     * another program of a card's game (a Switch 2 Edition's program 1, or program N of a multi-program application: hle_oe.c oe::ExecuteProgram,
      * MainActivity pn_program_switch) as a game of its own: its title ID, the card's game (folder or .nup, NUP.md Programs) and its pack, the app's
      * packs/&lt;its ID&gt;, else &lt;its ID&gt;-work/android-pack beside the game, as pack_android.py --program writes it. null when it has no pack yet
      */
@@ -88,7 +88,7 @@ final class Edition {
      * in its low byte. The library's card of that title ID first (a game of its own: a .nup per program, or the card itself when n is its own program), else
      * program n of the card's dump folder with its pack (forPlay's places). null when neither has it, or program n has no pack yet
      */
-    /** PEANUTS: program n's title ID in a .nup (its program/<n>/ packages, NUP.md Programs: the application's title ID + n), null when it has none */
+    /** program n's title ID in a .nup (its program/<n>/ packages, NUP.md Programs: the application's title ID + n), null when it has none */
     static String nupProgramId(File nup, int n) {
         try {
             Nup.Pkg p = Nup.open(nup).newestOf(n);
@@ -101,7 +101,7 @@ final class Edition {
     static Game program(Context c, Game card, int n) {
         String id = String.format(java.util.Locale.ROOT, "%016X", (Long.parseUnsignedLong(card.titleId, 16) & ~0xFFL) | n);
         for (Game g : Game.load(c)) if (g.titleId.equalsIgnoreCase(id)) return g;
-        File dump = new File(card.gameDir);   // PEANUTS: a .nup holds program n as program/<n>/ packages (NUP.md, Programs)
+        File dump = new File(card.gameDir);   // a .nup holds program n as program/<n>/ packages (NUP.md, Programs)
         if (n == 0 || !id.equals(Nup.isNup(dump) ? nupProgramId(dump, n) : programId(dump, n))) return null;
         File game = new File(card.gameDir).getAbsoluteFile();
         File[] places = {AppStorage.pack(c, id), new File(game.getParentFile(), id + "-work/android-pack")};

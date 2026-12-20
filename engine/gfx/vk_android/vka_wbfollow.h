@@ -1,10 +1,10 @@
-// Whether a tracked texture's storage, which the CPU wrote, is uploaded into its image again (vka_tex.c, the prepare's scan of tracked images), free of Vulkan so the Mac's
+// Whether a tracked texture's storage, which the CPU wrote, is uploaded into its image again (vka_tex_sync.c, the prepare's scan of tracked images), free of Vulkan so the Mac's
 // unit test (engine/host/tests/t_android_wbfollow.c) can check it.
 #ifndef VKA_WBFOLLOW_H
 #define VKA_WBFOLLOW_H
 #include <stdint.h>
 
-// gpu_owned: the GPU has written the image; linear_wb: a linear texture whose GPU writes are copied back into its storage (vka_tex.c img_wb_kind); wb_pending: a copy-back is
+// gpu_owned: the GPU has written the image; linear_wb: a linear texture whose GPU writes are copied back into its storage (vka_tex_int.h img_wb_kind); wb_pending: a copy-back is
 // queued and not yet recorded; wb_fence: the fence of the submission that holds the last copy-back (0: none ran); done: the fence the GPU has passed
 static inline int wbf_follows(int gpu_owned, int linear_wb, int wb_pending, uint64_t wb_fence, uint64_t done) {
     if (!gpu_owned) return 1;
@@ -18,7 +18,7 @@ static inline int wbf_follows(int gpu_owned, int linear_wb, int wb_pending, uint
 // ~1,000 images was the whole cost of the wait (Mario Kart World: 20-34 ms a frame of texture prepare with the waits, 0.5-4 ms without)
 static inline int wbf_visit(int full_scan, int waiting) { return full_scan || waiting; }
 
-// The view a texture ID is asked for (vka_tex.c vka_tex_id_view's storage argument): VKA_VIEW_STORAGE a storage view, else sampled; VKA_VIEW_RO a storage view whose shader
+// The view a texture ID is asked for (vka_tex_desc.c vka_tex_id_view's storage argument): VKA_VIEW_STORAGE a storage view, else sampled; VKA_VIEW_RO a storage view whose shader
 // only reads it. The host's own passes ask for VKA_VIEW_STORAGE alone: they write their output
 #define VKA_VIEW_STORAGE 1
 #define VKA_VIEW_RO 2

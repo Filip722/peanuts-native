@@ -16,7 +16,7 @@ END = '<!-- end of gallery -->'
 PER_ROW = 3
 
 
-def _dropped(tid):   # PEANUTS: a profile Peanuts Native does not carry (scripts/dropped.py: the Switch 2 profiles)
+def _dropped(tid):   # a profile Peanuts Native does not carry (scripts/dropped.py: the Switch 2 profiles)
     sys.path.insert(0, str(REPO / 'scripts'))
     import dropped
     return dropped.dropped_title(tid)
@@ -32,7 +32,7 @@ def rows():
         image, name, note, tid = c
         if not (REPO / 'peanuts-docs' / 'images' / image).is_file(): sys.exit(f'{TABLE.name}:{n}: no image peanuts-docs/images/{image}')
         if not re.fullmatch(r'[0-9A-F]{16}', tid): sys.exit(f'{TABLE.name}:{n}: a title ID is 16 hex digits: {tid!r}')
-        if not (REPO / 'games' / tid / 'README.md').is_file() and not _dropped(tid): sys.exit(f'{TABLE.name}:{n}: no game note games/{tid}/README.md')   # PEANUTS: a Switch 2 game's row stays (upstream's gallery), its note is not carried
+        if not (REPO / 'games' / tid / 'README.md').is_file() and not _dropped(tid): sys.exit(f'{TABLE.name}:{n}: no game note games/{tid}/README.md')   # a Switch 2 game's row stays (upstream's gallery), its note is not carried
         # A union merge can retain two different captions for the same game, so check its image and title ID too.
         for field, value in (('image', image), ('name', name), ('title ID', tid)):
             if value in seen[field]:

@@ -1,10 +1,11 @@
 # Paper Mario: The Thousand-Year Door (`0100ECD018EBE000`)
+<!-- games table row: sdk=15.3.2 | engine=Intelligent Systems' engine on NintendoWare -->
 
 Update 1.0.1 (v65536), SDK 15.3.2. Intelligent Systems' engine on NintendoWare (G3d, Vfx, Atk) on NVN. Modules `main`, `subsdk0` (the SDK's movie library) and `sdk`; `sdk` is the build Celeste ships ([01002B30028F6000](../01002B30028F6000/README.md)). Playable on the iPhone since the spin waits ([CPU](#cpu)); 60 fps (30 on the Switch) through the host's frame step. On the Mac: the title, a new file, the storybook prologue, Peach in Rogueport, Mario's house, the letter and the boat into Rogueport, with Mario under control on the docks, with music and sound, at 60 fps and the game's normal speed; no crash in eight minutes.
 
 ## Android on AYN Thor
 
-<!-- PEANUTS: Android gameplay, timing, and Fast Prepare evidence for 1.0.1. -->
+<!-- Android gameplay, timing, and Fast Prepare evidence for 1.0.1. -->
 
 On Turnip, a fresh file played through the storybook opening, the Rogueport docks battle, and Goombella's tutorial, then saved in Rogueport Plaza. The first run used host `d21554c14b63` and shader chain `64c452c06378`. It recorded about 11 min 49 s of selected prologue scenes after the docks, including movement, dialogue, and combat. Peak sampled process PSS was 3,644.8 MiB.
 
@@ -118,7 +119,7 @@ General host changes first needed here; each applies to every game:
 - **`nn::settings::GetAvailableLanguageCodes`** (`hle_sdk16.c`): [Available language codes and their count](../../peanuts-docs/reference/services.md#available-language-codes-and-their-count).
 - **The host's StandardAllocator cap** (`hle_svc.c`, the `stdalloc_cap` key): [StandardAllocators over 12 to 62 GB of address space](../../peanuts-docs/reference/memory.md#standardallocators-over-12-to-62-gb-of-address-space).
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Open
 

@@ -1,0 +1,2 @@
+kind	name	function	commit	fate	where	test	why
+function	mtl_link_wait_vsync		ba5eb6f58a	gone			replaced by gpb_link_wait_vsync in upstream #3446

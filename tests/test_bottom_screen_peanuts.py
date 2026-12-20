@@ -59,7 +59,6 @@ class Panel(unittest.TestCase):
         self.assertEqual(len(hook), 1, 'one hook line')
         self.assertIn('Prefs.addBananaPopped(this)', hook[0])
         self.assertIn('poppedText.setText(poppedLine(n))', hook[0])
-        self.assertIn('// PEANUTS:', hook[0])
 
     def test_upstream_pop_unchanged(self):
         # package 2 replaces the pop and the counter: this fix leaves both as upstream has them

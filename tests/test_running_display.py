@@ -24,7 +24,7 @@ public class Activity extends android.content.Context {
     public android.view.Display getDisplay(){return display;}
     public boolean isFinishing(){return false;}
 }''',
-            'dev/peanuts/Screens.java': '''package dev.peanuts;
+            'dev/peanuts/screens/Screens.java': '''package dev.peanuts.screens;
 public class Screens {public static boolean tv; public static boolean onTv(android.app.Activity a){return tv;}}''',
             'android/view/WindowManager.java': '''package android.view;
 public class WindowManager {public static class LayoutParams {public int preferredDisplayModeId;}}''',
@@ -60,9 +60,13 @@ class Native {
             throw new AssertionError("native enable preceded request release");
         calls++;
     }
+    static void frameGenBackendSet(String name) {}
 }
+class FrameGenChoice {static String backend(int v){return "zerofg";}}
 class Lsfg {
     static boolean on(Context c,String titleId){return c.enabled;}
+    static int choice(Context c,String titleId){return 1;}
+    static String sentBackend;
     static int multiplier(Context c){return 2;}
     static int target(Context c){return 0;}
     static int flow(Context c){return 50;}
@@ -205,7 +209,7 @@ public class DisplayTest {
         for(float hz:new float[]{60,59.94f,120,119.88f,240})expect(RunningDisplayPolicy.tvMode(1920,1080,hz,tvModes),0);
         expect(RunningDisplayPolicy.tvMode(1920,1080,144,new Mode[]{new Mode(6,1920,1080,144),tvModes[1]}),2);
         expect(RunningDisplayPolicy.tvMode(3840,2160,30,new Mode[]{tvModes[0]}),0);
-        dev.peanuts.Screens.tv=true;
+        dev.peanuts.screens.Screens.tv=true;
         Activity tv=new Activity();
         android.view.Display.Mode k30=new android.view.Display.Mode(1,3840,2160,30), p60=new android.view.Display.Mode(2,1920,1080,60);
         tv.display=new android.view.Display(k30,new android.view.Display.Mode[]{k30,p60});
@@ -220,7 +224,7 @@ public class DisplayTest {
         window.update(tv,"0 0 60 0",0); expect(tv.window.attrs.preferredDisplayModeId,2);
         window.update(tv,"45 16 60 0",0); expect(tv.window.attrs.preferredDisplayModeId,2);   // nor for a 45 cap: 90 Hz is not asked of a TV
         tv.display=new android.view.Display(p60,new android.view.Display.Mode[]{k30,p60}); tv.window.attrs.preferredDisplayModeId=0;
-        dev.peanuts.Screens.tv=false;
+        dev.peanuts.screens.Screens.tv=false;
         window.update(tv,"60 0 60 60",0); expect(tv.window.attrs.preferredDisplayModeId,0);
         // frame generation asks for the rate it generates (shownRate, framegenMode): a 45 cap at a 90 fps target on a 144 Hz panel needs 90 Hz; while the
         // panel stays at its default 60 Hz the host has no refresh left for a generated frame and generates nothing
@@ -269,7 +273,7 @@ public class DisplayTest {
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_requested_frame_generation_state_precedes_rendering(self):
         text = (ROOT / 'engine/gfx/vk_android/vka_framegen.c').read_text()
-        init = text[text.index('static void settings_init(void) {'):text.index('// PEANUTS: let window display policy')]
+        init = text[text.index('static void settings_init(void) {'):text.index('// let window display policy')]
         requested = text[text.index('int nxhost_framegen_enabled(void) {'):text.index('void nxhost_framegen_set(')]
         setter = text[text.index('void nxhost_framegen_set('):text.index('int nxhost_framegen_status(')]
         harness = r'''
@@ -298,16 +302,22 @@ int main(void) {
         src = (ROOT / 'engine/gfx/vk_android/vka_framegen.c').read_text(encoding='utf-8')
         reuse = src.index('\n', src.index('    }', src.index('if (!F.fr[k].cb)')))
         submit = src.index('\n', src.index('VkResult r = vk.vkQueueSubmit(V.q, 1, &si, F.fr[k].fence)'))
+        hang = src.rindex('\n', 0, src.index('if (vka_hung()) { vka_tex_drop(im); F.fr[k].submitted = 0;'))
+        hang = src[hang:src.index('\n', hang + 1)]   # the check after the CPU pre-wait, before the submit
         self.run_c(r'''
 #include <assert.h>
 #include <stdatomic.h>
 #include <vulkan/vulkan_core.h>
+#include "vka_fg_pace.h"
 static struct { struct { void *held; VkFence fence; int submitted; } fr[1]; struct { int issued; } pacer; int count, warm_streak, prev_ng; } F;
 static struct { VkDevice dev; } V;
 static int image, next, drops, waits, lost;
 static VkResult wait_result;
 static VkResult wait_fence(VkDevice dev, ...) { (void)dev; waits++; return wait_result; }
 static struct { VkResult (*vkWaitForFences)(VkDevice, ...); } vk = {wait_fence};
+static int hung;
+static int vka_hung(void) { return hung; }
+static int fence_step(void *f) { return (int)vk.vkWaitForFences(V.dev, 1, (VkFence *)f, VK_TRUE, 100000000ull); }
 #define VRED(...) ((void)0)
 #define vka_device_lost(what) (lost++)
 static void vka_tex_drop(void *im) { assert(im == (wait_result ? &next : &image)); drops++; }
@@ -317,6 +327,13 @@ static int frame(void *im, VkResult r) {
     F.pacer.issued = F.warm_streak = 1;
 ''' + src[reuse:src.index('vk.vkResetFences', reuse)] + src[submit:src.index('    { static int last, left;', submit)] + r'''
     return ng;
+}
+static int hang_frame(void *im) {
+    int k = 0, count = F.count;
+    F.count = count + 1;
+    F.pacer.issued = F.warm_streak = F.prev_ng = F.fr[0].submitted = 1;
+''' + hang + r'''
+    return 1;
 }
 int main(void) {
     assert(!frame(&image, VK_ERROR_OUT_OF_DEVICE_MEMORY));
@@ -328,6 +345,13 @@ int main(void) {
     wait_result = VK_SUCCESS;
     assert(frame(&image, VK_SUCCESS) && waits == 2 && drops == 3);
     assert(!frame(&image, VK_ERROR_DEVICE_LOST) && lost == 1);
+    assert(frame(&image, VK_SUCCESS) && waits == 3 && drops == 5);
+    wait_result = VK_TIMEOUT; hung = 1;   // a GPU hang: the bounded wait gives up and the input is dropped
+    assert(!frame(&next, VK_SUCCESS) && waits == 4 && drops == 6 && F.fr[0].held == &image);
+    int c0 = F.count;   // a hang declared during the CPU pre-wait: no submit, the input dropped as a failed submit drops it
+    assert(!hang_frame(&next) && drops == 7 && F.count == c0 && !F.fr[0].submitted && !F.warm_streak && !F.pacer.issued && !F.prev_ng);
+    hung = 0;
+    assert(hang_frame(&next) && drops == 7 && F.count == c0 + 1);
     return 0;
 }
 ''')
@@ -337,7 +361,7 @@ int main(void) {
             source, exe = Path(td) / 'requested.c', Path(td) / 'requested'
             source.write_text(harness)
             compiled = subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(ROOT / 'third_party/vulkan-headers/include'),
-                                       str(source), '-o', str(exe)], capture_output=True, text=True)
+                                       '-I', str(ROOT / 'engine/gfx/vk_android'), str(source), '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             subprocess.run([str(exe)], check=True)
 

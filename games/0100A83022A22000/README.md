@@ -1,4 +1,5 @@
 # Absolum (`0100A83022A22000`)
+<!-- games table row: build=1.1.2 | sdk=18.3.2 | engine=FNA / .NET NativeAOT (FNA3D's NVN driver) -->
 
 Update 1.1.2 (v458752) over the base game (v0), SDK 18.3.2. FNA (XNA 4 reimplemented in C#) compiled with .NET NativeAOT (NativeAOT-NX; its own GC, regions enabled), SDL3, FNA3D's NVN driver (`FNA3D_Driver_NVN.cpp`), Wwise. Modules `main`, `subsdk2` (the movie module, for FNA3D's video player: H.264 logos) and `sdk`; NVIDIA's Vulkan and OpenGL drivers (`subsdk0`, `subsdk1`) are not loaded. Epic Online Services comes as an NRO the host does not load; the game plays offline without it. Playable on an iPhone.
 

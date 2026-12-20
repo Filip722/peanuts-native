@@ -1,4 +1,4 @@
-# PEANUTS: new file (code mods: branches straight from one module into another, packer/xmod.py and patch_nso.py --xmod)
+# new file (code mods: branches straight from one module into another, packer/xmod.py and patch_nso.py --xmod)
 """packer/xmod.py (the console's module layout and the branches that leave a module) and the rewriter's side of it (patch_nso.py --xmod, <module>.xmod.tsv), on
 two small hand-made modules that branch into each other the way a console mod's do. No game files."""
 import os

@@ -13,7 +13,6 @@
 // level, history of 3 frames), beta (5 stages); per generated frame: gamma at each level and delta at the 3 finest, then generate into the output image.
 // Sampled read-only images transition to VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL with scoped VkImageMemoryBarriers instead of permanent GENERAL / global
 // barriers, preserving Mali AFBC and Adreno UBWC alongside pooled slab memory, 1x1 dummy descriptor fallback, and shared VkPipelineCache.
-#if defined(__ANDROID__)
 #include "../vka.h"
 #include "lsfg.h"
 #include <stdatomic.h>
@@ -810,4 +809,3 @@ void lsfg_chain_generate(lsfg_chain *c, VkCommandBuffer cb, uint64_t count, size
     }
     run(cb, &c->gen_pass, c->gen_sets[slot][gen][count % 2], groups(c->out_ext.width, 4), groups(c->out_ext.height, 4));
 }
-#endif

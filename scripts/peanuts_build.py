@@ -266,8 +266,19 @@ def pc_build(app):
     return None, ''
 
 
+def table_file(game_dir, name):
+    """A table of a profile folder as the packer reads it (games/game.py table_path, the one lookup): a large table of a game of this repository that is kept
+    outside its folder comes from the store, and the build stops when it is named and not there. A folder from elsewhere, and a tree without table
+    manifests (a packer kit, whose tables come with the build kit), give the folder's own path"""
+    if str(REPO / 'games') not in sys.path: sys.path.insert(0, str(REPO / 'games'))
+    before, sys.dont_write_bytecode = sys.dont_write_bytecode, True   # no games/__pycache__ in the checkout
+    try: import game
+    finally: sys.dont_write_bytecode = before
+    return game.table_path(game_dir, name)
+
+
 def profile_has(app, marker):
-    tsv = REPO / 'games' / app / 'shader_map.tsv'
+    tsv = table_file(REPO / 'games' / app, 'shader_map.tsv')
     return tsv.is_file() and marker in tsv.read_text(encoding='utf-8', errors='replace')
 
 
@@ -548,7 +559,7 @@ def pairs_bytes(game_dir):
     written, each row the two keys as 16 bytes. The host stamps how far it prepared a driver's cache with their hash, so they are exactly the app's"""
     seen, out = set(), bytearray()
     for t in ('shader_pairs.tsv', 'pso_pairs.tsv'):
-        f = Path(game_dir) / t
+        f = table_file(game_dir, t)
         if not f.is_file(): continue
         lines = re.split(r'\r\n|\r|\n', f.read_bytes().decode('utf-8'))
         if lines and lines[-1] == '': lines.pop()

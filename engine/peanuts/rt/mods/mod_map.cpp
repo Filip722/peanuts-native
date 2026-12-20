@@ -878,7 +878,8 @@ std::shared_ptr<const Image> ModRuntime::GetImage(const std::string& src_in,
             src.substr(by + 1, hash == std::string::npos ? std::string::npos : hash - by - 1)
                 .c_str());
         const auto area = manifest.map_areas.find(area_name);
-        if (area == manifest.map_areas.end() || width <= 0 || height <= 0) {
+        if (area == manifest.map_areas.end() || width <= 0 || height <= 0 ||
+            width > 8192 || height > 8192) { // PNRT: a raster as large as the largest canvas, not any size a key names
             return nullptr;
         }
         // An area with a prerendered image never rasterises geometry: the picture is returned

@@ -1,6 +1,7 @@
 # Pokémon: Let's Go, Pikachu! (`010003F003A34000`)
+<!-- games table row: sdk=5.4.151 | engine=Game Freak's engine (before Sword's) | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: a Peanuts Native profile and note (Banana Native has none for this title). -->
+<!-- a Peanuts Native profile and note (Banana Native has none for this title). -->
 
 Update 1.0.2 (`v131072`) over the base game, SDK 5.4.151. Game Freak's engine, the one before [Pokémon Sword](../0100ABF008968000/README.md)'s, on NVN with Wwise audio. Modules `main`, `subsdk0` (GLSLC), `subsdk1` (the movie module) and `sdk`.
 

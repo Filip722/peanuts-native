@@ -1,4 +1,4 @@
-// PEANUTS: the Mii parts from the player's firmware (Settings › Users, Miis)
+// the Mii parts from the player's firmware (Settings › Users, Miis)
 package dev.peanuts.mii;
 
 import java.io.ByteArrayOutputStream;

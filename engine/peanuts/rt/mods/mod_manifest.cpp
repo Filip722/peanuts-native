@@ -139,17 +139,21 @@ s64 ParseNumber(const nlohmann::json& value, s64 fallback = 0) {
 }
 
 // Coordinates accept decimal JSON numbers; game addresses keep integer parsing.
+// PNRT: a package's numbers are capped where they are read (rects and offsets at +-(1 << 20) as mod_ui_expand.cpp's Unbounded,
+// canvases at 8192, counts and repeats below): a page, a list or a decode of any size the package asks for was allocated or
+// looped over whole. The published packages stay far below every cap (rects 4000, canvas 1240x1080 and 1080x1620).
+constexpr s64 PnrtMaxCoordinate = s64{1} << 20;
+constexpr u32 PnrtMaxCanvas = 8192;
+constexpr s64 PnrtMaxCount = 4096, PnrtMaxRepeat = 65536;
 s32 ParseCoordinate(const nlohmann::json& value) {
     if (value.is_number_float()) {
         const double n = value.get<double>();
         if (!std::isfinite(n))
             return 0;
-        return static_cast<s32>(
-            std::round(std::clamp(n, static_cast<double>(std::numeric_limits<s32>::min()),
-                                  static_cast<double>(std::numeric_limits<s32>::max()))));
+        const double limit = static_cast<double>(PnrtMaxCoordinate);
+        return static_cast<s32>(std::round(std::clamp(n, -limit, limit))); // PNRT: capped
     }
-    return static_cast<s32>(std::clamp<s64>(ParseNumber(value), std::numeric_limits<s32>::min(),
-                                            std::numeric_limits<s32>::max()));
+    return static_cast<s32>(std::clamp<s64>(ParseNumber(value), -PnrtMaxCoordinate, PnrtMaxCoordinate)); // PNRT: capped
 }
 
 ValueType ParseValueType(const std::string& text) {
@@ -289,7 +293,7 @@ void ParsePoints(const nlohmann::json& points_json, Manifest& manifest) {
                 point.chain.push_back(0);
             }
         }
-        point.count = def.contains("count") ? ParseNumber(def.at("count")) : 1;
+        point.count = def.contains("count") ? std::min(ParseNumber(def.at("count")), PnrtMaxCount) : 1; // PNRT: capped
         point.count_bind = def.value("count_bind", std::string{});
         // Integer post-read modifiers: shift, mask, bit (= shift n, mask 1), popcount.
         if (def.contains("shift")) {
@@ -557,7 +561,7 @@ std::optional<ScrollRegion> ParseScrollRegion(const nlohmann::json& j) {
     ScrollRegion r;
     r.id = j.at("id").get<std::string>();
     for (size_t i = 0; i < 4; ++i) {
-        r.rect[i] = static_cast<s32>(ParseNumber(j.at("rect")[i]));
+        r.rect[i] = static_cast<s32>(std::clamp<s64>(ParseNumber(j.at("rect")[i]), -PnrtMaxCoordinate, PnrtMaxCoordinate)); // PNRT: capped
     }
     r.count_bind = j.value("count_bind", std::string{});
     r.row_h = static_cast<s32>(j.contains("row_h") ? ParseNumber(j.at("row_h")) : 0);
@@ -1199,7 +1203,7 @@ void ParseMapAreasInto(const nlohmann::json& areas,
                 }
                 DynamicMarkerDef dm;
                 dm.group = d.value("group", std::string{});
-                dm.count = d.contains("count") ? ParseNumber(d.at("count")) : 0;
+                dm.count = d.contains("count") ? std::min(ParseNumber(d.at("count")), PnrtMaxCount) : 0; // PNRT: capped
                 dm.x = d.value("x", std::string{});
                 dm.y = d.value("y", std::string{});
                 dm.kind = d.value("kind", std::string{});
@@ -1472,14 +1476,14 @@ void ParseManifestJson(const nlohmann::json& json, Manifest& manifest) {
     manifest.format = json.value("format", 1u);
     manifest.name = json.value("name", std::string{"dual screen mod"});
     manifest.poll_hz = json.value("poll_hz", 60u);
-    manifest.canvas_w = json.value("canvas_w", 0u);
-    manifest.canvas_h = json.value("canvas_h", 0u);
+    manifest.canvas_w = std::min(json.value("canvas_w", 0u), PnrtMaxCanvas); // PNRT: capped (as alt_w, alt_h below)
+    manifest.canvas_h = std::min(json.value("canvas_h", 0u), PnrtMaxCanvas);
     // "canvas_alt" (runtime 25): {"w", "h", "when": "portrait" (default) | "narrow"}. Malformed,
     // not an object, or zero w/h is ignored (logged), leaving canvas selection exactly as before.
     if (json.contains("canvas_alt")) {
         const auto& ca = json.at("canvas_alt");
-        const u32 alt_w = ca.is_object() ? ca.value("w", 0u) : 0u;
-        const u32 alt_h = ca.is_object() ? ca.value("h", 0u) : 0u;
+        const u32 alt_w = ca.is_object() ? std::min(ca.value("w", 0u), PnrtMaxCanvas) : 0u; // PNRT: capped
+        const u32 alt_h = ca.is_object() ? std::min(ca.value("h", 0u), PnrtMaxCanvas) : 0u;
         if (ca.is_object() && alt_w != 0 && alt_h != 0) {
             manifest.canvas_alt_w = alt_w;
             manifest.canvas_alt_h = alt_h;
@@ -1761,7 +1765,7 @@ void ParseManifestJson(const nlohmann::json& json, Manifest& manifest) {
                     widget.swipe_px = static_cast<s32>(
                         w.contains("swipe_px") ? ParseNumber(w.at("swipe_px")) : 0);
                     widget.id = w.value("id", std::string{});
-                    widget.repeat = w.contains("repeat") ? ParseNumber(w.at("repeat")) : 0;
+                    widget.repeat = w.contains("repeat") ? std::min(ParseNumber(w.at("repeat")), PnrtMaxRepeat) : 0; // PNRT: capped
                     widget.repeat_bind = w.value("repeat_bind", std::string{});
                     widget.repeat_div = static_cast<s32>(w.value("repeat_div", 1));
                     widget.repeat_cols = static_cast<s32>(w.value("repeat_cols", 0));

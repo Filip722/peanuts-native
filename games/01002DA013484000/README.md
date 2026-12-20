@@ -1,4 +1,5 @@
 # The Legend of Zelda: Skyward Sword HD (`01002DA013484000`)
+<!-- games table row: sdk=11.4.0 | engine=Nintendo's Wii-era engine, ported by Tantalus -->
 
 Update 1.0.1 (v65536) over the base game, SDK 11.4.0. Nintendo's Wii-era engine, ported by Tantalus, on NVN. Modules `main`, `subsdk0` (GLSLC, NVN's runtime shader compiler), `subsdk1` (NintendoSDK_movie) and `sdk`. Tested on the Mac only, from a new game through the opening to Skyloft: 60 fps, about 1.8 GB resident, no red lines. Combat, the Sailcloth, flight, the dungeons and the iPhone are not tested here; the reporter of issue #928 played on through the Sailcloth tutorial on 1.0.0 and 1.0.1.
 
@@ -14,7 +15,7 @@ No rewriter cuts of its own, no `patches.py`.
 
 ## Frame rate
 
-PEANUTS: **dynamic timing candidate, pending device validation.** The Android
+**dynamic timing candidate, pending device validation.** The Android
 profile defaults to a 60 fps limit and exposes ceilings through 120. The reviewed
 plan runs only for main build `5441af3c89f97e1d25a8ccf14c742bf8`, with every
 changed word checked before code is sealed; Game owned leaves the original
@@ -53,12 +54,11 @@ performance remain unverified for this candidate.
 - **A torn movie picture (issue #497, not reproduced).** That report saw a horizontal band near the top of the opening movie, rows from two successive pictures, and proposes keeping a snapshot of the texture storage for each upload. On an Apple M6 here, 114 shots of `THP/Demo01_01.webm` show no row boundary that jumps across the width. Whether the race can happen here is not settled.
 - **Dash speed from a tilted stick (issue #928, not reproduced).** That report has Link running at dash speed without B at some diagonal angles, because a host stick can go outside the circle a Switch stick stays in, and proposes scaling every stick back onto the circle in `hle_hid.c`. In the Academy hall, a full diagonal for 1.2 s and the opposite diagonal on the circle for 1.2 s brought Link back to the same spot, so the game showed no extra speed at that angle. A shallower angle was inconclusive, the camera having turned. The change would reach every game, so it waits for a measurement.
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on 1.0.1 through 8 `aspect_plan` rows that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the width,height pairs in data, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->
 
 ## Mac routes
 
@@ -82,6 +82,6 @@ General host changes first needed here; each applies to every game:
 
 ## Android (Peanuts Native)
 
-PEANUTS: this profile is nxnative's, taken as it is (links to notes this tree does not have are plain text). Packed on Linux (2,470 shaders, all valid) and played on an AYN Thor (Adreno 740, Turnip) from a save in the Knight Academy: 60 fps, about 0.9 GB, graphics and HUD right indoors. Two log lines, each once: a sampler's reduction mode is not applied, and a colour clear of the alpha channel alone is skipped (the Vulkan replay has no masked clear yet). The game clears alpha before it writes its fog there for the depth of field, so Skyloft outdoors is the scene to check; not done yet.
+this profile is nxnative's, taken as it is (links to notes this tree does not have are plain text). Packed on Linux (2,470 shaders, all valid) and played on an AYN Thor (Adreno 740, Turnip) from a save in the Knight Academy: 60 fps, about 0.9 GB, graphics and HUD right indoors. Two log lines, each once: a sampler's reduction mode is not applied, and a colour clear of the alpha channel alone is skipped (the Vulkan replay has no masked clear yet). The game clears alpha before it writes its fog there for the depth of field, so Skyloft outdoors is the scene to check; not done yet.
 
-- <!-- PEANUTS --> The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [31 observed RomFS files](shader_files.tsv) out of 876 on 1.0.1. A full split took 7.7 s and the targeted one 0.6 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [31 observed RomFS files](shader_files.tsv) out of 876 on 1.0.1. A full split took 7.7 s and the targeted one 0.6 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.

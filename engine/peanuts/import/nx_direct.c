@@ -144,7 +144,7 @@ static void rm_tree_best_effort(const char *path) {
     rmdir(path);
 }
 
-// PEANUTS begin: the staged folder goes into place file by file when it cannot be renamed there (GitHub issue #2524). On a Galaxy Tab S9+ (Android 16) the rename of
+// the staged folder goes into place file by file when it cannot be renamed there (GitHub issue #2524). On a Galaxy Tab S9+ (Android 16) the rename of
 // <out>/.staging/updates/<version> to <out>/updates/<version> answers "Operation not permitted", on the SD card and on internal storage, every time, while the files
 // in it were written and renamed in their own folder without trouble. So a folder that will not move is made at the destination and its entries moved one by one,
 // and a file that will not move either is copied (synced) and its source removed.
@@ -216,7 +216,7 @@ int nx_move_tree(const char *src, const char *dst, int how) {
     if (!rc) rmdir(src);
     return rc;
 }
-// PEANUTS end
+
 
 static int write_node_file(const NxNode *f, const char *dst, long long *done, long long total,
                            void (*progress)(void *, const char *, long long, long long), void *user) {
@@ -523,7 +523,7 @@ int nximport_extract_exefs(const char *out_dir, const char **inputs, int n_input
         if (ver > 0) {
             if (snprintf(old, sizeof old, "%s/updates", out_dir) >= (int)sizeof old || mkdirs_p(old)) { unlink(mtmp); NX_FAIL("cannot create %s/updates", out_dir); }
         }
-        if (nx_move_tree(ver_dir, final_dir, NX_MOVE_ANY)) { unlink(mtmp); goto fail; }   // PEANUTS: file by file where the folder will not move (#2524)
+        if (nx_move_tree(ver_dir, final_dir, NX_MOVE_ANY)) { unlink(mtmp); goto fail; }   // file by file where the folder will not move (#2524)
         unlink(mdst);
         if (rename(mtmp, mdst)) { unlink(mtmp); NX_FAIL("rename %s -> %s failed: %s", mtmp, mdst, strerror(errno)); }
     }

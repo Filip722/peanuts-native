@@ -1,4 +1,4 @@
-// PEANUTS: texture readback for the companion runtime, the replay's side (the whole file; included by vka_tex.c, whose table lock and live list it reads; the contract
+// texture readback for the companion runtime, the replay's side (the whole file; included by vka_tex.c, whose table lock and live list it reads; the contract
 // and the pure rules are in vka_readback.h). Not a file of its own because the picker walks the texture cache's private live list.
 // engine/peanuts/rt/test/vka_readback_test.c compiles this file on a PC against a stub Vulkan table and drives every path below.
 //
@@ -54,7 +54,7 @@ static pthread_mutex_t g_rbwmu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_
 
 // The GPU writes im (vka_img_written_at, under g_tmu, while vka_rb_track): the batch being recorded holds the write, and its fence is the next one reserved or the
 // last (vka_exec.c reserves at the submission, or earlier): the later of the two is taken, so the note is never early
-static void rb_written_locked(vka_img *im) {
+void rb_written_locked(vka_img *im) {
     uint64_t f = vka_fence_last() + 1;
     if (f != im->rb_fence) { im->rb_pgen = im->rb_gen; im->rb_pfence = im->rb_fence; im->rb_pok = 1; im->rb_fence = f; }
     im->rb_gen = ++g_rb_tick;

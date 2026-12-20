@@ -1,6 +1,7 @@
 # K-Pop Rising - Dream to Shine
+<!-- games table row: sdk=22.2.5 | engine=Unity 6000.3.19f1 IL2CPP | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: Android profile and bring-up notes for K-Pop Rising. -->
+<!-- Android profile and bring-up notes for K-Pop Rising. -->
 
 ## Status
 
@@ -35,7 +36,7 @@ The update's full split found 11,643 shader keys. The targeted split scanned 11 
 
 The survey found a 16 MiB system resource and no heap allocation request in the main executable. The provisional profile uses a 5 GiB reservation and a 4.375 GiB alias region. The Turnip run completed without exhausting either region.
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Open
 

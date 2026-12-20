@@ -1,4 +1,4 @@
-// PEANUTS: the image formats a translated module declares for its shader images (OpTypeImage's Image Format operand), free of Vulkan so a unit test can check it.
+// the image formats a translated module declares for its shader images (OpTypeImage's Image Format operand), free of Vulkan so a unit test can check it.
 // A shader image declared in a format (not Unknown) is read and written in that format: Vulkan requires the view's format to be the one the declaration names
 // ("Compatibility Between SPIR-V Image Formats and Vulkan Formats"), and the translator declares one for the Maxwell raw loads (SULD.B), which read the texel's bits as
 // 32-bit words (r32ui, rg32ui, rgba32ui by the load's size) whatever the texture's format. The binding record carries only the sampled class (DMSH_VK_DIM_UINT), so the

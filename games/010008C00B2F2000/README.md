@@ -1,4 +1,5 @@
 # Steven Universe: Save the Light (`010008C00B2F2000`)
+<!-- games table row: sdk=4.5.0 | engine=Unity 2017.4.1f1 IL2CPP, FMOD -->
 
 Update v131072 over the base game (the NACP's display version is 1.0.2), SDK 4.5.0. **Unity 2017.4.1f1** (IL2CPP), rendering with **NVN**, FMOD for sound. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`.
 
@@ -69,4 +70,4 @@ The base game alone (v0) is not listed: its build IDs were not surveyed.
 - The first-launch seed: the pipeline keys of the Turnip 27.0.0-R2 and Qualcomm runs (each from an empty cache) go with the pull request; the seed is built when the game lands.
 - Companion: none in eden-duo-companions.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

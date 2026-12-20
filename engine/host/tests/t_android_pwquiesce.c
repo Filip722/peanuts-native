@@ -1,4 +1,4 @@
-// PEANUTS: pause barrier for detached vk-prewarm workers during pp_prepare() (engine/gfx/vk_android/vka_pwquiesce.h; vka_pso.c)
+// pause barrier for detached vk-prewarm workers during pp_prepare() (engine/gfx/vk_android/vka_pwquiesce.h; vka_pso.c)
 #include <stdio.h>
 #include <unistd.h>
 #include "../../gfx/vk_android/vka_pwquiesce.h"

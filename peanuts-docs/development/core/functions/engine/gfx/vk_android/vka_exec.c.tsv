@@ -1,0 +1,16 @@
+kind	name	function	commit	fate	where	test	why
+function	mtl_drain		ba5eb6f58a	gone			replaced by gpb_drain in upstream #3446
+function	mtl_exec_rest		ba5eb6f58a	gone			replaced by gpb_exec_rest in upstream #3446
+function	mtl_finish		ba5eb6f58a	gone			replaced by gpb_finish in upstream #3446
+function	mtl_gpu_ms		ba5eb6f58a	gone			replaced by gpb_gpu_ms in upstream #3446
+function	mtl_gpu_span		ba5eb6f58a	gone			replaced by gpb_gpu_span in upstream #3446
+function	mtl_last_fence		ba5eb6f58a	gone			replaced by gpb_last_fence in upstream #3446
+function	mtl_prepare		ba5eb6f58a	gone			replaced by gpb_prepare in upstream #3446
+function	mtl_set_depth_zero		ba5eb6f58a	gone			replaced by gpb_set_depth_zero in upstream #3446
+function	mtl_set_frame		ba5eb6f58a	gone			replaced by gpb_set_frame in upstream #3446
+function	mtl_set_origin_lower_left		ba5eb6f58a	gone			replaced by gpb_set_origin_lower_left in upstream #3446
+function	mtl_set_present_origin_lower_left		ba5eb6f58a	gone			replaced by gpb_set_present_origin_lower_left in upstream #3446
+function	mtl_stats		ba5eb6f58a	gone			replaced by gpb_stats in upstream #3446
+function	mtl_sub_index		ba5eb6f58a	gone			replaced by gpb_sub_index in upstream #3446
+function	mtl_wait		ba5eb6f58a	gone			replaced by gpb_wait in upstream #3446
+function	mtl_wait_acq		ba5eb6f58a	gone			replaced by gpb_wait_acq in upstream #3446

@@ -1,4 +1,4 @@
-// PEANUTS: HomeViews on the JVM (tests/test_home_views.py); prints "ok <n>" or exits 1 naming the first case that differs
+// HomeViews on the JVM (tests/test_home_views.py); prints "ok <n>" or exits 1 naming the first case that differs
 package dev.peanuts.ui;
 
 import static dev.peanuts.ui.HomeViews.CAROUSEL;
@@ -67,7 +67,7 @@ public final class HomeViewsJvmTest {
         check("a wide stage: the width's share", HomeViews.stageCover(900, 560, 252), 560);
         check("a cramped window: the least size, the page may scroll then", HomeViews.stageCover(120, 560, 252), 252);
 
-        // PEANUTS: split (a tablet, an unfolded phone): the covers left, the game's pane right
+        // split (a tablet, an unfolded phone): the covers left, the game's pane right
         check("a tablet: split", HomeViews.split(GRID, false, false, 1280, 800), true);
         check("Compact and Covers too", HomeViews.split(COMPACT, false, false, 1280, 800) + "," + HomeViews.split(COVERS, false, false, 900, 600), "true,true");
         check("Row has its facts: no split", HomeViews.split(ROW, false, false, 1280, 800), false);
@@ -76,7 +76,7 @@ public final class HomeViewsJvmTest {
         check("a second screen shows the card: no split", HomeViews.split(GRID, true, false, 1280, 800), false);
         check("an unfolded phone", HomeViews.split(GRID, false, false, 841, 701), true);
 
-        // PEANUTS: a pinch's columns (HomePinch): Grid and Covers only, within their ends
+        // a pinch's columns (HomePinch): Grid and Covers only, within their ends
         check("no zoom: as before", HomeViews.columns(GRID, 731, 0), 4);
         check("pinched open on the Thor: fewer, larger covers", HomeViews.columns(GRID, 731, -1), 3);
         check("Grid never under 2", HomeViews.columns(GRID, 731, -9), 2);

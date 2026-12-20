@@ -19,8 +19,8 @@ UI_FILES = [LAUNCHER / 'InGamePanel.java', INGAME / 'GameMenu.java', INGAME / 'R
 
 
 def marked(src, call):
-    """The line with call carries a PEANUTS marker"""
-    return any(call in line and 'PEANUTS' in line for line in src.splitlines())
+    """A line of src holds call (a hook in an upstream file)"""
+    return any(call in line for line in src.splitlines())
 
 
 class Hooks(unittest.TestCase):
@@ -29,7 +29,7 @@ class Hooks(unittest.TestCase):
         for call in ('InGamePanel.frame(this, sh, tabs, scroll)', 'InGamePanel.rail(this, tab, this::showTab)', 'InGamePanel.railFocused()',
                      'InGamePanel.slideIn(this, sheet)', 'InGamePanel.slideOut(this, sheet,', 'InGamePanel.panelBack(this)', 'InGamePanel.laid(this, box, tab)'):
             self.assertTrue(marked(p, call), f'SidePanel: the marked hook {call}')
-        self.assertRegex(p, r'static int TAB_PERF = 0, TAB_DISPLAY = 1, TAB_CONTROLS = 2, TAB_GENERAL = 3;\s+// PEANUTS', 'Peanuts comes first, Controls behind Cheats and Mods')
+        self.assertRegex(p, r'static int TAB_PERF = 0, TAB_DISPLAY = 1, TAB_CONTROLS = 2, TAB_GENERAL = 3;', 'Peanuts comes first, Controls behind Cheats and Mods')
         self.assertNotIn('setDuration(180)', p, "upstream's open animation is the quick menu's (InGamePanel.slideIn)")
 
     def test_game_activity(self):
@@ -58,9 +58,9 @@ class Hooks(unittest.TestCase):
     def test_save_store(self):
         s = (LAUNCHER / 'SaveStore.java').read_text(encoding='utf-8')
         self.assertIn('    private static Backup backupLocked(', s, "backupLocked stays upstream's, private")
-        span = s[s.index('PEANUTS begin: the recovery apart from the copy'):]
-        span = span[:span.index('PEANUTS end')]
-        self.assertIn('static Backup backupRunning(', span, 'backupRunning, in its marked span')
+        span = s[s.index('// the recovery apart from the copy'):]
+        span = span[:span.index('Map<String, File> parts = parts(save);')]
+        self.assertIn('static Backup backupRunning(', span, 'backupRunning, in its span')
         running = span[span.index('static Backup backupRunning('):]
         running = running[:running.index('\n    }\n')]
         self.assertNotIn('recover', running, "no recovery on the running game's save: a marker there is the host's own Commit, still being written")
@@ -103,7 +103,7 @@ class Menus(unittest.TestCase):
         rows = re.findall(r'new GameMenu\.Item\("([\w-]+)", "([^"]+)"', b)
         # Companion only on a device without a second screen of its own, for a game with one (#1013)
         self.assertEqual([t for _, t in rows], ['Back to the game', 'Pause the game', 'Companion', 'Arrange screens', 'Quick menu', 'Back up the save', 'Controllers', 'Share log', 'Stop the game'])
-        self.assertIn('if (dev.peanuts.Companion.inMenu(a)) {', b)
+        self.assertIn('if (dev.peanuts.companion.Companion.inMenu(a)) {', b)
         for icon, _ in rows:
             self.assertTrue((RES / 'drawable' / f'pis_{icon.replace("-", "_")}.xml').is_file(), f'the solid icon {icon}')
         gm = (INGAME / 'GameMenu.java').read_text(encoding='utf-8')

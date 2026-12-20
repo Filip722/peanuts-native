@@ -1,5 +1,6 @@
-<!-- PEANUTS: new profile, not on the release list -->
+<!-- new profile, not on the release list -->
 # The Legend of Heroes: Trails beyond the Horizon (`01007B102141A000`)
+<!-- games table row: build=1.0.6 (update over base 1.0.0; bring-up) | sdk=20.5.21 | engine=Nihon Falcom | comment=PEANUTS -->
 
 Nihon Falcom's engine (the one of Trails through Daybreak II), rendering with NVN. Update 1.0.6 (v131072) over the base 1.0.0 (v0), SDK 20.5.21. Modules `main`, `subsdk0` (NintendoSDK_movie, imported by `main`) and `sdk`. The NPDM declares 16 MiB of system resource.
 
@@ -75,8 +76,8 @@ The profile gives the alias region 16 GiB without changing the heap capacity, po
 
 ## Open
 
-- The Qualcomm system driver (AYN Thor, 512.676) draws the floor's tree shadows as dark squares that move from frame to frame; Turnip draws them right. The shadow map (1024x1024 D16, depth-only passes) starts with the shadow-cache stitch (pixel `e356305a9fe7e4de`, the key of Trails in the Sky 1st Chapter's stitch). Splitting the pass after it on this driver did not help, nor did classic render passes; it looks like the driver's wrong pixel shader inputs for draws that write no colour (peanuts-docs/reference/rendering.md, "Effects in 32x32 cells on Qualcomm's driver"), which `DM_VK_DEPTH_ONLY_BLEND` cannot reach without a colour target. Not fixed. On the same phone and runtime, Trails through Daybreak II (the same engine) lost the device on this driver before its title screen ([its Known limits](../0100F6701FED4000/README.md#known-limits)); this game does not.
+- The Qualcomm system driver (AYN Thor, 512.676) draws the floor's tree shadows as dark squares that move from frame to frame; Turnip draws them right. The shadow map (1024x1024 D16, depth-only passes) starts with the shadow-cache stitch (pixel `e356305a9fe7e4de`, the key of Trails in the Sky 1st Chapter's stitch). Splitting the pass after it on this driver did not help, nor did classic render passes (on Turnip the profile's `d16_pass_end` row ends the pass after the stitch, as the shared code did for this key before; whether Turnip needs it here was not checked); it looks like the driver's wrong pixel shader inputs for draws that write no colour (peanuts-docs/reference/rendering.md, "Effects in 32x32 cells on Qualcomm's driver"), which `DM_VK_DEPTH_ONLY_BLEND` cannot reach without a colour target. Not fixed. On the same phone and runtime, Trails through Daybreak II (the same engine) lost the device on this driver before its title screen ([its Known limits](../0100F6701FED4000/README.md#known-limits)); this game does not.
 - Frame rate: only 30 and 60 are offered and timed (the walk at both). Battle and cutscene speed at 60 were not timed separately; 40 / 45 are not offered.
 - Not played: save and load, play past the ruins, a fight on the Qualcomm driver, and 10 minutes on it. No memory peak at a heavy spot.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). Use Turnip: on Qualcomm's own driver tree shadows draw as squares. <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). Use Turnip: on Qualcomm's own driver tree shadows draw as squares. <!-- on the 0.2.0 release list -->

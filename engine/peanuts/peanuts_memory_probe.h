@@ -1,4 +1,4 @@
-// PEANUTS: test the map/unmap/placed-remap sequence used for guest pools, not just an extension bit.
+// test the map/unmap/placed-remap sequence used for guest pools, not just an extension bit.
 #pragma once
 #include <sys/mman.h>
 #include <stdint.h>

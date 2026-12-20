@@ -1,4 +1,4 @@
-// PEANUTS: new file. Resolution scale (engine/gfx/vk_android/vka_resscale.h; vka_resscale.inc "Resolution scale"): the factor's parsing, image sizes, the rounding of
+// new file. Resolution scale (engine/gfx/vk_android/vka_resscale.h; vka_resscale.inc "Resolution scale"): the factor's parsing, image sizes, the rounding of
 // rectangles (touching rectangles still tile, a rectangle of the whole texture is the whole image, nothing leaves the image), the table of shapes kept at 1x, and
 // the scan of a translated module for the translator's scale code, on hand-made SPIR-V
 #include <stdio.h>
@@ -98,7 +98,7 @@ static void t_deny(void) {
 }
 
 // ---- The module scan: SPIR-V by hand ----
-static unsigned SCAN(const uint32_t *w, size_t n, uint32_t b) { return vkrs_spv_scan(w, n, b, NULL); }   // PEANUTS: #734
+static unsigned SCAN(const uint32_t *w, size_t n, uint32_t b) { return vkrs_spv_scan(w, n, b, NULL); }   // #734
 typedef struct { uint32_t w[1024]; size_t n; } mod;
 static void op(mod *m, uint32_t opc, int n, ...) {
     __builtin_va_list ap; __builtin_va_start(ap, n);
@@ -128,35 +128,35 @@ static void fetch(mod *m, uint32_t ptr_ty, uint32_t var, uint32_t simg_ty, uint3
 }
 static void t_scan(void) {
     mod m; uint32_t f = FIRST_FREE;
-    CHECK(SCAN(NULL, 0, 0) == 0 && SCAN((const uint32_t[]){1, 2, 3, 4, 5, 6}, 6, 0) == 0, "no module");   // PEANUTS: #734
+    CHECK(SCAN(NULL, 0, 0) == 0 && SCAN((const uint32_t[]){1, 2, 3, 4, 5, 6}, 6, 0) == 0, "no module");   // #734
     base(&m, 130, 0); CHECK(SCAN(m.w, m.n, 130) == 0, "a module that reads nothing");
     base(&m, 130, 0); op(&m, 65, 5, (uint32_t)T_PF, f, (uint32_t)V_SUP, (uint32_t)C_5, (uint32_t)C_0);
-    CHECK(SCAN(m.w, m.n, 130) == VKRS_SPV_RT, "render_scale[0]: %u", SCAN(m.w, m.n, 130));   // PEANUTS: #734
+    CHECK(SCAN(m.w, m.n, 130) == VKRS_SPV_RT, "render_scale[0]: %u", SCAN(m.w, m.n, 130));   // #734
     CHECK(SCAN(m.w, m.n, 131) == 0, "another binding is not the support buffer");
     base(&m, 130, 1); op(&m, 65, 5, (uint32_t)T_PF, f, (uint32_t)V_SUP, (uint32_t)C_5, (uint32_t)C_0);
-    CHECK(SCAN(m.w, m.n, 130) == 0, "the same binding in the pools' set is not the support buffer");   // PEANUTS: #734
+    CHECK(SCAN(m.w, m.n, 130) == 0, "the same binding in the pools' set is not the support buffer");   // #734
     base(&m, 130, 0); op(&m, 65, 5, (uint32_t)T_PF, f, (uint32_t)V_SUP, (uint32_t)C_5, (uint32_t)C_1);
-    CHECK(SCAN(m.w, m.n, 130) == VKRS_SPV_TEX, "render_scale[1]");   // PEANUTS: #734
+    CHECK(SCAN(m.w, m.n, 130) == VKRS_SPV_TEX, "render_scale[1]");   // #734
     base(&m, 130, 0); op(&m, 66, 5, (uint32_t)T_PF, f, (uint32_t)V_SUP, (uint32_t)C_5, f + 50);   // a computed index (the helper's 1 + samplerIndex)
-    CHECK(SCAN(m.w, m.n, 130) == VKRS_SPV_TEX, "render_scale[computed]");   // PEANUTS: #734
+    CHECK(SCAN(m.w, m.n, 130) == VKRS_SPV_TEX, "render_scale[computed]");   // #734
     base(&m, 130, 0); op(&m, 65, 5, (uint32_t)T_PF, f, (uint32_t)V_SUP, (uint32_t)C_0, (uint32_t)C_1);
-    CHECK(SCAN(m.w, m.n, 130) == 0, "another member (the alpha test's reference)");   // PEANUTS: #734
+    CHECK(SCAN(m.w, m.n, 130) == 0, "another member (the alpha test's reference)");   // #734
     base(&m, 130, 0); fetch(&m, T_PSIMG2D, V_TEX, T_SIMG2D, T_IMG2D, f);
-    CHECK(SCAN(m.w, m.n, 130) == VKRS_SPV_PIXEL, "a 2D fetch without a helper: %u", SCAN(m.w, m.n, 130));   // PEANUTS: #734
+    CHECK(SCAN(m.w, m.n, 130) == VKRS_SPV_PIXEL, "a 2D fetch without a helper: %u", SCAN(m.w, m.n, 130));   // #734
     base(&m, 130, 0); fetch(&m, T_PSIMG2D, V_TEX, T_SIMG2D, T_IMG2D, f); op(&m, 65, 5, (uint32_t)T_PF, f + 9, (uint32_t)V_SUP, (uint32_t)C_5, f + 50);
-    CHECK(SCAN(m.w, m.n, 130) == (VKRS_SPV_PIXEL | VKRS_SPV_TEX), "a 2D fetch with the helper");   // PEANUTS: #734
+    CHECK(SCAN(m.w, m.n, 130) == (VKRS_SPV_PIXEL | VKRS_SPV_TEX), "a 2D fetch with the helper");   // #734
     base(&m, 130, 0); fetch(&m, T_PSIMGBUF, V_TBUF, T_SIMGBUF, T_IMGBUF, f);
-    CHECK(SCAN(m.w, m.n, 130) == 0, "a buffer texture's fetch is no pixel fetch");   // PEANUTS: #734
+    CHECK(SCAN(m.w, m.n, 130) == 0, "a buffer texture's fetch is no pixel fetch");   // #734
     base(&m, 130, 0); op(&m, 65, 4, (uint32_t)T_PSIMG2D, f, (uint32_t)V_ARR, (uint32_t)C_1); fetch(&m, T_PSIMG2D, f, T_SIMG2D, T_IMG2D, f + 1);
-    CHECK(SCAN(m.w, m.n, 130) == VKRS_SPV_PIXEL, "a fetch from an array of 2D textures");   // PEANUTS: #734
+    CHECK(SCAN(m.w, m.n, 130) == VKRS_SPV_PIXEL, "a fetch from an array of 2D textures");   // #734
     base(&m, 130, 0); op(&m, 61, 3, (uint32_t)T_IMG3D, f, (uint32_t)V_IMG3D); op(&m, 98, 4, (uint32_t)T_FLOAT, f + 1, f, (uint32_t)C_0);
-    CHECK(SCAN(m.w, m.n, 130) == VKRS_SPV_PIXEL, "a 3D image read");   // PEANUTS: #734
+    CHECK(SCAN(m.w, m.n, 130) == VKRS_SPV_PIXEL, "a 3D image read");   // #734
     base(&m, 130, 0); op(&m, 61, 3, (uint32_t)T_SIMG2D, f, (uint32_t)V_TEX); op(&m, 100, 3, (uint32_t)T_IMG2D, f + 1, f); op(&m, 103, 4, (uint32_t)T_INT, f + 2, f + 1, (uint32_t)C_0);
-    CHECK(SCAN(m.w, m.n, 130) == VKRS_SPV_PIXEL, "a size query");   // PEANUTS: #734
+    CHECK(SCAN(m.w, m.n, 130) == VKRS_SPV_PIXEL, "a size query");   // #734
     base(&m, 130, 0); fetch(&m, T_PSIMG2D, V_TEX, T_SIMG2D, T_IMG2D, f); m.w[m.n - 5] = 0xffffu << 16 | 95;   // a word count past the module's end: the scan stops
-    CHECK(SCAN(m.w, m.n, 130) == 0, "a cut module");   // PEANUTS: #734
+    CHECK(SCAN(m.w, m.n, 130) == 0, "a cut module");   // #734
     base(&m, 130, 0); m.w[3] = 4; fetch(&m, T_PSIMG2D, V_TEX, T_SIMG2D, T_IMG2D, f);   // ids past the bound: ignored, not read out of range (the sanitizers check it)
-    CHECK(SCAN(m.w, m.n, 130) == 0, "ids past the bound");   // PEANUTS: #734
+    CHECK(SCAN(m.w, m.n, 130) == 0, "ids past the bound");   // #734
 }
 
 // The bindings a module fetches from or sizes by pixel (#703): a texture it only samples is not among them, so its scale does not have to match
@@ -188,7 +188,7 @@ static void t_fetch_bindings(void) {
 }
 
 int main(void) {
-    t_parse(); t_dim(); t_px(); t_tile(); t_region(); t_deny(); t_scan(); t_fetch_bindings();   // PEANUTS: #734
+    t_parse(); t_dim(); t_px(); t_tile(); t_region(); t_deny(); t_scan(); t_fetch_bindings();   // #734
     if (fails) { printf("t_android_resscale: %d FAILED\n", fails); return 1; }
     printf("t_android_resscale: ok\n");
     return 0;

@@ -1,5 +1,5 @@
 # libnximport — Peanuts Native's importer (nximport.h), plain C11. Two ways in:
-#   - the app's native build adds this folder (app/src/main/cpp/CMakeLists.txt, one PEANUTS hook line, see HOOKS.md): target `nximport`,
+#   - the app's native build adds this folder (app/src/main/cpp/CMakeLists.txt, one hook line, see HOOKS.md): target `nximport`,
 #     a shared library libnximport.so with the JNI (dev.peanuts.importer.Native), 16 KB page aligned like the host's libraries;
 #   - standalone on a PC for the tests: cmake -S engine/peanuts/import -B build && cmake --build build → nximport_cli (and libnximport.so).
 #   - standalone on Windows with MinGW-w64 GCC (MSYS2 UCRT64 or WinLibs): cmake -G "MinGW Makefiles" -S engine/peanuts/import -B build; MSVC is not supported.

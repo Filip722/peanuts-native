@@ -1,5 +1,5 @@
 // The Vulkan shader library reader (peanuts-docs/development/android/SHADERS.md "Library format"): one file per game, dmsh_vk.lib, made by packer/vk_android_build.py. Plain C with no Vulkan,
-// so the Mac unit test (engine/host/tests t_android_shlib) runs the same code against a real library. The replay (vka_shader.c) maps the file once and takes modules from it by key
+// so the PC unit test (engine/host/tests t_android_shlib) runs the same code against a real library. The replay (vka_shader.c) maps the file once and takes modules from it by key
 #pragma once
 #include <stddef.h>
 #include <stdint.h>

@@ -24,7 +24,7 @@ final class InGamePeanuts {
     /** InGamePanel.attach (each time the game's screen is made): measuring starts, the goal and Save guard go on where they were left on */
     static void attach(Activity a) {
         String id = titleId(a);
-        Session.start(a, id, a.getIntent().getStringExtra("name"), dev.peanuts.Companion.startedAt());
+        Session.start(a, id, a.getIntent().getStringExtra("name"), dev.peanuts.companion.Companion.startedAt());
         Session.settings(() -> settings(a, id));
         caps = new FpsCaps(a, id);
         Power.attach(a, id, caps);

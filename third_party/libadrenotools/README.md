@@ -12,6 +12,6 @@ the Android 16 (API 36) Binder NDK symbol that Qualcomm's 891.x drivers' helper 
 `libbinder_ndk.so` lacks it, the relocation failed and the driver fell back to the system driver. `libmain_hook.so` is loaded `RTLD_GLOBAL` into the driver's namespace,
 so the stub satisfies the import (Forgejo PR #32).
 
-`android/host/CMakeLists.txt` builds `libnxadreno.so` (driver.cpp + linkernsbypass) and the two hook libraries `libhook_impl.so` and `libmain_hook.so`. The host
-(`dm/gfx/vk_android/vka_driver.c`) opens `libnxadreno.so` only when `DM_VK_DRIVER` names a driver, so the system driver path loads none of this code
+`app/host/CMakeLists.txt` builds `libnxadreno.so` (driver.cpp + linkernsbypass) and the two hook libraries `libhook_impl.so` and `libmain_hook.so`. The host
+(`engine/gfx/vk_android/vka_driver.c`) opens `libnxadreno.so` only when `DM_VK_DRIVER` names a driver, so the system driver path loads none of this code
 (linkernsbypass's constructor changes the protection of `dlopen`'s page).

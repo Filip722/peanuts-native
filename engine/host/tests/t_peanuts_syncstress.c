@@ -1,4 +1,4 @@
-// PEANUTS: a hunt for lost wake-ups in the host's guest-kernel synchronisation (hle_thread.c), run on a Linux PC with real threads.
+// a hunt for lost wake-ups in the host's guest-kernel synchronisation (hle_thread.c), run on a Linux PC with real threads.
 // hle_thread.c is built as it is, as if for Android (as t_peanuts_stopworld.c does; the same stand-ins for what differs on a PC). The "userland" here is what the game's sdk
 // does around the SVCs: a mutex word taken with a compare-and-swap and ArbitrateLock / ArbitrateUnlock only when contended, a condition variable whose Signal issues the SVC
 // only when the key word is not 0, events waited for with WaitSynchronization and reset with ResetSignal (auto-clear) or ClearEvent (manual), a futex-like word on
@@ -70,6 +70,7 @@ void crash_thread_init(void) {}
 void guest_thread_init(void) {}
 void guest_thread_set_id(uint64_t id) { (void)id; }
 void guest_gate_stack(int own_stack) { (void)own_stack; }
+void gate_obs_set(int id, void (*fn)(uint64_t *regs, int param)) { (void)id; (void)fn; }   // hle.c's observation gates (hle_thread.c guest_lock_attach registers one)
 void *guest_sym(const char *name) { (void)name; return NULL; }
 uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 uint64_t guest_ns(void) { return now_ns(); }
@@ -156,7 +157,7 @@ GUEST static void cv_signal(word_t *key, int count) { if (atomic_load(key)) SVC(
 
 void dm_thread_enter(uint64_t entry, uint64_t arg, uint64_t sp) {
     (void)sp; ((void (*)(uint64_t))entry)(arg);
-    uint64_t r[100] = {0}; thr_svc_enter(r, 0); svc_thread(0x0A, r); abort();   // PEANUTS: release the core lock as the real ExitThread gate does.
+    uint64_t r[100] = {0}; thr_svc_enter(r, 0); svc_thread(0x0A, r); abort();   // release the core lock as the real ExitThread gate does.
 }
 // CreateThread + (a core mask) + StartThread; mask 0 = the ideal core alone, as created
 GUEST static uint32_t spawn(void (*fn)(uint64_t), void *arg, int prio, int core, uint64_t mask) {
@@ -365,6 +366,11 @@ GUEST static void c1_waiter(uint64_t a) {
     atomic_store(&g_c1.t0, now_ns()); atomic_store(&g_c1.phase, 1);
     atomic_store(&g_c1.res, SVC(0x18, 0, hs, 1, INT64_MAX)); atomic_store(&g_c1.t1, now_ns()); atomic_store(&g_c1.phase, 2);
 }
+GUEST static void pulse_waiter(uint64_t a) {
+    (void)a; uint32_t hs[] = {H_CUR_THREAD, g_c1.rh}; uint64_t index;
+    uint64_t result = svc6(0x18, 0, (uintptr_t)hs, 2, g_stall_ns, 0, 0, &index, NULL);
+    check(!result && index == 1, "a signal cleared before the waiter runs still returns the signalled index");
+}
 static struct { word_t mtx, key; _Atomic uint64_t t0, t1; _Atomic int phase, timed_out, flag; } g_c1b;
 GUEST static void c1b_waiter(uint64_t a) {
     (void)a; mtx_lock(&g_c1b.mtx); atomic_store(&g_c1b.t0, now_ns()); atomic_store(&g_c1b.phase, 1);
@@ -410,6 +416,21 @@ static void part1(void) {
     hsvc(0x11, g_c1.wh, 0); join(h);
     check(!early && atomic_load(&g_c1.res) == 0 && atomic_load(&g_c1.t1) - atomic_load(&g_c1.t0) >= 25000000ull,
           "WaitSynchronization with a timeout of INT64_MAX ns waits for the signal (it does not report a timeout at once)");
+    // Keep G across the signal and reset, so the waiter cannot run in between.
+    hsvc(0x17, g_c1.rh, 0);
+    h = spawn(pulse_waiter, NULL, 44, 1, 0);
+    uint64_t start = now_ns();
+    for (;;) {
+        if (now_ns() - start > g_stall_ns) fail("the event waiter did not park");
+        pthread_mutex_lock(&G);
+        thr_t *t = h_peek(h, O_THREAD);
+        if (t && t->wkind == 4) break;
+        pthread_mutex_unlock(&G); main_idle(100);
+    }
+    event_t *e = h_peek(g_c1.wh, O_EVENT_W);
+    e->signaled = 1; wake_sync_waiters(e); e->signaled = 0;
+    pthread_mutex_unlock(&G);
+    join(h);
     h = spawn(c1b_waiter, NULL, 44, 1, 0);
     while (atomic_load(&g_c1b.phase) != 1) main_idle(100);
     main_idle(30000); early = atomic_load(&g_c1b.phase) == 2;
@@ -464,7 +485,7 @@ static void part1(void) {
     check(g_dump_ok, "the state dump names a WaitSynchronization waiter's handle with its signalled state, how long it has waited, and the threads' last SVCs");
 }
 
-// PEANUTS begin: drive the main-thread wait while the upstream core lock is active.
+// drive the main-thread wait while the upstream core lock is active.
 static void *handoff_peer(void *arg) {
     thr_t *peer = arg;
     core_lock_take(peer);
@@ -506,10 +527,10 @@ static void test_main_handoff_with_core_lock(void) {
     }
     puts("Main-thread handoff signal and timed recheck passed with the core lock enabled");
 }
-// PEANUTS end
+
 
 int main(int argc, char **argv) {
-    if (argc == 2 && !strcmp(argv[1], "--main-handoff")) {   // PEANUTS
+    if (argc == 2 && !strcmp(argv[1], "--main-handoff")) {
         signal(SIGALRM, on_alarm); alarm(5);
         setenv("DM_CORE_PREEMPT", "lock", 1);
         setenv("DM_CORE_LOCK_SECS", "0", 1);

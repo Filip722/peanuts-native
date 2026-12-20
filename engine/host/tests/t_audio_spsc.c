@@ -1,5 +1,5 @@
 // hle_audio.c lock-free queue stress test: three threads producing / playing / reclaiming 100 thousand blocks concurrently, the byte stream and reclaim order checked one by one by sequence number, no event lost.
-#include "../hle_audio.c"
+#include "t_audio_linux.h"
 __thread _Atomic int dm_host_work;   // defined by the graphics host in a full build
 #include <sched.h>
 #include <time.h>
@@ -22,7 +22,7 @@ void hle_signal_system_event(void *g) {
 void hle_bind_system_event(void *g, int autoclear) { (void)g; (void)autoclear; }
 module_t *module_of(const void *p) { (void)p; return NULL; }   // call sites in the log: no guest modules in the unit test
 int dm_guest_as_contains(uintptr_t a) { (void)a; return 0; }   // hle_svc.c: no guest address space in the unit test, so the big-stack take-overs (Start / Stop / CloseAudioOut, hle_bigstack.c) run on the calling host stack
-void dm_host_helper_qos(qos_class_t q) { (void)q; }   // hle_thread.c: the helper threads keep the default class in the unit test
+void dm_host_helper_qos(plat_qos_t q) { (void)q; }   // hle_thread.c: the helper threads keep the default class in the unit test
 
 typedef struct {
     void *out;

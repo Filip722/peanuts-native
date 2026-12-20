@@ -13,7 +13,7 @@
 #ifdef NX_LSFG
 #include "lsfg/lsfg.h"
 #endif
-#include "../nvn/nvn_mtl.h"
+#include "../nvn/nvn_gpu.h"
 #include "../nvn/dmsh_chain.h"
 #include "../nvn/dmsh_chain_vk.h"
 #include <android/api-level.h>
@@ -251,11 +251,11 @@ static int conf_pool_create(conf_pool_t *p, size_t size, const char *why) {
     p->anon = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (p->anon == MAP_FAILED) { p->anon = NULL; return 0; }
     p->base = p->anon;
-    mtl_pool_add(p->base, size);
-    mtl_pool_need(p->base, size, why);
+    gpb_pool_add(p->base, size);
+    gpb_pool_need(p->base, size, why);
     p->placed = vka_addr((uintptr_t)p->base, size, NULL, NULL, NULL);
     if (!p->placed) {
-        mtl_pool_del(p->base);
+        gpb_pool_del(p->base);
         munmap(p->anon, size);
         p->anon = NULL;
         p->base = NULL;
@@ -263,13 +263,13 @@ static int conf_pool_create(conf_pool_t *p, size_t size, const char *why) {
         if (!m) return 0;
         p->base = m;
         p->mapped = 1;
-        mtl_pool_add(p->base, size);
+        gpb_pool_add(p->base, size);
     }
     return 1;
 }
 
 static void conf_pool_destroy(conf_pool_t *p) {
-    if (p->base) mtl_pool_del(p->base);
+    if (p->base) gpb_pool_del(p->base);
     if (!p->mapped && p->anon) munmap(p->anon, p->size);
     memset(p, 0, sizeof *p);
 }
@@ -288,7 +288,7 @@ static void conf_make_tex2d(tex_t *t, uint8_t *mem, uint32_t w, uint32_t h, int 
     nvn_tex_layout(&t->d, &t->L);
     t->mem = mem;
     t->serial = nvn_new_serial();
-    mtl_tex_init(t);
+    gpb_tex_init(t);
 }
 
 // Shared shader library (built once per process for draw/compute scenarios)
@@ -652,10 +652,10 @@ static conf_status_t run_mem_alias(ANativeWindow *w, conf_res_t *out) {
     }
 
     uint64_t q = nvn_new_serial();
-    mtl_queue_activate(q);
-    mtl_sub_begin(); mtl_exec(cmd);
-    uint64_t f1 = mtl_sub_commit();
-    int ok1 = mtl_wait(f1, 2000000000ull);
+    gpb_queue_activate(q);
+    gpb_sub_begin(); gpb_exec(cmd);
+    uint64_t f1 = gpb_sub_commit();
+    int ok1 = gpb_wait(f1, 2000000000ull);
 
     int match1 = ok1;
     for (uint32_t i = 0; i < 1024 && match1; i++) {
@@ -669,14 +669,14 @@ static conf_status_t run_mem_alias(ANativeWindow *w, conf_res_t *out) {
     p = conf_rec(cmd, cmd_end, OP_COPY_B2B, b2b1, sizeof b2b1);
     p = conf_rec(p, cmd_end, OP_END, NULL, 0);
     if (!p) {
-        mtl_queue_forget(q);
+        gpb_queue_forget(q);
         conf_pool_destroy(&pool);
         snprintf(out->detail, sizeof out->detail, "command buffer overflow");
         return CONF_FAIL;
     }
-    mtl_sub_begin(); mtl_exec(cmd);
-    uint64_t f2 = mtl_sub_commit();
-    int ok2 = mtl_wait(f2, 2000000000ull);
+    gpb_sub_begin(); gpb_exec(cmd);
+    uint64_t f2 = gpb_sub_commit();
+    int ok2 = gpb_wait(f2, 2000000000ull);
     int match2 = ok2;
     for (uint32_t i = 0; i < 1024 && match2; i++) {
         if (dst[i] != (0x12345600u + i)) match2 = 0;
@@ -685,7 +685,7 @@ static conf_status_t run_mem_alias(ANativeWindow *w, conf_res_t *out) {
     out->metrics_mask |= CM_PASS2_OK;
 
     const char *mode = vka_shadow_on() ? "shadow_pool" : V.placed ? "placed" : V.fd_alias ? "fd_alias" : "mapped_fallback";
-    mtl_queue_forget(q);
+    gpb_queue_forget(q);
     conf_pool_destroy(&pool);
     if (!match1 || !match2) {
         snprintf(out->detail, sizeof out->detail, "mode=%s ok1=%d m1=%d ok2=%d m2=%d", mode, ok1, match1, ok2, match2);
@@ -706,13 +706,13 @@ static conf_status_t run_mem_leak_10k(ANativeWindow *w, conf_res_t *out) {
     }
     // Warmup 200 cycles so one-time internal buffers/tables settle
     for (int i = 0; i < 200; i++) {
-        mtl_pool_add(mem, sz);
-        if ((i & 63) == 0) mtl_pool_need(mem, sz, "mem.leak_10k warmup");
+        gpb_pool_add(mem, sz);
+        if ((i & 63) == 0) gpb_pool_need(mem, sz, "mem.leak_10k warmup");
         tex_t tx; conf_make_tex2d(&tx, mem, 64, 64, NVN_FORMAT_RGBA8, NVN_TEXTURE_FLAGS_LINEAR, 256);
-        mtl_tex_release(&tx);
-        mtl_pool_del(mem);
+        gpb_tex_release(&tx);
+        gpb_pool_del(mem);
     }
-    mtl_finish();
+    gpb_finish();
     // The warmup's last finish can leave the driver paging its code in (Mali-G615: 11.7 MiB of libGLES_mali.so, racing the snapshot below): wait for file RSS to hold within 64 KiB for 200 ms, at most 1.5 s
     for (int i = 0, calm = 0; i < 60 && calm < 8; i++) { double f0 = 0.0, f1 = 0.0; conf_rss_breakdown_mb(NULL, &f0, NULL); struct timespec ts = {0, 25000000L}; nanosleep(&ts, NULL); conf_rss_breakdown_mb(NULL, &f1, NULL); calm = (f1 - f0 < 0.0625 && f0 - f1 < 0.0625) ? calm + 1 : 0; }
 
@@ -725,14 +725,14 @@ static conf_status_t run_mem_leak_10k(ANativeWindow *w, conf_res_t *out) {
 
     enum { LEAK_CYCLES = 10000 };
     for (int i = 0; i < LEAK_CYCLES; i++) {
-        mtl_pool_add(mem, sz);
-        if ((i & 127) == 0) mtl_pool_need(mem, sz, "mem.leak_10k");
+        gpb_pool_add(mem, sz);
+        if ((i & 127) == 0) gpb_pool_need(mem, sz, "mem.leak_10k");
         tex_t tx; conf_make_tex2d(&tx, mem, 64, 64, NVN_FORMAT_RGBA8, NVN_TEXTURE_FLAGS_LINEAR, 256);
-        mtl_tex_release(&tx);
-        mtl_pool_del(mem);
-        if ((i % 1000) == 999) mtl_finish();
+        gpb_tex_release(&tx);
+        gpb_pool_del(mem);
+        if ((i % 1000) == 999) gpb_finish();
     }
-    mtl_finish();
+    gpb_finish();
     munmap(mem, sz);
 
     uint64_t placed1 = vka_mem_placed_bytes(NULL);
@@ -774,7 +774,7 @@ static conf_status_t run_tex_rgba_bcn(ANativeWindow *w, conf_res_t *out) {
     conf_pool_t pool;
     const size_t sz = 16u << 20;
     if (!conf_pool_create(&pool, sz, "conformance tex.rgba_bcn")) {
-        mtl_prog_release(&gp); mtl_prog_release(&cp);
+        gpb_prog_release(&gp); gpb_prog_release(&cp);
         snprintf(out->detail, sizeof out->detail, "pool alloc failed");
         return CONF_FAIL;
     }
@@ -794,16 +794,16 @@ static conf_status_t run_tex_rgba_bcn(ANativeWindow *w, conf_res_t *out) {
         memcpy(rgba_mem + 4 * (64 * y + x), &v, 4);
     }
     tex_t ct; conf_make_tex2d(&ct, rgba_mem, 64, 64, NVN_FORMAT_RGBA8, NVN_TEXTURE_FLAGS_LINEAR, 256);
-    mtl_tex_cpu_written(&ct);
-    mtl_reg_tex(400, &ct, NULL);
+    gpb_tex_cpu_written(&ct);
+    gpb_reg_tex(400, &ct, NULL);
     samp_par sp = {0};
     sp.minf = NVN_MIN_FILTER_LINEAR; sp.magf = NVN_MAG_FILTER_LINEAR;
     sp.ws = sp.wt = sp.wr = NVN_WRAP_MODE_REPEAT; sp.lod_max = 1000; sp.aniso = 1;
-    mtl_reg_samp(6, &sp);
+    gpb_reg_samp(6, &sp);
     if (!vka_samp_id_rec(6, VK_FORMAT_R8G8B8A8_UNORM)) {
         vka_draw_force(0);
-        mtl_tex_release(&ct); mtl_tex_release(&rt);
-        mtl_prog_release(&gp); mtl_prog_release(&cp);
+        gpb_tex_release(&ct); gpb_tex_release(&rt);
+        gpb_prog_release(&gp); gpb_prog_release(&cp);
         conf_pool_destroy(&pool);
         snprintf(out->detail, sizeof out->detail, "sampler registration failed");
         return CONF_FAIL;
@@ -835,18 +835,18 @@ static conf_status_t run_tex_rgba_bcn(ANativeWindow *w, conf_res_t *out) {
     p = conf_rec(p, cmd_end, OP_END, NULL, 0);
     if (!p) {
         vka_draw_force(0);
-        mtl_tex_release(&ct); mtl_tex_release(&rt);
-        mtl_prog_release(&gp); mtl_prog_release(&cp);
+        gpb_tex_release(&ct); gpb_tex_release(&rt);
+        gpb_prog_release(&gp); gpb_prog_release(&cp);
         conf_pool_destroy(&pool);
         snprintf(out->detail, sizeof out->detail, "command buffer overflow");
         return CONF_FAIL;
     }
 
     uint64_t q = nvn_new_serial();
-    mtl_queue_activate(q);
-    mtl_sub_begin(); mtl_exec(cmd);
-    uint64_t f1 = mtl_sub_commit();
-    int ok = mtl_wait(f1, 2000000000ull);
+    gpb_queue_activate(q);
+    gpb_sub_begin(); gpb_exec(cmd);
+    uint64_t f1 = gpb_sub_commit();
+    int ok = gpb_wait(f1, 2000000000ull);
     uint32_t px_bg = 0, px_tri = 0;
     memcpy(&px_bg, rb, 4);
     memcpy(&px_tri, rb + 16, 4);
@@ -857,9 +857,9 @@ static conf_status_t run_tex_rgba_bcn(ANativeWindow *w, conf_res_t *out) {
     out->metrics_mask |= CM_RGBA8_OK;
     if (!rgba8_ok) {
         vka_draw_force(0);
-        mtl_queue_forget(q);
-        mtl_tex_release(&ct); mtl_tex_release(&rt);
-        mtl_prog_release(&gp); mtl_prog_release(&cp);
+        gpb_queue_forget(q);
+        gpb_tex_release(&ct); gpb_tex_release(&rt);
+        gpb_prog_release(&gp); gpb_prog_release(&cp);
         conf_pool_destroy(&pool);
         snprintf(out->detail, sizeof out->detail, "rgba8 failed: ok=%d bg=%08x(want %08x) tri=%08x(want %08x)", ok, px_bg, want_bg, px_tri, want_tri);
         return CONF_FAIL;
@@ -882,9 +882,9 @@ static conf_status_t run_tex_rgba_bcn(ANativeWindow *w, conf_res_t *out) {
     int bc1_native = bc1_ok && !vka_hal_bcn_needs_fallback(0x42);
     if (bcn_ok == 0 || !bc1_ok || (bcn_ok < (int)(sizeof bcn_nvns / sizeof *bcn_nvns) && !bc1_native)) {
         vka_draw_force(0);
-        mtl_queue_forget(q);
-        mtl_tex_release(&ct); mtl_tex_release(&rt);
-        mtl_prog_release(&gp); mtl_prog_release(&cp);
+        gpb_queue_forget(q);
+        gpb_tex_release(&ct); gpb_tex_release(&rt);
+        gpb_prog_release(&gp); gpb_prog_release(&cp);
         conf_pool_destroy(&pool);
         snprintf(out->detail, sizeof out->detail, "rgba8 passed; BC1-BC7 unsupported natively (%d/7)", bcn_ok);
         return CONF_SKIP;
@@ -897,8 +897,8 @@ static conf_status_t run_tex_rgba_bcn(ANativeWindow *w, conf_res_t *out) {
         bp[4] = 0x00; bp[5] = 0x00; bp[6] = 0x00; bp[7] = 0x00;
     }
     tex_t bc1; conf_make_tex2d(&bc1, bc1_mem, 16, 16, 0x42 /* BC1_RGBA_UNORM */, NVN_TEXTURE_FLAGS_LINEAR, 0);
-    mtl_tex_cpu_written(&bc1);
-    mtl_reg_tex(401, &bc1, NULL);
+    gpb_tex_cpu_written(&bc1);
+    gpb_reg_tex(401, &bc1, NULL);
 
     p = cmd;
     p = conf_rec(p, cmd_end, OP_SET_RT, &srt, sizeof srt);
@@ -909,16 +909,16 @@ static conf_status_t run_tex_rgba_bcn(ANativeWindow *w, conf_res_t *out) {
     p = conf_rec(p, cmd_end, OP_END, NULL, 0);
     if (!p) {
         vka_draw_force(0);
-        mtl_queue_forget(q);
-        mtl_tex_release(&bc1); mtl_tex_release(&ct); mtl_tex_release(&rt);
-        mtl_prog_release(&gp); mtl_prog_release(&cp);
+        gpb_queue_forget(q);
+        gpb_tex_release(&bc1); gpb_tex_release(&ct); gpb_tex_release(&rt);
+        gpb_prog_release(&gp); gpb_prog_release(&cp);
         conf_pool_destroy(&pool);
         snprintf(out->detail, sizeof out->detail, "command buffer overflow");
         return CONF_FAIL;
     }
-    mtl_sub_begin(); mtl_exec(cmd);
-    uint64_t f2 = mtl_sub_commit();
-    ok = mtl_wait(f2, 2000000000ull);
+    gpb_sub_begin(); gpb_exec(cmd);
+    uint64_t f2 = gpb_sub_commit();
+    ok = gpb_wait(f2, 2000000000ull);
     uint32_t px_bc1 = 0;
     memcpy(&px_bc1, rb + 16, 4);
     int max_diff = 0;
@@ -929,9 +929,9 @@ static conf_status_t run_tex_rgba_bcn(ANativeWindow *w, conf_res_t *out) {
     out->bc1_max_diff = max_diff;
     out->metrics_mask |= CM_BC1_MAX_DIFF;
     vka_draw_force(0);
-    mtl_queue_forget(q);
-    mtl_tex_release(&bc1); mtl_tex_release(&ct); mtl_tex_release(&rt);
-    mtl_prog_release(&gp); mtl_prog_release(&cp);
+    gpb_queue_forget(q);
+    gpb_tex_release(&bc1); gpb_tex_release(&ct); gpb_tex_release(&rt);
+    gpb_prog_release(&gp); gpb_prog_release(&cp);
     conf_pool_destroy(&pool);
 
     if (!ok || max_diff > 2) {
@@ -976,7 +976,7 @@ static void conf_make_tex2d_mips(tex_t *t, uint8_t *mem, pool_t *pool, uint32_t 
     t->pool = pool;
     t->off = pool ? mem - pool->mem : 0;
     t->serial = nvn_new_serial();
-    mtl_tex_init(t);
+    gpb_tex_init(t);
 }
 static conf_status_t run_tex_bcn_copy(ANativeWindow *w, conf_res_t *out) {
     (void)w;
@@ -991,7 +991,7 @@ static conf_status_t run_tex_bcn_copy(ANativeWindow *w, conf_res_t *out) {
     if (!conf_ensure_progs(&gp, &cp, err, sizeof err)) { snprintf(out->detail, sizeof out->detail, "shader lib error: %s", err); return CONF_FAIL; }
     conf_pool_t pool;
     if (!conf_pool_create(&pool, 16u << 20, "conformance tex.bcn_copy")) {
-        mtl_prog_release(&gp); mtl_prog_release(&cp);
+        gpb_prog_release(&gp); gpb_prog_release(&cp);
         snprintf(out->detail, sizeof out->detail, "pool alloc failed");
         return CONF_FAIL;
     }
@@ -1012,7 +1012,7 @@ static conf_status_t run_tex_bcn_copy(ANativeWindow *w, conf_res_t *out) {
     // A linear RGBA8 texture whose bytes are BC1 blocks: copied into srcD by the GPU (texture -> buffer)
     bc1_fill(lin_mem, 32, HALF);
     tex_t lin; conf_make_tex2d(&lin, lin_mem, 64, 1, NVN_FORMAT_RGBA8, NVN_TEXTURE_FLAGS_LINEAR, 256);
-    mtl_tex_cpu_written(&lin);
+    gpb_tex_cpu_written(&lin);
     // A: 16x16 red with 64-byte rows (32 bytes of blocks, 32 of padding), then an 8x8 blue part at 4,4 tightly packed
     memset(srcA, 0xEE, 256); for (int y = 0; y < 4; y++) bc1_fill(srcA + 64 * y, 4, RED);
     bc1_fill(srcB, 4, BLUE);
@@ -1026,10 +1026,10 @@ static conf_status_t run_tex_bcn_copy(ANativeWindow *w, conf_res_t *out) {
     memset(srcF, 0xEE, 320);
     for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) { uint8_t *b = srcF + 80 * y + 16 * x; memset(b, 0, 16); b[0] = 255; b[1] = 255; bc1_fill(b + 8, 1, PURP); }
 
-    for (int i = 0; i < 5; i++) mtl_reg_tex(404 + i, &t[i], NULL);
+    for (int i = 0; i < 5; i++) gpb_reg_tex(404 + i, &t[i], NULL);
     samp_par sp = {0}; sp.minf = NVN_MIN_FILTER_NEAREST; sp.magf = NVN_MAG_FILTER_NEAREST; sp.ws = sp.wt = sp.wr = NVN_WRAP_MODE_CLAMP_TO_EDGE; sp.lod_max = 1000; sp.aniso = 1;
     samp_par sm = sp; sm.minf = NVN_MIN_FILTER_NEAREST_MIPMAP_NEAREST; sm.lod_min = sm.lod_max = 2.0f;
-    mtl_reg_samp(9, &sp); mtl_reg_samp(10, &sm);
+    gpb_reg_samp(9, &sp); gpb_reg_samp(10, &sm);
     conf_status_t st = CONF_FAIL;
     uint64_t q = 0;
     if (!vka_samp_id_rec(9, VK_FORMAT_R8G8B8A8_UNORM) || !vka_samp_id_rec(10, VK_FORMAT_R8G8B8A8_UNORM)) { snprintf(out->detail, sizeof out->detail, "sampler registration failed"); goto done; }
@@ -1088,9 +1088,9 @@ static conf_status_t run_tex_bcn_copy(ANativeWindow *w, conf_res_t *out) {
 
     uint64_t waits0 = atomic_load(&vka_swbcn_n[VKA_SWBCN_WAITS]);
     q = nvn_new_serial();
-    mtl_queue_activate(q);
-    mtl_sub_begin(); mtl_exec(cmd);
-    int ok = mtl_wait(mtl_sub_commit(), 2000000000ull);
+    gpb_queue_activate(q);
+    gpb_sub_begin(); gpb_exec(cmd);
+    int ok = gpb_wait(gpb_sub_commit(), 2000000000ull);
     out->slow_path_waits = (int)(atomic_load(&vka_swbcn_n[VKA_SWBCN_WAITS]) - waits0);
     int md = 0, bad = -1;
     uint32_t got_bad = 0;
@@ -1119,10 +1119,10 @@ static conf_status_t run_tex_bcn_copy(ANativeWindow *w, conf_res_t *out) {
     }
 done:
     vka_draw_force(0);
-    if (q) mtl_queue_forget(q);
-    for (int i = 0; i < 5; i++) mtl_tex_release(&t[i]);
-    mtl_tex_release(&lin); mtl_tex_release(&rt);
-    mtl_prog_release(&gp); mtl_prog_release(&cp);
+    if (q) gpb_queue_forget(q);
+    for (int i = 0; i < 5; i++) gpb_tex_release(&t[i]);
+    gpb_tex_release(&lin); gpb_tex_release(&rt);
+    gpb_prog_release(&gp); gpb_prog_release(&cp);
     conf_pool_destroy(&pool);
     return st;
 }
@@ -1130,7 +1130,7 @@ done:
 // hal.watchdog: the stall watchdog (vka_dev.c, DM_VK_WATCHDOG) at a test threshold of 300 ms, checked every 50 ms. For each blocking call kind this runner can reach,
 // a one-shot stall of 800 ms is put into the next such call (inside the stamped call, as a driver's would be), the call is made, and the dump must name that kind with
 // an age within the threshold plus two check periods (the scale of the exit check: 5 s and 1 s give a dump by 7 s). Reached here: a replay submission
-// (vkQueueSubmit), the completion thread's timeline wait (vkWaitSemaphores), a fence wait (vkWaitForFences) and a game thread's wait for a GPU fence (mtl_wait).
+// (vkQueueSubmit), the completion thread's timeline wait (vkWaitSemaphores), a fence wait (vkWaitForFences) and a game thread's wait for a GPU fence (gpb_wait).
 // The stall goes into the next call of that kind on whatever thread makes it, and the dump names the oldest stamp: a check that the call is named, not of which thread.
 // Acquire, present and pipeline creation (no swapchain here) go through the same wrappers
 static int wd_wait_dump(uint64_t dumps0, int ms) {   // waits for a dump after dumps0
@@ -1151,7 +1151,7 @@ static conf_status_t run_hal_watchdog(ANativeWindow *w, conf_res_t *out) {
     if (vk.vkCreateFence(V.dev, &fi, NULL, &fence)) fence = VK_NULL_HANDLE;
     uint8_t cmd[64]; uint8_t *p;
     uint64_t q = nvn_new_serial();
-    mtl_queue_activate(q);
+    gpb_queue_activate(q);
     for (int k = 0; k < (int)(sizeof kinds / sizeof *kinds); k++) {
         uint64_t d0 = vka_wd_dumps(), f = 0;
         int got;
@@ -1161,10 +1161,10 @@ static conf_status_t run_hal_watchdog(ANativeWindow *w, conf_res_t *out) {
             // This thread looks for the dump before it waits for the fence itself, so its own wait is no stall of the same age
             p = conf_rec(cmd, cmd + sizeof cmd, OP_END, NULL, 0);
             if (!p) { snprintf(bad, sizeof bad, "command buffer overflow"); break; }
-            mtl_sub_begin(); mtl_exec(cmd);
-            f = mtl_sub_commit();
+            gpb_sub_begin(); gpb_exec(cmd);
+            f = gpb_sub_commit();
             got = wd_wait_dump(d0, STALL + 2000);
-            mtl_wait(f, 5000000000ull);
+            gpb_wait(f, 5000000000ull);
         } else if (kinds[k] == VKA_WD_GUEST_WAIT) {   // a wait for the next fence, not submitted yet: a real stall of this thread (no injection)
             vka_wait_done(vka_fence_last() + 1, (uint64_t)STALL * 1000000ull);
             got = wd_wait_dump(d0, 500);
@@ -1189,16 +1189,16 @@ static conf_status_t run_hal_watchdog(ANativeWindow *w, conf_res_t *out) {
     if (!bad[0]) {
         char err[200] = ""; prog_t gp, cp; conf_pool_t pool;
         if (!conf_ensure_progs(&gp, &cp, err, sizeof err)) snprintf(bad, sizeof bad, "shader lib error: %s", err);
-        else if (!conf_pool_create(&pool, 8u << 20, "conformance hal.watchdog")) { snprintf(bad, sizeof bad, "pool alloc failed"); mtl_prog_release(&gp); mtl_prog_release(&cp); }
+        else if (!conf_pool_create(&pool, 8u << 20, "conformance hal.watchdog")) { snprintf(bad, sizeof bad, "pool alloc failed"); gpb_prog_release(&gp); gpb_prog_release(&cp); }
         else {
             vka_draw_force(1);
             uint8_t *vbuf = pool.base + (2u << 20), *ubo = pool.base + (3u << 20), *tex_mem = pool.base + (4u << 20);
             tex_t rt; conf_make_tex2d(&rt, pool.base, 64, 64, NVN_FORMAT_RGBA8, NVN_TEXTURE_FLAGS_COMPRESSIBLE, 0);
             for (int i = 0; i < 64 * 64; i++) { uint32_t v = 0xffffffffu; memcpy(tex_mem + 4 * i, &v, 4); }
             tex_t ct; conf_make_tex2d(&ct, tex_mem, 64, 64, NVN_FORMAT_RGBA8, NVN_TEXTURE_FLAGS_LINEAR, 256);
-            mtl_tex_cpu_written(&ct); mtl_reg_tex(409, &ct, NULL);
+            gpb_tex_cpu_written(&ct); gpb_reg_tex(409, &ct, NULL);
             samp_par sp = {0}; sp.minf = sp.magf = NVN_MIN_FILTER_LINEAR; sp.ws = sp.wt = sp.wr = NVN_WRAP_MODE_REPEAT; sp.lod_max = 1000; sp.aniso = 1;
-            mtl_reg_samp(11, &sp);
+            gpb_reg_samp(11, &sp);
             static const float tri[3][4] = {{-0.8f, -0.8f, 0.5f, 0.5f}, {0.8f, -0.8f, 0.5f, 0.5f}, {0.0f, 0.8f, 0.5f, 0.5f}};
             memcpy(vbuf, tri, sizeof tri);
             float u[8] = {1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0.0f}; memcpy(ubo, u, sizeof u);
@@ -1212,17 +1212,17 @@ static conf_status_t run_hal_watchdog(ANativeWindow *w, conf_res_t *out) {
             dp = conf_rec(dp, dend, OP_END, NULL, 0);
             if (!dp) snprintf(bad, sizeof bad, "breadcrumb draw not recorded");
             else {
-                mtl_sub_begin(); mtl_exec(dc);
-                uint64_t df = mtl_sub_commit();
-                if (!mtl_wait(df, 3000000000ull)) snprintf(bad, sizeof bad, "breadcrumb draw did not finish");
+                gpb_sub_begin(); gpb_exec(dc);
+                uint64_t df = gpb_sub_commit();
+                if (!gpb_wait(df, 3000000000ull)) snprintf(bad, sizeof bad, "breadcrumb draw did not finish");
                 extern uint64_t vka_n_rp; uint64_t vka_frame(void);
                 want_pass = (uint32_t)vka_n_rp; want_frame = (uint32_t)vka_frame();
                 crumb_ok = vka_wd_crumb(crumb) && crumb[1] == want_pass && crumb[0] == want_frame;
                 if (!crumb_ok && !bad[0]) snprintf(bad, sizeof bad, "breadcrumb frame %u pass %u, want frame %u pass %u", crumb[0], crumb[1], want_frame, want_pass);
             }
             vka_draw_force(0);
-            mtl_tex_release(&ct); mtl_tex_release(&rt);
-            mtl_prog_release(&gp); mtl_prog_release(&cp);
+            gpb_tex_release(&ct); gpb_tex_release(&rt);
+            gpb_prog_release(&gp); gpb_prog_release(&cp);
             conf_pool_destroy(&pool);
         }
     }
@@ -1239,7 +1239,7 @@ static conf_status_t run_hal_watchdog(ANativeWindow *w, conf_res_t *out) {
         snprintf(bad, sizeof bad, "injected device loss after frame %u pass %u", want_frame, want_pass);
     }
 #endif
-    mtl_queue_forget(q);
+    gpb_queue_forget(q);
     if (fence) vk.vkDestroyFence(V.dev, fence, NULL);
     vka_wd_test_config(0, 0);
     out->wd_named = named; out->wd_max_age_ms = max_age;
@@ -1287,16 +1287,16 @@ static conf_status_t run_gfx_clear_readback(ANativeWindow *w, conf_res_t *out) {
     p = conf_rec(p, cmd_end, OP_COPY_T2B, &r_scissor, sizeof r_scissor);
     p = conf_rec(p, cmd_end, OP_END, NULL, 0);
     if (!p) {
-        mtl_tex_release(&rt);
+        gpb_tex_release(&rt);
         conf_pool_destroy(&pool);
         snprintf(out->detail, sizeof out->detail, "command buffer overflow");
         return CONF_FAIL;
     }
     uint64_t q = nvn_new_serial();
-    mtl_queue_activate(q);
-    mtl_sub_begin(); mtl_exec(cmd);
-    uint64_t fence = mtl_sub_commit();
-    int ok = mtl_wait(fence, 2000000000ull);
+    gpb_queue_activate(q);
+    gpb_sub_begin(); gpb_exec(cmd);
+    uint64_t fence = gpb_sub_commit();
+    int ok = gpb_wait(fence, 2000000000ull);
     uint32_t px_full = 0, px_scissor = 0;
     memcpy(&px_full, rb, 4);
     memcpy(&px_scissor, rb + 16, 4);
@@ -1307,8 +1307,8 @@ static conf_status_t run_gfx_clear_readback(ANativeWindow *w, conf_res_t *out) {
     out->scissor_px_diff = (int)scissor_diff;
     out->readback_ok = (ok && readback_ok) ? 1 : 0;
     if (ok) out->metrics_mask |= CM_FULL_PX_DIFF | CM_SCISSOR_PX_DIFF | CM_READBACK_OK;
-    mtl_queue_forget(q);
-    mtl_tex_release(&rt);
+    gpb_queue_forget(q);
+    gpb_tex_release(&rt);
     conf_pool_destroy(&pool);
     snprintf(out->detail, sizeof out->detail,
              "clear/readback full=%08x(want %08x diff=%d) scissor=%08x(want %08x diff=%d) fence=%s",
@@ -1345,7 +1345,7 @@ static conf_status_t run_tex_rt_linger(ANativeWindow *w, conf_res_t *out) {
 
     uint8_t *rb = pool.base + (12u << 20);
     uint64_t q = nvn_new_serial();
-    mtl_queue_activate(q);
+    gpb_queue_activate(q);
 
     double rss0 = 0.0;
     int rss0_sampled = 0;
@@ -1353,13 +1353,13 @@ static conf_status_t run_tex_rt_linger(ANativeWindow *w, conf_res_t *out) {
     for (int it = 0; it < 200; it++) {
         rt_linger_slot_t *s = &slots[it % LINGER_SLOTS];
         if (s->active) {
-            if (!mtl_wait(s->fence, 2000000000ull)) bad++;
-            mtl_tex_release(&s->rt0);
-            mtl_tex_release(&s->rt1);
+            if (!gpb_wait(s->fence, 2000000000ull)) bad++;
+            gpb_tex_release(&s->rt0);
+            gpb_tex_release(&s->rt1);
             s->active = 0;
         }
         if (it == 16) { rss0 = conf_rss_mb(); rss0_sampled = 1; }
-        mtl_set_frame((uint64_t)(it + 1));
+        gpb_set_frame((uint64_t)(it + 1));
         uint32_t w0 = (it & 1) ? 256 : 192, h0 = (it & 2) ? 256 : 192;
         conf_make_tex2d(&s->rt0, pool.base, w0, h0, NVN_FORMAT_RGBA8, NVN_TEXTURE_FLAGS_COMPRESSIBLE, 0);
         conf_make_tex2d(&s->rt1, pool.base + (4u << 20), 256, 256, NVN_FORMAT_RGBA8, NVN_TEXTURE_FLAGS_COMPRESSIBLE, 0);
@@ -1388,35 +1388,35 @@ static conf_status_t run_tex_rt_linger(ANativeWindow *w, conf_res_t *out) {
         }
         p = conf_rec(p, cmd_end, OP_END, NULL, 0);
         if (!p) {
-            mtl_tex_release(&s->rt0);
-            mtl_tex_release(&s->rt1);
+            gpb_tex_release(&s->rt0);
+            gpb_tex_release(&s->rt1);
             overflow = 1;
             break;
         }
 
-        mtl_sub_begin(); mtl_exec(s->cmd);
-        s->fence = mtl_sub_commit();
+        gpb_sub_begin(); gpb_exec(s->cmd);
+        s->fence = gpb_sub_commit();
         s->active = 1;
         if (check_rb) {
-            if (!mtl_wait(s->fence, 2000000000ull)) bad++;
+            if (!gpb_wait(s->fence, 2000000000ull)) bad++;
             uint32_t g0 = 0, g1 = 0;
             memcpy(&g0, rb, 4); memcpy(&g1, rb + 16, 4);
             if (!pn_gfx_clear_readback_check(g0, g1, rgba8_of(col0), rgba8_of(col1), 1, NULL, NULL)) bad++;
-            mtl_tex_release(&s->rt0);
-            mtl_tex_release(&s->rt1);
+            gpb_tex_release(&s->rt0);
+            gpb_tex_release(&s->rt1);
             s->active = 0;
         }
         iterations++;
     }
     for (int i = 0; i < LINGER_SLOTS; i++) {
         if (!slots[i].active) continue;
-        if (!mtl_wait(slots[i].fence, 2000000000ull)) bad++;
-        mtl_tex_release(&slots[i].rt0);
-        mtl_tex_release(&slots[i].rt1);
+        if (!gpb_wait(slots[i].fence, 2000000000ull)) bad++;
+        gpb_tex_release(&slots[i].rt0);
+        gpb_tex_release(&slots[i].rt1);
         slots[i].active = 0;
     }
-    mtl_finish();
-    mtl_queue_forget(q);
+    gpb_finish();
+    gpb_queue_forget(q);
     free(slots);
     double rss1 = conf_rss_mb();
     out->rss_delta_mb = rss1 - rss0;
@@ -1450,7 +1450,7 @@ static conf_status_t run_rg_coalesce(ANativeWindow *w, conf_res_t *out) {
     conf_pool_t pool;
     const size_t sz = 16u << 20;
     if (!conf_pool_create(&pool, sz, "conformance rg.coalesce")) {
-        mtl_prog_release(&gp); mtl_prog_release(&cp);
+        gpb_prog_release(&gp); gpb_prog_release(&cp);
         snprintf(out->detail, sizeof out->detail, "pool alloc failed");
         return CONF_FAIL;
     }
@@ -1465,14 +1465,14 @@ static conf_status_t run_rg_coalesce(ANativeWindow *w, conf_res_t *out) {
     tex_t rt; conf_make_tex2d(&rt, rt_mem, 256, 256, NVN_FORMAT_RGBA8, NVN_TEXTURE_FLAGS_COMPRESSIBLE, 0);
     for (int i = 0; i < 64 * 64; i++) { uint32_t v = 0xffffffffu; memcpy(tex_mem + 4 * i, &v, 4); }
     tex_t ct; conf_make_tex2d(&ct, tex_mem, 64, 64, NVN_FORMAT_RGBA8, NVN_TEXTURE_FLAGS_LINEAR, 256);
-    mtl_tex_cpu_written(&ct);
-    mtl_reg_tex(402, &ct, NULL);
+    gpb_tex_cpu_written(&ct);
+    gpb_reg_tex(402, &ct, NULL);
     samp_par sp = {0}; sp.minf = sp.magf = NVN_MIN_FILTER_LINEAR; sp.ws = sp.wt = sp.wr = NVN_WRAP_MODE_REPEAT; sp.lod_max = 1000; sp.aniso = 1;
-    mtl_reg_samp(7, &sp);
+    gpb_reg_samp(7, &sp);
     if (!vka_samp_id_rec(7, VK_FORMAT_R8G8B8A8_UNORM)) {
         vka_draw_force(0);
-        mtl_tex_release(&ct); mtl_tex_release(&rt);
-        mtl_prog_release(&gp); mtl_prog_release(&cp);
+        gpb_tex_release(&ct); gpb_tex_release(&rt);
+        gpb_prog_release(&gp); gpb_prog_release(&cp);
         conf_pool_destroy(&pool);
         snprintf(out->detail, sizeof out->detail, "sampler registration failed");
         return CONF_FAIL;
@@ -1503,8 +1503,8 @@ static conf_status_t run_rg_coalesce(ANativeWindow *w, conf_res_t *out) {
     p = conf_rec(p, cmd_end, OP_END, NULL, 0);
     if (!p) {
         vka_draw_force(0);
-        mtl_tex_release(&ct); mtl_tex_release(&rt);
-        mtl_prog_release(&gp); mtl_prog_release(&cp);
+        gpb_tex_release(&ct); gpb_tex_release(&rt);
+        gpb_prog_release(&gp); gpb_prog_release(&cp);
         conf_pool_destroy(&pool);
         snprintf(out->detail, sizeof out->detail, "command buffer overflow");
         return CONF_FAIL;
@@ -1513,10 +1513,10 @@ static conf_status_t run_rg_coalesce(ANativeWindow *w, conf_res_t *out) {
     uint64_t rp0, bf0, bs0, bk0, rp1, bf1, bs1, bk1;
     vka_rp_stats(&rp0, &bf0, &bs0, &bk0);
     uint64_t q = nvn_new_serial();
-    mtl_queue_activate(q);
-    mtl_sub_begin(); mtl_exec(cmd);
-    uint64_t f = mtl_sub_commit();
-    int ok = mtl_wait(f, 2000000000ull);
+    gpb_queue_activate(q);
+    gpb_sub_begin(); gpb_exec(cmd);
+    uint64_t f = gpb_sub_commit();
+    int ok = gpb_wait(f, 2000000000ull);
     vka_rp_stats(&rp1, &bf1, &bs1, &bk1);
 
     uint32_t got = 0; memcpy(&got, rb, 4);
@@ -1532,9 +1532,9 @@ static conf_status_t run_rg_coalesce(ANativeWindow *w, conf_res_t *out) {
                          CM_BAR_KEPT_DELTA | CM_PIXEL_OK;
 
     vka_draw_force(0);
-    mtl_queue_forget(q);
-    mtl_tex_release(&ct); mtl_tex_release(&rt);
-    mtl_prog_release(&gp); mtl_prog_release(&cp);
+    gpb_queue_forget(q);
+    gpb_tex_release(&ct); gpb_tex_release(&rt);
+    gpb_prog_release(&gp); gpb_prog_release(&cp);
     conf_pool_destroy(&pool);
 
     int bar_keep_on = VKA_ENV("DM_VK_BAR_KEEP", 1);
@@ -1563,7 +1563,7 @@ static conf_status_t run_perf_soak(ANativeWindow *w, conf_res_t *out) {
     conf_pool_t pool;
     const size_t sz = 16u << 20;
     if (!conf_pool_create(&pool, sz, "conformance perf.soak")) {
-        mtl_prog_release(&gp); mtl_prog_release(&cp);
+        gpb_prog_release(&gp); gpb_prog_release(&cp);
         snprintf(out->detail, sizeof out->detail, "pool alloc failed");
         return CONF_FAIL;
     }
@@ -1577,14 +1577,14 @@ static conf_status_t run_perf_soak(ANativeWindow *w, conf_res_t *out) {
     tex_t rt; conf_make_tex2d(&rt, rt_mem, 256, 256, NVN_FORMAT_RGBA8, NVN_TEXTURE_FLAGS_COMPRESSIBLE, 0);
     for (int i = 0; i < 64 * 64; i++) { uint32_t v = 0xffffffffu; memcpy(tex_mem + 4 * i, &v, 4); }
     tex_t ct; conf_make_tex2d(&ct, tex_mem, 64, 64, NVN_FORMAT_RGBA8, NVN_TEXTURE_FLAGS_LINEAR, 256);
-    mtl_tex_cpu_written(&ct);
-    mtl_reg_tex(403, &ct, NULL);
+    gpb_tex_cpu_written(&ct);
+    gpb_reg_tex(403, &ct, NULL);
     samp_par sp = {0}; sp.minf = sp.magf = NVN_MIN_FILTER_LINEAR; sp.ws = sp.wt = sp.wr = NVN_WRAP_MODE_REPEAT; sp.lod_max = 1000; sp.aniso = 1;
-    mtl_reg_samp(8, &sp);
+    gpb_reg_samp(8, &sp);
     if (!vka_samp_id_rec(8, VK_FORMAT_R8G8B8A8_UNORM)) {
         vka_draw_force(0);
-        mtl_tex_release(&ct); mtl_tex_release(&rt);
-        mtl_prog_release(&gp); mtl_prog_release(&cp);
+        gpb_tex_release(&ct); gpb_tex_release(&rt);
+        gpb_prog_release(&gp); gpb_prog_release(&cp);
         conf_pool_destroy(&pool);
         snprintf(out->detail, sizeof out->detail, "sampler registration failed");
         return CONF_FAIL;
@@ -1601,8 +1601,8 @@ static conf_status_t run_perf_soak(ANativeWindow *w, conf_res_t *out) {
     uint8_t *cmd = malloc(cmd_cap);
     if (!cmd) {
         vka_draw_force(0);
-        mtl_tex_release(&ct); mtl_tex_release(&rt);
-        mtl_prog_release(&gp); mtl_prog_release(&cp);
+        gpb_tex_release(&ct); gpb_tex_release(&rt);
+        gpb_prog_release(&gp); gpb_prog_release(&cp);
         conf_pool_destroy(&pool);
         snprintf(out->detail, sizeof out->detail, "oom cmd buffer");
         return CONF_FAIL;
@@ -1624,8 +1624,8 @@ static conf_status_t run_perf_soak(ANativeWindow *w, conf_res_t *out) {
     if (!p) {
         free(cmd);
         vka_draw_force(0);
-        mtl_tex_release(&ct); mtl_tex_release(&rt);
-        mtl_prog_release(&gp); mtl_prog_release(&cp);
+        gpb_tex_release(&ct); gpb_tex_release(&rt);
+        gpb_prog_release(&gp); gpb_prog_release(&cp);
         conf_pool_destroy(&pool);
         snprintf(out->detail, sizeof out->detail, "command buffer overflow");
         return CONF_FAIL;
@@ -1639,7 +1639,7 @@ static conf_status_t run_perf_soak(ANativeWindow *w, conf_res_t *out) {
     if (env_frames && atoi(env_frames) > 0) min_frames = atoi(env_frames);
 
     uint64_t q = nvn_new_serial();
-    mtl_queue_activate(q);
+    gpb_queue_activate(q);
 
     enum { WARMUP_FRAMES = 32 };
     const uint64_t WARMUP_MIN_NS = 1500000000ull;
@@ -1648,10 +1648,10 @@ static conf_status_t run_perf_soak(ANativeWindow *w, conf_res_t *out) {
     double rss_pre = conf_rss_mb(), rss0 = 0.0, rss_mid = 0.0, temp0 = conf_temp_c(), pw_sum = 0.0;
     int frames = 0, warmup_frames = 0, timed_out = 0, pw_n = 0, mid_taken = 0;
     for (;;) {
-        mtl_set_frame((uint64_t)(frames + 1));
-        mtl_sub_begin(); mtl_exec(cmd);
-        uint64_t f = mtl_sub_commit();
-        if (!mtl_wait(f, 5000000000ull)) { timed_out = 1; break; }
+        gpb_set_frame((uint64_t)(frames + 1));
+        gpb_sub_begin(); gpb_exec(cmd);
+        uint64_t f = gpb_sub_commit();
+        if (!gpb_wait(f, 5000000000ull)) { timed_out = 1; break; }
         frames++;
         uint64_t now = conf_mono_ns();
         if (!t_start) {
@@ -1678,7 +1678,7 @@ static conf_status_t run_perf_soak(ANativeWindow *w, conf_res_t *out) {
         }
         if ((frames - warmup_frames) >= min_frames && el >= target_sec) break;
     }
-    mtl_finish();
+    gpb_finish();
     if (t_start) {
         double pw = conf_power_w();
         if (pw > 0.0) { pw_sum += pw; pw_n++; }
@@ -1724,9 +1724,9 @@ static conf_status_t run_perf_soak(ANativeWindow *w, conf_res_t *out) {
 
     free(cmd);
     vka_draw_force(0);
-    mtl_queue_forget(q);
-    mtl_tex_release(&ct); mtl_tex_release(&rt);
-    mtl_prog_release(&gp); mtl_prog_release(&cp);
+    gpb_queue_forget(q);
+    gpb_tex_release(&ct); gpb_tex_release(&rt);
+    gpb_prog_release(&gp); gpb_prog_release(&cp);
     conf_pool_destroy(&pool);
 
     if (timed_out || slope_rss > 2.0 || out->rss_delta_mb > 12.0) {

@@ -1,5 +1,5 @@
 // What the Android launcher calls in libnxhost.so besides nxhost_main: input forwarding, touch, motion, rumble and the Activity lifecycle (peanuts-docs/development/android/PORTING.md, "Launcher interface").
-// Every function may be called from any thread, before or after nxhost_main has started. jni_android.c binds the same functions to the launcher's Kotlin class.
+// Every function may be called from any thread, before or after nxhost_main has started. The launcher's JNI library (app/src/main/cpp/nxlaunch.c) calls them.
 // device: Android's InputDevice id. The host gives each device a player (pad_slots.h: player 1 first, a device that comes back gets its player back).
 #pragma once
 #include <stdint.h>

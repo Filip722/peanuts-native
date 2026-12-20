@@ -752,7 +752,7 @@ public final class StatsView extends FrameLayout {
         if (fg != null) { fgText.setText(fg + " \u25BE"); fgText.setTextColor(fg.endsWith("off") ? labelCol : accent); }
         if (fgRefresh != null) fgRefresh.run();
         state();
-        if (infoLine != null) infoLine.setText(cause >= 0 ? PUi.joined(driver.getText(), thrText.getText()) : driver.getText());   // PEANUTS: PUi.joined, not a middle dot (test_separators)
+        if (infoLine != null) infoLine.setText(cause >= 0 ? PUi.joined(driver.getText(), thrText.getText()) : driver.getText());   // PUi.joined, not a middle dot (test_separators)
     }
 
     /** The state pill (GameStats.cause). A new cause shows once it has held two readings in a row, so a single slow second does not flash it */

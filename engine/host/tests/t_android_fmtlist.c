@@ -1,4 +1,4 @@
-// An image's format list (engine/gfx/vk_android/vka_fmtlist.h; vka_tex.c img_create, img_lists, vka_view, img_storage_upgrade): which view formats it takes, the entries of
+// An image's format list (engine/gfx/vk_android/vka_fmtlist.h; vka_tex.c img_create, vka_tex_int.h img_lists, vka_tex_desc.c vka_view, img_storage_upgrade): which view formats it takes, the entries of
 // its VkImageFormatListCreateInfo, and that an image remade in place takes the new image's list whole (the record said "not listed" for a format the new VkImage had)
 #include <stdio.h>
 #include "../../gfx/vk_android/vka_fmtlist.h"

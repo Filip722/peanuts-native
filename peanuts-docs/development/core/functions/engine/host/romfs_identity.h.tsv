@@ -1,0 +1,9 @@
+kind	name	function	commit	fate	where	test	why
+function	romfs_id_check		ba5eb6f58a	gone			dead: unused romfs_identity helper removed in upstream intake ba5eb6f58a
+function	romfs_id_field		ba5eb6f58a	gone			dead: unused romfs_identity helper removed in upstream intake ba5eb6f58a
+function	romfs_id_message		ba5eb6f58a	gone			dead: unused romfs_identity helper removed in upstream intake ba5eb6f58a
+function	romfs_id_mix		ba5eb6f58a	gone			dead: unused romfs_identity helper removed in upstream intake ba5eb6f58a
+function	romfs_id_of_image		ba5eb6f58a	gone			dead: unused romfs_identity helper removed in upstream intake ba5eb6f58a
+function	romfs_id_parse		ba5eb6f58a	gone			dead: unused romfs_identity helper removed in upstream intake ba5eb6f58a
+function	romfs_id_same		ba5eb6f58a	gone			dead: unused romfs_identity helper removed in upstream intake ba5eb6f58a
+function	romfs_id_text		ba5eb6f58a	gone			dead: unused romfs_identity helper removed in upstream intake ba5eb6f58a

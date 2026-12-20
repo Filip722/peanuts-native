@@ -1,4 +1,4 @@
-"""PEANUTS: DM_VK_BAR_SPLIT=1 (a game option) is DM_VK_BAR_KEEP=0 in the game's environment: GameActivity.settingsEnv adds it after the option lines, and the game's start
+"""DM_VK_BAR_SPLIT=1 (a game option) is DM_VK_BAR_KEEP=0 in the game's environment: GameActivity.settingsEnv adds it after the option lines, and the game's start
 takes settingsEnv before the user's lines, so a DM_VK_BAR_KEEP line of theirs wins."""
 import unittest
 from pathlib import Path

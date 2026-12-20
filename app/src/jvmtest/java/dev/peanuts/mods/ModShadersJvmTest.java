@@ -1,4 +1,4 @@
-// PEANUTS: the shaders a files mod brings (ModShaders) on the JVM; tests/test_mod_shaders_java.py compiles and runs it
+// the shaders a files mod brings (ModShaders) on the JVM; tests/test_mod_shaders_java.py compiles and runs it
 package dev.peanuts.mods;
 
 import java.io.File;

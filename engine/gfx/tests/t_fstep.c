@@ -20,7 +20,7 @@ static void run(sim *m, int n, double w, int kmin, int kmax, int fixed) {
 
 int main(void) {
     char b[160];
-    {   // Hold 60 fps (hle_nvn.c fstep_hold off: kmax = kmin = 1): 22 ms frames stay at hold 1 (about 45 fps on screen, not 30), the late time paid back one extra step a frame
+    {   // Hold 60 fps (nvn_present.c fstep_hold off: kmax = kmin = 1): 22 ms frames stay at hold 1 (about 45 fps on screen, not 30), the late time paid back one extra step a frame
         sim m = {0}; run(&m, 120, 0.5, 1, 1, 0); run(&m, 600, 1.32, 1, 1, 0);
         snprintf(b, sizeof b, "hold 60: 22 ms frames keep hold 1, game time %.0f against real time %.2f (debt %.2f)", m.game, m.real, m.s.debt);
         check(m.s.k == 1 && m.s.ups == 0 && m.s.paid > 0 && m.real - m.game - m.s.debt > -1.01 && m.real - m.game - m.s.debt < 1.01, b);
@@ -276,7 +276,7 @@ int main(void) {
         snprintf(b, sizeof b, "  a hitch 1 s after a movie: the cost that held hold 1 starts a probe (k %d, at hold 1 %d of the last 600)", m.s.k, at1);
         check(held > 0.85 && m.s.k == 1 && at1 == 600, b);
     }
-    // The iOS thermal cap (hle_nvn.c thermal_capped): 30 fps from frame 600 for 30 s. Breath of the Wild on an iPhone, GPU-bound: 0.86 vsyncs (14.4 ms) at hold 1, 1.5 (25 ms)
+    // The iOS thermal cap (nvn_present.c thermal_capped): 30 fps from frame 600 for 30 s. Breath of the Wild on an iPhone, GPU-bound: 0.86 vsyncs (14.4 ms) at hold 1, 1.5 (25 ms)
     // at hold 2, where the clock follows the hold. After the cap and after each run at hold 2, the first 10 frames at hold 1 take 1.5 until the clock rises again; c = 1: the
     // first 60 frames after the cap (a clock slower to come back), so the probe at the cap's end fails; c = 2: hold 1 takes 1.3 for good after the cap (a heavier scene)
     for (int c = 0; c < 3; c++) {

@@ -1,4 +1,4 @@
-// PEANUTS: whether uncompressed SPARSE textures in CPU-accessible plain pools are tracked and whether 2D_ARRAY / SPARSE plain-pool mip copies are mirrored (vka_tex.c storage_mode,
+// whether uncompressed SPARSE textures in CPU-accessible plain pools are tracked and whether 2D_ARRAY / SPARSE plain-pool mip copies are mirrored (vka_tex.c storage_mode,
 // mirror_mip_storage, vka_tex_mirror_mip), free of Vulkan so the host unit test (engine/host/tests/t_android_sparse_plain.c) can check it.
 #ifndef VKA_SPARSE_PLAIN_H
 #define VKA_SPARSE_PLAIN_H

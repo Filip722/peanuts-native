@@ -1,4 +1,4 @@
-// PEANUTS: the stop of every game thread (hle_thread.c dm_guest_stop_all / dm_guest_resume_all, for the companion runtime's writes "with the guest stopped"), run on a Linux PC.
+// the stop of every game thread (hle_thread.c dm_guest_stop_all / dm_guest_resume_all, for the companion runtime's writes "with the guest stopped"), run on a Linux PC.
 // hle_thread.c is built as it is, as if for Android (its declarations only); what differs on a PC is replaced below: the registers of a signal's context, the thread slots,
 // and the host services of other files. "Game code" is the functions of the section guestcode, which module_of answers for; everything else is host code.
 // What is checked, with real threads:
@@ -53,6 +53,7 @@ void crash_thread_init(void) {}
 void guest_thread_init(void) {}
 void guest_thread_set_id(uint64_t id) { (void)id; }
 void guest_gate_stack(int own_stack) { (void)own_stack; }
+void gate_obs_set(int id, void (*fn)(uint64_t *regs, int param)) { (void)id; (void)fn; }   // hle.c's observation gates (hle_thread.c guest_lock_attach registers one)
 void *guest_sym(const char *name) { (void)name; return NULL; }
 uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 uint64_t guest_ns(void) { return now_ns(); }

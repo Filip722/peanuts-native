@@ -47,7 +47,7 @@ class Keys(unittest.TestCase):
 
 class Replay(unittest.TestCase):
     def test_reads_take_the_default(self):   # both reads (storage_mode, vka_tex_mirror_mip) fall back to the profile through sparse_plain_all_default, no default gate
-        src = (ROOT / 'engine/gfx/vk_android/vka_tex.c').read_text(encoding='utf-8')
+        src = ''.join((ROOT / 'engine/gfx/vk_android' / f).read_text(encoding='utf-8') for f in ('vka_tex.c',))   # storage_mode, vka_tex_mirror_mip
         reads = re.findall(r'VKA_ENV\("DM_VK_SPARSE_PLAIN_ALL", ([^)]*\)?)\)', src)
         self.assertEqual(reads, ['sparse_plain_all_default(DM_GAME_SPARSE_PLAIN_ALL)'] * 2)
 

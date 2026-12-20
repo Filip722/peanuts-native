@@ -1,5 +1,6 @@
-<!-- PEANUTS: new profile (not in Banana Native), provisional -->
+<!-- new profile (not in Banana Native), provisional -->
 # Melatonin (`010012301932A000`)
+<!-- games table row: build=231013_2 (provisional; plays on Android with Turnip) | sdk=14.3.1 | engine=Unity 2021.3.8f1 IL2CPP, FMOD | comment=PEANUTS: Peanuts-only profile, provisional -->
 
 Update `v720896` (the NACP's display version is 231013_2), SDK 14.3.1. Half Asleep's rhythm game on **Unity 2021.3.8f1** (IL2CPP) with FMOD, rendering with **NVN**, 64-bit. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`. The update carries the whole game, so the `.nup` holds only the update's package. The closest profile is [Super Mario RPG](../0100BC0018138000/README.md) (Unity 2021.3.15f1, SDK 14.3.1, the same `sdk` and `subsdk0` builds).
 
@@ -53,4 +54,4 @@ Game owned. The host logs `present cap 60 fps not applied`: this `main` has neit
 - Memory beyond run 3 (footprint up to 1.32 GB in 9 minutes): `app_pool` and `mem_stack` are still the survey's guess.
 - The smoke route (`smoke.tsv`) was written from run 3's recording and checked against the route rules, but not replayed with `scripts/regress.py` (the harness runs on a Mac).
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

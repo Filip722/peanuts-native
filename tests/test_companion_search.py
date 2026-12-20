@@ -17,8 +17,9 @@ class CompanionSearch(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory(prefix='companion-search-')
         cls.root = Path(cls.temp.name)
         src = (ROOT / 'engine/peanuts/peanuts.c').read_text()
-        # Compile the production functions unchanged; no Android or game process is needed for a directory search.
-        begin = src.index('static int rt_pkgdir_suffix(')
+        # Compile the production functions unchanged, the running title's included; no Android or game process is needed for a directory search.
+        # Two programs: a host whose profile names the title (DM_GAME_PROGRAM_ID, every profile has one), and one without (the pack folder's name decides)
+        begin = src.index('static uint64_t rt_running_title(')
         end = src.index('// ---- the game\'s threads stopped', begin)
         harness = cls.root / 'search.c'
         harness.write_text('''#define _POSIX_C_SOURCE 200809L
@@ -31,7 +32,6 @@ class CompanionSearch(unittest.TestCase):
 #define __android_log_print(...) ((void)0)
 static const char *pack;
 static const char *dm_module_dir(void) { return pack; }
-static uint64_t rt_running_title(void) { return 0x0100000011D90000ull; }
 ''' + src[begin:end] + '''
 int main(int argc, char **argv) {
     if (argc != 3) return 2;
@@ -42,7 +42,9 @@ int main(int argc, char **argv) {
 }
 ''')
         cls.exe = cls.root / 'search'
-        subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', str(harness), '-o', str(cls.exe)], check=True)
+        subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-DDM_GAME_PROGRAM_ID=0x' + TITLE + 'ull', str(harness), '-o', str(cls.exe)], check=True)
+        cls.exe_folder = cls.root / 'search-folder'
+        subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-DDM_GAME_PROGRAM_ID=0', str(harness), '-o', str(cls.exe_folder)], check=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -59,12 +61,26 @@ int main(int argc, char **argv) {
         (folder / 'dualscreen/manifest.json').write_text(json.dumps({'title_id': title}))
         return folder
 
-    def search(self, pack, expected, romfs=None):
+    def search(self, pack, expected, romfs=None, folder=False):
         pack.mkdir(parents=True, exist_ok=True)
-        r = subprocess.run([str(self.exe), str(pack), romfs or self.game], capture_output=True, text=True)
+        r = subprocess.run([str(self.exe_folder if folder else self.exe), str(pack), romfs or self.game], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0 if expected else 1, r.stderr)
         if expected:
             self.assertEqual(Path(r.stdout.strip()).resolve(), expected.resolve())
+
+    def test_profile_title_over_folder_name(self):
+        other = self.case / 'builds' / '01006BB00C6F0000'
+        self.package(other / 'peanuts', 'Other', '01006BB00C6F0000')
+        own = self.package(other / 'peanuts')
+        self.search(other / 'pack', own)
+
+    def test_code_mod_pack_title_from_folder(self):
+        # no profile value: the walk reaches <title> from <title>/mod-<hash>/pack, so the dump-adjacent root is searched too
+        self.search(self.home / 'mod-86c06ecc5c84/pack', self.package(self.home / (TITLE + '-work') / 'peanuts'), folder=True)
+
+    def test_code_mod_pack_other_title_passed_over_from_folder(self):
+        self.package(self.home / 'peanuts', 'Other', '01006BB00C6F0000')
+        self.search(self.home / 'mod-86c06ecc5c84/pack', None, folder=True)
 
     def test_build_folder_normal_pack(self):
         self.search(self.home / 'pack', self.package(self.home / 'peanuts'))

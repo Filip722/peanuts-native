@@ -55,8 +55,8 @@ public final class LogDigestJvmTest {
             case "redact":
                 for (String l : file(a[1]).split("\n", -1)) System.out.println(LogDigest.redact(l));
                 break;
-            case "failed": System.out.println(LogDigest.runFailed(file(a[1]), false) ? 1 : 0); break;   // PEANUTS(upstream-candidate): GameActivity.tail's test of a log's tail
-            case "failed-cut": System.out.println(LogDigest.runFailed(file(a[1]), true) ? 1 : 0); break;   // PEANUTS(upstream-candidate): a tail that starts inside a line
+            case "failed": System.out.println(LogDigest.runFailed(file(a[1]), false) ? 1 : 0); break;   // GameActivity.tail's test of a log's tail
+            case "failed-cut": System.out.println(LogDigest.runFailed(file(a[1]), true) ? 1 : 0); break;   // a tail that starts inside a line
             default: throw new IllegalArgumentException(a[0]);
         }
     }

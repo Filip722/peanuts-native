@@ -18,11 +18,7 @@
 #if defined(__aarch64__) && defined(__linux__)
 #include <sys/ucontext.h>
 #endif
-#ifdef __ANDROID__
 #define DIRTY_BLOCK_KB 64
-#else
-#define DIRTY_BLOCK_KB 0
-#endif
 
 // Order of page state and mprotect: the side changing protection first sets the state to BUSY and sets the final state only after mprotect has landed; other threads wait when they see BUSY.
 //   set read-only: NONE -> BUSY -> mprotect(read-only) -> PROT; unprotect: PROT -> BUSY -> mprotect(writable) -> NONE.
@@ -40,7 +36,7 @@ enum { BLK_SHIFT = 10, BLK = 1 << BLK_SHIFT, NBLK = 256, MAX_RANGE = BLK * NBLK 
 // Ranges are rounded to host pages (16 KB) but guest memory pools are only 4 KB aligned: adjacent pools share their first / last pages, so one address can fall in several registered ranges.
 // So: "is this texture tracked" looks for a range that holds its whole span; a fault / host pre-write unprotects and stamps every range covering that page; pool destruction identifies its range by the pool's exact start mem.
 // (Previously the first range containing the address was always taken: two SMBW ASTC 6x5 textures whose pool's first page is shared with a small preceding pool were judged untracked and re-uploaded on every use, about 6 MB per frame)
-// PEANUTS (upstream nxnative's fix, "A pool registered over memory an earlier pool held counts older stamps as written"): born is the clock when the range was registered.
+// upstream nxnative's fix, "A pool registered over memory an earlier pool held counts older stamps as written": born is the clock when the range was registered.
 // A page's generation starts at 0 then, so a stamp taken before that (content checked in a pool this memory held before, or while no pool held it) saw no newer generation
 // although the game wrote there in between without a fault: a stamp older than born counts as written (nvn_dirty_since_span, nvn_dirty_bounds_since)
 // cmax[c] and top bound from above the generations of chunk c (CHUNK_PAGES pages) and of the whole range: raised by every stamp before it is published, never lowered
@@ -162,7 +158,7 @@ static void fault_run(range_t *r, uintptr_t *p, uintptr_t *q) {
     while (e + 1 < np && e - *q < g_frun && atomic_load(&r->state[e + 1]) == PG_PROT) e++;
     *p = s; *q = e;
 }
-// PEANUTS: DM_DIRTY_FAULT_SITES=<ms> (diagnostic, restart; default 0 = off): which code writes into write-protected texture storage. The fault handler counts each
+// DM_DIRTY_FAULT_SITES=<ms> (diagnostic, restart; default 0 = off): which code writes into write-protected texture storage. The fault handler counts each
 // write fault by the faulting instruction (pc, with the return address lr beside it) and the pages the fault released (its run, DM_DIRTY_FAULT_RUN_KB), in a fixed table
 // of atomics (the handler takes no lock); every that many ms the replay thread (vka_tex_prepare) logs the 12 sites with the most faults as module+offset ("host" for
 // the host's own code), so a game that rewrites the same bytes every frame can be traced to the routine that does it
@@ -221,7 +217,7 @@ static int on_fault(void *addr, int is_write, void *uc) {
                 if (g_bmask) block_bounds(r, &p, &q);
                 fault_run(r, &p, &q);
                 release_pages(r, p, q, &g_faults);   // (the faulting page among them, in one mprotect with its run)
-                fs_note(uc, q - p + 1);   // PEANUTS: DM_DIRTY_FAULT_SITES
+                fs_note(uc, q - p + 1);   // DM_DIRTY_FAULT_SITES
             }
             ours |= release_page(r, f, &g_faults); } }   // its state now: NONE (released above or by another thread) claims it; still PROT tries the page alone
     return ours;
@@ -229,12 +225,12 @@ static int on_fault(void *addr, int is_write, void *uc) {
 // Unprotect pages p..q of a range with one mprotect per run of protected pages (a host write over a whole texture, e.g. WriteTexels, used to make one system call per 16 KB page:
 // Link's Awakening, about 275 a frame). Pages another thread is changing are handled one by one after the run so far is finished, so no BUSY page is held while waiting
 static void release_pages(range_t *r, uintptr_t p, uintptr_t q, _Atomic uint64_t *count) {
-    // PEANUTS(upstream-candidate): no early return on a per-range count of protected pages (#618, eeeedd52's nprot): with it LEGO MARVEL Super Heroes drew its streets as
+    // no early return on a per-range count of protected pages (#618, eeeedd52's nprot): with it LEGO MARVEL Super Heroes drew its streets as
     // noise in every run (Turnip on an Adreno 740 and two Turnip builds on an Adreno 825), and without it in none; a diagnostic build never saw the count disagree with the page states, so
     // how the skip broke it is open (peanuts-docs/reference/nvn-objects.md, "Textures drawn as noise after a skip on a count of protected pages"). Pages already NONE are passed over without a CAS below, which keeps most of that change's saving
     uintptr_t run = 0; int open = 0;
     for (uintptr_t i = p; i <= q + 1; i++) {
-        uint8_t st = i <= q ? atomic_load(&r->state[i]) : PG_NONE;   // PEANUTS(upstream-candidate): avoid CAS on PG_NONE pages
+        uint8_t st = i <= q ? atomic_load(&r->state[i]) : PG_NONE;   // avoid CAS on PG_NONE pages
         int took = st == PG_PROT && atomic_compare_exchange_strong(&r->state[i], &st, PG_BUSY);
         if (took) { if (!open) { run = i; open = 1; } continue; }
         if (open) {
@@ -242,7 +238,7 @@ static void release_pages(range_t *r, uintptr_t p, uintptr_t q, _Atomic uint64_t
                 // Linux changes protection mapping by mapping, so part of the run may have become writable: page by page, each page's state as it ends up
                 for (uintptr_t k = run; k < i; k++) {
                     if (mp(r->base + (k << g_shift), g_pg, PROT_READ | PROT_WRITE)) { atomic_store(&r->state[k], PG_PROT); continue; }   // still read-only: the write faults and is reported
-                    stamp_page(r, k); atomic_store(&r->state[k], PG_NONE); if (count) atomic_fetch_add(count, 1);   // PEANUTS(upstream-candidate)
+                    stamp_page(r, k); atomic_store(&r->state[k], PG_NONE); if (count) atomic_fetch_add(count, 1);
                 }
             } else {
                 for (uintptr_t k = run; k < i; k++) { stamp_page(r, k); atomic_store(&r->state[k], PG_NONE); }
@@ -258,7 +254,7 @@ static void prep_write(void *addr, size_t len) {
     if (!len) return;
     for (int i = 0; i < n; i++) {
         range_t *r = rg(i);
-        if (!live_at(i) || e <= r->base || a >= r->end) continue;   // PEANUTS(upstream-candidate): every overlapping range, as before eeeedd52's nprot skip (#618, release_pages)
+        if (!live_at(i) || e <= r->base || a >= r->end) continue;   // every overlapping range, as before eeeedd52's nprot skip (#618, release_pages)
         uintptr_t lo = a > r->base ? a : r->base, hi = e < r->end ? e : r->end;
         uintptr_t p = (lo - r->base) >> g_shift, q = (hi - 1 - r->base) >> g_shift;
         if (g_bmask) block_bounds(r, &p, &q);
@@ -428,7 +424,7 @@ size_t nvn_dirty_block_at_least(size_t bytes) {
     return cur;
 }
 size_t nvn_dirty_block_bytes(void) { uintptr_t m = atomic_load(&g_bmask); return m ? (size_t)m + 1 : 0; }
-void nvn_dirty_unprotect_unused(const void *addr, size_t len) {   // PEANUTS: release interior block-aligned pages of a destroyed tracked texture so allocator reuse does not fault or trip fault_run on live neighbors
+void nvn_dirty_unprotect_unused(const void *addr, size_t len) {   // release interior block-aligned pages of a destroyed tracked texture so allocator reuse does not fault or trip fault_run on live neighbors
     if (!addr || !len || !g_pg) return;
     pthread_mutex_lock(&g_slot_mu);
     range_t *r = find_span((uintptr_t)addr, len);
@@ -488,7 +484,7 @@ int nvn_dirty_since_span(const void *span, const void *addr, size_t len, uint64_
     range_t *r = (range_t *)span; uintptr_t a0 = (uintptr_t)addr;   // the kept handle still holds the span (a slot reused by another pool over the same memory is as good): no scan
     if (!r || !atomic_load_explicit(&r->live, memory_order_acquire) || a0 < r->base || a0 + len > r->end) r = find_span(a0, len);
     if (!r) return 1;   // When untracked, conservatively treat as dirty: better to upload more than to show stale content
-    if (stamp < atomic_load_explicit(&r->born, memory_order_relaxed)) return 1;   // PEANUTS: checked before this pool was registered over the memory (born)
+    if (stamp < atomic_load_explicit(&r->born, memory_order_relaxed)) return 1;   // checked before this pool was registered over the memory (born)
     uintptr_t a = (uintptr_t)addr, p = (a - r->base) >> g_shift, q = (a + len - 1 - r->base) >> g_shift;
     return first_written(r, p, q, stamp, 0, vka_dirty_chunk_skip()) != UINTPTR_MAX;   // The generation of the last write before upload is <= the stamp; any later write must be > the stamp
 }

@@ -50,8 +50,8 @@ __attribute__((weak)) void pn_companion_bind_services_api(struct PnCoreHostApi *
 #include "peanuts_graph.h"
 #include "peanuts_audiosync.h"
 #include <time.h>
-__attribute__((weak)) int nvn_game_fps(void);   // engine/gfx/nvn/hle_nvn.c: the game's own frame rate (60, 30 on present interval 2, or the host's cap)
-// PEANUTS: a game that steps by measured time in a way the host cannot see (game.tsv audio_clock own; DM_AUDIO_CLOCK=own / frames overrides it): peanuts_tick counts
+__attribute__((weak)) int nvn_game_fps(void);   // engine/gfx/nvn/nvn_present.c: the game's own frame rate (60, 30 on present interval 2, or the host's cap)
+// a game that steps by measured time in a way the host cannot see (game.tsv audio_clock own; DM_AUDIO_CLOCK=own / frames overrides it): peanuts_tick counts
 // its frames by real time, as for an elapsed-time frame step or an Unreal main. Red Dead Redemption (RAGE TIME::Update adds the tick delta)
 static int audio_clock_own(void) { static int v = -1; if (v < 0) { const char *e = pn_env_get("DM_AUDIO_CLOCK"); v = e && *e ? !strcmp(e, "own") : DM_GAME_AUDIO_CLOCK_OWN; } return v; }
 __attribute__((weak)) int dm_fps_lock_unreal(void);   // engine/host/hle_fpslock.c: an Unreal main, which steps by elapsed time; absent in this file's PC test
@@ -324,7 +324,7 @@ void peanuts_tick(void) {
         uint64_t given = 0; int plan = dm_fps_plan_step_take ? dm_fps_plan_step_take(&given) : 0;
         if (audio_clock_own() || dm_fps_elapsed_step() || (dm_fps_lock_unreal && dm_fps_lock_unreal())) { uint64_t dt = last && now > last ? now - last : 0; pn_as_frame_ns(now, dt < 66666667ull ? dt : 66666667ull); }
         else if (plan) pn_as_frame_ns(now, given);
-        else { int gfps = nvn_game_fps ? nvn_game_fps() : 60, lim = nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0; pn_as_frame(now, lim > 0 && lim < gfps ? lim : gfps); }   // PEANUTS: the effective host limit (FPSLocker cutscene caps too) when below the game's rate
+        else { int gfps = nvn_game_fps ? nvn_game_fps() : 60, lim = nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0; pn_as_frame(now, lim > 0 && lim < gfps ? lim : gfps); }   // the effective host limit (FPSLocker cutscene caps too) when below the game's rate
         last = now;
     }
     g_frames++;
@@ -467,10 +467,15 @@ static uint64_t rt_code_block_find(size_t size);
 // The block is guest code for the host's thread pause from now on (hle_thread.c dm_guest_code_range): a game thread running the helper is stopped as one running the game
 void dm_guest_code_range(uint64_t lo, uint64_t hi);
 __attribute__((weak)) int dm_account_start_save_dir(const char *base, char *out, size_t cap);   // hle_account.c; absent in this file's PC test
+static _Atomic uint64_t g_helper_lo, g_helper_hi;   // the block handed out last (the load plan's mailbox is in it): companions may read, write and point into it
 static uint64_t rt_code_block(void *u, size_t size) {
     (void)u;
     uint64_t at = rt_code_block_find(size);
-    if (at) dm_guest_code_range(at, at + size);
+    if (at) {
+        dm_guest_code_range(at, at + size);
+        atomic_store(&g_helper_hi, at + size);
+        atomic_store(&g_helper_lo, at);
+    }
     return at;
 }
 static uint64_t rt_code_block_find(size_t size) {
@@ -497,6 +502,31 @@ static uint64_t rt_code_block_find(size_t size) {
     }
     return 0;
 }
+// What a companion may reach: the game's memory and nothing else. A package names addresses (a manifest point can start from an absolute one and follow pointers), and
+// the reads and writes below go through the kernel, which would copy to and from any page of the process. So a range must lie in
+//   - the guest block (hle_svc.c dm_guest_as_contains: the reservation itself, so a segment the GPU side placed in it stays reachable), and for a write or a direct pointer
+//     only on pages the host's bookkeeping says are mapped now (dm_guest_unmapped: the heap's open size, the alias region's page bitmap): the read cache is up to 2 s old,
+//     a heap the game shrank or alias pages it unmapped are inaccessible host pages at once, and a module's loads through a pointer are its own (no fault hook takes them);
+//   - a loaded module's image, or the package's helper block (rt_code_block: the load plan's mailbox);
+//   - for a read or a write only: the game's Unreal heap when the host runs it (hle_uemalloc.c: Unreal's allocator on the host's malloc, outside the guest block; Octopath
+//     Traveler 0's and Dragon Quest III's companions read and write their objects there). That heap is not told apart from the host's other malloc memory, so for those
+//     games this part stays as wide as before; no direct pointer into it is handed out
+// Anything else is refused: the read and the write fail, the pointer is NULL, and every caller skips the value or the page
+int dm_guest_as_contains(uintptr_t a);   // hle_svc.c
+__attribute__((weak)) int dm_ue_heap_live(void);   // hle_uemalloc.c
+enum { RT_READ, RT_WRITE, RT_POINTER };
+static int rt_mem_allowed(uint64_t addr, size_t len, int how) {
+    if (!len || addr + (len - 1) < addr) return 0;
+    uint64_t last = addr + (len - 1);
+    if (dm_guest_as_contains((uintptr_t)addr)) return dm_guest_as_contains((uintptr_t)last) && (how == RT_READ || !dm_guest_unmapped((uintptr_t)addr, len));
+    for (int i = 0; i < g_nmod; i++) {
+        uint64_t b = (uint64_t)(uintptr_t)g_mod[i].base;
+        if (g_mod[i].loaded && b && addr >= b && last - b < g_mod[i].size) return 1;
+    }
+    uint64_t lo = atomic_load(&g_helper_lo), hi = atomic_load(&g_helper_hi);
+    if (lo && addr >= lo && last < hi) return 1;
+    return how != RT_POINTER && dm_ue_heap_live && dm_ue_heap_live() && !dm_guest_as_contains((uintptr_t)last);
+}
 static int rt_range_has(uint64_t addr, size_t len) {   // [addr, addr+len) inside one cached readable range
     pthread_mutex_lock(&g_rd_mu);
     int lo = 0, hi = g_nrd - 1, ok = 0;
@@ -509,7 +539,8 @@ static int rt_range_has(uint64_t addr, size_t len) {   // [addr, addr+len) insid
 // dm_fault_hook_register), and rt_read_fault takes a read fault of a thread that is inside rt_copy back to rt_copy, which answers "not readable"; the caller then asks
 // the kernel (plat_mem_read), which says how it is now, and the cache is read again. Per thread (g_rd_guard), so a fault of any other thread, or of this one elsewhere, is
 // not ours. _setjmp keeps no signal mask (no system call per read); the two signals are unblocked on the rare way back.
-// Not covered: memory a package's module reads through a pointer it was handed (rt_mem_pointer, the module's get_read_pointer): those loads are the module's own
+// Not covered: memory a package's module reads through a pointer it was handed (rt_mem_pointer, the module's get_read_pointer): those loads are the module's own, so
+// rt_mem_pointer hands out pointers only into pages the host knows are mapped (rt_mem_allowed)
 static __thread jmp_buf *g_rd_guard;
 static _Atomic uint64_t g_rd_faults;
 static int rt_read_fault(void *addr, int is_write, void *uc) {
@@ -539,6 +570,7 @@ static void rd_note(_Atomic uint64_t *ring, _Atomic unsigned *n, uint64_t addr) 
 }
 static int rt_mem_read(void *u, uint64_t addr, void *buf, size_t len) {
     (void)u;
+    if (!rt_mem_allowed(addr, len, RT_READ)) { atomic_fetch_add_explicit(&g_rdn_refused, 1, memory_order_relaxed); rd_note(g_rd_bad, &g_rd_bad_n, addr); return 0; }
     if (rt_range_has(addr, len)) {
         if (rt_copy(buf, addr, len)) { rt_orig_apply(addr, buf, len); atomic_fetch_add_explicit(&g_rdn_cached, 1, memory_order_relaxed); return 1; }
         rt_ranges_refresh();   // the cache was wrong: read it again, and let the kernel answer this read
@@ -595,6 +627,10 @@ static int rt_pipe_write(uint64_t addr, const void *buf, size_t len) {
 }
 static int rt_mem_write(void *u, uint64_t addr, const void *buf, size_t len) {
     (void)u;
+    if (!rt_mem_allowed(addr, len, RT_WRITE)) {
+        static atomic_int said; if (!atomic_exchange(&said, 1)) __android_log_print(ANDROID_LOG_WARN, "peanuts", "companion guest write of %zu bytes at 0x%" PRIx64 " refused: not the game's mapped memory (logged once)", len, addr);
+        return 0;
+    }
     // The host's rule for its own writes of guest memory (dm.h dm_guest_write_prepare): a page the GPU's dirty tracking holds read-only is given back first and marked as
     // written, since a system call into it fails with EFAULT where the game's own store would fault and be let through. A companion's write into such a page (a value in
     // a block the game also hands the GPU) failed until now. The hooks take no lock: table lookups, atomics and mprotect (crash.c), also with the game's threads stopped
@@ -611,10 +647,9 @@ static int rt_mem_write(void *u, uint64_t addr, const void *buf, size_t len) {
 }
 static uint8_t *rt_mem_pointer(void *u, uint64_t addr, size_t len) {
     (void)u; uint8_t b;
-    if (!len) return NULL;
+    if (!rt_mem_allowed(addr, len, RT_POINTER)) return NULL;   // (also an empty or wrapping span)
     if (g_nor && addr < g_or_hi && addr + len > (g_or_lo & ~(uint64_t)0xfff)) return NULL;   // main's rewritten part: read through rt_mem_read (rt_orig_apply)
     if (rt_range_has(addr, len)) return (uint8_t *)(uintptr_t)addr;
-    if (addr + (len - 1) < addr) return NULL;   // the span wraps
     if (plat_mem_read(addr, &b, 1) || plat_mem_read(addr + len - 1, &b, 1)) return NULL;   // both ends read: the guest block is contiguous between
     return (uint8_t *)(uintptr_t)addr;
 }
@@ -669,11 +704,14 @@ int nxhost_peanuts_haptic(float *amplitude, int *ms, int *respect_system, int *k
 static _Atomic int g_rt_state;   // 0 pending, 1 loaded, 2 no package, 3 pn_rt_create refused
 int nxhost_peanuts_rt_state(void) { return atomic_load(&g_rt_state); }
 
-// The running title, from the pack folder's name: the app's packs/<title ID>, or <title ID>-work/android-pack beside the dump. 0 when neither
+// The running title: the profile's program ID (game.tsv program_id, which is the title ID in every profile). The pack folder's name could not tell it for a
+// code-mod build (<build>/<title ID>/mod-<hash>/pack: 0, so another title's package could load and <title ID>-work/peanuts was not searched). Without a profile
+// value, from the folder's name: the app's packs/<title ID>[-mod-<hash>], <title ID>-work/android-pack beside the dump, or <title ID>/mod-<hash>/pack. 0 when none
 static uint64_t rt_running_title(void) {
+    if ((uint64_t)DM_GAME_PROGRAM_ID) return (uint64_t)DM_GAME_PROGRAM_ID;
     const char *p = dm_module_dir(); if (!p) return 0;
     char buf[768]; snprintf(buf, sizeof buf, "%s", p);
-    for (int up = 0; up < 2; up++) {
+    for (int up = 0; up < 3; up++) {
         size_t l = strlen(buf); while (l && buf[l - 1] == '/') buf[--l] = 0;
         char *slash = strrchr(buf, '/'); const char *base = slash ? slash + 1 : buf;
         if (strlen(base) >= 16) { char *end; uint64_t t = strtoull(base, &end, 16); if (end - base == 16 && (*end == 0 || *end == '-')) return t; }
@@ -686,7 +724,7 @@ static uint64_t rt_running_title(void) {
 // the app owns; and <title ID>-work/peanuts beside the dump, from DM_ROMFS's path), the one whose manifest names the title. Earlier builds took the first package in the first
 // root, so another title's companion loaded (Three Houses' for Echoes of Wisdom)
 //
-// PEANUTS (companion-versions work package): a root now holds exactly one *active* package folder per package name (dev.peanuts.Installer keeps every other installed
+// companion-versions work package: a root now holds exactly one *active* package folder per package name (dev.peanuts.Installer keeps every other installed
 // version archived outside these roots, under a dot-prefixed ".peanuts-versions" folder that readdir() already skips below via the leading-dot check) - so under normal
 // operation at most one entry per root ever has a manifest matching the running title. The one unsafe window is a process kill mid-install: Installer briefly has a
 // "<package>.new" (being extracted/verified) and/or a "<package>.old" (the previous active folder, about to be archived) sitting beside the real active folder, and a
@@ -694,7 +732,7 @@ static uint64_t rt_running_title(void) {
 // same title exist in one root and which one readdir() returns first is filesystem order, i.e. random. Skip both known transient suffixes explicitly so a stray never
 // competes with the real active folder.
 //
-// PEANUTS (round 3, "early recovery"): Installer.repair() only runs when the app itself next touches the package (opening a settings
+// round 3, "early recovery": Installer.repair() only runs when the app itself next touches the package (opening a settings
 // screen, starting another install) - a player who launches the game straight after a kill that landed between the two renames of a swap gets no companion at
 // all, because the active folder is genuinely missing and ".old"/".new" are both skipped. Rather than wait for the app side, a second pass here falls back to
 // a parked "<pkg>.old" (never ".new" - an extraction in progress has no business being loaded) when no root has an active folder for the title, logging that
@@ -712,9 +750,9 @@ static int rt_scan_root(const char *root, uint64_t want, int allow_old, char *di
     struct dirent *e;
     while ((e = readdir(d))) {
         if (e->d_name[0] == '.') continue;   // skips dotfiles and the ".peanuts-versions" archive, never the active package
-        if (rt_pkgdir_suffix(e->d_name, ".new")) continue;   // PEANUTS: never - an install/switch may still be writing into it
+        if (rt_pkgdir_suffix(e->d_name, ".new")) continue;   // never - an install/switch may still be writing into it
         int is_old = rt_pkgdir_suffix(e->d_name, ".old");
-        if (is_old && !allow_old) continue;   // PEANUTS: a stray from a killed swap - the first pass skips it, the fallback pass (below) accepts it
+        if (is_old && !allow_old) continue;   // a stray from a killed swap - the first pass skips it, the fallback pass (below) accepts it
         char manifest[768]; snprintf(manifest, sizeof manifest, "%s/%s/dualscreen/manifest.json", root, e->d_name);
         FILE *f = fopen(manifest, "r");
         if (!f) continue;
@@ -754,7 +792,7 @@ static int rt_find_package(char *dir, size_t n, uint64_t *title) {
         if (slash) snprintf(roots[nroots++], sizeof roots[0], "%.*s/%016" PRIX64 "-work/peanuts", (int)(slash - romfs), romfs, want);
     }
     for (int r = 0; r < nroots; r++) if (rt_scan_root(roots[r], want, /*allow_old=*/0, dir, n, title)) return 1;
-    for (int r = 0; r < nroots; r++) if (rt_scan_root(roots[r], want, /*allow_old=*/1, dir, n, title)) return 1;   // PEANUTS: fall back to ".old" before giving up, see comment above
+    for (int r = 0; r < nroots; r++) if (rt_scan_root(roots[r], want, /*allow_old=*/1, dir, n, title)) return 1;   // fall back to ".old" before giving up, see comment above
     return 0;
 }
 
@@ -906,6 +944,7 @@ static void rt_start(void) {
     c.romfs_dir = g_base_romfs[0] ? g_base_romfs : NULL;
     c.romfs_overlay_dirs = pn_env_get("DM_ROMFS_OVERLAY");   // the mods' folders the game's rom: mount reads first (hle_fs.c): a companion sees the files the game sees (Luminescent Platinum's companion tells the mod by one of its files)
     c.title_id = title;
+    c.language = dm_lang_index();   // the language the game is given (hle_oe.c, DM_LANG): a companion's "msbt:" texts follow it (0 read American English whatever the game showed)
     // The whole NSO build id when the launcher hands it (PN_BUILD_ID, dev.peanuts.build.GameEnv: 64 hex digits; the host's own is the first 8 bytes): a package's native
     // module may list whole ids and refuse a prefix. Taken only when it begins with the host's
     const char *full = pn_env_get("PN_BUILD_ID");

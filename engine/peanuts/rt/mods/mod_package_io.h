@@ -40,13 +40,32 @@ inline std::optional<std::vector<u8>> ReadPackageBytes(const FileSys::VirtualFil
     return bytes;
 }
 
+// PNRT: package JSON nested deeper than this is refused. The parser's own depth count (its callback) is used, so brackets
+// inside strings count for nothing; the runtime walks, copies and prints values recursively, and a few hundred thousand
+// brackets in a 4 MiB file overflowed the stack there. A discarded value means invalid or too deep.
+inline constexpr int MaxPackageJsonDepth = 512;
+inline nlohmann::json ParsePackageJsonBytes(const std::vector<u8>& bytes) {
+    bool too_deep = false;
+    auto json = nlohmann::json::parse(
+        bytes.begin(), bytes.end(),
+        [&too_deep](int depth, nlohmann::json::parse_event_t, nlohmann::json&) {
+            if (depth >= MaxPackageJsonDepth) { // depth counts from 0: refused past 512 levels
+                too_deep = true;
+                return false; // not kept: the deep part is never built
+            }
+            return true;
+        },
+        false);
+    return too_deep ? nlohmann::json(nlohmann::json::value_t::discarded) : json;
+}
+
 inline std::optional<nlohmann::json> ReadPackageJson(const FileSys::VirtualFile& file,
                                                      size_t limit = MaxPackageMetadataBytes) {
     const auto bytes = ReadPackageBytes(file, limit);
     if (!bytes) {
         return std::nullopt;
     }
-    auto json = nlohmann::json::parse(bytes->begin(), bytes->end(), nullptr, false);
+    auto json = ParsePackageJsonBytes(*bytes); // PNRT: depth-limited
     if (json.is_discarded()) {
         LOG_WARNING(Core, "DSMod: {} is not valid JSON; the package is not loaded", file->GetName());
         return std::nullopt;

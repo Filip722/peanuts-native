@@ -38,12 +38,12 @@ def fake_capstone(major):   # the installed capstone's version does not matter t
 
 
 class Prereqs(unittest.TestCase):
-    def check(self, mac=False, which=lambda *a, **k: '/x', capstone=5, **kw):
+    def check(self, which=lambda *a, **k: '/x', capstone=5, **kw):
         calls = []
         with tempfile.TemporaryDirectory() as d, mock.patch.object(nsp, '_importable', lambda m: True), mock.patch.object(nsp.shutil, 'which', which), \
                 mock.patch.object(nsp.subprocess, 'run', fake_run(calls=calls, **kw)), mock.patch.dict(sys.modules, capstone=fake_capstone(capstone)):
             xlate = Path(d) / 'dmsh_xlate'; xlate.write_text('')
-            try: nsp.check_prereqs({'PATH': '/usr/bin', 'DOTNET_ROOT': '/stale'}, xlate, mac)
+            try: nsp.check_prereqs({'PATH': '/usr/bin', 'DOTNET_ROOT': '/stale'}, xlate)
             finally: self.calls = calls
 
     def test_ios_without_sdk_stops_before_the_metal_check(self):   # whose message would blame the Metal toolchain
@@ -52,10 +52,6 @@ class Prereqs(unittest.TestCase):
 
     def test_command_line_tools_selected(self):
         with self.assertRaisesRegex(nsp.BuildError, r'Command Line Tools.*xcode-select -s /Applications/Xcode.app'): self.check(sdk_rc=1, devdir='/Library/Developer/CommandLineTools')
-
-    def test_mac_build_does_not_ask_for_the_ios_sdk(self):   # own_compilers.py lets a Mac-only shader build go on without the iOS compiler
-        self.check(mac=True, sdk_rc=1)
-        self.assertFalse(any('iphoneos' in c for c in self.calls))
 
     def test_translator_runs_once_with_the_scripts_environment(self):
         run = mock.Mock(side_effect=fake_run())

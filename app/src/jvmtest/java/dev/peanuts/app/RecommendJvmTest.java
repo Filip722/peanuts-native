@@ -103,7 +103,7 @@ public final class RecommendJvmTest {
         check(Recommend.cap("60", true) == 0 && Recommend.cap("30", true) == 30 && Recommend.cap("15", true) == null, "a limited game's caps (60 is stored as 0)");
         check(Recommend.cap("own", false) == 0 && Recommend.cap("60", false) == 60 && Recommend.cap("45", false) == null && Recommend.cap(null, false) == null, "the other games' caps");
         check(Recommend.capName(0, true).equals("60") && Recommend.capName(30, true).equals("30") && Recommend.capName(0, false).equals("own") && Recommend.capName(-1, false).equals("unset")
-              && Recommend.capName(-2, true).equals("own"),   // PEANUTS: Game owned, not 60
+              && Recommend.capName(-2, true).equals("own"),   // Game owned, not 60
               "caps in a row's words");
 
         // The order of a value: the game's own, the recommendation, the default
@@ -113,8 +113,8 @@ public final class RecommendJvmTest {
               "the changed marker: the player's own value, other than the recommended one");
         check(Recommend.prefKeys("upscaler", true).equals(List.of("dlss_mode")) && Recommend.prefKeys("upscaler", false).equals(List.of("ndsr_choice2"))
               && Recommend.prefKeys("res_preset", false).equals(Arrays.asList("res_preset", "window", "scene_res")) && Recommend.prefKeys("option.DM_X", false).equals(List.of("opt_DM_X"))
-              && Recommend.prefKeys("driver", false).equals(List.of("gpu_driver")) && Recommend.prefKeys("pso_async", false).equals(List.of("vk_pso_async")) && Recommend.prefKeys("nope", false).isEmpty(), "the keys Back to recommended clears");   // PEANUTS(upstream-candidate)
-        check("Background pipelines".equals(Recommend.label(Recommend.PSO_ASYNC)) && Recommend.values(Recommend.parse("any|pso_async=off"), null).equals(Map.of(Recommend.PSO_ASYNC, "off")), "pso_async");   // PEANUTS(upstream-candidate)
+              && Recommend.prefKeys("driver", false).equals(List.of("gpu_driver")) && Recommend.prefKeys("pso_async", false).equals(List.of("vk_pso_async")) && Recommend.prefKeys("nope", false).isEmpty(), "the keys Back to recommended clears");
+        check("Background pipelines".equals(Recommend.label(Recommend.PSO_ASYNC)) && Recommend.values(Recommend.parse("any|pso_async=off"), null).equals(Map.of(Recommend.PSO_ASYNC, "off")), "pso_async");
 
         // The log line and Game settings' note
         List<Recommend.State> st = Arrays.asList(new Recommend.State("driver", "GPU driver", "b-turnip", false, "b-turnip"),

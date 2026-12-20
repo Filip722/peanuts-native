@@ -56,7 +56,7 @@ int vka_shlib_check(vka_shlib *L, const void *base, size_t size, const char *cha
         if (i && e->key <= L->ent[i - 1].key) return fail(err, errn, "entry %u (key %016llx) out of order", i, (unsigned long long)e->key);
         if ((uint64_t)e->bind + e->bind_count > h->bind_count) return fail(err, errn, "entry %016llx: bindings past the table", (unsigned long long)e->key);
         if ((uint64_t)e->mod + e->mod_count > h->mod_count || !e->mod_count) return fail(err, errn, "entry %016llx: modules past the table", (unsigned long long)e->key);
-        if (vka_shlib_c1_off(e) + e->c1_len > h->blob_size) return fail(err, errn, "entry %016llx: c1 bytes past the blob", (unsigned long long)e->key);
+        if (vka_shlib_c1_off(e) > h->blob_size || e->c1_len > h->blob_size - vka_shlib_c1_off(e)) return fail(err, errn, "entry %016llx: c1 bytes past the blob", (unsigned long long)e->key);
         if (e->stage > DMSH_VK_STAGE_MS) return fail(err, errn, "entry %016llx: stage %u", (unsigned long long)e->key, e->stage);
     }
     for (uint32_t i = 0; i < h->mod_count; i++) {

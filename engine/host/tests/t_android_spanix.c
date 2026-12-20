@@ -1,6 +1,6 @@
-// PEANUTS: the address index over the pending GPU writes (engine/gfx/vk_android/vka_spanix.h; vka_tex.c g_gw): random runs of the list's changes as vka_tex.c makes them
+// the address index over the pending GPU writes (engine/gfx/vk_android/vka_spanix.h; vka_tex_gw.c g_gw): random runs of the list's changes as vka_tex_gw.c makes them
 // (appends, the coalescing of an opaque write or an inline update into the newest place, commits, parts, the compaction of done writes), with every lookup made both
-// ways after each change: the linear scans vka_tex.c made before and the walks over the index's candidates it makes now. The overlay's bytes, the upload's
+// ways after each change: the linear scans vka_tex_gw.c made before and the walks over the index's candidates it makes now. The overlay's bytes, the upload's
 // content and cap, vka_tex_gw_since and vka_tex_gw_tbuf_pending must be the same, and the overlay (newest first) refuses only where a byte map says an opaque
 // write or a hazardous copy still shows; then sparse indexes asked for ranges wider than their cells, and the covered ranges
 #include <stdio.h>
@@ -23,7 +23,7 @@ typedef struct { uint64_t lo, hi, src, seq, fence; uint32_t kind, value; uint8_t
 static uint8_t mem[MEM];   // guest memory: what a copy reads at its source
 static gw_t *g_gw; static int g_ngw, g_gwcap; static uint64_t g_gwseq = 1, done;
 
-// The indexes as vka_tex.c keeps them
+// The indexes as vka_tex_gw.c keeps them
 enum { GWIX_ALL, GWIX_TB, GWIX_N };
 static vksx g_gwix[GWIX_N] = {{.shift = 12, .max_cells = 64}, {.shift = 12, .max_cells = 64}};
 static uint64_t *g_gwbits[2];
@@ -38,7 +38,7 @@ static void gw_grow(void) {
     for (int d = 0; d < 2; d++) g_gwbits[d] = realloc(g_gwbits[d], (size_t)(g_gwcap + 63) / 64 * sizeof *g_gwbits[d]);
 }
 
-// vka_tex.c gw_add, with its two coalescing paths
+// vka_tex_gw.c gw_add, with its two coalescing paths
 static void gw_add(int kind, uint64_t dst, uint64_t n, uint64_t src, uint32_t value, const uint8_t *data) {
     gw_grow();
     if (kind == GW_OPAQUE)
@@ -153,7 +153,7 @@ static int tbuf_old(uint64_t a, uint64_t n) {
     return r;
 }
 
-// ---- Now: vka_tex.c's walks over the index
+// ---- Now: vka_tex_gw.c's walks over the index
 static int gw_src_overwritten(int i, uint64_t s, uint64_t n) {
     const uint64_t *cand = gwix_query(GWIX_ALL, 1, s, s + n);
     for (int j = vksx_next(cand, g_ngw, i + 1); j >= 0; j = vksx_next(cand, g_ngw, j + 1)) {

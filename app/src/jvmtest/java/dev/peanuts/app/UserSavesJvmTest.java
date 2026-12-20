@@ -1,4 +1,4 @@
-// PEANUTS: new file. Saves for each user (issue #422) on the JVM, run by tests/test_user_saves.py with SaveStore and UserSaveDirs.
+// new file. Saves for each user (issue #422) on the JVM, run by tests/test_user_saves.py with SaveStore and UserSaveDirs.
 package dev.peanuts.app;
 
 import java.io.File;

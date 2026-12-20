@@ -1,4 +1,4 @@
-"""PEANUTS (issue #120): the shader split's ooz Oodle decoder and its safety rule (packer/ooz_split.py, shader_split.py main): which worker is started
+"""issue #120: the shader split's ooz Oodle decoder and its safety rule (packer/ooz_split.py, shader_split.py main): which worker is started
 (the PC builder's program, the phone's library in a worker process, none), that only the game's own decoder waits for the rewrite beside the split, that ooz's
 output is written only when the split's tables are the profile's, and that otherwise the split runs again with the game's own decoder and remembers that.
 The phone's wiring (PackService, packer/android/build.sh, build.gradle) is read from the sources."""
@@ -14,6 +14,8 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[2]
 TOOLS = REPO / 'packer'
 sys.path.insert(0, str(TOOLS)); sys.path.insert(0, str(REPO / 'packer'))
+sys.path.insert(0, str(REPO / 'scripts'))
+import tables   # noqa: E402  the large tables of the games (scripts/tables.py): the lookup, and need() for a test that reads them
 GAME_ID = '01005270232F2000'   # OCTOPATH TRAVELER 0: a profile with a shader_map.tsv
 
 # a stand-in worker: answers every request with the raw length of b'z' (uepak.OodleHost's protocol)
@@ -96,8 +98,9 @@ class Worker(Env):
 
     def test_used_markers(self):
         import ooz_split
+        tables.need(GAME_ID)
         os.environ.update(DM_OODLE_OOZ=str(self.fake), PN_REUSE_DIR=str(self.tmp / 'reuse'))
-        self.assertTrue(ooz_split.begin(str(REPO / f'games/{GAME_ID}/shader_map.tsv'), [], str(self.tmp / 'scan')))
+        self.assertTrue(ooz_split.begin(str(tables.table(GAME_ID, 'shader_map.tsv')), [], str(self.tmp / 'scan')))
         self.assertEqual(os.environ['DM_SPLIT_DECODER'], 'ooz')
         self.assertFalse(ooz_split.used())
         os.makedirs(self.tmp / 'reuse'); ooz_split.mark()
@@ -123,9 +126,33 @@ class Worker(Env):
         self.assertIn("k.startswith('DM_SPLIT_')", (REPO / 'engine/peanuts/reuse/split_reuse.py').read_text(encoding='utf-8'), 'split_reuse keys every DM_SPLIT_ variable')
         self.assertIn("'decoder\\tooz\\n' if ooz", (TOOLS / 'ue_ondevice.py').read_text(encoding='utf-8'), 'archives ooz decoded are not reused by the game decoder\'s split')
 
+    def test_ue_archives_of_other_tools_not_reused(self):   # decoded archives are reused only by the same uepak.py, ue_ondevice.py and ooz_split.py
+        import shutil, ue_ondevice, uepak
+        romfs = self.tmp / 'romfs'; romfs.mkdir(); (romfs / 'pakchunk0-Switch.pak').write_bytes(b'pak')
+        other = self.tmp / 'other'; other.mkdir()
+        for f in ('uepak.py', 'ue_ondevice.py', 'ooz_split.py'): shutil.copy(TOOLS / f, other / f)
+        with open(other / 'uepak.py', 'a') as f: f.write('\n# a reader of another version\n')
+        out = self.tmp / 'ue_shaders'
+        def decode():
+            with mock.patch.object(uepak, 'io_shader_tocs', return_value=[]), mock.patch.object(uepak, 'job', side_effect=RuntimeError('decoded again')):
+                return ue_ondevice.decode(str(romfs), 'unused-main', str(out))
+        out.mkdir()
+        for name, here in (('older tools', other), ('this version', None)):
+            with mock.patch.object(ue_ondevice, 'HERE', str(here or TOOLS)): st = ue_ondevice.stamp(str(romfs)) + ue_ondevice.tools_line()
+            (out / 'stamp').write_text(st)
+            with self.subTest(name):
+                if here: self.assertRaisesRegex(RuntimeError, 'decoded again', decode)
+                else: self.assertEqual(decode(), str(out))
+        (out / 'stamp').write_text(ue_ondevice.stamp(str(romfs)))   # a folder an APK before the tools line decoded
+        self.assertRaisesRegex(RuntimeError, 'decoded again', decode)
+
 
 class Fallback(Env):
     """shader_split.main with split_once, the comparison and the writing stood in for"""
+    def setUp(self):
+        tables.need(GAME_ID)   # shader_split.main reads the profile's map (DM_GAME)
+        super().setUp()
+
     def run_main(self, results, used=True, decoder=True, differs=None):
         import shader_split, ooz_split
         os.environ['DM_OODLE_OOZ'] = str(self.fake)

@@ -1,6 +1,11 @@
 line	ref	note	disposition	proof	phase	function
-6	PEANUTS	PEANUTS: opt-in guest Vulkan. A WSI call holds its window generation until it returns.	open			
-13	PEANUTS	PEANUTS: Startup pipeline prewarm. Progress is -1 before the phase is decided, 0 after it, or total (high 32 bits) and processed (low 32) while waiting.	open			
-16	PEANUTS	PEANUTS: Play anyway on the Preparing shaders screen (vka_pso.c)	open			
-21	PEANUTS	PEANUTS: Android Display.getPresentationDeadlineNanos queue lead; zero means unavailable. Callable before or after host start.	open			
-36	PEANUTS	PEANUTS: requested state, independent of rendering warm-up	open			
+7	note	opt-in guest Vulkan. A WSI call holds its window generation until it returns.	open		intake	
+14	note	Startup pipeline prewarm. Progress is -1 before the phase is decided, 0 after it, or total (high 32 bits) and processed (low 32) while waiting.	open		intake	
+17	note	Play anyway on the Preparing shaders screen (vka_pso.c)	open		intake	
+22	note	Android Display.getPresentationDeadlineNanos queue lead; zero means unavailable. Callable before or after host start.	open		intake	
+41	note	requested state, independent of rendering warm-up	open		intake	
+-	PEANUTS	PEANUTS: opt-in guest Vulkan. A WSI call holds its window generation until it returns.	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		
+-	PEANUTS	PEANUTS: Startup pipeline prewarm. Progress is -1 before the phase is decided, 0 after it, or total (high 32 bits) and processed (low 32) while waiting.	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		
+-	PEANUTS	PEANUTS: Play anyway on the Preparing shaders screen (vka_pso.c)	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		
+-	PEANUTS	PEANUTS: Android Display.getPresentationDeadlineNanos queue lead; zero means unavailable. Callable before or after host start.	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		
+-	PEANUTS	PEANUTS: requested state, independent of rendering warm-up	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		

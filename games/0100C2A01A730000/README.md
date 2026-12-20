@@ -1,4 +1,5 @@
 # ROMANCE OF THE THREE KINGDOMS 8 REMAKE (`0100C2A01A730000`)
+<!-- games table row: sdk=17.5.3 | engine=Koei Tecmo's KTGL -->
 
 Update 1.1.3 (v851968) over the base game, with its four DLC. SDK 17.5.3 (Ace Attorney Investigations Collection's `sdk` and `subsdk0` builds). Koei Tecmo's KTGL engine on NVN. Modules `main`, `subsdk0` (the movie library, NintendoSDK_movie: the WebM logo and story movies) and `sdk`. Plays on the iPhone (IPA 16.8 GB); 30 fps, as on the Switch; controller only.
 

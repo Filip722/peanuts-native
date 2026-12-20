@@ -1,4 +1,4 @@
-# PEANUTS: the DM_VK_UBWC_RAWVIEW gate (#640)
+# the DM_VK_UBWC_RAWVIEW gate (#640)
 """DM_VK_UBWC_RAWVIEW (raw uint views of packed formats, uncompressed images, the compression-control extension) is on for every game, and
 DM_VK_UBWC_RAWVIEW=0 turns all three off: no profile sets it any more (Xenoblade Chronicles: Definitive Edition's option went when it became the
 default), and the sources read it with a default of 1 at every site."""

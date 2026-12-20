@@ -8,7 +8,7 @@
 //   and uses the control link until then, for a datagram that would need IP fragments (UDP_SAFE_MAX), or always with cfg.tcp_only. The host relays station-to-station datagrams and rewrites source addresses.
 // - Protection: the host listens only while the game hosts; links and UDP packets from addresses the scope refuses are
 //   dropped (LAN: loopback, RFC 1918, 169.254/16); every frame and packet is length-checked before it is read and a malformed one closes its link;
-//   accepts, half-open links per address, frames, scans, joins and datagrams are rate-limited; a station checks every NetworkInfo, ACCEPT and REFUSE
+//   accepts, links per address that have not joined, frames, scans, joins and datagrams are rate-limited; a station checks every NetworkInfo, ACCEPT and REFUSE
 //   it is given before the game sees it.
 // A station keeps one link per host it knows (the configured one, or the ones DNS-SD found), scans over all of them and joins over one.
 // One I/O thread per node owns accepting, dialing, reading, DNS-SD and closing; game threads only append to a link's send buffer under the node lock.
@@ -33,13 +33,17 @@
 #define UHELLO_MS 100
 #define UHELLO_FOR_MS 3000
 #define TX_MAX (4u << 20)
+// A link with this many bytes still to send takes no more game datagrams: they are dropped, as UDP would drop them on a stalled network, and the
+// game resends what it needs. Control frames still queue up to TX_MAX. 64 KiB is about 45 of Mario Kart 8 Deluxe's 1,460-byte datagrams: 0.1 s
+// of a full room's traffic to one station; more would only arrive late
+#define DGRAM_TX_MAX (64u << 10)
 #define RX_MAX (MP_FRAME_MAX + 5 + 0x2000)   // a link's unread bytes: a whole frame and one read
 #define FLUSH_ON_STOP_MS 200
 #define CLOSE_FLUSH_MS 300       // a link closed after its goodbye gets this long to send it
 #define ACCEPT_WAIT_MS 300       // longest a station's ACCEPT waits for the host's game to read the NetworkInfo (it polls every frame)
 // What the other end may send. The game sends about 50 datagrams a second per player, so the limits leave 20x room
 #define RATE_ACCEPTS 20          // new links per second
-#define PENDING_PER_IP 4         // links from one address that still owe their HELLO
+#define PENDING_PER_IP 4         // links from one address that have not joined (waiting for their HELLO, or scanning)
 #define RATE_FRAMES 2000         // frames per second per link (burst twice that); beyond, datagrams are dropped and other frames ignored
 #define RATE_DGRAMS 1000         // game datagrams per second per link, TCP and UDP together (burst twice that)
 #define RATE_BYTES (4 << 20)     // their bytes per second (burst twice that)
@@ -142,6 +146,18 @@ static void rate_drop(coop_node *n, conn *c, const char *what) {
         coop_logf(n, "mp: %s:%u over its rate: %s dropped (%llu from this link so far)", a, c->peer_port, what, (unsigned long long)c->drops);
         c->drop_log = now;
     }
+}
+static int dgram_room(coop_node *n, conn *c) {   // a game datagram may queue on this link (cmp_route): no, while the other end does not take what it has
+    if (c->txn < DGRAM_TX_MAX) return 1;
+    int64_t now = cplat_now_ms();
+    n->rate_drops++; c->drops++;
+    if (now - c->drop_log >= LOG_GAP_MS) {
+        char a[16]; ipstr(a, c->peer_ip);
+        coop_logf(n, "mp: %s:%u is not taking what was sent (%zu bytes waiting): game datagrams dropped (%llu from this link so far)", a, c->peer_port, c->txn,
+                  (unsigned long long)c->drops);
+        c->drop_log = now;
+    }
+    return 0;
 }
 static int dgram_ok(coop_node *n, conn *c, size_t len) {
     int64_t now = cplat_now_ms();
@@ -268,7 +284,10 @@ void cmp_route(coop_node *n, int from_node, uint32_t src_ip, uint16_t src_port, 
             if (!bl) bl = dg_build(n, src_ip, src_port, dst_ip, dst_port, p, len);
             if (!n->cfg.tcp_only && c->udp_port && n->husock != CSOCK_BAD && udp_fits(n, bl, 0)) { send_udp(n, n->husock, c, U_DGRAM, c->token, c->udp_ip, c->udp_port, bl); n->st_udp_tx++; }
             else if (c->x_on && udp_fits(n, bl, 1)) { x_send(n, c, c->token, bl); n->st_udp_tx++; }   // relay UDP extension
-            else { cmp_send_frame(n, c, M_DGRAM, n->scratch + n->uhdr, bl); n->st_tcp_tx++; }
+            else if (dgram_room(n, c)) {
+                cmp_send_frame(n, c, M_DGRAM, n->scratch + n->uhdr, bl);
+                n->st_tcp_tx++;
+            }
         }
     } else if (n->ls == COOP_LS_STATION_CONNECTED) {   // a station: everything not for itself goes to the hub
         if (dst_ip == own) { cvnet_deliver(n, src_ip, src_port, dst_ip, dst_port, p, len); return; }
@@ -277,7 +296,10 @@ void cmp_route(coop_node *n, int from_node, uint32_t src_ip, uint16_t src_port, 
         size_t bl = dg_build(n, src_ip, src_port, dst_ip, dst_port, p, len);
         if (!n->cfg.tcp_only && n->udp_ok && n->susock != CSOCK_BAD && udp_fits(n, bl, 0)) { send_udp(n, n->susock, &up->c, U_DGRAM, n->token, up->ip, up->udp_port, bl); n->st_udp_tx++; }
         else if (up->c.x_on && udp_fits(n, bl, 1)) { x_send(n, &up->c, n->token, bl); n->st_udp_tx++; }   // relay UDP extension
-        else { cmp_send_frame(n, &up->c, M_DGRAM, n->scratch + n->uhdr, bl); n->st_tcp_tx++; }
+        else if (dgram_room(n, &up->c)) {
+            cmp_send_frame(n, &up->c, M_DGRAM, n->scratch + n->uhdr, bl);
+            n->st_tcp_tx++;
+        }
     }
 }
 static void host_dgram(coop_node *n, conn *c, const uint8_t *b, size_t len, int udp) {   // a station's datagram: its source address is the station's own
@@ -429,19 +451,48 @@ static void host_accept(coop_node *n) {
     while ((s = cplat_tcp_accept(n->lsock, &ip, &port)) != CSOCK_BAD) {
         int64_t now = cplat_now_ms();
         if (!cmp_src_ok(n, ip)) { cplat_close(s); continue; }
-        int pending = 0; conn *slot = NULL;
+        // A link that has not joined (node <= 0) counts toward its address's PENDING_PER_IP, whatever its state: one device cannot hold every slot by
+        // answering PINGs. With every slot taken, an unjoined link makes room: one from the address with the most unjoined links, the oldest of those,
+        // so a station scanning with its one link goes last. A joined station's link is never taken. An evicted socket waits in zap[] for the end of
+        // this poll; with zap[] full, no more are evicted this time
+        int pending = 0, unjoined[HOST_CONNS] = {0}; conn *slot = NULL, *old = NULL;
         for (int j = 0; j < HOST_CONNS; j++) {
-            if (n->hc[j].state == CONN_FREE) { if (!slot) slot = &n->hc[j]; }
-            else if ((n->hc[j].state == CONN_HELLO || n->hc[j].state == CONN_AUTH) && n->hc[j].peer_ip == ip) pending++;
+            conn *c = &n->hc[j];
+            if (c->state == CONN_FREE) {
+                if (!slot) slot = c;
+                continue;
+            }
+            if (c->node > 0) continue;
+            if (c->peer_ip == ip) pending++;
+            for (int k = 0; k < HOST_CONNS; k++) unjoined[j] += n->hc[k].state != CONN_FREE && n->hc[k].node <= 0 && n->hc[k].peer_ip == c->peer_ip;
         }
-        if (!slot || pending >= PENDING_PER_IP || !bucket_take(&n->accepts, now, RATE_ACCEPTS, RATE_ACCEPTS, 1)) {
+        if (!slot && n->nzap < (int)(sizeof n->zap / sizeof n->zap[0]))
+            for (int j = 0; j < HOST_CONNS; j++) {
+                conn *c = &n->hc[j];
+                if (!unjoined[j] || c->relay || !(c->state == CONN_HELLO || c->state == CONN_AUTH || c->state == CONN_READY)) continue;
+                int b = old ? unjoined[old - n->hc] : 0;
+                if (!old || unjoined[j] > b || (unjoined[j] == b && c->opened < old->opened)) old = c;
+            }
+        if ((!slot && !old) || pending >= PENDING_PER_IP || !bucket_take(&n->accepts, now, RATE_ACCEPTS, RATE_ACCEPTS, 1)) {
             n->rate_drops++;
             if (now - n->log_junk_at >= LOG_GAP_MS) {
-                char a[16]; ipstr(a, ip);
-                coop_logf(n, "mp: a link from %s closed at once: %s", a, !slot ? "every slot is taken" : pending >= PENDING_PER_IP ? "it has links waiting for their HELLO" : "too many new links a second");
+                char a[16], why[64]; ipstr(a, ip);
+                if (pending >= PENDING_PER_IP) snprintf(why, sizeof why, "it has %d links that have not joined", PENDING_PER_IP);
+                else snprintf(why, sizeof why, "%s", !slot && !old ? "every slot is taken" : "too many new links a second");
+                coop_logf(n, "mp: a link from %s closed at once: %s", a, why);
                 n->log_junk_at = now;
             }
             cplat_close(s); continue;
+        }
+        if (!slot) {   // its socket closes after this poll (zap), so its number is not reused while the poll's results are read
+            char a[16]; ipstr(a, old->peer_ip);
+            n->rate_drops++;
+            if (now - n->log_junk_at >= LOG_GAP_MS) {
+                coop_logf(n, "mp: every slot is taken: link %d from %s (the address with the most links that have not joined), closed for a new one", (int)(old - n->hc), a);
+                n->log_junk_at = now;
+            }
+            zap(n, old->s);
+            slot = old;
         }
         conn_init(slot, s, CONN_HELLO); slot->peer_ip = ip; slot->peer_port = port;
     }
@@ -522,9 +573,10 @@ static void peer_compat(coop_node *n, peer *p) {
     if (!why && was == -1) coop_logf(n, "mp: host %s matches this build again", peer_tag(p, t, sizeof t));
 }
 static int info_lists(coop_node *n, const uint8_t *info, int node) {   // the NetworkInfo has this station at its node id and address
-    const uint8_t *nd = info + 0x50 + 0x18 + 0x40 * node;
     (void)n;
-    return node > 0 && node < LDN_NODES && nd[0xB] && nd[0xA] == node && get32(nd) == ((get32(info + 0x68) & 0xFFFFFF00u) | (uint32_t)(node + 1));
+    if (node <= 0 || node >= LDN_NODES) return 0;   // a host's ACCEPT names any byte: no pointer past the NetworkInfo is even formed
+    const uint8_t *nd = info + 0x50 + 0x18 + 0x40 * node;
+    return nd[0xB] && nd[0xA] == node && get32(nd) == ((get32(info + 0x68) & 0xFFFFFF00u) | (uint32_t)(node + 1));
 }
 static uint32_t refuse_code(uint32_t r) {   // a host's REFUSE: only nn::ldn's Connect results reach the game
     switch (r) {

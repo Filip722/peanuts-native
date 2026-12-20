@@ -45,7 +45,7 @@ class RewriteWorkers(unittest.TestCase):
                 self.assertIn('[RED] DM_REWRITE_J must be a positive integer', r.stderr)
                 self.assertNotIn('Traceback', r.stderr)
 
-    @unittest.skipUnless(hasattr(os, 'killpg'), 'POSIX: a fork pool, its process group and SIGTERM (Windows: test_windows_parallel.py)')   # PEANUTS(upstream-candidate)
+    @unittest.skipUnless(hasattr(os, 'killpg'), 'POSIX: a fork pool, its process group and SIGTERM (Windows: test_windows_parallel.py)')
     def test_sigterm_reaps_the_active_pool(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

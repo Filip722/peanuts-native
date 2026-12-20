@@ -1,4 +1,5 @@
 # SteamWorld Dig 2 (`0100CA9002322000`)
+<!-- games table row: sdk=3.4.0 | engine=Image & Form's own engine (SteamWorld) -->
 
 Update 4.1.1 (v196608), SDK 3.4.0, on NVN (18 shaders, BNSH files). Modules `main` and `sdk`. Image & Form's own engine (the SteamWorld series' engine, the one [SteamWorld Heist: Ultimate Edition](../010016100A186000/README.md) runs on), with its shaders in a zip `.impak` archive in RomFS. SDK 3.4.0 is the oldest in the games table. The standard host and rewriter run this build with no game-specific fix: no shader overrides, rewriter cuts or host changes. The profile is the NSP script's provisional one, unchanged apart from its comments and app category ([What it needs](#what-it-needs)). Only this update is registered in the profile.
 

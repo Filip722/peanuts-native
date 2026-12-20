@@ -15,7 +15,7 @@ import java.util.Locale;
 final class RomfsCheck {
     private RomfsCheck() {}
 
-    /** A refusal: text for the player (no file names, build IDs or RomFS words), detail for Details (what the file says and what was expected) */   // PEANUTS: build text in the player's words (0.1.8)
+    /** A refusal: text for the player (no file names, build IDs or RomFS words), detail for Details (what the file says and what was expected) */   // build text in the player's words (0.1.8)
     static final class Bad {
         final String text, detail;
 
@@ -29,7 +29,7 @@ final class RomfsCheck {
      * romfs: a RomFS folder, or a .nup's &lt;file&gt;.nup:&lt;selector&gt;/romfs (NUP.md naming); mainId: the build ID of the version's main (hex, 32 or 64 digits;
      * null: "main" checks are skipped); version: the version the code is (0: the base game)
      */
-    static Bad check(Profile prof, String romfs, String mainId, long version) {   // PEANUTS: build text in the player's words (0.1.8)
+    static Bad check(Profile prof, String romfs, String mainId, long version) {   // build text in the player's words (0.1.8)
         if (prof == null || prof.romfsChecks.isEmpty() || romfs == null) return null;
         for (String row : prof.romfsChecks.split(";")) {
             String[] c = row.split("\\|", -1);
@@ -50,7 +50,7 @@ final class RomfsCheck {
             String what = version == 0 ? "the base game's RomFS" : "version " + version + "'s full update RomFS";
             String found = text == null ? "missing" : "line " + line + " is \"" + (text.length() > 48 ? text.substring(0, 48) + "…" : text) + "\"";
             String want = main ? "main's build ID " + mainId.substring(0, Math.min(16, mainId.length())) + "…" : "\"" + c[2] + "\"";
-            String shown = prof.display(version);   // PEANUTS: build text in the player's words (0.1.8)
+            String shown = prof.display(version);   // build text in the player's words (0.1.8)
             String whose = version == 0 ? "the base game's" : shown != null ? "version " + shown + "'s" : "this update's";
             String say = "The game data in these game files is not " + whose + ". "
                     + (version == 0 ? "Dump the game again" : "Dump the update again with its game data patched in") + (nup ? "." : ", or use a .nup file.");
@@ -77,11 +77,11 @@ final class RomfsCheck {
             Nup.Node x = nup.lookup(p, (r.sub.isEmpty() ? "romfs" : r.sub) + "/" + path);
             if (x == null || x.dir) throw new IOException(romfs + "/" + path + " is not there");
             b = nup.read(x, 1 << 20);   // a text file's first lines; not a whole big file
-        // PEANUTS begin: direct NSP/XCI RomFS (nsp:... or .../nsp-direct.tsv:romfs)
+        // direct NSP/XCI RomFS (nsp:... or .../nsp-direct.tsv:romfs)
         } else if (DumpLayout.Direct.isSpec(romfs)) {
             b = DumpLayout.Direct.readFile(romfs, path, 1 << 20);
             if (b == null) throw new IOException(romfs + "/" + path + " is not there");
-        // PEANUTS end
+
         } else {
             File f = new File(romfs, path);
             if (!f.isFile()) throw new IOException(f + " is not there");

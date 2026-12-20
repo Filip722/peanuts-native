@@ -1,3 +1,9 @@
 kind	name	function	commit	fate	where	test	why
 function	holes_copy		5613228e6b	moved	crates/rt-memory/src/ffi.rs::pn_mem_holes_copy	crates/rt-memory/tests/abi_tests.rs::the_hole_table_through_the_abi	
 branch	if (MEM_LIVE_BOOL(mem_shadow, 0))	lookup		gone			dead: the guest map's comparison with the C table (DM_VK_MEM_SHADOW); the lookup asks the guest map itself now (pn_mem_gs_lookup), so there is no second answer to compare. 0 of 11,905 lookups differed on the RG406V and 0 of 308,492 on the AYN Thor before the switch
+function	mtl_addr		ba5eb6f58a	gone			replaced by gpb_addr in upstream #3446
+function	mtl_alias_drop_pool		ba5eb6f58a	gone			replaced by gpb_alias_drop_pool in upstream #3446
+function	mtl_pool_add		ba5eb6f58a	gone			replaced by gpb_pool_add in upstream #3446
+function	mtl_pool_del		ba5eb6f58a	gone			replaced by gpb_pool_del in upstream #3446
+function	mtl_pool_need		ba5eb6f58a	gone			replaced by gpb_pool_need in upstream #3446
+function	mtl_pool_place		ba5eb6f58a	gone			replaced by gpb_pool_place in upstream #3446

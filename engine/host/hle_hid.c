@@ -33,11 +33,11 @@ _Static_assert(sizeof(NpadState) == 0x28, "NpadState");
 // their own path because a connected controller publishes its whole state on every change (a DualShock 4's sticks change all the time), which overwrote them on the shared one;
 // the separate paths also keep scripted input out of DM_REC, which records the physical ones (rec_read)
 static _Atomic uint64_t g_btn, g_axes, g_latch, g_sc_btn, g_sc_axes, g_sc_latch, g_pad_btn[DM_PLAYERS], g_pad_axes[DM_PLAYERS], g_pad_latch[DM_PLAYERS];
-// PEANUTS begin: the companion's virtual pad (engine/peanuts: the runtime's buttons and sticks for player 1) has a path of its own, ORed with the keyboard / touch one. On the
+// the companion's virtual pad (engine/peanuts: the runtime's buttons and sticks for player 1) has a path of its own, ORed with the keyboard / touch one. On the
 // shared path each of its updates (a stick back to the centre, a button let go: whole states, as a connected controller publishes) wrote over a button held on the
 // on-screen controls, which the game then no longer read while the controls still drew it held, until the finger moved again
 static _Atomic uint64_t g_cp_btn, g_cp_axes, g_cp_latch;
-// PEANUTS end
+
 static _Atomic int64_t g_sampling = 1 << 16;   // starts high so the history entries below the newest keep positive sampling numbers
 static uint64_t pack(int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
     return (uint64_t)(uint16_t)lx | (uint64_t)(uint16_t)ly << 16 | (uint64_t)(uint16_t)rx << 32 | (uint64_t)(uint16_t)ry << 48;
@@ -65,7 +65,7 @@ void dm_pad_set_player(int p, uint64_t buttons, int32_t lx, int32_t ly, int32_t 
     if (!p) shake_note();
 }
 void dm_pad_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) { dm_pad_set_player(0, buttons, lx, ly, rx, ry); }
-// PEANUTS: the companion's pad (g_cp_*, above)
+// the companion's pad (g_cp_*, above)
 void dm_companion_pad_set(uint64_t buttons, int32_t lx, int32_t ly, int32_t rx, int32_t ry) {
     uint64_t old = atomic_exchange(&g_cp_btn, buttons); atomic_fetch_or(&g_cp_latch, buttons & ~old); atomic_store(&g_cp_axes, pack(lx, ly, rx, ry));
 }
@@ -89,7 +89,7 @@ static int step_add(const key_step *st) {
     if (g_nsteps == g_cap_steps) { int cap = g_cap_steps ? g_cap_steps * 2 : 64; key_step *n = realloc(g_steps, (size_t)cap * sizeof *n); if (!n) return 0; g_steps = n; g_cap_steps = cap; }
     g_steps[g_nsteps++] = *st; return 1;
 }
-// dm_keys_stop: the remaining DM_KEYS steps are dropped (DM_MARK_KEYS_STOP=1: when DM_MARK_DRAWS sees its scene, hle_nvn.c), so presses that only had to get a run to its
+// dm_keys_stop: the remaining DM_KEYS steps are dropped (DM_MARK_KEYS_STOP=1: when DM_MARK_DRAWS sees its scene, nvn_present.c), so presses that only had to get a run to its
 // test scene (DM_FASTBOOT's A every few frames through the menus) do not go on into it
 static _Atomic int g_keys_stop;
 void dm_keys_stop(void) { if (!atomic_exchange(&g_keys_stop, 1)) LOG("DM_KEYS: the remaining steps are dropped (the scene is reached)"); }
@@ -215,25 +215,21 @@ void hid_keys_init(void) {
 }
 
 // DM_CTL=<file> (for driving a game step by step from a shell): the host reads the lines appended to the file (polled every 100 ms) and acts on each at once:
-//   "key[+key][~hold]" presses as a DM_KEYS step does (hold 0.15 s by default), "shot <path>" saves the next presented frame as a PNG (dm_gfx_shot_at), "env KEY=VALUE" sets a switch read at the time of use, "cvarf <main offset> <value>" sets an Unreal float console variable
+//   "key[+key][~hold]" presses as a DM_KEYS step does (hold 0.15 s by default), "shot <path>" saves the next presented frame as a PNG (dm_gfx_shot_at), "env KEY=VALUE" sets a switch for the replay, not in the process environment (dm_gfx_ctl_env, below), "cvarf <main offset> <value>" sets an Unreal float console variable
 //   (hle_fpslock.c dm_ctl_cvar_f32; "cvari" an int one), "peek <address> <count>" logs that many floats of guest memory, "memdump <address> <bytes> <path>" saves guest memory
 //   to a file (a buffer texture's storage, which the pass dump's tbuf lines print, holds what the GPU wrote: buffer textures are views of the pool), "drag <x0> <y0> <x1> <y1> [seconds=0.3]" moves one finger in a straight line between the two normalized picture
 //   points over that time and lifts it (the touch screen's pans and swipes, hle_touch.c gesture_sample), "dump" logs what each guest thread waits on and the graphics wait points
 //   (crash_dump_now, as the iOS app's DM_LOG_PORT dump; scripts/regress.py asks for it before stopping a hung game), "fps <n>" sets the frame rate cap while the game runs
-//   (0 = the game's own, 15 to 60: hle_fpslock.c dm_fps_target_set), "p<n> on|off|<keys>[~hold]" drives player n's controller (players_script: local co-op; PEANUTS(upstream-candidate)), "#…" is ignored.
+//   (0 = the game's own, 15 to 60: hle_fpslock.c dm_fps_target_set), "p<n> on|off|<keys>[~hold]" drives player n's controller (players_script: local co-op), "#…" is ignored.
 //   Look at a screen, decide, press, look again: menus whose timing moves from run to run (loading) need no blind timed script.
 // On Android (the launcher sets DM_CTL=<app files>/ctl.txt, tools/nxctl.sh appends to it) the reader starts at the file's end, so a previous run's lines are not
 // replayed; "env" lines go to the replay (dm_gfx_ctl_env: applied at the next frame boundary, VKA_ENV switches read again), and the replay takes "capture <n>",
 // "screenshot [path]" and "stats" (dm_gfx_ctl, vka_ctl.c). A file that shrank (rewritten) is read again from its start
-#if defined(__ANDROID__)
 void dm_gfx_ctl_env(const char *key, const char *val); int dm_gfx_ctl(const char *line);
-#endif
-static void players_script(int p, char *keys);   // PEANUTS(upstream-candidate): DM_CTL p<n> lines
+static void players_script(int p, char *keys);   // DM_CTL p<n> lines
 static void *ctl_main(void *arg) {
     const char *path = arg; long off = 0; char line[1100];
-#if defined(__ANDROID__)
     { FILE *f = fopen(path, "r"); if (f) { if (!fseek(f, 0, SEEK_END)) off = ftell(f); fclose(f); } }
-#endif
     for (;;) {
         FILE *f = fopen(path, "r");
         if (f && !fseek(f, 0, SEEK_END) && ftell(f) < off) off = 0;
@@ -243,7 +239,7 @@ static void *ctl_main(void *arg) {
                 off += (long)n; line[--n] = 0; if (n && line[n - 1] == '\r') line[--n] = 0;
                 if (!n || line[0] == '#') continue;
                 if (!strcmp(line, "dump")) { crash_dump_now("DM_CTL dump"); continue; }
-                if (line[0] == 'p' && line[1] >= '2' && line[1] < '1' + DM_PLAYERS && line[2] == ' ') { players_script(line[1] - '1', line + 3); continue; }   // PEANUTS(upstream-candidate)
+                if (line[0] == 'p' && line[1] >= '2' && line[1] < '1' + DM_PLAYERS && line[2] == ' ') { players_script(line[1] - '1', line + 3); continue; }
                 if (!strncmp(line, "shot ", 5)) { dm_gfx_shot_at(1, line + 5); LOG("DM_CTL: screenshot of the next frame → %s", line + 5); continue; }
                 if (!strncmp(line, "peek ", 5)) { void dm_ctl_peek(uint64_t a, int n); char *e2; uint64_t a = strtoull(line + 5, &e2, 16); dm_ctl_peek(a, (int)strtol(e2, NULL, 0)); continue; }
                 if (!strncmp(line, "memdump ", 8)) { void dm_ctl_memdump(uint64_t a, uint64_t n, const char *path); char *e2, *e3; uint64_t a = strtoull(line + 8, &e2, 16), n = strtoull(e2, &e3, 0);
@@ -251,7 +247,7 @@ static void *ctl_main(void *arg) {
                 if (!strncmp(line, "cvari ", 6)) { void dm_ctl_cvar_i32(uint64_t off, int32_t v); char *e2; uint64_t off = strtoull(line + 6, &e2, 16); dm_ctl_cvar_i32(off, (int32_t)strtol(e2, NULL, 0)); continue; }
                 if (!strncmp(line, "fps ", 4)) { void dm_fps_target_set(int t, const char *src); dm_fps_target_set(atoi(line + 4), "DM_CTL fps"); LOG("DM_CTL: fps %d", atoi(line + 4)); continue; }
                 if (!strncmp(line, "cvarf ", 6)) { void dm_ctl_cvar_f32(uint64_t off, float v); char *e2; uint64_t off = strtoull(line + 6, &e2, 16); dm_ctl_cvar_f32(off, strtof(e2, NULL)); continue; }
-                // PEANUTS: online play's keys (PN_ONLINE*, PN_NEXTENDO_*) are the launcher's alone (dev.peanuts.online.OnlineEnv); the host reads some at first use, so a
+                // online play's keys (PN_ONLINE*, PN_NEXTENDO_*) are the launcher's alone (dev.peanuts.online.OnlineEnv); the host reads some at first use, so a
                 // control line must not set them during the run either
                 if (!strncmp(line, "env ", 4)) {
                     char *k = line + 4;
@@ -328,34 +324,34 @@ static int player_of(uint32_t id) {   // the reported player on npad id; -1 when
     if (id == connected_id()) return 0;
     return id > 0 && id < DM_PLAYERS && reported((int)id) ? (int)id : -1;
 }
-// PEANUTS: no npad has a style until the game has set its supported styles (SetSupportedNpadStyleSet), as the hid service keeps an application's npads empty until
+// no npad has a style until the game has set its supported styles (SetSupportedNpadStyleSet), as the hid service keeps an application's npads empty until
 // then. Pokemon Sword asks for No1's style between InitializeNpad and that call (main+0x65adb4 -> main+0x65af30): with a style there it made its four vibration
 // objects about 4,300 allocations early, and every object of its root heap after them lay 0x50 to 0xF0 bytes off where the console has it (a companion's
 // fixed addresses then read nothing: no live party). A game that reads a controller's state without ever setting its styles gets them from that read on
 // (styles_now), so no game is left without input.
 static _Atomic int g_styles_set;
 static int styles_set(void) { return atomic_load(&g_styles_set); }
-static uint32_t style_for_player(uint32_t id, int p) { return p < 0 || !styles_set() ? 0 : id == NPAD_HANDHELD ? STYLE_HANDHELD : STYLE_FULLKEY; }   // PEANUTS: styles_set
+static uint32_t style_for_player(uint32_t id, int p) { return p < 0 || !styles_set() ? 0 : id == NPAD_HANDHELD ? STYLE_HANDHELD : STYLE_FULLKEY; }   // styles_set
 static uint32_t style_of(uint32_t id) { return style_for_player(id, player_of(id)); }
 static int32_t ax(uint64_t v, int i) { return (int16_t)(v >> (16 * i)); }
 static int32_t pick(int32_t a, int32_t b) { return (a < 0 ? -a : a) >= (b < 0 ? -b : b) ? a : b; }   // whichever of two sources is deflected more
 
 // Style update events bound per npad (BindNpadStyleSetUpdateEvent, No1..No8 by id): signalled when a player's controller comes or goes, as the hid
 // service does. The front end reports from its own thread, where an event cannot be bound, so only a bound one is signalled (one the game destroyed is not bound any more)
-// PEANUTS: the Handheld npad's event is kept too (slot DM_PLAYERS): it was signalled only at its binding, which with no style before the supported styles are set
+// the Handheld npad's event is kept too (slot DM_PLAYERS): it was signalled only at its binding, which with no style before the supported styles are set
 // (styles_set) is too early for a game that binds first, and it has to fire at a change of operation mode
 static void *_Atomic g_style_ev[DM_PLAYERS + 1];
 static int style_ev_slot(uint32_t id) { return id < DM_PLAYERS ? (int)id : id == NPAD_HANDHELD ? DM_PLAYERS : -1; }
 static void style_changed(uint32_t id) { int k = style_ev_slot(id); void *ev = k >= 0 ? atomic_load(&g_style_ev[k]) : NULL; if (ev) hle_signal_bound_system_event(ev); }
-// PEANUTS: the operation mode changed while the game runs (hle_oe.c oe_state_set: the in-game panel's Console mode): player 1 is on the Handheld npad in handheld mode and on
+// the operation mode changed while the game runs (hle_oe.c oe_state_set: the in-game panel's Console mode): player 1 is on the Handheld npad in handheld mode and on
 // No1 docked (connected_id), so the styles of No1 and Handheld change (players 2 to 8 keep their npads); a game that waits for the style event (Link's Awakening) would
 // otherwise keep reading the npad that went away
-// PEANUTS begin: when the mode changed, for the controller applet a game opens because of it (ctrl_support)
+// when the mode changed, for the controller applet a game opens because of it (ctrl_support)
 static _Atomic uint64_t g_mode_change_ns; static _Atomic int g_mode_changed;
 #define MODE_APPLET_NS 5000000000ull
-// PEANUTS end
-void dm_hid_opmode_changed(void) { atomic_store(&g_mode_change_ns, now_ns()); atomic_store(&g_mode_changed, 1); /* PEANUTS: for ctrl_support */ style_changed(NPAD_NO1); style_changed(NPAD_HANDHELD); }
-// PEANUTS: the controllers appear (styles_set above): the style events bound before fire, as on a connect. why: what lifted it, for the log
+
+void dm_hid_opmode_changed(void) { atomic_store(&g_mode_change_ns, now_ns()); atomic_store(&g_mode_changed, 1); /* for ctrl_support */ style_changed(NPAD_NO1); style_changed(NPAD_HANDHELD); }
+// the controllers appear (styles_set above): the style events bound before fire, as on a connect. why: what lifted it, for the log
 static void styles_now(const char *why) {
     if (styles_set() || atomic_exchange(&g_styles_set, 1) == 1) return;   // once, whichever thread comes first
     LOG("hid: controllers reported from now on (%s)", why);
@@ -370,7 +366,7 @@ static void note_merged(void) {   // logs the players whose npad the game does n
         else LOG("hid: player %d's controller is not used: the game supports no npad %d", p + 1, p);
     }
 }
-// PEANUTS(upstream-candidate) begin: DM_CTL p<n> lines, a scripted player for local co-op
+// DM_CTL p<n> lines, a scripted player for local co-op
 // The front end's controllers and those DM_CTL's p<n> lines connect (players_script): a front end reporting its controllers again does not drop a scripted player
 static _Atomic uint32_t g_front_players = 1, g_sc_players;
 static void players_apply(void);
@@ -396,7 +392,7 @@ static void players_script(int p, char *keys) {
     LOG("DM_CTL: player %d press %#llx (hold %.2f s)", p + 1, (unsigned long long)st.btn, st.hold);
     dm_pad_set_player(p, st.btn, st.lx, st.ly, st.rx, st.ry); usleep((useconds_t)(st.hold * 1e6)); dm_pad_set_player(p, 0, 0, 0, 0, 0);
 }
-// PEANUTS end
+
 // The players the game reads (bit p: player p + 1's npad is supported; all of them in a one-player game, where further controllers feed player 1), for the front end's
 // pad_slot_fill. The front end's callback moves its controllers on players the game does not read to free ones it reads: when the supported npads change and when the
 // controller applet opens (on a Switch the applet is where controllers are assigned to players)
@@ -514,7 +510,7 @@ static void rec_start(void) {
 }
 
 static void fill(NpadState *s, uint32_t id, uint32_t style) {
-    styles_now("[RED] the game reads a controller's state without having set its supported styles");   // PEANUTS: a no-op once they are set
+    styles_now("[RED] the game reads a controller's state without having set its supported styles");   // a no-op once they are set
     memset(s, 0, sizeof *s);
     s->sampling = atomic_fetch_add(&g_sampling, 1) + 1;
     int pl = player_of(id);
@@ -524,7 +520,7 @@ static void fill(NpadState *s, uint32_t id, uint32_t style) {
     uint64_t b = 0; int32_t a[4] = {0};
     if (!pl) {
         keys_sync();   // DM_KEYS frame steps due in this frame, before the read
-        b = atomic_load(&g_btn) | atomic_exchange(&g_latch, 0) | atomic_load(&g_cp_btn) | atomic_exchange(&g_cp_latch, 0);   // PEANUTS: and the companion's pad
+        b = atomic_load(&g_btn) | atomic_exchange(&g_latch, 0) | atomic_load(&g_cp_btn) | atomic_exchange(&g_cp_latch, 0);   // and the companion's pad
         uint64_t k = atomic_load(&g_axes), cp = atomic_load(&g_cp_axes); for (int i = 0; i < 4; i++) a[i] = pick(ax(k, i), ax(cp, i));
     }
     for (int p = 0; p < DM_PLAYERS; p++) if (src >> p & 1) {
@@ -546,14 +542,14 @@ static void fill(NpadState *s, uint32_t id, uint32_t style) {
     if (s->ry > STICK_THRESH) b |= 1u << 21;
     if (s->rx > STICK_THRESH) b |= 1u << 22;
     if (s->ry < -STICK_THRESH) b |= 1u << 23;
-    // PEANUTS begin: the companion's pad gate (dm_pad_gate, below fill): while the second screen has the controller's focus the game reads a neutral pad
+    // the companion's pad gate (dm_pad_gate, below fill): while the second screen has the controller's focus the game reads a neutral pad
     { void (*gate)(int, uint64_t *, int32_t *) = atomic_load_explicit(&dm_pad_gate, memory_order_acquire);
       if (gate) { int32_t g[4] = {s->lx, s->ly, s->rx, s->ry}; gate(id == NPAD_HANDHELD ? 8 : (int)id, &b, g); s->lx = g[0]; s->ly = g[1]; s->rx = g[2]; s->ry = g[3]; } }
-    // PEANUTS end
+
     s->buttons = b;
     s->attributes = ATTR_CONNECTED | (id == NPAD_HANDHELD ? ATTR_WIRED | ATTR_LEFT_CONN | ATTR_LEFT_WIRED | ATTR_RIGHT_CONN | ATTR_RIGHT_WIRED : ATTR_LEFT_CONN | ATTR_RIGHT_CONN);
 }
-// PEANUTS begin: the companion runtime and the pad (engine/peanuts). Two directions, as Eden Duo's controller focus mode has them:
+// the companion runtime and the pad (engine/peanuts). Two directions, as Eden Duo's controller focus mode has them:
 //   dm_pad_raw: what player 1 holds as fill composes it for the game (keyboard / touch / the companion's own presses, the controller and the controllers merged into player 1,
 //   the scripted path; buttons 0..15 and the sticks' direction bits 16..23), but before the gate, without taking a press latch and without counting a sample: the runtime reads
 //   it once a tick to move its focus and never costs the game a press. npad: the id player 1 is on now (Handheld 0x20 or No1 0), 0 buttons before the game set its styles;
@@ -578,7 +574,7 @@ void dm_pad_raw(uint32_t *npad, uint64_t *buttons, int32_t axes[4]) {
     if (buttons) *buttons = styles_set() ? b : 0;
     if (axes) for (int i = 0; i < 4; i++) axes[i] = styles_set() ? a[i] : 0;
 }
-// PEANUTS end
+
 // The cheat VM's key mask (hle_cheats.c "all keys of the mask held"): the OR of every player's controller buttons
 // (the keyboard / touch source's bits included) plus the eight stick-direction pseudo buttons of the merged axes —
 // one flat bitset, not exactly any one npad read (fill() publishes per-npad states with attributes, merges and
@@ -631,7 +627,7 @@ HLE_FORCE("_ZN2nn3hid22SetSupportedNpadIdTypeEPKjm", "supported controller ids; 
 static uint32_t g_styles_supported = 0xffffffffu;
 HLE_FORCE("_ZN2nn3hid24SetSupportedNpadStyleSetENS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", "supported controller styles; the host records them and picks the reported style from them", void, h_hid_SetStyles, uint32_t styles) {
     if (styles != g_styles_supported) LOG("hid supported controller styles %#x", styles); g_styles_supported = styles;
-    if (styles) styles_now("the game set its supported styles");   // PEANUTS
+    if (styles) styles_now("the game set its supported styles");
 }
 HLE_FORCE("_ZN2nn3hid15GetNpadStyleSetERKj", "controller style query; follows DM_OPMODE", uint32_t, h_hid_GetStyle, const uint32_t *id) { return style_of(*id); }
 HLE_FORCE("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadFullKeyStateEiRKj", "full-key controller states", int, h_hid_StatesFullKey, NpadState *s, int n, const uint32_t *id) { return states(s, n, *id, STYLE_FULLKEY); }
@@ -648,7 +644,7 @@ void dm_pad_assign_callback(void (*fn)(int op, int a, int b)) { atomic_store(&g_
 static int player_of_npad(uint32_t id) { return id == connected_id() ? 0 : id > 0 && id < DM_PLAYERS ? (int)id : -1; }
 HLE_FORCE("_ZN2nn3hid14DisconnectNpadERKj", "disconnect a controller: the front end lets its controller go until it presses again", void, h_hid_Disconnect, const uint32_t *id) {
     int p = id ? player_of_npad(*id) : -1;
-    // PEANUTS(upstream-candidate): the Handheld npad is the console's own controls, which a console does not disconnect (its Disconnect Controllers setting leaves the
+    // the Handheld npad is the console's own controls, which a console does not disconnect (its Disconnect Controllers setting leaves the
     // attached Joy-Con too), so its controller stays player 1. Echoes of Wisdom disconnects every npad again and again on its load and file screens: the built-in
     // controller, let go there, came back only on a button press, and its stick did nothing (issue #872)
     if (id && *id == NPAD_HANDHELD) {
@@ -689,7 +685,7 @@ HLE_FORCE("_ZN2nn3hid20StopLrAssignmentModeEv", "L/R assignment mode (Joy-Con pa
 __attribute__((weak)) int front_controller_support(const void *arg, int *count) { (void)arg; (void)count; return -2; }
 static Result ctrl_support(int32_t *info, const int8_t *arg) {
     ctrl_arg a; ctrl_arg_parse(&a, (const uint8_t *)arg);
-    // PEANUTS begin: the applet a game opens right after the launcher changed the operation mode. The mode moves player 1's controller between No1 and Handheld, the game
+    // the applet a game opens right after the launcher changed the operation mode. The mode moves player 1's controller between No1 and Handheld, the game
     // sees its controller go and asks for controllers again (The Legend of Zelda: Link's Awakening, a second after each change in the in-game panel: the join screen
     // came up every time, "1 to 1 players, 1 already joined"). Nothing changed about who plays, so the first applet within 5 s of the change is answered with the players
     // as they are when they are enough; too few, and the join screen opens as ever
@@ -711,7 +707,7 @@ static Result ctrl_support(int32_t *info, const int8_t *arg) {
           if (info) { info[0] = 1; info[1] = (int32_t)connected_id(); }
           return RES_OK;
       } }
-    // PEANUTS end
+
     int joined = 0, r = front_controller_support(&a, &joined);
     if (r != -2) {
         LOG("hid controller applet: %d to %d players wanted%s%s: %s, %d player%s", a.min, a.single ? 1 : a.max, a.single ? ", single mode" : "", a.take_over ? "" : ", no take over",
@@ -728,7 +724,7 @@ static Result ctrl_support(int32_t *info, const int8_t *arg) {
     return canceled ? RES_CTRL_CANCELED : RES_OK;
 }
 HLE_FORCE_BIG("_ZN2nn3hid21ShowControllerSupportEPNS0_27ControllerSupportResultInfoERKNS0_20ControllerSupportArgE", "controller applet; the host reports the connected players right away (canceled with fewer than the minimum)",
-          Result, h_hid_ShowCtrl, int32_t *info, const int8_t *arg) {   // PEANUTS: big stack (DM_APPLET logs, #1336)
+          Result, h_hid_ShowCtrl, int32_t *info, const int8_t *arg) {   // big stack (DM_APPLET logs, #1336)
     DM_APPLET("controller support");
     return ctrl_support(info, arg);
 }
@@ -749,7 +745,7 @@ static int shaking(uint64_t t) { return t >= atomic_load(&g_shake_t0) && t < ato
 // Every history entry is the newest sample, numbered by time. DM_MOTION=0 ignores live motion; DM_MOTION_AXES / DM_MOTION_ACC_SIGN map Apple's axes (motion_fusion.h);
 // DM_MOTION_SENS scales the phone's rotation rates (a controller's are real turns); DM_MOTION_LOG=1 logs player 1's mapped sample once a second, for checking the axes
 enum { MOTION_STALE_NS = 300000000 };
-// PEANUTS: hist: the last MOTION_HIST samples with their times (hist_n of them, the newest at hist_w - 1), for the history a game reads (motion_live_hist, six_states)
+// hist: the last MOTION_HIST samples with their times (hist_n of them, the newest at hist_w - 1), for the history a game reads (motion_live_hist, six_states)
 enum { MOTION_HIST = 64 };
 typedef struct { pthread_mutex_t mu; motion_state st; uint64_t last_ns, received_ns, logged; struct { motion_state st; uint64_t t; } hist[MOTION_HIST]; uint32_t hist_w, hist_n; } live_motion;
 static live_motion g_motion[DM_PLAYERS] = {[0 ... DM_PLAYERS - 1] = {.mu = PTHREAD_MUTEX_INITIALIZER}};
@@ -774,7 +770,7 @@ static void motion_set(int p, const float acc[3], const float rot[3], int source
     uint64_t now = now_ns(), t = sample_ns ? sample_ns : now;
     if (!t || t > now || now - t > MOTION_STALE_NS) return;
     pthread_mutex_lock(&m->mu);
-    if (!m->last_ns || now - m->received_ns > MOTION_STALE_NS) { motion_reset(&m->st); m->last_ns = 0; m->hist_n = 0; /* PEANUTS: the history starts again too */ }
+    if (!m->last_ns || now - m->received_ns > MOTION_STALE_NS) { motion_reset(&m->st); m->last_ns = 0; m->hist_n = 0; /* the history starts again too */ }
     if (m->last_ns && t <= m->last_ns) { pthread_mutex_unlock(&m->mu); return; }
     float dt = m->last_ns && t > m->last_ns ? (float)((double)(t - m->last_ns) / 1e9) : 0;
     float rs[3] = {rot[0], rot[1], rot[2]};
@@ -786,13 +782,13 @@ static void motion_set(int p, const float acc[3], const float rot[3], int source
             source == 1 ? "phone" : source == 2 ? "controller HID" : "controller", m->st.acc[0], m->st.acc[1], m->st.acc[2], m->st.gyro[0], m->st.gyro[1], m->st.gyro[2]);
     }
     m->last_ns = t; m->received_ns = now;
-    m->hist[m->hist_w % MOTION_HIST].st = m->st; m->hist[m->hist_w % MOTION_HIST].t = t; m->hist_w++; if (m->hist_n < MOTION_HIST) m->hist_n++;   // PEANUTS: the history (motion_live_hist)
+    m->hist[m->hist_w % MOTION_HIST].st = m->st; m->hist[m->hist_w % MOTION_HIST].t = t; m->hist_w++; if (m->hist_n < MOTION_HIST) m->hist_n++;   // the history (motion_live_hist)
     pthread_mutex_unlock(&m->mu);
 }
 void dm_motion_sens(float f) { pthread_once(&g_motion_once, motion_env); if (f > 0) atomic_store(&g_motion_sens, f); }   // live, from the in-game panel (after the env's value)
 void dm_motion_set(int p, const float acc[3], const float rot[3]) { motion_set(p, acc, rot, 0, 0); }
 void dm_motion_set_switch(int p, const float acc[3], const float rot[3]) { motion_set(p, acc, rot, 1, 0); }
-void dm_motion_set_switch_at(int p, const float acc[3], const float rot[3], uint64_t t) { motion_set(p, acc, rot, 1, t); }   // PEANUTS: with the sample's own time on the host clock (0: now)
+void dm_motion_set_switch_at(int p, const float acc[3], const float rot[3], uint64_t t) { motion_set(p, acc, rot, 1, t); }   // with the sample's own time on the host clock (0: now)
 void dm_motion_set_hid(int p, const float acc[3], const float rot[3], uint64_t t) { if (t) motion_set(p, acc, rot, 2, t); }
 void dm_motion_clear(int p) {
     if (p < 0 || p >= DM_PLAYERS) return;
@@ -824,7 +820,7 @@ static int motion_live(int p, motion_state *out) {
     if (newest) return 1;
     return !p && g_phone_mode < 0 && motion_copy(&g_phone_motion, out);
 }
-// PEANUTS begin: the history of a player's live motion, as a console's six-axis history holds it: out[i] is the sample that was current i * SIX_PERIOD_NS ago (out[0] the
+// the history of a player's live motion, as a console's six-axis history holds it: out[i] is the sample that was current i * SIX_PERIOD_NS ago (out[0] the
 // newest; times before the oldest kept sample give that one). Every entry used to be the newest sample, so a game that reads the states since its last frame (The Legend
 // of Zelda: Breath of the Wild: GetSixAxisSensorStates once a frame at 30 fps, the phone's gyroscope at 109 Hz on an AYN Thor) got one of the three or four samples of the
 // frame and the turn of the others never reached it. Returns how many were filled: 0 when the source is not fresh. The source is chosen as motion_live chooses it
@@ -856,7 +852,7 @@ static int motion_live_hist(int p, motion_state *out, int n) {
     if (best) return motion_hist(best, out, n);
     return !p && g_phone_mode < 0 ? motion_hist(&g_phone_motion, out, n) : 0;
 }
-// PEANUTS end
+
 static void six_sample_live(SixAxisState *s, int64_t samp, const motion_state *ms, int shakes) {
     memset(s, 0, sizeof *s);
     uint64_t t = (uint64_t)samp * SIX_PERIOD_NS;
@@ -890,7 +886,7 @@ static int six_states(SixAxisState *out, int n, uint32_t h) {
     int pl = player_of(h >> 8 & 0xff), shakes = pl == 0;
     motion_state ms;
     if (motion_live(pl, &ms)) {
-        enum { HN = 40 }; motion_state hs[HN]; int hn = n > 1 ? motion_live_hist(pl, hs, n < HN ? n : HN) : 0;   // PEANUTS: each entry is the sample of its time (motion_live_hist), not the newest
+        enum { HN = 40 }; motion_state hs[HN]; int hn = n > 1 ? motion_live_hist(pl, hs, n < HN ? n : HN) : 0;   // each entry is the sample of its time (motion_live_hist), not the newest
         for (int i = 0; i < n; i++) six_sample_live(&out[i], samp - i, i < hn ? &hs[i] : hn ? &hs[hn - 1] : &ms, shakes);
         return n;
     }
@@ -935,7 +931,7 @@ HLE_FORCE("_ZN2nn3hid19EnableNmousePointerENS0_12NmouseHandleEb", "Joy-Con mouse
 HLE_FORCE("_ZN2nn3hid24SetNmousePointerPositionENS0_12NmouseHandleEii", "Joy-Con mouse pointer position: no sensor on the host (false: no device)", bool, h_hid_NmousePos, uint64_t hd, int x, int y) { (void)hd; (void)x; (void)y; return 0; }
 HLE_FORCE("_ZN2nn3hid22GetSixAxisSensorStatesEPNS0_18SixAxisSensorStateEiRKNS0_19SixAxisSensorHandleE", "six-axis sensor states: every requested entry, newest first",
           int, h_hid_SixStates, SixAxisState *out, int n, const uint32_t *h) {
-    { static _Atomic int said; if (n > 0 && !atomic_exchange(&said, 1)) LOG("hid: the game reads %d six-axis state%s at a time%s", n, n == 1 ? "" : "s", n == 1 ? "" : " (each the sample of its time)"); }   // PEANUTS: once, for a motion report
+    { static _Atomic int said; if (n > 0 && !atomic_exchange(&said, 1)) LOG("hid: the game reads %d six-axis state%s at a time%s", n, n == 1 ? "" : "s", n == 1 ? "" : " (each the sample of its time)"); }   // once, for a motion report
     return six_states(out, n, *h); }
 // Vibration handles: byte 0 = SDK style index (FullKey 3, Handheld 4), byte 1 = npad id, byte 2 = motor.
 // See libnx hid.c _hidGetVibrationDeviceHandles. Only the styles this host connects are exposed.
@@ -1039,7 +1035,7 @@ HLE_FORCE("_ZN2nn3hid23MergeSingleJoyAsDualJoyERKjS2_", "merge single Joy-Cons; 
 HLE_FORCE("_ZN2nn3hid27BindNpadStyleSetUpdateEventERKjPNS_2os15SystemEventTypeENS3_14EventClearModeE", "controller style update event: bound, signaled once for a connected controller and on connect / disconnect", void, h_hid_BindStyleEv,
           const uint32_t *id, void *ev, int clear) {
     hle_bind_system_event(ev, clear);
-    { int k = style_ev_slot(*id); if (k >= 0) atomic_store(&g_style_ev[k], ev); }   // PEANUTS: Handheld's too (style_ev_slot)
+    { int k = style_ev_slot(*id); if (k >= 0) atomic_store(&g_style_ev[k], ev); }   // Handheld's too (style_ev_slot)
     if (style_of(*id)) hle_signal_system_event(ev);
 }
 // The Switch's player LEDs by npad (No1 1, No2 1-2, No3 1-3, No4 1-4, No5 1+4, No6 1+3, No7 1+3+4, No8 2+3; bit 0 = LED 1); Handheld and Other light LED 1 as before
@@ -1051,9 +1047,9 @@ HLE_FORCE("_ZN2nn3hid19GetPlayerLedPatternERKj", "player LED: the Switch's patte
 static void ctrl_color(uint32_t *c) { c[0] = 0xff828282u; c[1] = 0xff0f0f0fu; }
 HLE_FORCE("_ZN2nn3hid22GetNpadControllerColorEPNS0_19NpadControllerColorERKj", "controller color", Result, h_hid_Color, uint32_t *c, const uint32_t *id) { (void)id; ctrl_color(c); return RES_OK; }
 HLE_FORCE("_ZN2nn3hid22GetNpadControllerColorEPNS0_19NpadControllerColorES2_RKj", "left and right Joy-Con colors", Result, h_hid_Color2, uint32_t *l, uint32_t *r, const uint32_t *id) { (void)id; ctrl_color(l); ctrl_color(r); return RES_OK; }
-HLE_FORCE_BIG("_ZN2nn3hid21ShowControllerSupportERKNS0_20ControllerSupportArgE", "controller applet (no result wanted); the host answers as the overload above", Result, h_hid_ShowCtrl0, const int8_t *arg) { DM_APPLET("controller support"); return ctrl_support(NULL, arg); }   // PEANUTS: big stack (DM_APPLET logs; a game thread's small stack overflowed in AppendMii)
-HLE_FORCE_BIG("_ZN2nn3hid24ShowControllerStrapGuideEv", "strap guide applet; not shown by the host", Result, h_hid_Strap, void) { DM_APPLET("controller strap guide"); return RES_OK; }   // PEANUTS: big stack (DM_APPLET logs; a game thread's small stack overflowed in AppendMii)
-HLE_FORCE_BIG("_ZN2nn3hid28ShowControllerFirmwareUpdateERKNS0_27ControllerFirmwareUpdateArgE", "controller firmware update applet; not shown by the host", Result, h_hid_FwUpd, const void *arg) { DM_APPLET("controller firmware update"); (void)arg; return RES_OK; }   // PEANUTS: big stack (DM_APPLET logs; a game thread's small stack overflowed in AppendMii)
+HLE_FORCE_BIG("_ZN2nn3hid21ShowControllerSupportERKNS0_20ControllerSupportArgE", "controller applet (no result wanted); the host answers as the overload above", Result, h_hid_ShowCtrl0, const int8_t *arg) { DM_APPLET("controller support"); return ctrl_support(NULL, arg); }   // big stack (DM_APPLET logs; a game thread's small stack overflowed in AppendMii)
+HLE_FORCE_BIG("_ZN2nn3hid24ShowControllerStrapGuideEv", "strap guide applet; not shown by the host", Result, h_hid_Strap, void) { DM_APPLET("controller strap guide"); return RES_OK; }   // big stack (DM_APPLET logs; a game thread's small stack overflowed in AppendMii)
+HLE_FORCE_BIG("_ZN2nn3hid28ShowControllerFirmwareUpdateERKNS0_27ControllerFirmwareUpdateArgE", "controller firmware update applet; not shown by the host", Result, h_hid_FwUpd, const void *arg) { DM_APPLET("controller firmware update"); (void)arg; return RES_OK; }   // big stack (DM_APPLET logs; a game thread's small stack overflowed in AppendMii)
 
 // Touch screen: TouchScreenState<N> = { int64 sampling number; int32 count; int32 reserved; TouchState[N] }, filled from the front end's touch points (hle_touch.c touch_fill_n:
 // the Mac's mouse, the iPhone touches no gamepad control takes, DM_KEYS taps) in handheld mode, as on the Switch, whose screen is out of reach when docked: a game may read touches
@@ -1067,17 +1063,17 @@ static void touch_read(void *s, int n) {
 HLE_FORCE("_ZN2nn3hid21InitializeTouchScreenEv", "connect to the hid touch screen; the host takes touch points from the front end", void, h_hid_InitTouch, void) {}
 // SDK 18 overload with two ints (Super Mario Galaxy); the SDK's own one opens the hid service and aborts in sm::Initialize
 HLE_FORCE("_ZN2nn3hid21InitializeTouchScreenEii", "connect to the hid touch screen (SDK 18 two-argument version); the host takes touch points from the front end", void, h_hid_InitTouch2, int a, int b) { (void)a; (void)b; }
-// PEANUTS: GetTouchScreenStates fills every entry the game asks for from the last reads, newest first (hle_touch.c touch_history: why, and Brotato)
+// GetTouchScreenStates fills every entry the game asks for from the last reads, newest first (hle_touch.c touch_history: why, and Brotato)
 int touch_history(void *s, int N, int n, void (*read)(void *, int));
 static int touch_states(void *s, int N, int n) { return touch_history(s, N, n, touch_read); }
 #define TOUCH(N) \
     HLE_FORCE("_ZN2nn3hid19GetTouchScreenStateILm" #N "EEEvPNS0_16TouchScreenStateIXT_EEE", "touch screen current state (touch points only in handheld mode)", void, h_hid_Touch1_##N, void *s) { touch_read(s, N); } \
-    HLE_FORCE("_ZN2nn3hid20GetTouchScreenStatesILm" #N "EEEiPNS0_16TouchScreenStateIXT_EEEi", "touch screen states: every entry asked for, newest first (touch points only in handheld mode)", int, h_hid_TouchN_##N, void *s, int n) { return touch_states(s, N, n); }   /* PEANUTS: touch_states */
+    HLE_FORCE("_ZN2nn3hid20GetTouchScreenStatesILm" #N "EEEiPNS0_16TouchScreenStateIXT_EEEi", "touch screen states: every entry asked for, newest first (touch points only in handheld mode)", int, h_hid_TouchN_##N, void *s, int n) { return touch_states(s, N, n); }   /* touch_states */
 TOUCH(1) TOUCH(2) TOUCH(3) TOUCH(4) TOUCH(5) TOUCH(6) TOUCH(7) TOUCH(8) TOUCH(9) TOUCH(10) TOUCH(11) TOUCH(12) TOUCH(13) TOUCH(14) TOUCH(15) TOUCH(16)
 // Gestures: recognized from the same touch points (hle_touch.c gesture_fill), so only in handheld mode too
 int gesture_fill(void *out, int n, uint64_t now_ns);
 HLE_FORCE("_ZN2nn3hid17InitializeGestureEv", "connect to the hid gesture recognizer; the host recognizes gestures from the touch points", void, h_hid_InitGesture, void) {}
-// PEANUTS: two-argument overload (SDK 20.5.15, Mega Man Star Force LC): the SDK's 0-arg form calls this with 1280 and 720, and the SDK version calls sm::Initialize and aborts with Result 0xe15; another size is ignored (gesture_fill works in 1280x720)
+// two-argument overload (SDK 20.5.15, Mega Man Star Force LC): the SDK's 0-arg form calls this with 1280 and 720, and the SDK version calls sm::Initialize and aborts with Result 0xe15; another size is ignored (gesture_fill works in 1280x720)
 HLE_FORCE("_ZN2nn3hid17InitializeGestureEii", "connect to the hid gesture recognizer (two-argument version; width and height ignored, gesture_fill works in 1280x720)", void, h_hid_InitGesture2, int width, int height) { (void)width; (void)height; }
 HLE_FORCE("_ZN2nn3hid16GetGestureStatesEPNS0_12GestureStateEi", "gesture states, newest first (handheld mode: recognized from the touch points; console mode: none)", int, h_hid_Gestures, void *out, int n) {
     keys_sync();

@@ -2,8 +2,8 @@ package dev.peanuts.build;
 
 import android.content.Context;
 
-import dev.peanuts.Catalog;
-import dev.peanuts.Installer;
+import dev.peanuts.companion.Catalog;
+import dev.peanuts.companion.Installer;
 
 import java.io.File;
 import java.io.IOException;
@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The companion catalog and installer (dev.peanuts.Catalog / dev.peanuts.Installer) for the build pipeline and the game settings'
+ * The companion catalog and installer (dev.peanuts.companion.Catalog / dev.peanuts.companion.Installer) for the build pipeline and the game settings'
  * Companion section. Same files on disk as CatalogActivity: &lt;companion root&gt;/&lt;package&gt;/ with installed.json.
  */
 public final class Companions {
@@ -22,7 +22,7 @@ public final class Companions {
     public static final class Item {
         public final String titleId, packageName, version, url, tag, gameName;
         public final long size;
-        final Catalog.Item raw;   // the dev.peanuts.Catalog.Item behind it, for Installer.install
+        final Catalog.Item raw;   // the dev.peanuts.companion.Catalog.Item behind it, for Installer.install
 
         Item(Catalog.Item raw) {
             this.raw = raw;

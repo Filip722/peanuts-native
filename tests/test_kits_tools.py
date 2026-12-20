@@ -20,6 +20,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'scripts'))
 import kits  # noqa: E402
+import tables  # noqa: E402  the large tables of the games (scripts/tables.py): the lookup, and need() for a test that reads them
 sys.path.insert(0, str(REPO / 'packer'))
 import env_switches  # noqa: E402
 
@@ -66,11 +67,17 @@ def chain_inputs(g, files):
         return dmsh_chain.inputs(game.Game(d))
 
 
+PROFILE_BIN = b'RPNP\x01\x02\x03\x04rest'   # every small profile's stand-in profile.bin
+# the small tree's stand-in for the profile generator, called as build.gradle's nxGenericProfiles and kits.py tree_kit call the real one
+GENERATOR = f'import sys\nfrom pathlib import Path\nassert sys.argv[1] == "profile", sys.argv\nPath(sys.argv[3]).write_bytes({PROFILE_BIN!r})\n'
+
+
 def game_files(g, shaders=b'k1\nk2\n', builds=('1.0.0',)):
-    """A small profile's folder (with a README.md and a vk_prewarm.bin that neither tools.zip nor the kit takes) and its play files"""
+    """A small profile's folder (with a README.md and a vk_prewarm.bin that neither tools.zip nor the kit takes) and its play files, the seed being the folder's
+    vk_prewarm.bin as nxGenericProfiles makes it without the release's seeds"""
     game = ''.join(f'build\tv{i}\t{v}\tmain={i:032x}\n' for i, v in enumerate(builds)).encode()
     return {f'{kits.KIT_GAMES}{g}/game.tsv': b'name\tGame ' + g[-3:].encode() + b'\n' + game, f'{kits.KIT_GAMES}{g}/shader_map.tsv': shaders,
-            f'{kits.KIT_GAMES}{g}/README.md': b'notes\n', f'{kits.KIT_GAMES}{g}/vk_prewarm.bin': b'seed', f'profiles/{g}.profile.bin': b'RPNP\x01\x02\x03\x04rest',
+            f'{kits.KIT_GAMES}{g}/README.md': b'notes\n', f'{kits.KIT_GAMES}{g}/vk_prewarm.bin': b'S' * 16, f'profiles/{g}.profile.bin': PROFILE_BIN,
             f'profiles/{g}.seed': b'S' * 16}
 
 
@@ -90,13 +97,15 @@ def in_kit(g, files):
 
 class Tree:
     """A small tree: app/build.gradle (this repository's: its real rules), packer/env_switches.py (the default gates' window verify reads), gradle.properties'
-    nxGames, the profiles, and build/nxkits"""
+    nxGames, the profiles, a stand-in profile generator (next makes each game's kit from the tree with it), and build/nxkits"""
 
     def __init__(self, root, games=(A, B), version=V):
         self.root, self.version, self.rows, self.files = Path(root), version, {}, {}
         app = self.root / 'app'
         app.mkdir(parents=True)
         shutil.copy(REPO / 'app/build.gradle', app / 'build.gradle')
+        (self.root / kits.GENERATOR).parent.mkdir(parents=True)
+        (self.root / kits.GENERATOR).write_text(GENERATOR, encoding='utf-8', newline='\n')
         (self.root / 'packer').mkdir(parents=True)
         for f in ('env_switches.py', 'nso_match.py'):   # the window verify reads, and the patch table reader whose kinds verify wants in FIRSTS
             shutil.copy(REPO / 'packer' / f, self.root / 'packer' / f)
@@ -177,10 +186,12 @@ class ShaderInputs(unittest.TestCase):
     dmsh_chain.py --inputs on the tree (a guest Vulkan game's lock for one)"""
 
     def test_real_games(self):
-        for g in ('0100000000010000', '010008301AA96000', '010056B015FE8000', '0100535012974000'):   # facts and conflicts, pso_pairs and dual_want, geo_mesh, guest_vulkan
+        real = ('0100000000010000', '010008301AA96000', '010056B015FE8000', '0100535012974000')   # facts and conflicts, pso_pairs and dual_want, geo_mesh, guest_vulkan
+        tables.need(*real)
+        for g in real:
             with self.subTest(g=g):
                 d = REPO / 'games' / g
-                files = {f'{kits.KIT_GAMES}{g}/{p.name}': p.read_bytes() for p in d.iterdir() if p.is_file()}
+                files = {f'{kits.KIT_GAMES}{g}/{sub}': p.read_bytes() for sub, p in kits.walk(REPO, g).items() if '/' not in sub}   # the folder's files and its stored tables
                 lock = [line.split('\t')[1] for line in (d / 'game.tsv').read_text(encoding='utf-8').splitlines() if line.startswith('guest_vulkan\t')]
                 want = f'vulkan:{lock[0]}' if lock else subprocess.run([sys.executable, str(REPO / 'packer/dmsh_chain.py'), '--inputs'], env={**os.environ, 'DM_GAME': g},
                                                                         capture_output=True, text=True, check=True).stdout.strip()
@@ -672,6 +683,7 @@ class MinApp(unittest.TestCase):
 class Equivalence(unittest.TestCase):
     def test_every_profile(self):
         """Every profile in games, not only the release's: a remote tools.zip with the game's kit placed holds what a bundled tools.zip holds"""
+        tables.need()
         games = sorted(p.name for p in (REPO / 'games').iterdir() if (p / 'game.tsv').is_file())
         self.assertGreater(len(games), 100)
         self.assertEqual(kits.equivalence(REPO, games), [])
@@ -811,6 +823,7 @@ class ToolsZipModel(unittest.TestCase):
     release game (nxGames.each) and as any other profile (the games/*/ lines only). A tools.zip Gradle made for both modes matched it file for file"""
 
     def test_every_profile(self):
+        tables.need()
         r = kits.rules(REPO)
         tools = kits.block((REPO / 'app/build.gradle').read_text(encoding='utf-8'), "tasks.register('nxPackTools', Zip)")
         for line in ('nxGames.each { include nxKits == \'remote\' ? "games/$it/game.tsv" : "games/$it/**" }', "include 'games/*/patches.py'",
@@ -991,6 +1004,7 @@ class ReleaseProfiles(unittest.TestCase):
         (pack_android.py no_nvn_shaders: a shader_note saying so, or a vk_capture.tsv or gl_capture.tsv)"""
         games = kits.release_games(REPO)
         self.assertEqual(sorted(games), sorted((REPO / 'release/release-titles.txt').read_text(encoding='utf-8').split()))
+        tables.need(*games)
         for g in games:
             d = REPO / 'games' / g
             with self.subTest(game=g):
@@ -1000,7 +1014,7 @@ class ReleaseProfiles(unittest.TestCase):
                 self.assertTrue(any(c[0] == 'build' for c in rows), f'{g}: game.tsv has no build row')
                 note = ' '.join(c[1] for c in rows if c[0] == 'shader_note' and len(c) > 1).lower()
                 if 'no nvn shaders' not in note and not any((d / f).is_file() for f in ('vk_capture.tsv', 'gl_capture.tsv')):
-                    self.assertTrue((d / 'shader_map.tsv').is_file(), f'{g}: no shader_map.tsv')
+                    self.assertTrue(tables.table(g, 'shader_map.tsv').is_file(), f'{g}: no shader_map.tsv')
 
     def test_notes_in_the_tree(self):
         """Every release game has versions, by the rule, with a digest at the newest; the history made of them reads as the app reads it"""
@@ -1191,6 +1205,156 @@ class Versions(unittest.TestCase):
         self.t.kit(A, files=in_kit(A, {**self.t.files[A], f'profiles/{A}.seed': b'T' * 16}))
         self.t.manifest()
         self.assertEqual(self.next(), [f'{A} 1.0.1: Changes to how the game runs. (no author found)'])
+
+    def test_only_the_play_files_of_the_tree(self):
+        """No built kit at hand: the kit the tree makes says it. A seed is in no commit that counts (the kit's folder does not carry vk_prewarm.bin)"""
+        shutil.rmtree(self.t.d)
+        self.assertEqual(self.next(), [])
+        self.change({f'{kits.KIT_GAMES}{A}/vk_prewarm.bin': b'T' * 16}, 'Another seed (#15)')
+        self.assertEqual(self.next(), [f'{A} 1.0.1: Changes to how the game runs. (no author found)'])
+
+    def test_the_kit_a_tree_makes(self):
+        """tree_kit: what nxKits would put into the game's kit, from the tree alone, so its digest is the one a built kit of the same tree has"""
+        r, root = kits.rules(self.t.root), self.t.root
+        self.assertEqual(kits.tree_kit(root, A, r), in_kit(A, self.t.files[A]))
+        self.assertEqual(kits.kit_digest(root, A, kits.tree_kit(root, A, r)), kits.game_notes(root, A)[0]['digest'], 'the digest stamp wrote from the built kit')
+        (root / 'games' / A / 'vk_programs.bin').write_bytes(b'P' * 64)
+        (root / 'games' / A / 'vk_prewarm.bin').unlink()
+        made = kits.tree_kit(root, A, r)
+        self.assertEqual((made[f'profiles/{A}.programs'], made[f'profiles/{A}.seed']), (b'P' * 64, b''), 'programs with a vk_programs.bin, an empty seed without a vk_prewarm.bin')
+        self.assertEqual(sorted(set(made) - set(in_kit(A, self.t.files[A]))), [f'profiles/{A}.programs'], 'and neither file in the game\'s folder of the kit')
+        (root / 'release/prewarm-sha256.tsv').write_text(f'{A}\t{sha(b"S" * 16)}\n')
+        made.pop(f'profiles/{A}.programs')
+        self.assertEqual(kits.kit_digest(root, A, made), kits.game_notes(root, A)[0]['digest'], 'a release seed counts by the release\'s SHA-256, whatever seed the tree has')
+        self.assertEqual(list((root / 'games').glob('**/__pycache__')) + list((root / 'engine').glob('**/__pycache__')), [], 'the generator leaves no bytecode in the tree')
+        (root / kits.GENERATOR).write_text('import sys\nsys.exit("game.py: no such key")\n', encoding='utf-8')
+        with self.assertRaisesRegex(kits.Problem, f'{A}: no profile.bin from {kits.GENERATOR}.*game.py: no such key'):
+            kits.tree_kit(root, A, r)
+
+    def old_layout(self):
+        """The history this repository has: the release committed with the profiles in dm/games/ and the notes in peanuts/kits/games/, their places before the
+        layout of 2026-12-17"""
+        for a, b in (('games', 'dm/games'), (kits.GAME_NOTES, 'peanuts/kits/games')):
+            (self.t.root / b).parent.mkdir(parents=True, exist_ok=True)
+            self.git('mv', a, b)
+        self.git('commit', '-q', '--amend', '-m', 'release')
+
+    def move(self):
+        """The layout's commits, as the repository has them: the notes to today's place, then the profiles, and no file's content changed"""
+        for a, b in (('peanuts/kits/games', kits.GAME_NOTES), ('dm/games', 'games')):
+            self.git('mv', a, b)
+            self.commit(f'The repository moves layout: {b} (#20)', author='9+mover@users.noreply.github.com')
+
+    def test_a_moved_folder_is_no_change(self):
+        """2026-12-17: every profile's folder and every game's notes moved with no content changed, and next drafted a version for all 198 release games, since
+        it took a path that git names in a commit for a change. The content counts"""
+        self.old_layout()
+        self.move()
+        notes = lambda: {g: (self.t.root / kits.GAME_NOTES / f'{g}.tsv').read_bytes() for g in (A, B)}
+        before = notes()
+        self.assertEqual(self.next(), [])
+        self.assertEqual(notes(), before)
+        shutil.rmtree(self.t.d)   # and without a built kit: from the tree alone
+        self.assertEqual(self.next(), [])
+
+    def test_a_change_after_the_move(self):
+        self.old_layout()
+        self.move()
+        self.change({f'{kits.KIT_GAMES}{A}/shader_map.tsv': b'k1\nk2\nk3\n'}, 'Its shaders (#12)')
+        self.assertEqual(self.next(), [f'{A} 1.0.1: New shader list. (igawa6)'], 'that game alone, by who changed it')
+        self.assertEqual(kits.game_notes(self.t.root, A)[0]['notes'], [('shaders', 'New shader list.', 'igawa6', '12')], 'not who moved the folder, nor that pull request')
+        self.assertEqual(len(kits.game_notes(self.t.root, B)), 1)
+
+    def test_a_change_from_before_the_move(self):
+        """What changed is read across the move: the game's file at the place it had in the version's commit, and the commit that changed it there"""
+        self.old_layout()
+        game = self.t.root / 'dm/games' / A / 'game.tsv'
+        game.write_bytes(game.read_bytes() + b'build\tv65536\t1.1.0\tmain=11\n')
+        self.commit('Version 1.1.0 (#11)', author='7+someone-else@users.noreply.github.com')
+        self.move()
+        self.assertEqual(self.next(), [f'{A} 1.1.0: Builds version 1.1.0 too. (someone-else)'], 'the version it gained, not every version it builds')
+        self.assertEqual(kits.game_notes(self.t.root, A)[0]['notes'], [('game', 'Builds version 1.1.0 too.', 'someone-else', '11')])
+
+    def test_a_version_without_a_digest_yet(self):
+        """A version written since the last publish has no digest to compare with: the folder counts, by content, against the commit that wrote the version"""
+        self.old_layout()
+        self.t.files[A] = {**self.t.files[A], f'{kits.KIT_GAMES}{A}/shader_map.tsv': b'k1\nk2\nk3\n'}
+        (self.t.root / 'dm/games' / A / 'shader_map.tsv').write_bytes(b'k1\nk2\nk3\n')
+        self.t.d = self.t.root / 'none'   # no built kit
+        notes = self.t.root / 'peanuts/kits/games' / f'{A}.tsv'
+        notes.write_text(notes.read_text(encoding='utf-8').replace(kits.NOTES_HEAD + '\n', kits.NOTES_HEAD + '\nversion\t1.0.1\t2026-12-01\t' + V + '\nshaders\tMore shaders.\tigawa6\t12\n'),
+                         encoding='utf-8', newline='\n')
+        self.commit('Its shaders, and the version (#12)')
+        self.move()
+        self.assertEqual(self.next(), [], 'the version is of this content: the move after it changed none')
+        self.change({f'{kits.KIT_GAMES}{A}/game.tsv': self.t.files[A][f'{kits.KIT_GAMES}{A}/game.tsv'] + b'option\tX\n'}, 'An option (#13)', author='7+someone-else@users.noreply.github.com')
+        self.assertEqual(self.next(), [f'{A} 1.0.2: Updated build files. (someone-else)'])
+        self.assertEqual(kits.game_notes(self.t.root, A)[0]['notes'], [('fixed', 'Updated build files.', 'someone-else', '13')])
+
+    def sweep(self):
+        """scripts/tables.py sweep on the small tree: its large tables into the store (its own .git/peanuts-tables) and kits/tables, out of games/"""
+        with unittest.mock.patch.dict(os.environ, {'DM_TABLES_STORE': ''}):
+            os.environ.pop('DM_TABLES_STORE')
+            self.assertEqual(tables.sweep(self.t.root, base='HEAD', say=lambda *a: None), 0)
+
+    def test_a_sweep_credits_nobody(self):
+        """stage B: the sweep takes a game's large tables out of its folder and names them in kits/tables/<title ID>.tsv; its kit carries the same bytes, so
+        the sweep is no change, and a later change credits only its own author"""
+        self.sweep()
+        self.commit('Tables: out of the tree', author='9+sweeper@users.noreply.github.com')
+        self.assertFalse((self.t.root / 'games' / A / 'shader_map.tsv').exists())
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop('DM_TABLES_STORE', None)
+            self.assertEqual(kits.kit_commits(self.t.root, A, None, kits.rules(self.t.root))[-1:], [self.commit_of('release')], 'the sweep is no kit change')
+            self.assertEqual(self.next(), [])
+            self.change({f'{kits.KIT_GAMES}{A}/patches.tsv': b'format\t1\n'}, 'A fix (#13)', author='7+fixer@users.noreply.github.com')
+            self.assertEqual(self.next(), [f'{A} 1.0.1: Updated build files. (fixer)'], 'the fixer alone, not who swept')
+
+    def test_a_manifest_row_change_credits_its_author(self):
+        """a table that changes in the store: its manifest row is the commit's change, by its author and pull request"""
+        self.sweep()
+        self.commit('Tables: out of the tree', author='9+sweeper@users.noreply.github.com')
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop('DM_TABLES_STORE', None)
+            data = b'k1\nk2\nk3\n'
+            b = hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest()
+            store = self.t.root / '.git' / 'peanuts-tables'
+            tables.put(store, b, 'shader_map.tsv', len(data), lambda f: f.write(data))
+            rows = dict(tables.game.table_rows(A, self.t.root)); rows['shader_map.tsv'] = (b, len(data))
+            tables.write_manifest(self.t.root, A, rows)
+            self.commit('Its shaders (#14)', author='7+tabler@users.noreply.github.com')
+            self.assertEqual(self.next(), [f'{A} 1.0.1: New shader list. (tabler)'])
+            self.assertEqual(kits.game_notes(self.t.root, A)[0]['notes'], [('shaders', 'New shader list.', 'tabler', '14')])
+
+    def commit_of(self, text):
+        return subprocess.run(['git', 'log', '--format=%H', f'--grep={text}', '-1'], cwd=self.t.root, capture_output=True, text=True).stdout.strip()
+
+    def check(self, *args):
+        """kits.py next --check on the small tree: its exit code, what it printed, and whether any file of the tree or git's view of it changed"""
+        def state():
+            files = {p.relative_to(self.t.root).as_posix(): p.read_bytes() for p in sorted(self.t.root.rglob('*')) if p.is_file() and '.git' not in p.relative_to(self.t.root).parts}
+            return files, subprocess.run(['git', 'status', '--porcelain', '--ignored', '--untracked-files=all'], cwd=self.t.root, capture_output=True, text=True).stdout
+        before, out, err = state(), io.TextIOWrapper(io.BytesIO(), encoding='utf-8'), io.StringIO()
+        with unittest.mock.patch.object(kits, 'REPO', self.t.root), unittest.mock.patch.object(kits.shutil, 'which', lambda x: None), \
+                unittest.mock.patch.object(kits.sys, 'stdout', out), unittest.mock.patch.object(kits.sys, 'stderr', err):
+            rc = kits.main(['next', *args, '--date', '2026-12-02'])
+        out.flush()
+        return rc, out.buffer.getvalue().decode('utf-8'), err.getvalue(), state() == before
+
+    def test_check_writes_nothing(self):
+        self.assertEqual(self.check('--check'), (0, 'no game changed since its newest version\n', '', True))
+        self.change({f'{kits.KIT_GAMES}{A}/shader_map.tsv': b'k1\nk2\nk3\n'})
+        line = f'{A} 1.0.1: New shader list. (igawa6)'
+        for flag in ('--check', '--dry-run'):
+            with self.subTest(flag=flag):
+                rc, out, err, same = self.check(flag)
+                self.assertEqual((rc, out, same), (1, line + '\n', True), 'what next would write, exit 1, and no file written')
+                self.assertIn('kits.py: 1 game changed since the newest version', err)
+        self.assertEqual(self.check('--check', '--only', B), (0, 'no game changed since its newest version\n', '', True))
+        self.assertEqual(len(kits.game_notes(self.t.root, A)), 1)
+        rc, out, err, same = self.check()
+        self.assertEqual((rc, out, err, same), (0, line + '\n', '', False), 'without it: the same line, and the draft written')
+        self.assertEqual(kits.game_notes(self.t.root, A)[0]['notes'], [('shaders', 'New shader list.', 'igawa6', '12')])
 
     def test_a_raised_baseline(self):
         self.change({f'{kits.KIT_GAMES}{A}/game.tsv': self.t.files[A][f'{kits.KIT_GAMES}{A}/game.tsv'] + b'baseline\t1\n'}, 'Takes epoch 1 (#14)')

@@ -16,10 +16,10 @@ static _Atomic int g_watch_pregame = 1;
 static _Atomic int g_watch_stage_idx;
 static char g_watch_stage[2][256] = {"startup", "startup"};
 static unsigned g_watch_stall;
-// PEANUTS: DM_STALL_DUMP
+// DM_STALL_DUMP
 static unsigned g_watch_dump_s;   // DM_STALL_DUMP=<s>: dump the threads (no exit) when no frame was presented for this long
 static void (*g_dump_hook)(void);
-static int (*g_thread_line)(char *b, size_t n);   // PEANUTS: the crash thread line (hle_thread.c svc_thread_crashed, set by main.c as the thread dump is)
+static int (*g_thread_line)(char *b, size_t n);   // the crash thread line (hle_thread.c svc_thread_crashed, set by main.c as the thread dump is)
 static void (*g_wait_dump)(void);
 
 static uint64_t watch_now_ns(void) {
@@ -56,7 +56,7 @@ static void *watchdog_main(void *arg) {
         { static int dumps; static uint64_t last_dump, dumped_for;
           if (g_watch_stall && !atomic_load(&g_watch_pregame) && atomic_load(&g_watch_tick) > 0 && now - last >= 1000000000ull && now - last < (uint64_t)g_watch_stall * 1000000000ull
               && dumps < 3 && dumped_for != last && (!last_dump || now - last_dump >= 10000000000ull)) { dumps++; last_dump = now; dumped_for = last; crash_dump_now("progress stalled for over 1 second"); } }
-        // PEANUTS: DM_STALL_DUMP
+        // DM_STALL_DUMP
         // DM_STALL_DUMP=<s>: the game's presents stopped for s seconds while the app is in the foreground (sound and the overlay usually go on). Dump what every guest thread waits on and the host's
         // graphics wait points, without ending the game; again 10 s and 40 s into the same stall, so two dumps can be compared (a thread that spins shows its SVC count and CPU rising, a thread
         // that waits for a signal nobody sends stays the same). A new stall (a frame in between) starts over. Needs a first frame (the loading before it is not a stall).
@@ -90,7 +90,7 @@ void crash_off(const char *tag, uint64_t a) {   // Also used by diag.c
     Dl_info di;
     if (m) fprintf(stderr, " %s%s%s+%#llx", tag, *tag ? "=" : "", m->name, a - (uint64_t)m->base);
     else if (dladdr((void *)a, &di) && di.dli_sname) fprintf(stderr, " %s%s%s+%#lx", tag, *tag ? "=" : "", di.dli_sname, (unsigned long)(a - (uint64_t)di.dli_saddr));
-    // PEANUTS(upstream-candidate): general host fix, not Peanuts-specific — prints lib+offset for a stripped (hidden-visibility) build, where dladdr finds no symbol name.
+    // general host fix, not Peanuts-specific: prints lib+offset for a stripped (hidden-visibility) build, where dladdr finds no symbol name.
     else if (dladdr((void *)a, &di) && di.dli_fname && di.dli_fbase) {   // a stripped library (the host builds hidden): its file and the offset in it, for a symbolizer on the unstripped build
         const char *s = strrchr(di.dli_fname, '/');
         fprintf(stderr, " %s%s%#llx (%s+%#lx)", tag, *tag ? "=" : "", a, s ? s + 1 : di.dli_fname, (unsigned long)(a - (uint64_t)di.dli_fbase));
@@ -115,7 +115,7 @@ void dm_backtrace(uint64_t fp) {
 // ---------- Page fault hooks (write-protect dirty page tracking) ----------
 // Called in registration order before on_crash prints the crash state; returning 1 = handled (return directly and re-execute the faulting instruction); the crash path is taken only when all return 0.
 // Hooks run in signal handler context: only table lookups / atomic operations / mprotect are allowed, no memory allocation and no locking.
-#define MAX_FAULT_HOOK 8   // dirty tracking, pool swaps, companion reads, probes and the NVN command memory callback (hle_nvn.c cmd_cb_fault) can all be in one run
+#define MAX_FAULT_HOOK 8   // dirty tracking, pool swaps, companion reads, probes and the NVN command memory callback (nvn_cmdmem.c cmd_cb_fault) can all be in one run
 static int (*g_fault_hook[MAX_FAULT_HOOK])(void *addr, int is_write, void *uc);
 static void (*g_write_prep[MAX_FAULT_HOOK])(void *addr, size_t len);
 static int g_nfault_hook, g_nwrite_prep;
@@ -141,7 +141,7 @@ void dm_guest_write_prepare(void *addr, size_t len) { for (int i = 0; i < g_nwri
 static int (*g_trap_hook)(ucontext_t *uc);
 void crash_set_trap_hook(int (*fn)(ucontext_t *uc)) { g_trap_hook = fn; }
 void crash_set_dump_hook(void (*fn)(void)) { g_dump_hook = fn; }
-void crash_set_thread_line(int (*fn)(char *b, size_t n)) { g_thread_line = fn; }   // PEANUTS
+void crash_set_thread_line(int (*fn)(char *b, size_t n)) { g_thread_line = fn; }
 void crash_set_wait_dump(void (*fn)(void)) { g_wait_dump = fn; }
 // Dump the current state on demand (without exiting): the iOS app has no no-progress watchdog, so when the smoke test fails it sends dump through DM_LOG_PORT to trigger this -- what each guest thread is waiting on + the graphics-side wait points, the same thing the watchdog prints
 void crash_dump_now(const char *why) { fprintf(stderr, "[dm] state dump (%s): tick %u / stage %s\n", why, atomic_load(&g_watch_tick), g_watch_stage[atomic_load(&g_watch_stage_idx)]); if (g_dump_hook) g_dump_hook(); if (g_wait_dump) g_wait_dump(); }
@@ -187,7 +187,7 @@ static void crash_fault_where(int sig, const siginfo_t *si, int is_write) {
 #endif
     for (int i = 0; i < g_nfault_explain; i++) g_fault_explain[i](si->si_addr);
 }
-// PEANUTS: #976, the default when hle_sdk16.c is not linked (host tests); hle_sdk16.c's definition prints the game log's pending repeat count
+// #976, the default when hle_sdk16.c is not linked (host tests); hle_sdk16.c's definition prints the game log's pending repeat count
 __attribute__((weak)) void diag_flush_repeats(int try_only) { (void)try_only; }
 static void on_crash(int sig, siginfo_t *si, void *uc_) {
     ucontext_t *uc = uc_;
@@ -251,14 +251,14 @@ static void on_crash(int sig, siginfo_t *si, void *uc_) {
         _exit(128 + sig);
     }
     funlockfile(stderr);
-    diag_flush_repeats(1);   // PEANUTS: #976, the game log's pending repeat count; trylock, never blocks here
+    diag_flush_repeats(1);   // #976, the game log's pending repeat count; trylock, never blocks here
     fprintf(stderr, "[dm] CRASH sig=%d", sig);
     off("addr", (uint64_t)si->si_addr); off("pc", PLAT_UC_PC(uc)); off("lr", PLAT_UC_LR(uc));
     fprintf(stderr, " sp=%#llx\n", (unsigned long long)PLAT_UC_SP(uc));
     for (int i = 0; i < 29; i++) fprintf(stderr, "x%d=%#llx%s", i, (unsigned long long)PLAT_UC_X(uc, i), i % 6 == 5 ? "\n" : " ");
     fprintf(stderr, "\n");
     crash_fault_where(sig, si, (sig == SIGSEGV || sig == SIGBUS) ? (int)((PLAT_UC_ESR(uc) >> 6) & 1) : 0);
-    // PEANUTS: which guest thread crashed and the game code it came from (a pc in the host or a driver names none), and the main module's build ID, which the game's
+    // which guest thread crashed and the game code it came from (a pc in the host or a driver names none), and the main module's build ID, which the game's
     // offsets belong to. One line, read by the log digest (packer/log_digest.py, LogDigest) for the error's technical line
     {   char tb[200]; const char *mb = dm_main_build();
         fprintf(stderr, "[dm] crash thread: %s; main build %s\n", g_thread_line && g_thread_line(tb, sizeof tb) ? tb : "not a guest thread", *mb ? mb : "-"); }
@@ -271,16 +271,21 @@ static void on_crash(int sig, siginfo_t *si, void *uc_) {
         fputc('\n', stderr);
     }
     dm_backtrace(PLAT_UC_FP(uc));
+    // Both read the stack through the kernel, a word at a time: a stack overflow's sp lies at the end of its mapping, and a fault here would end the report before the thread dump
     // Stack scan: when the frame chain is broken (a return address was overwritten, pc = lr lands on garbage) the backtrace prints nothing; scan 512 words up from sp and list everything that resolves to a module / host symbol (nearest callers first)
     {   uint64_t sp = PLAT_UC_SP(uc);   // The frame just popped (when a return address was overwritten, the bad value and the leftovers of whatever overwrote it sit below sp)
         fprintf(stderr, "[dm] fp=%#llx  0x100 bytes below sp:", (unsigned long long)PLAT_UC_FP(uc));
-        for (int i = -32; i < 0 && sp && !(sp & 7); i++) fprintf(stderr, "%s%llx", (i + 32) % 4 ? " " : "\n[dm]   ", (unsigned long long)((uint64_t *)sp)[i]);
+        for (int i = -32; i < 0 && sp && !(sp & 7); i++) { uint64_t v;
+            if (plat_mem_read(sp + (uint64_t)(int64_t)i * 8, &v, 8)) fprintf(stderr, "%s?", (i + 32) % 4 ? " " : "\n[dm]   ");
+            else
+                fprintf(stderr, "%s%llx", (i + 32) % 4 ? " " : "\n[dm]   ", (unsigned long long)v);
+        }
         fputc('\n', stderr); }
     {   uint64_t sp = PLAT_UC_SP(uc); int n = 0;
         fprintf(stderr, "[dm] stack scan sp=%#llx:", (unsigned long long)sp);
         for (int i = -32; i < 512 && n < 24 && sp && !(sp & 7); i++) {
-            uint64_t v = ((uint64_t *)sp)[i]; Dl_info di;
-            if (v < 0x100000000ull || (v & 3)) continue;
+            uint64_t v; Dl_info di;
+            if (plat_mem_read(sp + (uint64_t)(int64_t)i * 8, &v, 8) || v < 0x100000000ull || (v & 3)) continue;
             int mod = -1; for (int k = 0; k < g_nmod; k++) { uint64_t b = (uint64_t)(uintptr_t)g_mod[k].base; if (v >= b && v < b + g_mod[k].size) mod = k; }
             if (mod >= 0) { fprintf(stderr, " [%+d]%s+%#llx", i * 8, g_mod[mod].name, (unsigned long long)(v - (uint64_t)(uintptr_t)g_mod[mod].base)); n++; }
             else if (dladdr((void *)v, &di) && di.dli_sname && di.dli_fname && strstr(di.dli_fname, "dmhost")) { fprintf(stderr, " [%+d]%s+%#llx", i * 8, di.dli_sname, (unsigned long long)(v - (uint64_t)di.dli_saddr)); n++; }

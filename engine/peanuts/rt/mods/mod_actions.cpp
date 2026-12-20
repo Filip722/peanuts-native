@@ -194,7 +194,7 @@ const DataPoint* ModRuntime::ResolveElementPoint(const std::string& name, s64& i
         return nullptr;
     }
     const s64 i = std::stoll(name.substr(digits));
-    if (i >= std::max<s64>(1, base->second.count) && base->second.count_bind.empty()) {
+    if (i >= std::max<s64>(1, base->second.count)) { // PNRT: also with a count_bind: the index stays within the parsed count
         return nullptr;
     }
     index = i;
@@ -669,6 +669,7 @@ ModRuntime::ActionResult ModRuntime::RunAction(const Action& action, const State
                 }
                 const u32 hold0 = std::max(2u, action.frames);
                 PressToken(token, hold0);
+                times = std::min(times, 255u); // PNRT: a press queue of at most 255 presses (a counter's distance was any u32)
                 for (u32 i = 1; i < times; ++i) {
                     press_queue.push_back(ScheduledPress{
                         token, tick_count + static_cast<u64>(i) * action.gap, hold0});
@@ -687,6 +688,7 @@ ModRuntime::ActionResult ModRuntime::RunAction(const Action& action, const State
         }
         const u32 hold = std::max(2u, action.frames);
         PressToken(token, hold);
+        times = std::min(times, 255u); // PNRT: as above
         for (u32 i = 1; i < times; ++i) {
             press_queue.push_back(
                 ScheduledPress{token, tick_count + static_cast<u64>(i) * action.gap, hold});

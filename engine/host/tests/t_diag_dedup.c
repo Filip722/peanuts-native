@@ -1,4 +1,4 @@
-// PEANUTS: nn::diag::detail::PutImpl collapses identical consecutive game log lines (#976).
+// nn::diag::detail::PutImpl collapses identical consecutive game log lines (#976).
 #include "../hle_sdk16.c"
 
 static int checks, fails;

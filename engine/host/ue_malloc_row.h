@@ -1,4 +1,4 @@
-// PEANUTS: a game profile's fixed-address row for Unreal's allocator (game.tsv ue_malloc; app/build.gradle ueMallocOf passes the rows as DM_UE_MALLOC; hle_uemalloc.c).
+// a game profile's fixed-address row for Unreal's allocator (game.tsv ue_malloc; app/build.gradle ueMallocOf passes the rows as DM_UE_MALLOC; hle_uemalloc.c).
 // For a main the rewriter cannot search (no FMallocBinned3 name: Unreal Engine 3), the profile names where the allocator object, its vtable and the rewriter's cut are, for one
 // exact main build. Rows: "<main build>,<layout>,<obj>,<vtable>,<cut>,<cut_insn>", ';' between them. Plain C, no host state, so the tests build it on Linux
 // (packer/tests/test_ue_malloc_row.py, tests/test_profile_ue_malloc.py)
@@ -10,7 +10,7 @@
 #include <string.h>
 
 // The slot layouts of hle_uemalloc.c (k_lay), by the names a profile row uses
-enum { UE5, UE4_27, UE5_6, UE3, UE4_20, UE_NLAYOUT };   // PEANUTS(upstream-candidate): UE4_20
+enum { UE5, UE4_27, UE5_6, UE3, UE4_20, UE_NLAYOUT };   // UE4_20
 static const char *const uem_layout_name[UE_NLAYOUT] = { [UE5] = "UE5", [UE4_27] = "UE4_27", [UE5_6] = "UE5_6", [UE3] = "UE3", [UE4_20] = "UE4_20" };
 
 struct uem_row { int layout; uint64_t obj, vtable, cut; uint32_t cut_insn; };

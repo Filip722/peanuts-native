@@ -3,10 +3,10 @@
 Banana's Home (`dev.peanuts.app.MainActivity`) is the one home: its game box is filled by `Library.fill`, its Settings page starts with `LibrarySettings.add`,
 its pickers' results pass through `LibrarySettings.result`, a game's page has a Build area (`GameSheet`) and Home's place shows the Builds page while it is open (`BuildsPage`). The look comes from `PUi`, a verbatim copy of
 upstream's package-private `Ui` on the same `R.color`/`R.drawable` resources (`diff Ui.java PUi.java | grep -v '^[<>] *\(package\|import dev\|public\)'` is the
-drift check; re-copy when upstream changes `Ui.java`). The five `dev.peanuts.ui.Feel` lines of `Ui.java` (marked `PEANUTS`) are not copied: Peanuts' screens
+drift check; re-copy when upstream changes `Ui.java`). The five `dev.peanuts.ui.Feel` lines of `Ui.java` are not copied: Peanuts' screens
 call `Haptics` themselves, and both would play.
 
-## Upstream hooks (each one line, tagged `PEANUTS`)
+## Upstream hooks (each one line)
 
 | File | Hook |
 |---|---|
@@ -55,7 +55,7 @@ call `Haptics` themselves, and both would play.
   (`BottomScreen.explain`, `BottomPanel`'s explanation page).
 - `AboutPage`, `AboutData`, `Cracked`, `CrackedCount`, `CrackedPeanut`, `Crack`, `PeanutArt` — Settings › About and Peanuts cracked: the four tabs, the
   count and its rules (upstream's tap counter plus builds, shaders, play time and firsts), the app's peanut (PrepareCover's, shared), cracked open on About
-  and on a tapped background peanut (`PeanutBackgroundView.drawPeanut`'s one PEANUTS line).
+  and on a tapped background peanut (`PeanutBackgroundView.drawPeanut`'s one hook line).
 - `SettingsSearch`, `AdvancedPort` — Settings' one search: the matching and order (Advanced's rule over every row), and Advanced's own search and page
   reached by reflection (`AdvancedSettings.table`, `AdvancedTable.visible`, `MainActivity.openAdvanced`).
 - `Haptics`, `Motion`: the launcher's feedback, six haptic words (TICK, CLICK, HEAVY, EDGE, DONE, REJECT) and six motion tokens (SNAP, FOCUS, ENTER, EXIT,
@@ -72,7 +72,7 @@ call `Haptics` themselves, and both would play.
   `PeanutsColors.*` style (src/main/res/values/peanuts_themes.xml) on a theme; `ThemeStart` (a provider per process) does it for every activity
   before its views, the Peanuts presentations call `Themes.apply` themselves. Banana's `pn_*` colours are theme colour lists in the overlay, so the colours
   need no code in `Ui` and `PUi`; their surfaces ask `ThemeParts` (below) with the same calls in both files, so the drift check above still holds
-  (its only new line is `Ui`'s import of `ThemeParts`, which `PUi` shares a package with). `Backdrop` draws the theme's background in `PeanutBackgroundView` (four PEANUTS lines) as one field over both screens
+  (its only new line is `Ui`'s import of `ThemeParts`, which `PUi` shares a package with). `Backdrop` draws the theme's background in `PeanutBackgroundView` (four hook lines) as one field over both screens
   (`BackgroundFlow.place`); `ThemePage` is the page of cards (the bottom screen stays with it, `AppScreens`, and is made again in a chosen theme,
   `BottomScreen.restyle`); `ThemeRing` the frame round a starting game's cover, in the cover's rounded square (StartView). `tests/test_themes.py`.
 - `ThemeParts`, `Glass`, `FocusGlide`, `Slide`, `GlassSwitch`, `Toasts`, `Spring` — a theme's components ([THEMES.md](../../../../../../../peanuts-docs/players/THEMES.md), the

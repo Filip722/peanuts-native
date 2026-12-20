@@ -1,2 +1,3 @@
 line	ref	note	disposition	proof	phase	function
-1	PEANUTS	PEANUTS: filter compatibility for direct combined samplers, using the final view's optimal-tiling format features.	open			
+1	note	filter compatibility for direct combined samplers, using the final view's optimal-tiling format features.	open		intake	
+-	PEANUTS	PEANUTS: filter compatibility for direct combined samplers, using the final view's optimal-tiling format features.	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		

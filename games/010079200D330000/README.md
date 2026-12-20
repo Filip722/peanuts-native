@@ -1,5 +1,6 @@
-<!-- PEANUTS: new profile, provisional -->
+<!-- new profile, provisional -->
 # PICROSS S3 (`010079200D330000`)
+<!-- games table row: name=PICROSS S3 | sdk=13.3.2 | engine=Unity 2019.4.35f1 IL2CPP | comment=PEANUTS: Peanuts-only profile, provisional -->
 
 Update 1.5.3 (`v720896`), SDK 13.3.2. **Unity 2019.4.35f1** (IL2CPP), rendering with **NVN**, 64-bit. Modules `main`, `subsdk0` and `sdk`. The other PICROSS S profiles share the engine and most of them the same `sdk` build (SDK 13.3.2, `357efc19…`).
 
@@ -36,7 +37,7 @@ The display version is 1.5.3, `v720896`; the profile's `build`, `package` and `s
 
 - Nothing beyond the profile: the game needed no host change.
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Open
 

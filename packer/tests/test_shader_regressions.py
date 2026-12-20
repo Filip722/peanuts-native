@@ -1,6 +1,6 @@
-"""Shader regressions between two builds of a game's shader libraries (tools/shader_regressions.py) and the NSP script's stop on them (build_ipa_from_nsp.py
-shader_regressions; GitHub issue #272): a shader that translated in the newest other b-*/ of the same game and fails now is listed, new keys and shaders that failed before are not,
-another game's stamped library is never the previous build, and the NSP script stops unless ALLOW_SHADER_REGRESSIONS. Build reports only: no game files, translator or Metal needed."""
+"""Shader regressions between two builds of a game's shader libraries (tools/shader_regressions.py; GitHub issue #272): a shader that translated in the newest other b-*/ of the same
+game and fails now is listed, new keys and shaders that failed before are not, and another game's stamped library is never the previous build. Build reports only: no game files,
+translator or Metal needed."""
 import importlib.util
 import json
 import os
@@ -10,14 +10,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
 TOOL = REPO / 'tools/shader_regressions.py'
 spec = importlib.util.spec_from_file_location('shader_regressions', TOOL)
 sr = importlib.util.module_from_spec(spec); spec.loader.exec_module(sr)
-spec = importlib.util.spec_from_file_location('build_ipa_from_nsp', REPO / 'scripts/build_ipa_from_nsp.py')
-nsp = importlib.util.module_from_spec(spec); spec.loader.exec_module(nsp)
 
 FAIL = 'NotSupportedException: MSL 2.3 image atomics require IGN with a discarded result'
 
@@ -68,37 +65,6 @@ class Compare(Base):
 
     def test_no_report(self):
         self.assertEqual(self.tool('new').returncode, 2)
-
-
-class NspScript(Base):
-    def setUp(self):
-        super().setUp()
-        self.logs = self.lib / 'logs'; self.logs.mkdir()
-        self.said = []
-        for cm in (mock.patch.object(nsp, 'PROG', mock.Mock()), mock.patch.object(nsp, 'say', self.said.append)):
-            cm.__enter__(); self.addCleanup(cm.__exit__, None, None, None)
-        self.build('old', [('a', 'ok', ''), ('b', 'ok', '')])
-
-    def check(self):
-        nsp.shader_regressions(sys.executable, REPO, self.lib, 'new', self.logs)
-
-    def test_stops(self):
-        self.build('new', [('a', 'ok', ''), ('b', 'translation failed', FAIL)])
-        with mock.patch.object(nsp, 'ALLOW_SHADER_REGRESSIONS', False), self.assertRaises(nsp.BuildError) as e:
-            self.check()
-        self.assertIn('1 shaders that translated in b-old fail in b-new', str(e.exception))
-        self.assertIn('[RED] b:', (self.logs / 'shader_regressions.log').read_text())
-
-    def test_allowed(self):
-        self.build('new', [('a', 'ok', ''), ('b', 'translation failed', FAIL)])
-        with mock.patch.object(nsp, 'ALLOW_SHADER_REGRESSIONS', True):
-            self.check()
-        self.assertTrue(any(s.startswith('[RED] 1 shaders') for s in self.said), self.said)
-
-    def test_none(self):
-        self.build('new', [('a', 'ok', ''), ('b', 'ok', '')])
-        self.check()
-        self.assertEqual(self.said, [])
 
 
 if __name__ == '__main__': unittest.main()

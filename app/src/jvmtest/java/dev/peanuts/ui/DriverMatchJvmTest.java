@@ -1,4 +1,4 @@
-// PEANUTS: DriverMatch on the JVM (tests/test_driver_page.py); prints "ok <n>" or throws
+// DriverMatch on the JVM (tests/test_driver_page.py); prints "ok <n>" or throws
 package dev.peanuts.ui;
 
 import java.util.Arrays;
@@ -68,7 +68,7 @@ public final class DriverMatchJvmTest {
         eq("Mali and Immortalis", DriverMatch.words(panvkFamilies));
         eq(true, DriverMatch.otherGpu(panvkFamilies, DriverMatch.family("Adreno 740")));
         eq(false, DriverMatch.otherGpu(panvkFamilies, DriverMatch.family("Mali-G715")));
-        // PEANUTS begin: faux123's and other PanVK packages name no "mali-panvk-" (#262)
+        // faux123's and other PanVK packages name no "mali-panvk-" (#262)
         String faux = "panvk_faux123_v1.1.8.adpkg.zip";
         eq("[mali]", DriverMatch.forFile(faux, List.of(faux), "panvk_faux123 v1.1.8", "", "faux123/panvk-faux123-driver-rp4pro"));
         eq("[mali]", DriverMatch.forFile("Mesa-PanVK-Android-v26.3.1-795ca7ff.adpkg.zip", List.of(), "Mesa PanVK panvk-kbase-v26.3.1", "", "zenithblue-oss/panvk-kbase-android"));
@@ -87,7 +87,7 @@ public final class DriverMatchJvmTest {
         eq(true, MaliDriver.advice("PanVK X", mali).contains("did not load"));
         eq(false, MaliDriver.advice("PanVK X", java.util.Map.of("gpu.name", "Mali-G77", "driver.custom", "PanVK_X")).contains("did not load"));
         eq(false, MaliDriver.advice("PanVK X", null).contains("did not load"));   // no facts: nothing said about loading
-        // PEANUTS end
+
 
         String universal = "Balemuni_Apex_v2_UNIVERSAL.zip";
         eq("[6xx, 7xx, 8xx]", DriverMatch.forFile(universal, List.of(universal, "Balemuni_Apex_v2_ULTIMATE_SD8Gen2.zip"),

@@ -1,4 +1,4 @@
-# PEANUTS: new file (Metroid Dread 60 fps cutscenes: games/010093801237C000/patches.tsv)
+# new file (Metroid Dread 60 fps cutscenes: games/010093801237C000/patches.tsv)
 """Metroid Dread's frame step stub (the cutscene predicate main+0x119a320 behind the state page's target): recorded through a context like docs_patches.py's, decoded with capstone and
 walked instruction by instruction for a target of 60, 30 and 0 (no game files: the site's original bytes are given to the context). Also the profile: fps_target 60 and the build ID."""
 from pathlib import Path

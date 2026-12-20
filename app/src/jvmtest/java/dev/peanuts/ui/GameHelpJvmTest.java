@@ -1,4 +1,4 @@
-// PEANUTS: GameHelp on the JVM (tests/test_game_page.py); prints "ok <n>" or throws
+// GameHelp on the JVM (tests/test_game_page.py); prints "ok <n>" or throws
 package dev.peanuts.ui;
 
 public final class GameHelpJvmTest {
@@ -22,7 +22,7 @@ public final class GameHelpJvmTest {
         yes(GameHelp.of(null) == null, "null has no help");
         yes(GameHelp.of(" Upscaler ") != null, "the title is trimmed");
         // actions: their line says what they do, not how they are set
-        yes(GameHelp.action("Back up saves") && GameHelp.action("Prepare again") && GameHelp.action("Share log…"), "actions");   // PEANUTS: Build again is the Build area's Rebuild
+        yes(GameHelp.action("Back up saves") && GameHelp.action("Prepare again") && GameHelp.action("Share log…"), "actions");   // Build again is the Build area's Rebuild
         yes(!GameHelp.action("Upscaler") && !GameHelp.action("Played") && !GameHelp.action(null), "settings and facts are not actions");
         for (String t : new String[] {"Back up saves", "Restore saves", "Import save", "Copy to another user", "Delete save data", "Prepare again",
                 "Preparing", "Export pack…", "Import pack…", "Folders", "Add to home screen", "Share log…", "Share log", "Share build log"})

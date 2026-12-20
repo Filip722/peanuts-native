@@ -1,4 +1,5 @@
 # Story of Seasons: Friends of Mineral Town
+<!-- games table row: sdk=8.2.0 | engine=Marvelous engine, NintendoWare audio -->
 
 Switch update 1.0.5, SDK 8.2.0, Marvelous engine with NintendoWare audio and NVN graphics. The executable loads `main` and `sdk`.
 
@@ -30,4 +31,4 @@ The first cold-cache scripted attempt crashed on Read Journal with a guest null 
 
 Extended Qualcomm play, listening for audio defects, later seasons, livestock, mines and companions remain unverified.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

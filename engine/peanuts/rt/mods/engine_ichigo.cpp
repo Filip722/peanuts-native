@@ -140,6 +140,11 @@ bool ModRuntime::DecodeSosXtx(std::span<const u8> raw, Image& out) {
         return false;
     if (width > 16384 || height > 16384) // PNRT: the largest Switch texture; larger, the u32 size math wrapped
         return false;
+    // PNRT: fewer pixel bytes than the texture's blocks (or texels) is refused before the image is allocated
+    if (pixels.size() < (format == FormatBc1 ? u64{(width + 3) / 4} * ((height + 3) / 4) * 8
+                         : format == FormatBc3 || format == FormatBc7 ? u64{(width + 3) / 4} * ((height + 3) / 4) * 16
+                                                                      : u64{width} * height * 4))
+        return false;
     if (format == FormatBc1 || format == FormatBc3 || format == FormatBc7) {
         const u32 block_bytes = format == FormatBc1 ? 8u : 16u;
         const u32 wide = (width + 3) / 4, tall = (height + 3) / 4;

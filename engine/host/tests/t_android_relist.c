@@ -1,4 +1,4 @@
-// A sampled view in another format of an image's texel size that its format list lacks (engine/gfx/vk_android/vka_relist.h; vka_tex.c img_relist, relist_step): the image
+// A sampled view in another format of an image's texel size that its format list lacks (engine/gfx/vk_android/vka_relist.h; vka_tex_desc.c img_relist, relist_step): the image
 // is remade with the format in its list and the view is made, instead of reading as unbound for the life of an image made before the pair was learned. A 28x33x14
 // R32G32_UINT 3D texture sampled as float (an R32G32_SFLOAT class twin) read as unbound ("has no view of shape 0x29") when its image was made at a new size first
 #include <stdio.h>

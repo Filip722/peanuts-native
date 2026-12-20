@@ -1,7 +1,7 @@
 // hle_audio.c unit test (silent sink): SDK 21's OutputStream on the host's AudioOut. A write of interleaved float frames becomes one 16-bit interleaved block,
 // the free frame count is the capacity less the frames queued, played blocks come back (the release event fires) and the count recovers; a purge after a stop
 // drops what was queued; the states are 0 not open, 1 stopped, 2 started.
-#include "../hle_audio.c"
+#include "t_audio_linux.h"
 #include <time.h>
 __thread _Atomic int dm_host_work;   // defined by the graphics host in a full build
 uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + t.tv_nsec; }
@@ -14,7 +14,7 @@ void hle_signal_system_event(void *g) { (void)g; atomic_fetch_add_explicit(&g_si
 void hle_bind_system_event(void *g, int autoclear) { (void)g; (void)autoclear; }
 module_t *module_of(const void *p) { (void)p; return NULL; }
 int dm_guest_as_contains(uintptr_t a) { (void)a; return 0; }
-void dm_host_helper_qos(qos_class_t q) { (void)q; }
+void dm_host_helper_qos(plat_qos_t q) { (void)q; }
 
 #define FAIL(...) do { printf("FAIL " __VA_ARGS__); puts(""); return 1; } while (0)
 int main(void) {
@@ -59,6 +59,20 @@ int main(void) {
     if (h_os_Free(stream) != CAP) FAIL("purge left %d frames queued", CAP - h_os_Free(stream));
     h_os_Close(stream);
     if (h_os_State(stream) != OS_NONE) FAIL("state after close");
+
+    // channel counts: 1 to 8 open and play; more is refused (the silent sink's scratch holds 8 channels, a 12-channel output wrote past it), as is 65538 (2 once cut to 16 bits)
+    uint8_t g12[64] = {0}, p12[8] = {0}; *(uint16_t *)(p12 + 4) = 12;
+    if (!h_au_Open(g12, NULL, "DeviceOut", p12)) { h_au_Start(g12); usleep(20000); FAIL("a 12-channel AudioOut opened"); }
+    int bad_ch[] = {0, 12, 65538};
+    for (int i = 0; i < 3; i++) {
+        int32_t f[3] = {OS_FLOAT, bad_ch[i], 48000}; char s[0x350] = {0};
+        if (!h_os_Open(s, NULL, NULL, 0, name, f, CAP, 0, 0)) { h_os_Start(s); usleep(20000); FAIL("a %d-channel OutputStream opened", bad_ch[i]); }
+    }
+    for (int ch = 1; ch <= 8; ch += 7) {
+        int32_t f[3] = {OS_FLOAT, ch, 48000}; char s[0x350] = {0};
+        if (h_os_Open(s, NULL, NULL, 0, name, f, CAP, 0, 0) || h_os_Start(s)) FAIL("a %d-channel OutputStream did not open", ch);
+        usleep(20000); h_os_Stop(s); h_os_Close(s);
+    }
     printf("OutputStream: 100 ms played in %llu ms, %d release events\n", (unsigned long long)ms, atomic_load(&g_sig));
     return 0;
 }

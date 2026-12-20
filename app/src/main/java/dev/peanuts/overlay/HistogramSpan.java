@@ -5,7 +5,7 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.text.style.ReplacementSpan;
 
-/** PEANUTS: draws the frame-time histogram over its placeholder text (FrameStats.placeholder): one bar a char, as wide as {@code chars} monospace chars. */
+/** draws the frame-time histogram over its placeholder text (FrameStats.placeholder): one bar a char, as wide as {@code chars} monospace chars. */
 final class HistogramSpan extends ReplacementSpan {
     /** A bar on pace is green, a slow one yellow, a very slow one red; plain (the pill and the table): light grey and orange, as the pill's yellow means on pace. As peanuts_graph.c paints them */
     private static final int[] COLORS = {0xFF4CAF50, 0xFFFFC107, 0xFFF44336};

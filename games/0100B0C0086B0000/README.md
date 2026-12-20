@@ -1,6 +1,7 @@
 # Mega Man 11 (`0100B0C0086B0000`)
+<!-- games table row: sdk=4.5.0 | engine=MT Framework (Capcom) | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: Peanuts-only profile (Banana Native has none for this title) -->
+<!-- Peanuts-only profile (Banana Native has none for this title) -->
 
 Capcom's *Mega Man 11* (MT Framework, SDK `4.5.0`, NVN; NEX `4.3.1` online libraries).
 
@@ -8,11 +9,11 @@ Capcom's *Mega Man 11* (MT Framework, SDK `4.5.0`, NVN; NEX `4.3.1` online libra
 
 Provisional (2026-11-30). Packed on the PC from update 1.0.1: both modules rewritten, all 28,128 shaders translated and valid for `spirv-val`.
 
-Played on an AYN Thor (Adreno 740, Turnip 27.0.0-R2), 2026-11-30, about 7 minutes: the attract cutscene, the title, New Game, the difficulty select, the intro, Stage Select and Block Man's stage (walking, jumping, the buster, a death and the respawn). 59.3 fps throughout (frame time p50 16.9 ms, p95 18.5 ms in the stage, GPU 4.7 ms), footprint 3.1 GB, audio at 48 kHz with 3 underruns at the start only, no crash. A relaunch reads the pipeline cache and starts without a prepare. The profile offers Game owned and 60 only. On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+Played on an AYN Thor (Adreno 740, Turnip 27.0.0-R2), 2026-11-30, about 7 minutes: the attract cutscene, the title, New Game, the difficulty select, the intro, Stage Select and Block Man's stage (walking, jumping, the buster, a death and the respawn). 59.3 fps throughout (frame time p50 16.9 ms, p95 18.5 ms in the stage, GPU 4.7 ms), footprint 3.1 GB, audio at 48 kHz with 3 underruns at the start only, no crash. A relaunch reads the pipeline cache and starts without a prepare. The profile offers Game owned and 60 only. On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Frame rate
 
-The game runs fixed frames: MT Framework's main loop sleeps to each 1/60 s and steps the game one frame each time, with no catch-up. A cap under 60 runs it slow and its own limiter holds 60, so the profile offers Game owned and 60 only (`fps_modes 60`). <!-- PEANUTS: Game owned and 60 only -->
+The game runs fixed frames: MT Framework's main loop sleeps to each 1/60 s and steps the game one frame each time, with no catch-up. A cap under 60 runs it slow and its own limiter holds 60, so the profile offers Game owned and 60 only (`fps_modes 60`). <!-- Game owned and 60 only -->
 
 Checked on the AYN Thor (Snapdragon 8 Gen 2), Android 13, Turnip 27.0.0-R2, 2026-11-30: with a 30 cap set by hand (`DM_FPS_LIMIT=30`) it rendered 29.9 fps and ran slow (the boot notice took 16-20 s instead of about 10 s, and a stretch of the attract cutscene 12 s instead of 8 s). Game owned: 59.3 fps.
 

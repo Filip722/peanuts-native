@@ -1,4 +1,5 @@
 # Donkey Kong Country: Tropical Freeze (`0100C1F0051B6000`)
+<!-- games table row: sdk=4.4.0 | engine=Retro Studios' engine -->
 
 Update 1.0.2 (v131072) over the base game, SDK 4.4.0, Retro Studios' own engine (RFRM forms, the Wii U game's engine), NVN. Modules `main`, `subsdk0` (the SDK's movie library) and `sdk`; `sdk` and `subsdk0` are the same builds as [Mario Kart 8 Deluxe](../0100152000022000/README.md)'s. `main` exports its own C++ names (76,513 dynamic symbols: `CShaderCore_NVN`, `NMaterialArchive`, `CAxalSystem` …), so Ghidra names nearly every function. RomFS is 83 files: `MaterialArchive.arc`, `PreLoadPak.pak`, `MiscData.pak`, `UI/UIPak.pak`, a `.pak` per world and level, and seven `.mp4` movies.
 
@@ -66,4 +67,4 @@ General host and tool changes first needed here; each applies to every game:
 - The Mac check played the start of the first level (about two minutes); later levels, the world map, bosses and the movies (`movies/*.mp4`, the SDK movie library in `subsdk0`) are untested.
 - The four programs of the startup archive in `main` are found by their `CBufferedCompression` header and LZSS type 1 only; other compression types (2–13) are not read, and none were met.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

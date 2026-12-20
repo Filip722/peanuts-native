@@ -22,7 +22,7 @@ static int eos_defined(const char *name) { return eos_is_name(name) && eos_expor
 
 HLE_FORCE("_ZN2nn2ro10InitializeEv", "connect to the ldr:ro service; the host has none, symbol lookups search the loaded modules directly", Result, h_ro_Initialize, void) { LOG("init takeover: ro::Initialize (no-op)"); dm_thread_service_connect(); return 0; }
 
-// PEANUTS(upstream-candidate): SDK 19 runtime symbol lookup (e.g. NBA 2K26's interceptor init): InitializeForRuntime installs rtld's lookup pointer (host replaces rtld); LookupNextSymbol resolves the next module's definition after the caller's module
+// SDK 19 runtime symbol lookup (e.g. NBA 2K26's interceptor init): InitializeForRuntime installs rtld's lookup pointer (host replaces rtld); LookupNextSymbol resolves the next module's definition after the caller's module
 HLE_FORCE("_ZN2nn2ro20InitializeForRuntimeEv", "register lookup helper with rtld; the host replaces rtld and serves symbol lookups directly", void, h_ro_InitializeForRuntime, void) {
     static int once; if (!once++) LOG("init takeover: ro::InitializeForRuntime (no-op)");
 }

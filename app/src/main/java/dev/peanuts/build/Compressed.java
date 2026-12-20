@@ -67,7 +67,7 @@ public final class Compressed {
         if (m.contains("lies outside its file"))
             return fileIn(message, "A game file") + " is cut off, so " + game + " was not imported." + same
                     + " The file is shorter than its own contents say, so it was not copied or downloaded completely. Copy the file again, then build the game again.";
-        // PEANUTS (#1524): a file that does not begin as a dump does (nx_nca.c: no PFS0, XCI or NCA header, "<path>: not an NSP, XCI or NCA"): the same file
+        // #1524: a file that does not begin as a dump does (nx_nca.c: no PFS0, XCI or NCA header, "<path>: not an NSP, XCI or NCA"): the same file
         // stops the same way at every Retry, and the card said only "Tap Retry". The importer names the file by its path; the card by its name
         if (m.contains(": not an nsp, xci or nca")) {
             String f = fileIn(message, "A game file");
@@ -82,7 +82,7 @@ public final class Compressed {
             return fileIn(message, "A game file") + " is damaged, so " + game + " was not imported." + same
                     + " Its contents do not match the checksums inside it, so it changed when it was copied or downloaded. Copy the file again, or dump it again from"
                     + " your console, then build the game again.";
-        // PEANUTS (#1697, #1745, #1750): a title's meta NCA that does not read as an NCA, which the importer tells apart by the file's other NCAs (nx_nca.c
+        // #1697, #1745, #1750: a title's meta NCA that does not read as an NCA, which the importer tells apart by the file's other NCAs (nx_nca.c
         // meta_not_nca). The card said "Tap Retry", which never helps; one whose keys read none of the file's NCAs is Compressed.keys'
         if (m.contains("does not read as an nca") && m.contains("other ncas read with the same keys"))
             return fileIn(message, "A game file") + " is damaged, so " + game + " was not imported." + same + " One part of it does not read as game data, while its"
@@ -107,7 +107,7 @@ public final class Compressed {
      */
     public static String keys(String message, String name, boolean unchanged) {
         if (message == null) return null;
-        // PEANUTS (#1697, #1745, #1750): no NCA of the file reads with the keys' header key (nx_nca.c meta_not_nca): the keys, or a file that is no dump.
+        // #1697, #1745, #1750: no NCA of the file reads with the keys' header key (nx_nca.c meta_not_nca): the keys, or a file that is no dump.
         // A player whose keys build other games has the second; new keys mend the first, then Retry
         if (message.contains("(wrong header key, or not a dump?)")) {
             String game = name == null || name.isEmpty() ? "the game" : name;

@@ -1,4 +1,4 @@
-// PEANUTS: model of the deferred uniform buffer descriptor path (vka_draw.c ubo_desc): shadow memo hits and misses, with the miss costed like vka_tex_gw_read
+// model of the deferred uniform buffer descriptor path (vka_draw.c ubo_desc): shadow memo hits and misses, with the miss costed like vka_tex_gw_read
 // (a mutex, a scan of the submission's pending writes, a copy of the bound range). Not run by `make run`: cc -O2 -I.. bench_android_ubdefer.c -lpthread
 #include <pthread.h>
 #include <stdio.h>

@@ -1,4 +1,4 @@
-// PEANUTS: under the window mutex. Invalidating the generation rejects new work while
+// under the window mutex. Invalidating the generation rejects new work while
 // surfaceDestroyed drains in-flight WSI calls. Vulkan handles remain owned by the guest.
 #pragma once
 #include <stdint.h>

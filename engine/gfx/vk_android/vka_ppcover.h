@@ -1,4 +1,4 @@
-// PEANUTS: the pixel-input cover pairs (vka_ppcover.h)
+// the pixel-input cover pairs (vka_ppcover.h)
 // The preparing step's pairs (vka_pso.c pcl_open, DM_PROFILE_PAIRS) without the pixel-input cover pairs, free of Vulkan so the unit tests (engine/host/tests/t_android_ppcover.c)
 // can check it. shader_split.py's separable_pairs and unity_pass_pairs pair every single-stage vertex shader with the few pixel shaders whose inputs cover all the others',
 // for vertex output padding (vs_pad). Those rows are no program the game draws, and their shader parts are never linked on the frame path: the cover's fragment part

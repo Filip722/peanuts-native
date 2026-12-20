@@ -1,4 +1,4 @@
-// PEANUTS: unit test of ArbitrateLock's short spin (PN_LOCK_SPIN in hle_thread.c, GitHub issue #392), judged by behaviour (the SVC's return, the lock word, the timing) and by the
+// unit test of ArbitrateLock's short spin (PN_LOCK_SPIN in hle_thread.c, GitHub issue #392), judged by behaviour (the SVC's return, the lock word, the timing) and by the
 // spin's own counters (peanuts_lock_spin_counts: whether a spin ran and how it ended).
 // Cases: a spin on, running owner; b spin off; c spin on, blocked owner; e owner in host work; f owner word is the thread ID (SDK 22); g spin times out, owner still running; h owner unlocks and exits at once (200 rounds); i the wait after an early spin is queued; j that skip runs out; d 3-thread lock stress.
 // The guest threads are real CreateThread / StartThread SVCs whose entries are C functions run by dm_thread_enter below (the Makefile builds this with DM_TEST_THREAD_ENTER).

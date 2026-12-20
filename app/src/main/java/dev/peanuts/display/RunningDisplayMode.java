@@ -29,7 +29,7 @@ public final class RunningDisplayMode {
             }
             int cap = RunningDisplayPolicy.effectiveCap(status);
             selected = RunningDisplayPolicy.mode(cap, frameGenerationEnabled, current.getPhysicalWidth(), current.getPhysicalHeight(), modes);
-            if (selected == 0 && !dev.peanuts.Screens.onTv(activity)) {   // a TV keeps its own rule: its mode switches are slow and each is a moment of black
+            if (selected == 0 && !dev.peanuts.screens.Screens.onTv(activity)) {   // a TV keeps its own rule: its mode switches are slow and each is a moment of black
                 if (frameGenerationEnabled != 0)
                     selected = RunningDisplayPolicy.framegenMode(RunningDisplayPolicy.shownRate(RunningDisplayPolicy.contentRate(status), frameGenerationEnabled, mult, target),
                             activity.getWindow().getAttributes().preferredDisplayModeId, current.getPhysicalWidth(), current.getPhysicalHeight(), current.getRefreshRate(), modes);
@@ -77,7 +77,7 @@ public final class RunningDisplayMode {
 
     /** Play on the TV (#358): 60 Hz on a TV or monitor that runs 30 or 50 Hz (RunningDisplayPolicy.tvMode); 0 elsewhere */
     private static int tv(Activity activity, Display display, RunningDisplayPolicy.Mode[] modes) {
-        if (!dev.peanuts.Screens.onTv(activity)) return 0;
+        if (!dev.peanuts.screens.Screens.onTv(activity)) return 0;
         Display.Mode current = display.getMode();
         if (modes == null) {
             Display.Mode[] supported = display.getSupportedModes();

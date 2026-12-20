@@ -1,4 +1,5 @@
 # Ori and the Blind Forest: Definitive Edition (`010061D00DB74000`)
+<!-- games table row: sdk=8.2.0 | engine=Unity 2018.4.1f1 IL2CPP, FMOD -->
 
 Moon Studios' *Ori and the Blind Forest: Definitive Edition* (Unity 2018.4.1f1 IL2CPP, FMOD; SDK `8.2.0`, NVN). `subsdk0` is the movie module.
 
@@ -53,4 +54,4 @@ The base game (`v0`) is not listed: the update is the package build. The jump ta
 - Not tested: movie playback past the opening (`subsdk0`).
 - Companion: none.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

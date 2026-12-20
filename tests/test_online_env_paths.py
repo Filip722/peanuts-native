@@ -30,8 +30,8 @@ class Wiring(unittest.TestCase):
         t = HID.read_text(encoding='utf-8')
         refuse = t.index('if (!strncmp(k, "PN_ONLINE", 9) || !strncmp(k, "PN_NEXTENDO_", 12))')
         handlers = [i for i in range(len(t)) if t.startswith('if (!strncmp(line, "env ", 4)) { char *eq', i)]
-        self.assertEqual(len(handlers), 2)
-        self.assertTrue(all(refuse < h for h in handlers), 'the refusal comes before both env handlers')
+        self.assertEqual(len(handlers), 1)
+        self.assertLess(refuse, handlers[0], 'the refusal comes before the env handler')
         line = t[refuse:t.index('\n', t.index('\n', refuse) + 1)]
         self.assertIn('(int)strcspn(k, "= "), k', line)   # the key is logged, never the value
 

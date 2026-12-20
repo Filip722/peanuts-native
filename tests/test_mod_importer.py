@@ -367,7 +367,7 @@ public final class ModImporterTest {
         self.assertTrue((self.mod_dir('Costumes') / 'aoc' / '1' / 'romfs' / 'x.bin').is_file())
         self.assertFalse((self.mod_dir('Costumes') / 'romfs').exists())
 
-    # ---- an SD card's files (PEANUTS): what a mod's code reads from the card, beside atmosphere/ ----
+    # ---- an SD card's files: what a mod's code reads from the card, beside atmosphere/ ----
     def test_cobalt_release_keeps_its_sd_card_files(self):
         self.title = '0100A6301214E000'
         self.write('atmosphere/contents/0100A6301214E000/exefs/subsdk9', b'exlaunch')

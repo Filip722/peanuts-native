@@ -1,4 +1,4 @@
-"""Run the production Vulkan region-write coalescing path without a Vulkan device."""  # PEANUTS: bounded WriteTexels dirty prep, #403 (0.1.8)
+"""Run the production Vulkan region-write coalescing path without a Vulkan device."""  # bounded WriteTexels dirty prep, #403 (0.1.8)
 from pathlib import Path
 import shutil
 import subprocess
@@ -34,7 +34,7 @@ typedef struct vka_img {
     int wt;
     uint32_t *gpu_px;
     uint8_t tf, tf_key;
-    uint8_t sb_ok;   // PEANUTS: DM_VK_REUP_SAME (vka_tex.c same_skip)
+    uint8_t sb_ok;   // PEANUTS: DM_VK_REUP_SAME (vka_tex_upload.c same_skip)
 } vka_img;
 typedef struct { uint64_t serial; } tex_t;
 typedef struct { int32_t xoffset, yoffset, zoffset, width, height, depth; } NVNcopyRegion;
@@ -146,7 +146,7 @@ static void drain_prepare(void) {
 static void write_px(const tex_t *t, vka_img *backing, int x, int y, uint32_t px) {
     if (backing) ((uint32_t *)backing->mem)[(size_t)y * backing->w + (size_t)x] = px;
     NVNcopyRegion r = {x, y, 0, 1, 1, 1};
-    mtl_tex_write_region(t, 0, 0, &r, (const uint8_t *)&px, 0, 0);
+    gpb_tex_write_region(t, 0, 0, &r, (const uint8_t *)&px, 0, 0);
 }
 
 int main(void) {
@@ -191,9 +191,9 @@ int main(void) {
         for (int i = 0; i < 3; i++) write_px(&tb, b, i, 1, 0x5500u + (uint32_t)i);
         assert(a->rw_pend == 1 && b->rw_pend == 3 && g_nreg_writes == 4);
 
-        // Update backing pixel in A then trigger fallback via mtl_tex_cpu_written.
+        // Update backing pixel in A then trigger fallback via gpb_tex_cpu_written.
         ((uint32_t *)a->mem)[0] = 0x22222222u;
-        mtl_tex_cpu_written(&ta);
+        gpb_tex_cpu_written(&ta);
         assert(a->rw_pend == 0 && a->refs == 1 && a->cpu_dirty == 1);
         assert(b->rw_pend == 3 && b->refs == 4 && !b->cpu_dirty);
 
@@ -212,7 +212,7 @@ int main(void) {
         ((uint32_t *)a->mem)[2] = 0x55555555u;
         NVNcopyRegion bad = {-1, 0, 0, 1, 1, 1};
         uint32_t px = 0;
-        mtl_tex_write_region(&ta, 0, 0, &bad, (const uint8_t *)&px, 0, 0);
+        gpb_tex_write_region(&ta, 0, 0, &bad, (const uint8_t *)&px, 0, 0);
         assert(a->rw_pend == 0 && a->refs == 1 && a->cpu_dirty == 1);
         drain_prepare();
         assert(a->gpu_px[2] == 0x55555555u && a->refs == 1);
@@ -235,7 +235,7 @@ int main(void) {
 
         vka_img *im2 = make_img(41, 64, 64, 64 * 64 * 4);
         tex_t t2 = {41};
-        mtl_tex_cpu_written(&t2);
+        gpb_tex_cpu_written(&t2);
         assert(im2->cpu_dirty == 1 && im2->refs == 1 && g_nredo == 1 && g_redo[0] == im2);
         map_del_im(im2);
         im2->refs = 1;
@@ -307,6 +307,26 @@ int main(void) {
         map_del(70); unref_locked(par);
     }
 
+    // 8. A block-compressed region off block corners, or with a partial block short of the level's edge, takes the whole-image upload (Vulkan's copy rule)
+    {
+        vka_img *im = make_img(80, 8, 6, 8 * 6 * 4);
+        im->f = (vka_fmt){0, 4, 4, 8};
+        tex_t t = {80};
+        uint8_t blk[64] = {0};
+        NVNcopyRegion whole = {4, 0, 0, 4, 4, 1}, edge = {0, 4, 0, 4, 2, 1}, off = {2, 0, 0, 4, 4, 1}, part = {0, 0, 0, 2, 4, 1};
+        gpb_tex_write_region(&t, 0, 0, &whole, blk, 0, 0);
+        gpb_tex_write_region(&t, 0, 0, &edge, blk, 0, 0);   // 2 rows reach the level's edge
+        assert(im->rw_pend == 2 && !im->cpu_dirty);
+        gpb_tex_write_region(&t, 0, 0, &off, blk, 0, 0);
+        assert(im->rw_pend == 0 && im->cpu_dirty == 1 && im->refs == 1);
+        drain_prepare();
+        gpb_tex_write_region(&t, 0, 0, &part, blk, 0, 0);
+        assert(im->rw_pend == 0 && im->cpu_dirty == 1 && im->refs == 1);
+        drain_prepare();
+        map_del(80);
+        unref_locked(im);
+    }
+
     free(g_redo);
     free(g_reg_writes);
     free(g_rw_set);
@@ -325,7 +345,7 @@ class WriteRegionCoalesce(unittest.TestCase):
         part1_start = source.index('static vka_img **g_redo;')
         part1_end = source.index('// Unreal grows a texture')
         part2_start = source.index('static int reg_write_overlap(')
-        part2_end = source.index('// ---------- Descriptor tables ----------')
+        part2_end = source.index('void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {')
         functions = source[part1_start:part1_end] + '\n' + source[part2_start:part2_end]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)

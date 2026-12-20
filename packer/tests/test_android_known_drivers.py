@@ -1,4 +1,4 @@
-"""PEANUTS: known bad GPU driver builds (KnownDrivers.java with app/src/jvmtest's KnownDriversJvmTest): Turnip v27.0.0-R3 on Adreno 7xx, matched by its Mesa
+"""known bad GPU driver builds (KnownDrivers.java with app/src/jvmtest's KnownDriversJvmTest): Turnip v27.0.0-R3 on Adreno 7xx, matched by its Mesa
 git hash in the driver's own driverInfo or meta.json, never by a folder name; the driver pickers mark it, a start with it asks (Play anyway / Change driver) and the
 game's log gets one [RED] line. The JVM part is skipped without a JDK."""
 import shutil
@@ -54,7 +54,7 @@ class Wiring(unittest.TestCase):
 class KnownDriversJvm(unittest.TestCase):
     def test_jvm(self):
         with tempfile.TemporaryDirectory() as d:
-            srcs = [SRC / f'{n}.java' for n in ('KnownDrivers', 'Recommend', 'Readiness')] + [REPO / 'app/src/main/java/dev/peanuts/online/OnlineEnv.java']   # PEANUTS: Readiness reads OnlineEnv
+            srcs = [SRC / f'{n}.java' for n in ('KnownDrivers', 'Recommend', 'Readiness')] + [REPO / 'app/src/main/java/dev/peanuts/online/OnlineEnv.java']   # Readiness reads OnlineEnv
             r = subprocess.run(['javac', '-Xlint:all', '-Werror', '-encoding', 'UTF-8', '-d', d, *map(str, srcs), str(TEST)], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             r = subprocess.run(['java', '-cp', d, 'dev.peanuts.app.KnownDriversJvmTest'], capture_output=True, text=True)

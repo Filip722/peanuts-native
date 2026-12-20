@@ -1,4 +1,5 @@
 # Resident Evil 4 (`010099A00BC1E000`)
+<!-- games table row: sdk=5.4.0 | engine=Capcom's RE4 HD code on nn::gfx (CRI Atom / Mana) -->
 
 Update v131072 over the base game, SDK 5.4.0. Capcom's own Resident Evil 4 engine (the HD version's code: its source paths name `Prj_ESUFOUR` and a `gx_NX.cpp`), rendering with **NVN** through nn::gfx, which is linked into `main`. CRI middleware plays the sound (Atom, ADX2) and the movies (Mana, H.264 through the SDK's movie library). Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`.
 
@@ -40,9 +41,8 @@ This profile was written from a survey of the game files, with its memory keys g
 - No readiness rows (`readiness.tsv`): the game is not marked as supported on Android.
 - The profile has no row in the games table of [games/README.md](../README.md) yet.
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on ? through 6 `aspect_plan` rows that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the width,height pairs in data, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->

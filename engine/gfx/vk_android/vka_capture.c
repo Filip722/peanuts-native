@@ -1,4 +1,4 @@
-// DM_NVN_CAPTURE on Android: one frame captured at the replay boundary (nvnQueueSubmitCommands → mtl_exec) into one file, for the replayer on the phone (vka_replay.c,
+// DM_NVN_CAPTURE on Android: one frame captured at the replay boundary (nvnQueueSubmitCommands → gpb_exec) into one file, for the replayer on the phone (vka_replay.c,
 // nxhost_replay; peanuts-docs/development/android/TESTING.md "Frame capture and replay") to replay against the Vulkan replay without the game. It is engine/gfx/nvn/nvn_capture.inc (the Mac's) with the Vulkan
 // replay's tables: the pools (vka_mem.c), the texture and sampler registries and the images by serial (vka_tex.c), and the shader library's binding records for the interface hash.
 // The file format is nvn_capture.h's, written uncompressed (no LZFSE here). What a frame holds, and how each later submit adds what changed, is described in nvn_capture.inc.
@@ -7,7 +7,6 @@
 //   DM_NVN_CAPTURE=<frame>:1:<path>      the frame-th present (counted from the first, as DM_NVN_SHOT counts them)
 //   DM_NVN_CAPTURE=@<seconds>:1:<path>   the first frame that starts after that many seconds of the host's run (scripted runs on the phone, whose frame rate varies)
 // The path's folder is made when missing. A capture is game data: it stays on the phone or in the game's work folder, never in the repository
-#if defined(__ANDROID__)
 #include "vka_capture.h"
 #include "../nvn/nvn_hmap.h"
 #include "../nvn/nvn_progsnap.h"
@@ -181,7 +180,7 @@ int vcap_png(const char *path, const uint8_t *px, uint32_t w, uint32_t h, VkForm
 }
 
 int vcap_digest(const tex_t *t, uint8_t md[32], uint64_t *bytes, uint32_t *w, uint32_t *hh, uint32_t *fmt, const char *png, int flip, cap_buf *pix) {
-    mtl_finish();
+    gpb_finish();
     vka_img *im = t && t->serial ? vka_tex_acquire(t->serial) : NULL; if (!im) return 0;
     size_t n = 0; uint8_t *px = vcap_img_level0(im, &n);
     if (px) {
@@ -450,12 +449,12 @@ static void cap_tex_read(const tex_t *t, int rec) {
 static void cap_registries(uint32_t submit) {
     cap_buf tb = {0}, sb = {0}; tex_t *reads = NULL; int nreads = 0, nt = 0, ns = 0;
     tex_t t; view_t v; uint8_t has_v, img; samp_par sp;
-    vka_cap_treg(-1, &t, &v, &has_v, &img, &nt, NULL); vka_cap_sreg(-1, &sp, &ns);   // PEANUTS(upstream-candidate)
+    vka_cap_treg(-1, &t, &v, &has_v, &img, &nt, NULL); vka_cap_sreg(-1, &sp, &ns);
     if (g_cap_ntreg0 < nt) { g_cap_treg0 = realloc(g_cap_treg0, (size_t)nt * sizeof *g_cap_treg0); memset(g_cap_treg0 + g_cap_ntreg0, 0, (size_t)(nt - g_cap_ntreg0) * sizeof *g_cap_treg0); g_cap_ntreg0 = nt; }
     reads = malloc((size_t)MAX(nt, 1) * sizeof *reads);
     for (int i = 0; i < nt; i++) {
         memset(&t, 0, sizeof t); memset(&v, 0, sizeof v); has_v = img = 0;
-        int id, ok = vka_cap_treg(i, &t, &v, &has_v, &img, NULL, &id); treg_seen *o = &g_cap_treg0[i];   // PEANUTS(upstream-candidate)
+        int id, ok = vka_cap_treg(i, &t, &v, &has_v, &img, NULL, &id); treg_seen *o = &g_cap_treg0[i];
         if (ok == o->ok && (!ok || (has_v == o->has_v && img == o->img && !memcmp(&t, &o->t, sizeof t) && (!has_v || !memcmp(&v, &o->v, sizeof v))))) continue;
         *o = (treg_seen){(uint8_t)ok, has_v, img, t, v};
         cap_treg e = {id, (uint8_t)ok, has_v, 0, img, t, v};   // pad: 1 = RegisterImage
@@ -579,7 +578,7 @@ static void mkdir_p(const char *path) {   // the capture's folder
 void nvn_cap_submit(int n, const uint64_t *h) {
     if (!nvn_cap_enabled() || !g_cap_frame || g_cap_presents + 1 != (uint64_t)g_cap_frame) return;
     uint64_t t0 = now_ns();
-    mtl_finish();
+    gpb_finish();
     g_cap_cur_submit = ++g_cap_submit;
     if (!g_cap_active) {
         mkdir_p(g_cap_path);
@@ -622,7 +621,7 @@ void nvn_cap_present(const tex_t *t, const int crop[4]) {
     if (t) { p.tex = cap_tex_obj(t); cap_flush_objs(g_cap_cur_submit); cap_reg_write(g_cap_cur_submit); }
     if (crop) memcpy(p.crop, crop, sizeof p.crop);
     p.frame = (uint32_t)g_cap_frame;
-    if (!t || !vcap_digest(t, p.sha256, &p.bytes, &p.width, &p.height, &p.pixfmt, png, vka_present_origin_ll(), &px)) cap_fail("the presented texture could not be read back");   // PEANUTS: the presented window's origin
+    if (!t || !vcap_digest(t, p.sha256, &p.bytes, &p.width, &p.height, &p.pixfmt, png, vka_present_origin_ll(), &px)) cap_fail("the presented texture could not be read back");   // the presented window's origin
     g_cap_ns += now_ns() - t0; p.capture_ms = g_cap_ns / 1e6;
     cap_put(&g_cap_w, CAP_PRES, g_cap_cur_submit, &p, sizeof p, 0);
     if (px.n) cap_put(&g_cap_w, CAP_LPIX, g_cap_cur_submit, px.p, px.n, 0);
@@ -643,4 +642,3 @@ void nvn_cap_present(const tex_t *t, const int crop[4]) {
         (unsigned long long)g_cap_tex_skip, (unsigned long long)g_cap_unmapped, (unsigned long long)g_cap_gone, (unsigned long long)g_cap_nostore, raw / 1048576.0, p.capture_ms, g_cap_path, ok ? "" : " (write failed)", hex, p.width, p.height, p.pixfmt);
     g_cap_active = 0; g_cap_done = 1;
 }
-#endif

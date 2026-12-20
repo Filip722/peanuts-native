@@ -1,4 +1,4 @@
-// PEANUTS: yield pacing (hle_thread.c yield_wait) on the Linux PC lane: make GAME=<id> peanuts-yieldpace. hle_thread.c is compiled as for t_peanuts_lockspin
+// yield pacing (hle_thread.c yield_wait) on the Linux PC lane: make GAME=<id> peanuts-yieldpace. hle_thread.c is compiled as for t_peanuts_lockspin
 // (as if for Android on arm64, the signal context read as x86's), with the clock, nanosleep and sched_yield replaced: the clock moves only by the sleeps the host
 // asks for and by the time the test says, so the back-off's decisions are exact. One guest thread (the main thread) yields with the same callee-saved registers
 // as a poll keeps them; a second thread record stands for another guest thread that is busy, or that waits at a yield itself.
@@ -54,6 +54,7 @@ void crash_thread_init(void) {}
 void guest_thread_init(void) {}
 void guest_thread_set_id(uint64_t id) { (void)id; }
 void guest_gate_stack(int own_stack) { (void)own_stack; }
+void gate_obs_set(int id, void (*fn)(uint64_t *regs, int param)) { (void)id; (void)fn; }   // hle.c's observation gates (hle_thread.c guest_lock_attach registers one)
 void *guest_sym(const char *name) { (void)name; return NULL; }
 uint64_t guest_ns(void) { return clk; }
 int dm_detclock_enabled(void) { return 0; }

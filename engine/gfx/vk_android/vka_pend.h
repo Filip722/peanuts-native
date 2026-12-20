@@ -1,4 +1,4 @@
-// PEANUTS: segments taken out of the placed-memory table and not yet given back (vka_mem.c "Ranges detached and not yet given back"), free of Vulkan so the unit test
+// segments taken out of the placed-memory table and not yet given back (vka_mem.c "Ranges detached and not yet given back"), free of Vulkan so the unit test
 // (engine/host/tests/t_android_pend_race.c) can run the same waits on threads. A give-back (vka_mem.c unplace) runs without the table's lock: it waits for the GPU, reads the
 // range's protections, copies its pages and maps anonymous memory back over it. Two callers must not touch the range meanwhile: a placement over it (cover), and the
 // host giving the range back (vka_mem_release, then hle_svc.c guest_release maps inaccessible pages there), which would leave the give-back reading pages the host has

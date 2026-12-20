@@ -7,7 +7,7 @@ typedef struct {
     int target, format, flags, samples;   // NVNtextureTarget / NVNformat / NVNtextureFlags / sample count (0 or 1 = single-sampled)
     uint32_t width, height, depth, levels, stride;
     int pkg_block_h;                      // Packaged byte 0 (low nibble log2 block height, high nibble log2 block depth) + 1; 0 = use the automatic algorithm
-                                          // PEANUTS(upstream-candidate): bits 16-23 = packaged byte 1, log2 of the 64 KB tile width in GOBs of a texture packaged in tiles (0: not; nvn_tex.c pkg_tile_w)
+                                          // bits 16-23 = packaged byte 1, log2 of the 64 KB tile width in GOBs of a texture packaged in tiles (0: not; nvn_tex.c pkg_tile_w)
 } nvn_texdesc;
 
 typedef struct {
@@ -27,6 +27,8 @@ int nvn_tex_level_of(const nvn_texdesc *p, const nvn_texdesc *c, uint64_t off, u
 uint64_t nvn_tex_parent_off(const nvn_texdesc *c, unsigned k);
 uint32_t nvn_tex_level_gobs(const nvn_texdesc *d, unsigned level);   // GOB columns level `level` is laid out with (its width in GOBs; padded to whole 64 KB tiles in a sparse texture's tiled levels)
 int nvn_fmt_bpb(int format, int *bw, int *bh);   // Bytes per block (0 = unknown format), block width and height
+// The text a texture's ask for placed memory carries (vka_mem.c gpb_pool_need's why, counted by reason on its "N placements" line): `what`, or `bc` for a block-compressed format
+static inline const char *nvn_fmt_why(int format, const char *what, const char *bc) { int bw = 1; nvn_fmt_bpb(format, &bw, NULL); return bw > 1 ? bc : what; }
 // Block height / block depth actually used by level `level` (log2 of the GOB count): the per-level block height shrinks with that level's row count (block rows), and deswizzling uses it level by level
 void nvn_tex_level_tiles(const nvn_texdesc *d, unsigned level, unsigned *tileH, unsigned *tileD);
 // A sparse texture's tiled levels (the levels before its mip tail) and one 64 KB tile in texels; 0 and no tile for a texture that is not sparse

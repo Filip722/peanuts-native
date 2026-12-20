@@ -10,7 +10,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / 'app/src/main/java/dev/peanuts/app'
 TEST = REPO / 'app/src/jvmtest/java/dev/peanuts/app/CheatsJvmTest.java'
-OOT = REPO / 'tests/fixtures/profiles/ocarina/cheats/E0F3CCFAF50065AE.txt'   # PEANUTS: Ocarina of Time's file, kept as a fixture (its Switch 2 profile is not carried)
+OOT = REPO / 'tests/fixtures/profiles/ocarina/cheats/E0F3CCFAF50065AE.txt'   # Ocarina of Time's file, kept as a fixture (its Switch 2 profile is not carried)
 
 
 class Wiring(unittest.TestCase):

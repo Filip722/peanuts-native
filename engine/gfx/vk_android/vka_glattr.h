@@ -1,9 +1,9 @@
-// PEANUTS: what vka_gl.c changes in a game's EGL calls before the system's EGL gets them (NVIDIA's driver takes the desktop GL API with ES shaders; the system's takes ES).
+// what vka_gl.c changes in a game's EGL calls before the system's EGL gets them (NVIDIA's driver takes the desktop GL API with ES shaders; the system's takes ES).
 // Free of EGL's headers so the Mac's unit test (engine/host/tests/t_android_glattr.c) can check it
 #ifndef VKA_GLATTR_H
 #define VKA_GLATTR_H
 #include <stdint.h>
-#include <string.h>   // PEANUTS: strcmp (the wide-name tables below)
+#include <string.h>   // strcmp (the wide-name tables below)
 
 #define VKG_NONE 0x3038
 #define VKG_RENDERABLE_TYPE 0x3040
@@ -42,7 +42,7 @@ static inline int vkg_context_attrs(const int32_t *in, int32_t *out, int cap) {
     return k / 2;
 }
 
-// PEANUTS begin: the OpenGL ES 3.2 functions and extensions (the NDK's gl32.h and gl2ext.h) with more than two stack-passed arguments (AAPCS64: integers and pointers in x0-x7,
+// the OpenGL ES 3.2 functions and extensions (the NDK's gl32.h and gl2ext.h) with more than two stack-passed arguments (AAPCS64: integers and pointers in x0-x7,
 // floats in s0-s7 apart; glDrawVkImageNV's ninth float is one stack slot and fits). The plain forward stub carries x0-x7 and two stack slots, so these never go through it.
 // Wrapped (vka_gl.c WIDE): a wrapper of its own reads the arguments past x7 from the game's stack. The NDK declares each of them with the same parameters as its core function
 static const char *const vkg_wide_wrapped[] = {
@@ -62,5 +62,5 @@ static const char *const vkg_wide_refused[] = {
 static inline int vkg_name_in(const char *const *list, size_t n, const char *name) { for (size_t i = 0; i < n; i++) if (!strcmp(list[i], name)) return 1; return 0; }
 static inline int vkg_wide_is_wrapped(const char *name) { return vkg_name_in(vkg_wide_wrapped, sizeof vkg_wide_wrapped / sizeof *vkg_wide_wrapped, name); }
 static inline int vkg_wide_is_refused(const char *name) { return vkg_name_in(vkg_wide_refused, sizeof vkg_wide_refused / sizeof *vkg_wide_refused, name); }
-// PEANUTS end
+
 #endif

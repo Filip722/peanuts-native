@@ -11,7 +11,7 @@ REPO = Path(__file__).resolve().parents[2]
 SRC = REPO / 'app/src/main/java/dev/peanuts/app/AudioFocus.java'
 TEST = REPO / 'app/src/jvmtest/java/dev/peanuts/app/AudioFocusJvmTest.java'
 ACTIVITY = REPO / 'app/src/main/java/dev/peanuts/app/GameActivity.java'
-PREFS = REPO / 'app/src/main/java/dev/peanuts/PeanutsPrefs.java'   # PEANUTS: Play with other apps' sound (#819)
+PREFS = REPO / 'app/src/main/java/dev/peanuts/PeanutsPrefs.java'   # Play with other apps' sound (#819)
 
 
 class Wiring(unittest.TestCase):
@@ -23,12 +23,12 @@ class Wiring(unittest.TestCase):
         self.assertIn('focusState.askAgain()', start)                        # the return asks again
         self.assertLess(start.index('focusState.askAgain()'), start.index('Native.lifecycle(2)'))   # before the host resumes the sound
 
-    # PEANUTS begin: Settings › App › Extras › Play with other apps' sound (#819). Off (the default) the focus above as it was; on, no focus, and the audio
+    # Settings › App › Extras › Play with other apps' sound (#819). Off (the default) the focus above as it was; on, no focus, and the audio
     # mode stands in for a phone call
     def test_play_with_other_apps_sound(self):
         t = ACTIVITY.read_text(encoding='utf-8')
         i = t.index('if (dev.peanuts.PeanutsPrefs.mixAudio(this)) {')
-        on, off = t[i:t.index('// PEANUTS end', i)].split('} else {')
+        on, off = t[i:t.index('\n\n', i)].split('} else {')   # the block ends at its blank line
         self.assertIn('Native.audioInterrupt(AudioFocus.interrupts(m))', on)              # the mode listener goes through AudioFocus
         self.assertIn('addOnModeChangedListener(', on)
         self.assertNotIn('requestFocus()', on)                                              # on: no focus asked for
@@ -51,15 +51,14 @@ class Wiring(unittest.TestCase):
         # The same refresh runs when Settings builds the row again.
         self.assertTrue(add.rstrip().endswith('refreshRows();'))
         self.assertRegex(settings, r'mixAudioRow\.value\(PeanutsPrefs\.mixAudio\(a\)\s*\? "On:[^"]+"\s*: "Off:[^"]+"\);')
-    # PEANUTS end
 
     def test_constants_match_android(self):
         # AudioManager.AUDIOFOCUS_GAIN / _LOSS / _LOSS_TRANSIENT / _LOSS_TRANSIENT_CAN_DUCK
         t = SRC.read_text(encoding='utf-8')
         self.assertIn('GAIN = 1, LOSS = -1, LOSS_TRANSIENT = -2, LOSS_TRANSIENT_CAN_DUCK = -3', t)
-        # PEANUTS: AudioManager.MODE_NORMAL / _RINGTONE / _IN_CALL / _IN_COMMUNICATION / _CALL_SCREENING / _CALL_REDIRECT / _COMMUNICATION_REDIRECT (#819)
+        # AudioManager.MODE_NORMAL / _RINGTONE / _IN_CALL / _IN_COMMUNICATION / _CALL_SCREENING / _CALL_REDIRECT / _COMMUNICATION_REDIRECT (#819)
         self.assertIn('MODE_NORMAL = 0, MODE_RINGTONE = 1, MODE_IN_CALL = 2, MODE_IN_COMMUNICATION = 3, MODE_CALL_SCREENING = 4, MODE_CALL_REDIRECT = 5', t)
-        self.assertIn('MODE_COMMUNICATION_REDIRECT = 6', t)   # PEANUTS
+        self.assertIn('MODE_COMMUNICATION_REDIRECT = 6', t)
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

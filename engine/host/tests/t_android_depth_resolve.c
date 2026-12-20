@@ -1,4 +1,4 @@
-// PEANUTS(upstream-candidate): validate the embedded depth copy / sampler2DMS depth resolve SPIR-V shaders (engine/gfx/vk_android/vka_depthcopy_spv.h)
+// validate the embedded depth copy / sampler2DMS depth resolve SPIR-V shaders (engine/gfx/vk_android/vka_depthcopy_spv.h)
 #include <stdio.h>
 #include "../../gfx/vk_android/vka_depthcopy_spv.h"
 #include "../../gfx/vk_android/vka_t2tpath.h"

@@ -1,4 +1,5 @@
 # Castlevania: Belmont's Curse (`0100BA4026E94000`)
+<!-- games table row: sdk=19.3.16 | engine=Unity 2022.3.62f2 IL2CPP, FMOD -->
 
 Update 1.1.0 (v65536) over the base game, SDK 19.3.16. Unity 2022.3.62f2 IL2CPP with FMOD (one AudioOut) on NVN. Modules `main`, `subsdk0` (the SDK's movie library, for the opening movie) and `sdk`. Plays on the Mac: the first-run screens, the title, a new game, the opening movie, the dock dialogue, then Paris Streets and the sewer behind it: walking, jumping, attacks, an enemy killed, damage, healing, a death and respawn, and a save loaded after a restart. No game-specific rewriter cut and no host change of its own. iPhone and iPad validation remains open.
 
@@ -17,9 +18,8 @@ Update 1.1.0 (v65536) over the base game, SDK 19.3.16. Unity 2022.3.62f2 IL2CPP 
 - 60 fps, as the game asks: the window starts with present interval 2 and the game sets 1 (`main+0x1f6be14`) before the title.
 - With a window, on the title and in play: p99 frame interval 16.83 to 16.94 ms, with single stretches higher around a scene load (p99 up to 189 ms in the window that held a load).
 - Windowless, the fixed 60 Hz timer shows p99 20 to 31 ms over the same scenes, so compare frame times only between runs of the same kind.
-<!-- PEANUTS begin: the frame limit list -->
+<!-- the frame limit list -->
 - **Frame limit (Android):** `fps_limit 60` with `fps_limit_min 30` offers 60, 45, 40 and 30 fps. Before, the game had no cap to pick. It steps by the time between frames: a walk of 1.0 s covers the same distance at 60, 45 and 30 fps (150 to 164 pixels of a 960 pixel wide picture, 20 walks, AYN Thor, 2026-12-15).
-<!-- PEANUTS end -->
 - A window that loses focus logs `oe focus state → 2`, and frames then pace at 30 fps and `DM_CTL` screenshots stop, as on other games.
 
 ## Memory
@@ -39,12 +39,11 @@ Update 1.1.0 (v65536) over the base game, SDK 19.3.16. Unity 2022.3.62f2 IL2CPP 
 - The prebuild makes 9,507 pipeline bases from 9,522 shader pairs on the Mac: none fail, 15 are left to the draws. A run on them compiled no base during play (`0 compiled, 165 from the archive`).
 - `pso_manifest.tsv` has 524 lines, recorded along the route below and through a save load.
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on 1.1.0 through 2 `aspect_plan` rows that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->
 
 ## Mac routes
 
@@ -66,4 +65,4 @@ Update 1.1.0 (v65536) over the base game, SDK 19.3.16. Unity 2022.3.62f2 IL2CPP 
 - Everything past the sewer's first room, including bosses and the area changes after it, and memory there.
 - The base game alone was not played or registered; packing it takes a derived profile.
 
-- <!-- PEANUTS --> The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [226 observed RomFS files](shader_files.tsv) out of 3,101 on 1.1.0. A full split took 9.0 s and the targeted one 2.5 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [226 observed RomFS files](shader_files.tsv) out of 3,101 on 1.1.0. A full split took 9.0 s and the targeted one 2.5 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.

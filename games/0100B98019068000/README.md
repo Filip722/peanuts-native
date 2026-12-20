@@ -1,5 +1,6 @@
-<!-- PEANUTS: a new profile, made in Peanuts from the NSP script's provisional one and run on Android only -->
+<!-- a new profile, made in Peanuts from the NSP script's provisional one and run on Android only -->
 # Pepper Grinder (`0100B98019068000`)
+<!-- games table row: sdk=16.2.4 | engine=Construct 2 game on MP2 Games' runtime (Chowdren) | comment=PEANUTS: a Peanuts profile, run on Android only -->
 
 Update 1.0.4 (v262144) over the base game, SDK 16.2.4, on NVN. A Construct 2 game (Ahr Ech; published by Devolver Digital) on MP2 Games' Switch runtime, Chowdren: the game's events are compiled to C++ (`main` names `Chowdren` and `Made with Construct 2`), with the runtime's own audio (`ChowdrenAudio`) through AudioOut. Modules `main` and `sdk`. The same runtime as [Baba Is You](../01002CD00A51C000/README.md) (Clickteam Fusion there), and its files are laid out the same way: one `Assets.dat` in the RomFS root holds the assets and the shaders. The profile is the NSP script's provisional one with the shader group and `mem_used` set ([What it needs](#what-it-needs)). Only this update is registered in the profile.
 
@@ -44,7 +45,7 @@ The only `[RED]` line in each run is `vk: DrawTexture (op 51) is not on Vulkan y
 
 - **`mem_used` for a game that sizes its heap from the used memory** (the crash above): the NSP script writes it after the rewrite on the Mac; on Android only, it has to be set by hand from `profile_guess.py` `mem_used`.
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Open
 

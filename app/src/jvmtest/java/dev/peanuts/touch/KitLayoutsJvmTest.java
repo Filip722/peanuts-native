@@ -62,7 +62,7 @@ public final class KitLayoutsJvmTest {
         check(KitLayouts.choice(prefs, GAME).equals("kit:Racing") && KitLayouts.layout(prefs, GAME, "kit:Racing").write().equals(kit.get(0).write()), "the kit's first is drawn");
         check(!prefs.containsKey(GameLayouts.key(GAME)), "the game's own layout is never written by a kit");
         check(KitLayouts.choices(prefs, GAME).equals(List.of("standard", "kit:Racing", "kit:Menus", "kit:Racing 2", "kit:One hand")) && KitLayouts.offered(prefs, GAME), "the page's list: " + KitLayouts.choices(prefs, GAME));
-        check(KitLayouts.label(prefs, GAME, "kit:Menus").equals("Menus · from the Mario Kart 8 Deluxe kit") && KitLayouts.label(prefs, GAME, "standard").equals("Standard")
+        check(KitLayouts.label(prefs, GAME, "kit:Menus").equals("Menus, from the Mario Kart 8 Deluxe kit") && KitLayouts.label(prefs, GAME, "standard").equals("Standard")
                 && KitLayouts.label(prefs, GAME, "own").equals("Yours"), "the labels");
         check(!KitLayouts.offered(new HashMap<>(), GAME) && KitLayouts.choice(new HashMap<>(), GAME).equals("standard"), "a game with nothing: Standard, no choice offered");
 

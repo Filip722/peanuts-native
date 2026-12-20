@@ -1,4 +1,5 @@
 # OCTOPATH TRAVELER II (`0100A3501946E000`)
+<!-- games table row: sdk=12.3.2 | engine=Unreal Engine 4.27 -->
 
 Update 1.1.1 (v131072) over the base game, SDK 12.3.2 (its own `sdk` build). Square Enix / Acquire, Unreal Engine 4.27 (`++UE4+Release-4.27`): everything in one pak with the shaders inline in the cooked packages, NVN, PhysX, CRIWARE (ADX2 sound through a 6-channel AudioOut, USM movies). Modules `main`, `subsdk0` (the movie module) and `sdk`. 60 fps (30 on the Switch) by the host's writes of Unreal's frame limits.
 
@@ -38,7 +39,7 @@ Status: brought up on the Mac: the boot, the initial settings, the title, a new 
 
 - Everything is in `Majesty/Content/Paks/Majesty-Switch.pak` (version 11, the 0xcc footer, 3.3 GB, 376,601 files, Zlib blocks, index not encrypted; the profile's `romfs_marker`), beside the CRIWARE banks (`CueSheet_BGM.awb` and others), the two 720p title background movies (`TitleBackgroundMovie/*.usm`) and vibration data. The update is a delta over the base RomFS, so the merged extraction holds the whole game. The DLC NSP holds a licence only.
 - Shaders: 13,980 unique (1,910 vertex, 11,346 pixel, 694 compute, 30 geometry), inline in the cooked packages as LZ4 blocks: [Unreal Engine 4.27 shaders inline in cooked packages (LZ4)](../../peanuts-docs/reference/shaders.md#unreal-engine-427-shaders-inline-in-cooked-packages-lz4). The game has no PC version in this repository, so the facts table holds only compute group sizes; every vertex shader is made to link with any pixel shader (`shader_split.py` `separable_pairs`).
-- Prewarm list ([`pso_manifest.tsv`](pso_manifest.tsv), 843 lines): recorded on the Mac with prewarm off over the boot, the title, the traveler selection, Hikari's opening and first battle and Castti's opening on the ship.
+- Prewarm list (`pso_manifest.tsv`, 843 lines): recorded on the Mac with prewarm off over the boot, the title, the traveler selection, Hikari's opening and first battle and Castti's opening on the ship.
 
 ## Input
 
@@ -72,9 +73,9 @@ General changes first needed here; each applies to every game:
 
 ## Android
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
-PEANUTS: this profile is Banana Native's, taken as it is: no `game.tsv` key, shader table or code changed. Packed on macOS from update 1.1.1 (v131072) over the base game with its DLC (a licence only): the shader split gave 13,980 shaders whose keys are exactly the profile's `shader_map.tsv`, and the Vulkan library has 24,616 modules, every one valid for spirv-val `--target-env vulkan1.3` (217.6 MB; the pack is 340 MiB). The builder logs six red lines for Oodle- or LZ5-compressed pak files it cannot read (three effect `.uasset` and three level `.umap`, "their shaders are left out"); none of them is the first source of any shader in the profile's map and the key sets are equal, so no shader is lost.
+this profile is Banana Native's, taken as it is: no `game.tsv` key, shader table or code changed. Packed on macOS from update 1.1.1 (v131072) over the base game with its DLC (a licence only): the shader split gave 13,980 shaders whose keys are exactly the profile's `shader_map.tsv`, and the Vulkan library has 24,616 modules, every one valid for spirv-val `--target-env vulkan1.3` (217.6 MB; the pack is 340 MiB). The builder logs six red lines for Oodle- or LZ5-compressed pak files it cannot read (three effect `.uasset` and three level `.umap`, "their shaders are left out"); none of them is the first source of any shader in the profile's map and the key sets are equal, so no shader is lost.
 
 - **Current (2026-11-24), AYN Thor (Adreno 740), Turnip 27.0.0-R2:** all eight travelers, each from an empty pipeline cache (the shader parts prepared first) to the end of the opening and the first battle, 60 fps (frame time p50 16.7 to 16.9 ms, p95 18.7 to 21.1 ms in the last 300-frame window of nine runs, GPU about 6 to 13 ms a frame), 2.4 to 3.0 GB of game memory on the overlay, no crash, no red line other than the `mtl_*` statistics stubs. The engine region gate ran: `[mem] Unreal's engine region: 62.00 GB asked, 2.81 GB of address space, what the alias region has room for`.
 - **Open: a first launch with no pipeline cache draws Hikari's opening bright green and white** from the "Are you praying, Hikari?" scene on (reproduced twice; on Turnip, one cold run with `DM_VK_PSO_ASYNC=0` and every run with a warm cache or a prewarm seed were clean). The cold run skipped 9,691 draws waiting for pipelines and made 26 on the frame path. This is the case of [A draw skipped for its pipeline left a result the game kept](../../peanuts-docs/reference/rendering.md#a-draw-skipped-for-its-pipeline-left-a-result-the-game-kept-android); the profile has no `vk_prewarm.bin`. A seed of 918 keys made with `packer/vk_prewarm.py seed` from these runs (Turnip) is not part of this change, because the contributing rules keep prewarm seeds out of commits; it is offered on issue #515. With that seed, from an empty cache:

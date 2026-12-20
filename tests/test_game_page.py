@@ -50,9 +50,8 @@ class Wiring(unittest.TestCase):
         build = gs[gs.index('static void build(MainActivity a, LinearLayout content, Game g'):]
         first = build.split('\n')[1]
         self.assertIn('if (GamePagePort.build(a, content, g, again, close)) return;', first, 'the page in areas is build\'s first line')
-        self.assertIn('// PEANUTS', first)
-        self.assertRegex(gs, r'boolean wide = .*>= 600 && !GamePagePort\.harvesting\(\);\s+// PEANUTS')
-        self.assertIn('{ Boolean s = GamePagePort.step(g, delta); if (s != null) return s; }   // PEANUTS', gs)
+        self.assertRegex(gs, r'boolean wide = .*>= 600 && !GamePagePort\.harvesting\(\);')
+        self.assertIn('{ Boolean s = GamePagePort.step(g, delta); if (s != null) return s; }', gs)
         self.assertIn('GamePagePort.at(t);', gs, 'Settings › Users opens the page at Saves')
 
     def test_port_harvests_upstreams_tabs(self):

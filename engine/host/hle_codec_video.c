@@ -13,7 +13,7 @@
 // VP8, VP9, H.264 and AV1 decoders share it all (cv_dec_*). Not served: encrypted input and alias pools.
 // SDK 22 (Fire Emblem Fortune's Weave's movie module, subsdk2) reaches the same protocol through other names: ByTransferMemory / ByRemoteMemory initializers, a preference with an image tiling mode,
 // a pool without its mode, and a submission event returned rather than written out. Its player can take pictures the GPU route: GetDecoderImagePoolNativeImageHandle's handle goes through
-// nvnNativeImage to an RGBA texture (hle_nvn.c "Native images"), so a pool whose handle was asked for keeps each picture as RGBA in the pool's own memory, which the texture is made over
+// nvnNativeImage to an RGBA texture (nvn_texture.c "Native images"), so a pool whose handle was asked for keeps each picture as RGBA in the pool's own memory, which the texture is made over
 #include "hle.h"
 #include "../include/pn_rt_env.h"
 #include <pthread.h>
@@ -128,15 +128,10 @@ static void cv_img_free(vpx_image_t *im) { if (!im) return; free(im->user_priv);
 // The pool's memory is the game's, under the GPU replay's write tracking (nvn_dirty.c, Android): its pages are read-only after each upload of the texture made over it, and a write
 // faults once per page. A 2560x1440 picture took about 2,500 faults and 16-17 ms a frame on the releasing thread (Fire Emblem Fortune's Weave, Pad 3: 8.3 million faults in one
 // 110 s movie). With hold (frame-parallel dav1d's pictures) the pages are released (and stamped written) in one go first, as a host read into guest memory does
-#ifdef __ANDROID__
 __attribute__((weak)) void nvn_dirty_hold(const void *addr, size_t len);
 __attribute__((weak)) void nvn_dirty_unhold(void);
 #define CV_HOLD_PAGES(a, n) do { if (&nvn_dirty_hold) nvn_dirty_hold((a), (n)); } while (0)
 #define CV_UNHOLD_PAGES() do { if (&nvn_dirty_unhold) nvn_dirty_unhold(); } while (0)
-#else   // Mach-O has no undefined weak reference without -U (as MD_SWAP_RB): the Mac's replay tracks no pages this way
-#define CV_HOLD_PAGES(a, n) ((void)0)
-#define CV_UNHOLD_PAGES() ((void)0)
-#endif
 static void pool_native_write(cv_pool *p, uint32_t i, const vpx_image_t *im, int hold) {
     if (!p->mem || (i + 1) * native_size(p->w, p->h) > p->size) return;
     uint8_t *dst = p->mem + i * native_size(p->w, p->h);
@@ -233,7 +228,9 @@ HLE_FORCE("_ZN2nn5codec31CalculateDecoderImagePoolBufferEPmS1_RKNS0_27VideoDecod
 }
 static cv_pool *g_cv_pools[256];   // what a native image handle names (g_cv_mu): (slot + 1) << 8 | picture
 static Result cv_pool_init(void *t, void *mem, uint64_t size, const cv_pref *p, uint32_t n) {
-    cv_pool *o = calloc(1, sizeof *o); o->magic = CV_MAGIC; o->w = p->w; o->h = p->h; o->fmt = p->fmt; o->count = n ? n : 1; o->img = calloc(o->count, sizeof *o->img); o->mem = mem; o->size = size;
+    cv_pool *o = calloc(1, sizeof *o); vpx_image_t **img = o ? calloc(n ? n : 1, sizeof *img) : NULL;
+    if (!img) { free(o); *(cv_pool **)t = NULL; LOG("[RED] nn::codec: no memory for an image pool of %u pictures, the pool is not made", n); return RES_FAIL; }   // n is the game's
+    o->magic = CV_MAGIC; o->w = p->w; o->h = p->h; o->fmt = p->fmt; o->count = n ? n : 1; o->img = img; o->mem = mem; o->size = size;
     *(cv_pool **)t = o;
     pthread_mutex_lock(&g_active_pools_mu);
     for (int i = 0; i < 64; i++) {
@@ -266,7 +263,7 @@ HLE_FORCE("_ZN2nn5codec24FinalizeDecoderImagePoolEPNS0_25VideoDecoderImagePoolTy
 }
 HLE_FORCE("_ZN2nn5codec36GetDecoderImagePoolNativeImageHandleEPKNS0_25VideoDecoderImagePoolTypeEj", "a handle the host's nvnNativeImage knows; the pool keeps its pictures as RGBA from now on",
           uint32_t, h_cv_native, const void *t, uint32_t i) {
-    cv_pool *p = pool_of(t); if (!p || i >= p->count) return 0;
+    cv_pool *p = pool_of(t); if (!p || i >= p->count || i > 0xff) return 0;   // the handle keeps the picture in its low 8 bits
     pthread_mutex_lock(&g_cv_mu);
     if (!p->slot) for (int k = 0; k < 256; k++) if (!g_cv_pools[k]) { g_cv_pools[k] = p; p->slot = k + 1; break; }
     pthread_mutex_unlock(&g_cv_mu);
@@ -298,7 +295,7 @@ void dm_native_image_blank_free(uint32_t handle) {   // a texture on it must be 
     pthread_mutex_unlock(&g_cv_mu);
     if (mem) munmap(mem, size);
 }
-// A native image handle's picture for hle_nvn.c: 1 and its memory, size and layout; 0 for a handle no pool or blank image holds
+// A native image handle's picture for nvn_texture.c: 1 and its memory, size and layout; 0 for a handle no pool or blank image holds
 int dm_native_image(uint32_t handle, uint8_t **mem, uint64_t *size, uint32_t *w, uint32_t *h, uint32_t *stride) {
     uint32_t slot = handle >> 8, i = handle & 0xff; int ok = 0;
     pthread_mutex_lock(&g_cv_mu);
@@ -385,7 +382,9 @@ HLE_FORCE("_ZN2nn5codec26ReadDecoderOutputImageNv12EPKNS0_25VideoDecoderImagePoo
     if (x || y || ystride != w || uvstride != w || ysize < (uint64_t)w * h || uvsize < (uint64_t)w * h / 2) { static int once; if (!once++) LOG("[RED] nn::codec::ReadDecoderOutputImageNv12: region %u,%u strides %llu / %llu: only whole tight pictures are served", x, y, (unsigned long long)ystride, (unsigned long long)uvstride); return 0; }
     if (!im) { memset(ydst, 16, ysize); memset(uvdst, 128, uvsize); return 0; }
     if ((uint8_t *)uvdst == (uint8_t *)ydst + (size_t)w * h) { md_nv12(im, ydst, w, h); return 0; }
-    uint8_t *tmp = malloc((size_t)w * h * 3 / 2); md_nv12(im, tmp, w, h);
+    uint8_t *tmp = malloc((size_t)w * h * 3 / 2);
+    if (!tmp) { memset(ydst, 16, ysize); memset(uvdst, 128, uvsize); return 0; }   // no memory: black, as for a buffer with no picture
+    md_nv12(im, tmp, w, h);
     memcpy(ydst, tmp, (size_t)w * h); memcpy(uvdst, tmp + (size_t)w * h, (size_t)w * h / 2); free(tmp);
     return 0;
 }

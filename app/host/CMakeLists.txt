@@ -102,33 +102,32 @@ if(EXISTS "${NX_COOP_VENDOR_DIR}/coop.h")
 else()
   message(STATUS "co-op module not found at ${NX_COOP_VENDOR_DIR}: local wireless stays offline (NX_COOP_VENDOR=0)")
 endif()
-# Audio (AAudio, in hle_audio.c), AAC and H.264 (AMediaCodec), input, motion, rumble and the JNI bindings: engine/host/android
+# Audio (AAudio, in hle_audio.c), AAC and H.264 (AMediaCodec), input, motion and rumble: engine/host/android
 file(GLOB HOST_ANDROID_C CONFIGURE_DEPENDS ${HOST}/android/*.c)
 list(APPEND HOST_C ${HOST_ANDROID_C})
-list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts.c)   # PEANUTS: the companion's reader (PEANUTS.md)
-list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_nup.c)   # PEANUTS: the companion runtime's RomFS provider over a .nup (peanuts_nup.h)
-list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_services.c)   # PEANUTS: the host's side of the companion runtime's battery, frame totals and add-on content (rt/shim/shim_services.cpp)
-list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_graph.c)   # PEANUTS: the overlay graph's bars painted by the host on every game frame (Bridge.graphRect)
-list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_frametime.c)   # PEANUTS: the time between the game's presented frames, for the launcher's frame-time graph (Bridge.frameTimes)
-list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_audiosync.c)   # PEANUTS: the audio renderer's output follows the game's pace (peanuts_audiosync.h)
-list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_audiovoice.c)   # PEANUTS: the game's voice play-state changes for the audio follower (peanuts_audiovoice.c)
-list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_gpufloor.c)   # PEANUTS: the GPU clock floor on "highest only" KGSL kernels and an earlier first part (peanuts_gpufloor.c)
-list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_amiibo.c)   # PEANUTS: amiibo placed from the app, for a game the player turned it on for (PN_AMIIBO below: engine/host/loader.c asks it first)
-list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_shaderwatch.c)   # PEANUTS: Smoother next start: the prewarm list's counts for the Peanuts tab (Bridge.shaderWatch)
-list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_local.c)   # PEANUTS: Peanuts Local, the room up to the app and the host's kick (Bridge.localRoom / localKick; peanuts_local.h)
-# PEANUTS begin: the RomFS read straight from the player's dumps (DM_ROMFS=nsp:..., engine/peanuts/peanuts_nsp.h, DM_NSP_DIRECT below): the image over the dumps and
+list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts.c)   # the companion's reader (PEANUTS.md)
+list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_nup.c)   # the companion runtime's RomFS provider over a .nup (peanuts_nup.h)
+list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_services.c)   # the host's side of the companion runtime's battery, frame totals and add-on content (rt/shim/shim_services.cpp)
+list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_graph.c)   # the overlay graph's bars painted by the host on every game frame (Bridge.graphRect)
+list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_frametime.c)   # the time between the game's presented frames, for the launcher's frame-time graph (Bridge.frameTimes)
+list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_audiosync.c)   # the audio renderer's output follows the game's pace (peanuts_audiosync.h)
+list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_audiovoice.c)   # the game's voice play-state changes for the audio follower (peanuts_audiovoice.c)
+list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_gpufloor.c)   # the GPU clock floor on "highest only" KGSL kernels and an earlier first part (peanuts_gpufloor.c)
+list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_amiibo.c)   # amiibo placed from the app, for a game the player turned it on for (PN_AMIIBO below: engine/host/loader.c asks it first)
+list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_shaderwatch.c)   # Smoother next start: the prewarm list's counts for the Peanuts tab (Bridge.shaderWatch)
+list(APPEND HOST_C ${ROOT}/engine/peanuts/peanuts_local.c)   # Peanuts Local, the room up to the app and the host's kick (Bridge.localRoom / localKick; peanuts_local.h)
+# the RomFS read straight from the player's dumps (DM_ROMFS=nsp:..., engine/peanuts/peanuts_nsp.h, DM_NSP_DIRECT below): the image over the dumps and
 # the three files of the importer that read them (keys, containers, NCA sections, AES, LZ4; engine/peanuts/import). Their AES and SHA paths for arm64 are picked at
 # run time and carry their own target attributes, so no file needs a flag for them; -O2 as the importer's own build (the cipher and the decoder are the cost of a read)
 set(NSP_C ${ROOT}/engine/peanuts/peanuts_nsp.c ${ROOT}/engine/peanuts/import/nx_nca.c ${ROOT}/engine/peanuts/import/nx_crypto.c ${ROOT}/engine/peanuts/import/nx_lz4.c)
 set_source_files_properties(${NSP_C} PROPERTIES COMPILE_OPTIONS -O2)
 list(APPEND HOST_C ${NSP_C})
-# PEANUTS end
-file(GLOB PN_NET_C CONFIGURE_DEPENDS ${ROOT}/engine/peanuts/net/*.c)   # PEANUTS: online play on Nextendo Network (PN_ONLINE=1, engine/peanuts/net), with Mbed TLS (third_party/mbedtls)
-file(GLOB PN_MBEDTLS_C CONFIGURE_DEPENDS ${ROOT}/third_party/mbedtls/library/*.c)   # PEANUTS: see above
-set_source_files_properties(${PN_MBEDTLS_C} PROPERTIES COMPILE_OPTIONS "-O2;-w")   # PEANUTS: third-party code, as the others here
-set_source_files_properties(${PN_NET_C} ${PN_MBEDTLS_C} PROPERTIES INCLUDE_DIRECTORIES "${ROOT}/third_party/mbedtls/include;${ROOT}/engine/peanuts/net" COMPILE_DEFINITIONS "MBEDTLS_USER_CONFIG_FILE=\"pn_mbedtls_config.h\"")   # PEANUTS: one configuration for the library and its users
-list(APPEND HOST_C ${PN_NET_C} ${PN_MBEDTLS_C})   # PEANUTS: see above
-add_subdirectory(${ROOT}/engine/peanuts/rt ${CMAKE_CURRENT_BINARY_DIR}/peanuts_rt)   # PEANUTS: the companion runtime (C++), linked into every host below
+file(GLOB PN_NET_C CONFIGURE_DEPENDS ${ROOT}/engine/peanuts/net/*.c)   # online play on Nextendo Network (PN_ONLINE=1, engine/peanuts/net), with Mbed TLS (third_party/mbedtls)
+file(GLOB PN_MBEDTLS_C CONFIGURE_DEPENDS ${ROOT}/third_party/mbedtls/library/*.c)   # see above
+set_source_files_properties(${PN_MBEDTLS_C} PROPERTIES COMPILE_OPTIONS "-O2;-w")   # third-party code, as the others here
+set_source_files_properties(${PN_NET_C} ${PN_MBEDTLS_C} PROPERTIES INCLUDE_DIRECTORIES "${ROOT}/third_party/mbedtls/include;${ROOT}/engine/peanuts/net" COMPILE_DEFINITIONS "MBEDTLS_USER_CONFIG_FILE=\"pn_mbedtls_config.h\"")   # one configuration for the library and its users
+list(APPEND HOST_C ${PN_NET_C} ${PN_MBEDTLS_C})   # see above
+add_subdirectory(${ROOT}/engine/peanuts/rt ${CMAKE_CURRENT_BINARY_DIR}/peanuts_rt)   # the companion runtime (C++), linked into every host below
 # Mod libraries: each folder engine/mods/<name> is libpn_mod_<name>.so of its own (its .c files; its tests/ stay out), beside the host in the APK. The host links
 # none of them: it opens one only for an observation gate that the loaded modules name and nothing serves (engine/host/hle_mod.c, dm_mod.h), from the names given
 # here (DM_MOD_LIBS). A library reaches the host only through dm_mod.h's table, so it links against libc and libm alone
@@ -149,7 +148,7 @@ foreach(d ${NX_MOD_DIRS})
 endforeach()
 string(REPLACE ";" ":" NX_MOD_LIBS_STR "${NX_MOD_LIBS}")
 set_source_files_properties(${HOST}/hle_mod.c PROPERTIES COMPILE_DEFINITIONS "DM_MOD_LIBS=\"${NX_MOD_LIBS_STR}\"")
-# engine/gfx without Metal: the NVN front (hle_nvn.c and its C helpers), nn::vi, nvdrv, the CPU texture code; the Vulkan replay (engine/gfx/vk_android) answers for the rest
+# engine/gfx without Metal: the NVN front (nvn/*.c), nn::vi, nvdrv, the CPU texture code; the Vulkan replay (engine/gfx/vk_android) answers for the rest
 file(GLOB GFX_C CONFIGURE_DEPENDS ${GFX}/*.c ${GFX}/nvn/*.c ${GFX}/tex/*.c ${GFX}/vk_android/*.c)   # vk_android: the NVN → Vulkan replay
 # Lossless Scaling frame generation (engine/gfx/vk_android/lsfg, ported from Eden): GPL-3.0-or-later, so a libnxhost.so built with it (the default) is GPL-3.0-or-later as a whole
 # (app/README.md, app/NOTICE.md). -DNX_LSFG=OFF (Gradle -PnxLsfg=false) leaves it out: the rest of nxnative is MIT, and vka_framegen.c then reports "not in this build"
@@ -158,6 +157,28 @@ if(NX_LSFG)
   file(GLOB LSFG_C CONFIGURE_DEPENDS ${GFX}/vk_android/lsfg/*.c)
   list(APPEND GFX_C ${LSFG_C})
 endif()
+# ZeroFG frame generation (third_party/zerofg, ZeroFG 1.3.0, used under Apache-2.0: app/NOTICE.md), the frame generator without Lossless.dll (vka_fg_zerofg.c,
+# DM_FG_BACKEND). On by default; -DNX_ZEROFG=OFF (Gradle -PnxZerofg=false) leaves it out. It rides on the LSFG path's pacing (lsfg/lsfg_pacer.c), so NX_LSFG=OFF leaves
+# it out too. Only ZeroFG's shipped SPIR-V is used (ZEROFG_PREBUILT_SHADERS forced ON): no glslang or spirv-opt runs, whatever the build machine has on its PATH
+option(NX_ZEROFG "ZeroFG frame generation (third_party/zerofg)" ON)
+if(NX_ZEROFG AND NOT NX_LSFG)
+  message(STATUS "NX_ZEROFG needs NX_LSFG (the shared pacer): ZeroFG left out")
+  set(NX_ZEROFG OFF)
+endif()
+if(NX_ZEROFG)
+  enable_language(CXX)
+  set(ZEROFG_PREBUILT_SHADERS ON CACHE STRING "Use the shipped SPIR-V in shaders/prebuilt: AUTO, ON or OFF" FORCE)
+  set(ZEROFG_VULKAN_HEADERS_DIR ${TP}/vulkan-headers/include CACHE PATH "The Vulkan headers (no find_package(Vulkan); vulkan.h itself is the NDK's)" FORCE)
+  add_subdirectory(${TP}/zerofg ${CMAKE_CURRENT_BINARY_DIR}/zerofg EXCLUDE_FROM_ALL)
+  target_compile_options(zerofg PRIVATE -O2 -w -fvisibility=hidden)   # third-party code, as the others here
+  list(APPEND GFX_C ${GFX}/vk_android/zerofg/zerofg_c.cc)
+endif()
+function(nxhost_zerofg tgt)
+  if(NX_ZEROFG)
+    target_compile_definitions(${tgt} PRIVATE NX_ZEROFG)
+    target_link_libraries(${tgt} PRIVATE zerofg::zerofg)
+  endif()
+endfunction()
 
 # libvpx (VP8 / VP9 movies), as the Makefile builds it: its arm64 configuration is plain NEON C
 file(GLOB_RECURSE VPX_C CONFIGURE_DEPENDS ${TP}/libvpx/*.c)
@@ -196,6 +217,7 @@ function(nxhost_add tgt game)
   add_library(${tgt} SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${GAME_H} ${SEED_H})
   add_dependencies(${tgt} ${tgt}_seed)
   target_link_libraries(${tgt} PRIVATE peanuts_rt)   # PEANUTS: the companion runtime
+  nxhost_zerofg(${tgt})
   if(TESTLAB_INJECT_DEFINE)
     target_compile_definitions(${tgt} PRIVATE ${TESTLAB_INJECT_DEFINE})
   endif()
@@ -203,7 +225,7 @@ function(nxhost_add tgt game)
   target_include_directories(${tgt} PRIVATE ${GEN}/${game} ${ROOT}/engine/include ${GFX}/nvn/include ${TP}/vulkan-headers/include ${TP}/libvpx ${TP}/libvpx/config ${TP}/dav1d/include ${TP}/stb_vorbis ${HOST} ${NX_COOP_VENDOR_DIR})
   pn_rt_link(${tgt})
   # DM_NUP_ZSTD: compressed files of a NUP container are decompressed with zstddec (engine/host/nup_image.h)
-  target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD DM_NSP_DIRECT PN_AMIIBO NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG>)   # PEANUTS: DM_NSP_DIRECT (the reader of dumps is linked: NSP_C above), PN_AMIIBO (loader.c's hook into peanuts_amiibo.c)
+  target_compile_definitions(${tgt} PRIVATE _GNU_SOURCE DM_NUP_ZSTD DM_NSP_DIRECT PN_AMIIBO NX_COOP_VENDOR=${NX_COOP_VENDOR} $<$<BOOL:${NX_LSFG}>:NX_LSFG>)   # DM_NSP_DIRECT (the reader of dumps is linked: NSP_C above), PN_AMIIBO (loader.c's hook into peanuts_amiibo.c)
   # As the Mac host (-O1 -g -Wall -Wno-unused-function). Hidden visibility: the assembly reaches C symbols with adrp, which a shared library allows only for symbols it binds itself
   # -Wno-format: the host prints uint64_t with %ll* (unsigned long long on Darwin, unsigned long on Linux: the same 64 bits)
   target_compile_options(${tgt} PRIVATE -O1 -g -Wall -Wno-unused-function -Wno-format -fvisibility=hidden)
@@ -215,7 +237,7 @@ function(nxhost_add tgt game)
   target_link_libraries(${tgt} PRIVATE vpx dav1d zstddec aaudio mediandk android log m dl z)   # libvulkan.so is opened at run time (vka_dev.c)
 endfunction()
 
-# PEANUTS: one libnxhost.so for every title (-PnxGenericHost=true), no per-title game_profile.h/vk_prewarm_seed.h custom
+# one libnxhost.so for every title (-PnxGenericHost=true), no per-title game_profile.h/vk_prewarm_seed.h custom
 # command: the include path points at engine/peanuts/profile's fixed stand-ins instead (game_profile_generic.h, vk_prewarm_seed_generic.h, both named
 # game_profile.h / vk_prewarm_seed.h on that path so dm.h's #include "game_profile.h" and vka_pso.c's #include "vk_prewarm_seed.h" need no edit), and
 # engine/peanuts/profile/profile_rt.c (the runtime loader) plus a schema stamp (one per build, not per title) are compiled in.
@@ -233,6 +255,7 @@ function(nxhost_add_generic tgt)
     COMMENT "generic host schema stamp")
   add_library(${tgt} SHARED ${HOST_C} ${GFX_C} ${ASM_OUT} ${PROFILE_DIR}/profile_rt.c ${SCHEMA_H})
   target_link_libraries(${tgt} PRIVATE peanuts_rt)
+  nxhost_zerofg(${tgt})
   if(TESTLAB_INJECT_DEFINE)
     target_compile_definitions(${tgt} PRIVATE ${TESTLAB_INJECT_DEFINE})
   endif()

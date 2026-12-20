@@ -12,7 +12,7 @@
 //   04419bc2); otherwise the word in memory (a completed signal, nvnEventSignal on the CPU, or a plain store through mapped pool memory, polled every millisecond while parked).
 // - A sync wait looks at what the sync held when its submission was submitted (qs_wsnap): never fenced, the wait passes at once (DRAGON BALL Sparking! ZERO waits on a sync
 //   before its own queue fences it, upstream 9b69d27d); fenced, it goes on once that fence's submission has been handed to the queue whole.
-// - Fences stay one timeline, reserved in submission order (mtl_last_fence, the syncs). A submission replayed while a lower fence is parked is handed to the queue without a
+// - Fences stay one timeline, reserved in submission order (gpb_last_fence, the syncs). A submission replayed while a lower fence is parked is handed to the queue without a
 //   signal; the next submission after which every fence up to some value v has been handed signals v (qs_commit). Its completion effects (events, counter reports) are posted
 //   with the signal that covers them, in the order they were recorded, so they never land before their GPU work.
 // - Safety valves, each counted (the stats line): a present, a queue finalization, a CPU wait (SyncWait, Finish, a pool's release) for a fence a park holds once the

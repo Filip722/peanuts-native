@@ -88,7 +88,6 @@ class Vendored(unittest.TestCase):
         line = [s for s in gradle.splitlines() if "'../third_party/mistel/java'" in s]
         self.assertEqual(len(line), 1)
         self.assertIn('java.srcDirs +=', line[0])
-        self.assertIn('PEANUTS', line[0])
 
     def test_the_overlay_owns_it(self):
         self.assertIn('third_party/mistel/', (REPO / 'peanuts-docs/development/hooks.md').read_text(encoding='utf-8'))

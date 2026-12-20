@@ -113,18 +113,22 @@ def vendored_reads(reads):
 
 # PEANUTS begin: the fork's switches with a prefix of their own (NX_DEBUG, NXIMPORT_THREADS, PN_BUILD_ID)
 def fork_rows():
-    """The table's rows whose name has another prefix than NAME's, as they stand, for the table's end: each is kept while a tracked source still reads its name
-    with getenv (a row for a switch nothing reads any more loses its place, like any other)"""
-    if not TABLE.exists(): return []
-    have = [l for l in TABLE.read_text(encoding='utf-8').split('\n') if len(l.split('\t')) == 3 and re.fullmatch(r'[A-Z][A-Z0-9_]*', l.split('\t')[0]) and not l.startswith(('DM_', 'DMSH_VK_'))]
-    if not have: return []
-    read = set()
+    """The table's rows whose name has another prefix than NAME's, for the table's end, sorted: each is kept while a tracked source still reads its name with
+    getenv (a row for a switch nothing reads any more loses its place, like any other), and a PN_* switch a source reads gets a new row without a meaning"""
+    have = {}
+    if TABLE.exists():
+        for l in TABLE.read_text(encoding='utf-8').split('\n'):
+            if len(l.split('\t')) == 3 and re.fullmatch(r'[A-Z][A-Z0-9_]*', l.split('\t')[0]) and not l.startswith(('DM_', 'DMSH_VK_')): have[l.split('\t')[0]] = l
+    read = {}
     for p in tracked():
         if p.endswith(CODE) and (REPO / p).is_file():
             text = (REPO / p).read_text(encoding='utf-8', errors='replace')
-            read |= set(re.findall(r'(?:getenv|env_int|pn_env_get)\(\s*"([A-Z][A-Z0-9_]*)"', text))   # env_int: peanuts_gpufloor.c's getenv wrapper (#457); pn_env_get: the host's start-up reader
-            if p.startswith(RT_CONFIG + '/'): read |= set(re.findall(r'"([A-Z][A-Z0-9_]*)"', text))   # rt-config names the keys it reads (PN_SHADERWATCH)
-    return [l + '\n' for l in have if l.split('\t')[0] in read]
+            for n in re.findall(r'(?:getenv|env_int|pn_env_get)\(\s*"([A-Z][A-Z0-9_]*)"', text): read.setdefault(n, set()).add(p)
+            if p.startswith(RT_CONFIG + '/'):
+                for n in re.findall(r'"([A-Z][A-Z0-9_]*)"', text): read.setdefault(n, set()).add(p)
+    for n in read:
+        if n.startswith('PN_') and n not in have: have[n] = '\t'.join([n, guess(n, read[n], set()), ''])
+    return [have[n] + '\n' for n in sorted(have) if n in read]
 # PEANUTS end
 
 

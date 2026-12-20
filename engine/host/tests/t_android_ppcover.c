@@ -1,4 +1,4 @@
-// PEANUTS: the pixel-input cover pairs (vka_ppcover.h)
+// the pixel-input cover pairs (vka_ppcover.h)
 // The preparing step's pairs without the pixel-input cover pairs (engine/gfx/vk_android/vka_ppcover.h)
 #include <stdio.h>
 #include "../../gfx/vk_android/vka_ppcover.h"

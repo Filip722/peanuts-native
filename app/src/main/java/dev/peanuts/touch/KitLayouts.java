@@ -156,11 +156,11 @@ public final class KitLayouts {
     /** Whether the game's page offers a choice: the game has kit layouts or its own layout */
     public static boolean offered(Map<String, ?> prefs, String titleId) { return choices(prefs, titleId).size() > 1; }
 
-    /** A choice as the player reads it: Standard, Yours, or "Racing \u00b7 from the Mario Kart 8 Deluxe kit" */
+    /** A choice as the player reads it: Standard, Yours, or "Racing, from the Mario Kart 8 Deluxe kit" (a comma: the app's screens join values with PUi.joined, which this plain Java has not) */
     public static String label(Map<String, ?> prefs, String titleId, String choice) {
         if (OWN.equals(choice)) return "Yours";
         if (choice == null || !choice.startsWith(KIT)) return "Standard";
         String kit = read(prefs, titleId).name;
-        return choice.substring(KIT.length()) + (kit.isEmpty() ? " \u00b7 from its kit" : " \u00b7 from the " + kit + " kit");
+        return choice.substring(KIT.length()) + (kit.isEmpty() ? ", from its kit" : ", from the " + kit + " kit");
     }
 }

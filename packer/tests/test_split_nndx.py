@@ -1,9 +1,9 @@
-# PEANUTS: new file (the Level-5 NNDXDHSC reader in shader_split.py, GitHub PR #243)
+# new file (the Level-5 NNDXDHSC reader in shader_split.py, GitHub PR #243)
 """Level-5's single-stage shader objects. Synthetic code and control data only."""
 import struct
 import unittest
 
-from packer.tests.test_split_gzip import fz, ss
+from test_split_gzip import fz, ss
 
 
 def member(stage, ctl, code):

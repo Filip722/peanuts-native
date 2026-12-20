@@ -1,7 +1,8 @@
-<!-- PEANUTS: offline Android profile for updates 1.5.0 and 2.2.0. -->
+<!-- offline Android profile for updates 1.5.0 and 2.2.0. -->
 # FANTASY LIFE i: The Girl Who Steals Time (`0100755017EE0000`)
+<!-- games table row: build=2.2.0 (and 1.5.0) | sdk=18.3.7 | engine=Unreal Engine 4 | comment=PEANUTS -->
 
-Updates 1.5.0 (v524288) and 2.2.0 (v917504); Unreal Engine 4, NVN, SDK 18.3.7. The shader map is the union of both versions: 23,372 keys, including 2,687 vertex shaders ([Shaders](#shaders)). The opening uses dynamic texture slots, which the Vulkan replay loads for every game once it proves their handles come from c2's tables (no profile key since 2026-12-07). <!-- PEANUTS: #800 -->
+Updates 1.5.0 (v524288) and 2.2.0 (v917504); Unreal Engine 4, NVN, SDK 18.3.7. The shader map is the union of both versions: 23,372 keys, including 2,687 vertex shaders ([Shaders](#shaders)). The opening uses dynamic texture slots, which the Vulkan replay loads for every game once it proves their handles come from c2's tables (no profile key since 2026-12-07). <!-- #800 -->
 
 ## Builds
 
@@ -18,7 +19,7 @@ On startup the game subscribes to Epic Online Services notifications; during New
 
 When the host reports dictionary version zero, the game's avatar form rejects ordinary names before running its two word checks. A fifth cut used to leave both checks reachable. The host now answers `nn::ngc::ProfanityFilter::GetContentVersion` with version 1 for every game ([#292](../../peanuts-docs/reference/services.md#ngcprofanityfiltergetcontentversion-reports-a-word-list), `hle_misc.c`), so the game's `cbz w0` there never branches and the cut is gone; the form runs both checks as before. On an Odin 2 with Turnip v27.0.0-R1, the 1.5.0 build accepted a name, started a new game, and allowed movement and conversations on the opening ship. Cold-loading the resulting save also reached the ship. Later quests, multiplayer, and the system GPU driver were not tested.
 
-<!-- PEANUTS: #800 -->
+<!-- #800 -->
 ### 2.2.0
 
 The retired cuts, kept for the record. `nso_fnmap.py` could not carry their addresses: both `main` builds have unwind entries for only 18,414 functions, and none of the cut functions is among them. Each 1.5.0 site was located in 2.2.0 instead by its ±0x40-byte instruction window, with the address bits masked as `nso_fnmap.py` masks them; each window occurs once in each build. Each site was then compared by disassembly:

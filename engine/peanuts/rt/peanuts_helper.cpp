@@ -833,24 +833,48 @@ Result InstallChecked(Core::System& system, const PnRtConfig& config, const std:
         (into ? late : order).push_back(i);
     }
     order.insert(order.end(), late.begin(), late.end());
-    // The error (errno) of the patch that could not be written, 0 when all are. Called with the game's threads stopped when the
-    // host can: system calls and stores only, nothing that allocates or logs
-    u64 failed_offset = 0;
+    // One patch's bytes into main, a word at a time: the error (errno) when its pages cannot be made writable, else 0
+    const auto store = [&](u64 offset, const u8* bytes, u64 n) -> int {
+        const u64 at = base + offset, pg = at & ~(ps - 1), len = ((at + n + ps - 1) & ~(ps - 1)) - pg;
+        if (mprotect(reinterpret_cast<void*>(pg), len, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+            return errno ? errno : EIO;
+        }
+        for (u64 k = 0; k < n; k += 4) {
+            u32 word{};
+            std::memcpy(&word, bytes + k, 4);
+            __atomic_store_n(reinterpret_cast<u32*>(at + k), word, __ATOMIC_RELEASE);
+        }
+        mprotect(reinterpret_cast<void*>(pg), len, PROT_READ | PROT_EXEC);
+        __builtin___clear_cache(reinterpret_cast<char*>(at), reinterpret_cast<char*>(at + n));
+        return 0;
+    };
+    // The error (errno) of the patch that could not be written, 0 when all are. A plan is all or nothing: when one patch cannot be
+    // written, the ones already written get main's own bytes back (w.expected, which they held), last first, within the same stop.
+    // Left in place, they branched into a helper the package was told is not installed. Called with the game's threads stopped when
+    // the host can: system calls and stores only, nothing that allocates or logs (what the undo could not restore is logged after it)
+    u64 failed_offset = 0, undo_failed_offset = 0;
+    int undo_error = 0;
+    size_t undone = 0;
     const auto write_patches = [&]() -> int {
-        for (const size_t i : order) {
-            const auto& w = plan.Writes()[i];
-            const u64 at = base + w.offset, n = staged[i].size(), pg = at & ~(ps - 1), len = ((at + n + ps - 1) & ~(ps - 1)) - pg;
-            if (mprotect(reinterpret_cast<void*>(pg), len, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
-                failed_offset = w.offset;
-                return errno ? errno : EIO;
+        for (size_t done = 0; done < order.size(); ++done) {
+            const auto& w = plan.Writes()[order[done]];
+            const int e = store(w.offset, staged[order[done]].data(), staged[order[done]].size());
+            if (e == 0) {
+                continue;
             }
-            for (u64 k = 0; k < n; k += 4) {
-                u32 word{};
-                std::memcpy(&word, staged[i].data() + k, 4);
-                __atomic_store_n(reinterpret_cast<u32*>(at + k), word, __ATOMIC_RELEASE);
+            failed_offset = w.offset;
+            for (size_t r = done; r-- > 0;) {
+                const auto& u = plan.Writes()[order[r]];
+                const int ue = store(u.offset, u.expected.data(), u.expected.size());
+                const bool undo_succeeded = ue == 0;
+                if (undo_succeeded) {
+                    undone = undone + 1;
+                } else if (undo_error == 0) {
+                    undo_error = ue; // keep first undo failure
+                    undo_failed_offset = u.offset;
+                }
             }
-            mprotect(reinterpret_cast<void*>(pg), len, PROT_READ | PROT_EXEC);
-            __builtin___clear_cache(reinterpret_cast<char*>(at), reinterpret_cast<char*>(at + n));
+            return e;
         }
         return 0;
     };
@@ -895,7 +919,13 @@ Result InstallChecked(Core::System& system, const PnRtConfig& config, const std:
         return out;
     }
     if (write_error != 0) {
-        out.error = fmt::format("main+{:#x} cannot be patched ({}): the helper is not installed", failed_offset, std::strerror(write_error));
+        if (undo_error != 0) {
+            LOG_ERROR(Core, "[RED] peanuts_rt: main+{:#x} could not be given its own bytes back ({}) after main+{:#x} failed: a patch of the load plan stays "
+                            "in main, and branches into a helper the package is told is not installed",
+                      undo_failed_offset, std::strerror(undo_error), failed_offset);
+        }
+        out.error = fmt::format("main+{:#x} cannot be patched ({}): the helper is not installed, {} patch(es) written before it undone", failed_offset,
+                                std::strerror(write_error), undone);
         return out;
     }
     system.SetDualScreenGuestMailbox(mailbox, plan.MailboxSize(), plan.MailboxEpochOffset() ? epoch : 0);

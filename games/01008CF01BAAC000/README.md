@@ -1,4 +1,5 @@
 # The Legend of Zelda: Echoes of Wisdom (`01008CF01BAAC000`)
+<!-- games table row: sdk=20.5.1 | engine=NintendoWare (G3d / Ui2d / Vfx) -->
 
 Update 1.1.0 (v196608) over the base game, SDK 20.5.1, NintendoWare G3d / Ui2d / Vfx / Atk / Font on NVN. Modules `main`, `subsdk0` (GLSLC), `subsdk1` (NintendoSDK_movie) and `sdk`.
 
@@ -15,7 +16,7 @@ Playable on the Mac: title movie and logo, file selection, the opening autosave 
 | `sys_resource 0` | `game.tsv` | NPDM META +0x14 is zero: virtual address memory is disabled |
 | `pad_layout full` | `game.tsv` | the right stick rotates the camera |
 | `depth_mode zero` | `game.tsv` | the game selects near-zero depth; offline pipeline bases must use the same vertex entry |
-| `fps_target 60` <!-- PEANUTS --> | `game.tsv` | the game's frame governor (static manager `main+0x34bd4b0`, enable byte `+0x3e4`) drops to 30 fps after one frame over 1/60 s and, measuring wall time at interval 2, never returns; the host turns it off at 60 or holds it at 30 (`hle_fpslock.c`, the "Grezzo frame governor enable" row) |
+| `fps_target 60` | `game.tsv` | the game's frame governor (static manager `main+0x34bd4b0`, enable byte `+0x3e4`) drops to 30 fps after one frame over 1/60 s and, measuring wall time at interval 2, never returns; the host turns it off at 60 or holds it at 30 (`hle_fpslock.c`, the "Grezzo frame governor enable" row) |
 
 No game-specific rewriter cuts, SDK cuts or host branches are needed for the tested route. Only update 1.1.0 is registered; the base build has not been brought up.
 
@@ -29,12 +30,12 @@ No game-specific rewriter cuts, SDK cuts or host branches are needed for the tes
 - **Resolved: a false red cube/2D warning at the first raised-door transition.** The particle fragment shader `aca252efc381a89d` (`region_common/effect/Common.ptcl`, BNSH at `0x59bc000`, variation 3868) chooses reflection cube slot 14 only when the first integer in uniform slot 13 is positive; otherwise it samples cube slot 13. The captured failing draw has that integer equal to zero and a valid 64×64 cube in slot 13. Slot 14 retains a 1408×792 2D depth-stencil texture (ID 272), so it is unused by this draw. The NVN descriptor itself is 2D: no cube view was lost. The existing zero-cube binding is valid; reporting the binding as a rendering error was wrong. Its [general handling](../../peanuts-docs/reference/rendering.md#a-2d-texture-in-a-cube-slot-binds-the-zero-cube) now reports an informational fallback. The particle shader and rendered output require no workaround.
 - **Warning validation:** the isolated replay first reproduced the red line in 52.6 s; tracing captured the conditional input and selector. After the fix, the same fallback and the following room render without red lines (63.3 s through frame 3600). The GPU regression has 42 checks under Metal API validation: all pass, versus six false diagnostic failures before the fix. Reproduction scripts, isolated saves, logs and the room screenshot remain under the game's work folder in `cube-repro/`. The unsigned IPA was rebuilt with the fix.
 - 9,858 unique shaders: 5,268 vertex, 4,553 pixel and 37 compute; 7,495 variation pairs. The split finds 9,818 in RomFS containers and 40 in `main`. No unbuilt shader and no undecoded binding in the full Mac build.
-- **Current:** 281 prewarm entries in [`pso_manifest.tsv`](pso_manifest.tsv), recorded through the title, menus, save reload and opening corridor. The final Mac check loaded 144 shaders, 129 render pipelines and eight compute pipelines in 0.37 s of background work, with no unmatched shader keys.
+- **Current:** 281 prewarm entries in `pso_manifest.tsv`, recorded through the title, menus, save reload and opening corridor. The final Mac check loaded 144 shaders, 129 render pipelines and eight compute pipelines in 0.37 s of background work, with no unmatched shader keys.
 - Files: models and maps in `region_common/actor` and `region_common/map`, shared BNTX textures in `region_common/sharedtexture`, 96 `.bfsha` archives under `region_common/shader`, six `.ptcl` effect files, and SARC `.arc` UI archives. Nineteen WebM movies; NintendoWare sound in `region_common/audio/edward.bfsar` and `.bfstm` streams.
 
 ## Audio and memory
 
-<!-- PEANUTS: Android shared-font report, investigated 2026-11-13. -->
+<!-- Android shared-font report, investigated 2026-11-13. -->
 - **Open: startup crash without firmware fonts (Android).** A Peanuts test build `4319fcf` on an AYN Thor with Turnip 26.0.0 R8 loads all 9,858 shaders, falls back to Android's `RobotoStatic-Regular.ttf` (305,656 bytes), and crashes at `main+0x8b37c`, address `0x38`, with a null pointer and `0x25a1` in the registers. The same-sized font read from a Thor loads in FreeType but has no U+25A1 (white square); the owner's firmware standard and extended fonts both have that glyph. This supports a missing fallback glyph as the cause, but a controlled boot with and without firmware fonts remains untested. The host already contains the `ScalableFontEngine::LoadFont` BFTTF-to-TTF correction, so the crash address alone does not establish a regression in that correction. Configure the owner's firmware fonts through Settings before retesting; no additional host workaround is justified yet.
 
 - **Current:** the SDK audio renderer runs at 48 kHz, 240 samples per frame, 96 voices and a six-input DeviceSink. The Mac callback reports non-silent output and no underruns in the tested route.
@@ -42,12 +43,11 @@ No game-specific rewriter cuts, SDK cuts or host branches are needed for the tes
 - The corridor runs at the game's 60 fps when the Mac window is presenting. Missing shader-pair tables and an archive built for the wrong depth caused first-use pipeline hitches (see [Rendering and shaders](#rendering-and-shaders)). Window-inactive timing is not a gameplay frame-rate measurement.
 - **Validation:** four-minute and seven-minute repeats through the opening corridor, followed by an 85-second run of the finalized profile with prewarming enabled. The final run has no red line. Timed runs end deliberately with SIGALRM (`CRASH sig=14`), rather than a game crash. The unsigned IPA's ZIP CRC check passed; it contains all 9,858 base shader libraries and no signing entries.
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on 1.1.0 through 2 `aspect_plan` rows that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->
 
 ## Mac routes
 
@@ -64,13 +64,13 @@ The development build is `01008CF01BAAC000_build/` beside the NSPs, with runs an
 
 ## Found on this game
 
-- **The stick stopped on the load screen:** [The built-in controller's stick stops after the game disconnects its npads](../../peanuts-docs/reference/services.md#the-built-in-controllers-stick-stops-after-the-game-disconnects-its-npads). <!-- PEANUTS(upstream-candidate): #872 -->
+- **The stick stopped on the load screen:** [The built-in controller's stick stops after the game disconnects its npads](../../peanuts-docs/reference/services.md#the-built-in-controllers-stick-stops-after-the-game-disconnects-its-npads). <!-- #872 -->
 - **Mac app pair tables:** [Shader-pair tables in a Mac app](../../peanuts-docs/reference/shaders.md#shader-pair-tables-in-a-mac-app).
 - **An archive built for the profile's default GL depth was rejected at runtime:** [Offline pipeline archive and profile depth disagree](../../peanuts-docs/reference/shaders.md#offline-pipeline-archive-and-profile-depth-disagree).
 - **Unused conditional cube inputs are not rendering errors:** [A 2D texture in a cube slot binds the zero cube](../../peanuts-docs/reference/rendering.md#a-2d-texture-in-a-cube-slot-binds-the-zero-cube).
 - **A stale `DM_ROMFS` crashed the game 0.3 s after `nnMain`:** [A stale `DM_ROMFS` path crashes the game soon after `nnMain`](../../peanuts-docs/reference/packing.md#a-stale-dm_romfs-path-crashes-the-game-soon-after-nnmain).
 
-- <!-- PEANUTS --> The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [154 observed RomFS files](shader_files.tsv) out of 10,965 on 1.1.0. A full split took 6.9 s and the targeted one 2.3 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [154 observed RomFS files](shader_files.tsv) out of 10,965 on 1.1.0. A full split took 6.9 s and the targeted one 2.3 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
 
 ## Engine frame-limit row (`fps_lock`)
 

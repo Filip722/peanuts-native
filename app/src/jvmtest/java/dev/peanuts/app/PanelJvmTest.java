@@ -35,7 +35,7 @@ public final class PanelJvmTest {
         check(DlssTune.showsClarity(0) && !DlssTune.showsClarity(1) && !DlssTune.showsClarity(2) && DlssTune.showsClarity(7), "clarity only with GSR 2 (out of range reads as GSR 2)");
         check(DlssTune.showsSharp(0) && DlssTune.showsSharp(1) && !DlssTune.showsSharp(2), "sharpness with GSR 2 and FSR 1");
         check(DlssTune.sharpTitle(0).equals("Temporal sharpness") && DlssTune.sharpTitle(1).equals("FSR sharpness") && DlssTune.sharpTitle(3).equals("Sharpness"), "the sharpness row's name by mode");
-        // PEANUTS begin: DM_VK_PRESENT_SGSR
+        // DM_VK_PRESENT_SGSR
         // The stored Upscaler choice (ndsr_choice2: 0 Nearest, 1 Bilinear, 2 FSR 1, 3 Native, 4 SGSR 1 the default) drives the present alone: SGSR 1 and unknown -> SGSR 1,
         // FSR 1 -> FSR 1, Bilinear and Native -> bilinear, Nearest -> nearest
         String[][] present = {{"DM_VK_FSR=0", "DM_VK_PRESENT_NEAREST=1", "DM_VK_PRESENT_SGSR=0"}, {"DM_VK_FSR=0", "DM_VK_PRESENT_NEAREST=0", "DM_VK_PRESENT_SGSR=0"},
@@ -52,7 +52,7 @@ public final class PanelJvmTest {
               "unset (the default SGSR 1): GSR 2 c2 / 15, present SGSR 1: " + DlssTune.lines(0, 2, 3, 4, 0.25f));
         check(DlssTune.lines(1, 2, 3, 1, 0.25f).equals(java.util.List.of("DM_VK_DLSS=2", "DM_VK_GSR2_CLARITY=2", "DM_VK_DLSS_SHARP=15", "DM_VK_FSR3_SHARP=0.50", "DM_VK_FSR=0", "DM_VK_FSR_SHARP=0.25", "DM_VK_PRESENT_NEAREST=0", "DM_VK_PRESENT_SGSR=0")), "FSR 1, present bilinear");
         check(DlssTune.lines(2, 0, 0, 0, -1f).equals(java.util.List.of("DM_VK_DLSS=1", "DM_VK_GSR2_CLARITY=0", "DM_VK_DLSS_SHARP=0", "DM_VK_FSR3_SHARP=0.00", "DM_VK_FSR=0", "DM_VK_FSR_SHARP=-1.0", "DM_VK_PRESENT_NEAREST=1", "DM_VK_PRESENT_SGSR=0")), "bilinear, present nearest");
-        // PEANUTS end
+
         check(DlssTune.lines(9, 9, 9, 9, 0.25f).equals(DlssTune.lines(0, 2, 3, 4, 0.25f)), "out of range: the defaults");
         for (int c = -1; c < 7; c++) for (String l : DlssTune.lines(0, 2, 3, c, 0.25f)) check(!l.startsWith("DM_VK_NDSR"), "no NDSR line");
         // The panel's presets: Normal is the panel as it was (420 dp, at most 55 % of the width), each larger one wider, taller rows and larger text

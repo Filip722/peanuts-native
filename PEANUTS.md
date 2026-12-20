@@ -4,8 +4,9 @@ A second-screen companion layer built on Banana Native, the sibling of Eden Duo,
 profiles and their host gates are not carried (`scripts/dropped.py`).
 
 Peanuts Native is no longer synced from Banana Native: it was detached on 2026-12-02 and is developed on its own from there. No
-`PEANUTS` markers or upstream edit rows are needed for new changes. The `PEANUTS` comments already in the code stay as notes of
-where Peanuts changed a file that came from Banana Native. Banana Native's credit and license terms stay as they are (README, NOTICE,
+`PEANUTS` markers or upstream edit rows are needed for new changes. The old `PEANUTS` markers were taken out of the comments on
+2026-12-18; the files whose bytes a phone's caches are keyed on (the shader chain, the rewriter, the shader split) keep theirs until
+their next real change. Banana Native's credit and license terms stay as they are (README, NOTICE,
 LICENSE).
 
 - What was built and checked, by date: the [status log](peanuts-docs/project/status-log.md).

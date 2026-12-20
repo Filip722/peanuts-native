@@ -1,4 +1,4 @@
-// PEANUTS: equivalence test, PC side B. Built once (not per title; see dump_const.c, the per-title side). Loads a profile.bin written by
+// equivalence test, PC side B. Built once (not per title; see dump_const.c, the per-title side). Loads a profile.bin written by
 // gen_runtime_profile.py and prints the same fields in the same text form dump_const.c uses, straight from g_profile - no DM_GAME_* macros here, since
 // this is exactly what the generic host itself does at start.
 #include "profile_rt.h"
@@ -74,6 +74,8 @@ int main(int argc, char **argv) {
     printf("mem_fileback=%d\n", (int)p->mem_fileback);
     printf("pool_giveback_async=%d\n", (int)p->pool_giveback_async);
     printf("depth_split_after=%llu\n", (unsigned long long)p->depth_split_after);
+    printf("ncentroid_input=%d\n", (int)p->ncentroid_input);
+    printf("nd16_pass_end=%d\n", (int)p->nd16_pass_end);
 // END GENERATED: scalar-dump
     for (int i = 0; i < (int)p->nmod; i++) printf("modules[%d]=%s\n", i, p->modules[i]);
     for (int i = 0; i < (int)p->ndisplay_versions; i++) printf("display_versions[%d]=%s,%s\n", i, p->display_versions[i].build, p->display_versions[i].ver);
@@ -87,5 +89,7 @@ int main(int argc, char **argv) {
         printf("\n");
     }
     for (int i = 0; i < (int)p->ndrs_ctl; i++) printf("drs_ctl[%d]=%s,%llu,%llu,%llu,%llu\n", i, p->drs_ctl[i].build, (unsigned long long)p->drs_ctl[i].params, (unsigned long long)p->drs_ctl[i].pick, (unsigned long long)p->drs_ctl[i].budget, (unsigned long long)p->drs_ctl[i].preset);
+    for (int i = 0; i < (int)p->ncentroid_input; i++) printf("centroid_input[%d]=%llu\n", i, (unsigned long long)p->centroid_input[i]);
+    for (int i = 0; i < (int)p->nd16_pass_end; i++) printf("d16_pass_end[%d]=%llu\n", i, (unsigned long long)p->d16_pass_end[i]);
     return 0;
 }

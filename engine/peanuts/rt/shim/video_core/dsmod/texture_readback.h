@@ -52,7 +52,7 @@ inline constexpr u32 ReadbackRequireRedrawn = 1u << 3; ///< drawn into as a colo
 inline constexpr u32 ReadbackDecodeBlocks = 1u << 4;
 inline constexpr u32 ReadbackKnownFlags = ReadbackRequireRenderTarget | ReadbackRequireSrgb |
                                           ReadbackRequireUnorm | ReadbackRequireRedrawn |
-                                          ReadbackDecodeBlocks;
+                                          ReadbackDecodeBlocks; // PNRT: the decode flag is a known flag
 
 struct ReadbackRequest {
     /// The texture's base address in the title's GPU address space; 0 = the single newest
@@ -120,7 +120,7 @@ using ReadbackCallback = std::function<void(ReadbackResult&&)>;
 /// Whether a guest surface format belongs to the requested family. Only plain 8-bit unorm/srgb
 /// colour formats qualify: compressed, depth, float or packed formats are never converted.
 [[nodiscard]] constexpr bool ReadbackFormatMatches(Surface::PixelFormat guest,
-                                                   ReadbackFormat want, bool decode_blocks = false) {
+                                                   ReadbackFormat want, bool decode_blocks = false) { // PNRT: decode_blocks
     using Surface::PixelFormat;
     if (decode_blocks && want == ReadbackFormat::RGBA8 &&
         (guest == PixelFormat::BC1_RGBA_UNORM || guest == PixelFormat::BC2_UNORM ||
@@ -190,7 +190,7 @@ template <typename Range>
         const bool fits = image.plain_2d && image.current && image.width == request.width &&
                           image.height == request.height &&
                           ReadbackFormatMatches(image.format, request.format,
-                                                (request.flags & ReadbackDecodeBlocks) != 0) &&
+                                                (request.flags & ReadbackDecodeBlocks) != 0) && // PNRT: the request's decode flag
                           ReadbackFlagsMatch(image, request.flags);
         if (request.gpu_addr != 0) {
             if (image.gpu_addr != request.gpu_addr) {

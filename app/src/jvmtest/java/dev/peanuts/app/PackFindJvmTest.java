@@ -83,13 +83,13 @@ public final class PackFindJvmTest {
         File repo = new File(args[0]), t = new File(args[1]);
         finder(new File(t, "finder"));
         guestShaders(new File(t, "guest"));
-        guestRomfs(new File(t, "guest-romfs"));   // PEANUTS: guest_vulkan: the main build is the check   // PEANUTS: no stale NVN fallback for a corrupt direct Vulkan pack.
+        guestRomfs(new File(t, "guest-romfs"));   // guest_vulkan: the main build is the check   // no stale NVN fallback for a corrupt direct Vulkan pack.
         keptKit(new File(t, "kept-kit"));
         scan(repo, new File(t, "scan"));
         System.out.println("ok " + n);
     }
 
-    // PEANUTS: the library of a pack whose build kit record names its shader inputs (Kits.keep) is checked against them, not the profile's (abcdef012345):
+    // the library of a pack whose build kit record names its shader inputs (Kits.keep) is checked against them, not the profile's (abcdef012345):
     // a kit fix with new shader tables counts from the build that takes it
     static void keptKit(File dir) throws IOException {
         pack(dir, DKB, "aa", BuildConfig.NX_DMSH_VK_CHAIN, "111111111111", false);
@@ -101,7 +101,7 @@ public final class PackFindJvmTest {
         check(why != null && why.contains("its build kit's (222222222222)"), "a library of other tables than the kit's: " + why);
     }
 
-    // PEANUTS: a synthetic bank tests the same checks the real collection packs need, without guest bytes.
+    // a synthetic bank tests the same checks the real collection packs need, without guest bytes.
     static void guestShaders(File dir) throws IOException {
         String id = "010090C022978001";
         pack(dir, id, "abcd", BuildConfig.NX_DMSH_VK_CHAIN);
@@ -121,7 +121,7 @@ public final class PackFindJvmTest {
         check(Pack.libraryProblem(dir, id) != null, "short bank");
     }
 
-    // PEANUTS: a guest_vulkan profile (Hades: SPIR-V in the RomFS): this main build only, never an NVN library
+    // a guest_vulkan profile (Hades: SPIR-V in the RomFS): this main build only, never an NVN library
     static void guestRomfs(File dir) throws IOException {
         String id = "0100535012974000";
         pack(dir, id, "abcd", BuildConfig.NX_DMSH_VK_CHAIN);

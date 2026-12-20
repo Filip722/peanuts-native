@@ -1,0 +1,11 @@
+kind	name	function	commit	fate	where	test	why
+function	mtl_event_cpu_signal		ba5eb6f58a	gone			replaced by gpb_event_cpu_signal in upstream #3446
+function	mtl_exec		ba5eb6f58a	gone			replaced by gpb_exec in upstream #3446
+function	mtl_present		ba5eb6f58a	gone			replaced by gpb_present in upstream #3446
+function	mtl_prog_forget		ba5eb6f58a	gone			replaced by gpb_prog_forget in upstream #3446
+function	mtl_queue_activate		ba5eb6f58a	gone			replaced by gpb_queue_activate in upstream #3446
+function	mtl_queue_forget		ba5eb6f58a	gone			replaced by gpb_queue_forget in upstream #3446
+function	mtl_queue_wait_fence		ba5eb6f58a	gone			replaced by gpb_queue_wait_fence in upstream #3446
+function	mtl_set_queue_origin_lower_left		ba5eb6f58a	gone			replaced by gpb_set_queue_origin_lower_left in upstream #3446
+function	mtl_sub_begin		ba5eb6f58a	gone			replaced by gpb_sub_begin in upstream #3446
+function	mtl_sub_commit		ba5eb6f58a	gone			replaced by gpb_sub_commit in upstream #3446

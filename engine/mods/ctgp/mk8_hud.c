@@ -1,4 +1,4 @@
-// PEANUTS: Mario Kart 8 Deluxe 4.0.1: a speedometer in the race HUD, as CTGP Deluxe has it. CTGP's plugin (32-bit, it cannot run here) writes the player's
+// Mario Kart 8 Deluxe 4.0.1: a speedometer in the race HUD, as CTGP Deluxe has it. CTGP's plugin (32-bit, it cannot run here) writes the player's
 // speed into the text pane T_SOM_00 of its lap and coin layout (rc_L_LapCoin_00, the box right of the lap counter); its mod port brings that layout (a
 // "member" row of dev.peanuts.mods.ModPort). Without a layout that has the pane, nothing changes: the lookup finds none and every frame's call does nothing.
 // The game reaches the host through the observation gates of its patches.py (games/0100152000022000/patches.py says where), each of a kind below:

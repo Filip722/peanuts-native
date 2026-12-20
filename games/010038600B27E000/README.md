@@ -1,4 +1,5 @@
 # Bastion (`010038600B27E000`)
+<!-- games table row: sdk=5.4.0 | engine=Supergiant Games' engine on MonoGame 3.0 -->
 
 Base game 1.0.0 (v0), SDK 5.4.0, NVN API 53.313. Supergiant Games' C# engine on MonoGame 3.0 (`Microsoft.Xna.Framework`, `MonoGame.Framework, Version=3.0.0.0` in the XNB files) compiled into `main`, XACT sound banks (`Content/Audio/*.xgs` / `.xsb` / `.xwb`) through the audio renderer, on NVN. Modules `main` and `sdk` only.
 
@@ -36,7 +37,7 @@ No `pad_layout`: the virtual gamepad starts in the 2D layout (the default). No `
 ## Mac routes
 
 - A fresh save into The Rippling Walls: `DM_KEYS="24:A,28:A,32:A"` (the title at about 20 s, Story, Normal Mode); the Kid lies in bed until the stick moves, from about 60 s. Then `62:LDown~1.5,65:LRight~1.5,68:LRight~2,71:LUp~2,74:LRight~2,77:LUp~2,80:LRight~2,83:LUp~2` gets him up and walks him along the first path. [`smoke.tsv`](smoke.tsv) is the first part.
-- The prewarm list ([`pso_manifest.tsv`](pso_manifest.tsv)) was recorded over that whole route.
+- The prewarm list (`pso_manifest.tsv`) was recorded over that whole route.
 
 ## Found on this game
 

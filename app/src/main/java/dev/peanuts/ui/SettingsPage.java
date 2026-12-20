@@ -27,7 +27,7 @@ import dev.peanuts.app.R;
 
 /**
  * Settings in ten sections (SettingsSections) instead of one long page. Upstream's MainActivity.buildSettings builds its rows as before; its last line
- * (PEANUTS hook) hands the column to {@link #lay}, which takes every row out of its card and puts it into its section's group, rows keeping their own
+ * (hook) hands the column to {@link #lay}, which takes every row out of its card and puts it into its section's group, rows keeping their own
  * listeners (and the fields MainActivity and LibrarySettings keep them in, so their values still update). One section shows at a time:
  * <ul>
  * <li>A window 600 dp wide or more that is not a tablet (the Thor's top screen, a phone on its side): the sections in a sidebar at the left, each with its
@@ -40,7 +40,7 @@ import dev.peanuts.app.R;
 public final class SettingsPage {
     private SettingsPage() {}
 
-    static final int WIDE_DP = 600, SIDEBAR_DP = 196, PAGE_DP = 900;   // PAGE_DP: MainActivity.build's Ui.page width (PEANUTS: 900)
+    static final int WIDE_DP = 600, SIDEBAR_DP = 196, PAGE_DP = 900;   // PAGE_DP: MainActivity.build's Ui.page width (900)
 
     private static String current = "library";   // the section that shows
     private static Activity owner;
@@ -63,7 +63,7 @@ public final class SettingsPage {
         Item(View view, String title, String heading) { this.view = view; this.title = title; this.heading = heading; }
     }
 
-    /** MainActivity.buildSettings' last line (PEANUTS hook): its rows into the sections, and the section that was showing */
+    /** MainActivity.buildSettings' last line (hook): its rows into the sections, and the section that was showing */
     public static void lay(Activity a, LinearLayout content) {
         if (owner != a) a.registerActivityLifecycleCallbacks(new Gone());   // the activity's own callbacks: they go with it
         dev.peanuts.mods.CheatsPage.left();   // Settings shows: a game's Mods & Cheats is closed
@@ -164,7 +164,7 @@ public final class SettingsPage {
     public static String current() { return !wide && atHub ? "hub" : current; }
 
     /**
-     * MainActivity.onBackPressed (PEANUTS hook): on a tablet or an upright phone, Back from a section's page goes to the sections; true when it did.
+     * MainActivity.onBackPressed (hook): on a tablet or an upright phone, Back from a section's page goes to the sections; true when it did.
      * With the sidebar, and from the sections, false: Back goes on as it did (Advanced closes, Settings goes back to Home)
      */
     public static boolean onBack(Activity a) {

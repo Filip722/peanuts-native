@@ -1,4 +1,4 @@
-// PEANUTS(upstream-candidate): pure-C frame-generation pacing math (used by vka_framegen.c and tested by engine/host/tests/t_android_fgpace.c).
+// pure-C frame-generation pacing math (used by vka_framegen.c and tested by engine/host/tests/t_android_fgpace.c).
 // Breaks the positive feedback loop between lsfg_pacer's smoothed_interval, VK_GOOGLE_display_timing hold,
 // and FIFO swapchain backpressure: when vkAcquireNextImageKHR blocks while the present thread spent no time
 // waiting for the game (neither in the present queue nor on the game's GPU fence), the measured arrival interval
@@ -60,4 +60,12 @@ static inline vka_fg_pace_out vka_fg_pace_step(lsfg_pacer *pacer, uint64_t *coun
         else if (n >= 1.0 && n > r && n - r <= 0.02) o.hold = n * (double)rns / 1e9;
     }
     return o;
+}
+
+// A fence wait in steps that stops once the GPU is hung (vka_framegen.c, as vka_present.c present_one's loop): a hung GPU on these drivers may never signal the fence
+// nor report a lost device. wait(arg) is one step (vkWaitForFences with a 100 ms timeout); the result is its last one, `timeout` when the wait gave up on a hang
+static inline int vka_fg_wait_bounded(int (*wait)(void *), int (*hung)(void), void *arg, int timeout) {
+    int r;
+    while ((r = wait(arg)) == timeout && !hung()) {}
+    return r;
 }

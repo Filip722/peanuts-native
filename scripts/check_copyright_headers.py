@@ -66,6 +66,7 @@ SKIP_PREFIXES = (
     "engine/gfx/vk_android/gsr2/",
     "engine/gfx/vk_android/sgsr/",
     "engine/gfx/vk_android/lsfg/",
+    "engine/gfx/vk_android/zerofg/",
     "engine/peanuts/rt/mods/",
     "engine/peanuts/rt/shim/",
 )

@@ -4,7 +4,7 @@ import android.content.Context;
 
 import dev.peanuts.app.BuildConfig;
 import dev.peanuts.GameReturn;
-import dev.peanuts.Installer;
+import dev.peanuts.companion.Installer;
 import dev.peanuts.PeanutsPrefs;
 import dev.peanuts.build.BuildPipeline;
 import dev.peanuts.settings.CompanionSection;

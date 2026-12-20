@@ -6,6 +6,7 @@ results and the files written. Made-up IDs only. Also the wiring: hle_sdk16.c's 
 first under PN_AMIIBO, the Android host defines it and compiles the file, the game's start adds PN_AMIIBO=1 only through AmiiboSwitch, Bridge declares
 the calls."""
 from pathlib import Path
+import hashlib
 import os
 import re
 import shutil
@@ -228,7 +229,10 @@ class Wiring(unittest.TestCase):
         """hle_sdk16.c is not touched: every game amiibo is off for gets its nfc and nfp block as upstream wrote it"""
         s = SDK16.read_text(encoding='utf-8')
         self.assertNotIn('PN_AMIIBO', s)
-        self.assertNotIn('PEANUTS', s[s.index('// ---------- nfc: the NFC library beside nfp ----------'):s.index('// ---------- vi: vsync event ----------')])
+        block = s[s.index('// ---------- nfc: the NFC library beside nfp ----------'):s.index('// ---------- vi: vsync event ----------')]
+        code = ' '.join(re.sub(r'//[^\n]*', '', re.sub(r'/\*.*?\*/', '', block, flags=re.S)).split())   # comments and spacing left out
+        self.assertEqual(hashlib.sha256(code.encode()).hexdigest()[:16], '1bce2e44ac96a9eb',
+                         'the nfc/nfp block of hle_sdk16.c changed: amiibo goes through the stand (peanuts_amiibo.c). If the edit is meant, put the new digest here')
         own = own_entries()
         theirs = set(re.findall(r'HLE_FORCE\("(_ZN2nn3nf[cp][^"]+)"', s))
         self.assertEqual(len(own), len(set(own)), 'no name twice in the stand\'s table')
@@ -240,7 +244,6 @@ class Wiring(unittest.TestCase):
         body = s[s.index('static void *force_lookup(const char *name) {'):]
         body = body[:body.index('\n}\n')]
         hook = body[body.index('#ifdef PN_AMIIBO'):body.index('#endif')]
-        self.assertIn('PEANUTS', hook)
         self.assertIn('peanuts_amiibo_force(name)', hook)
         self.assertLess(body.index('peanuts_amiibo_force'), body.index('g_fidx'), 'before the loader\'s own table')
 
@@ -250,9 +253,9 @@ class Wiring(unittest.TestCase):
         self.assertIn('if (titleId != null && on(c, titleId)) env.add("PN_AMIIBO=1");', sw)
         game = (ROOT / 'app/src/main/java/dev/peanuts/app/GameActivity.java').read_text(encoding='utf-8')
         self.assertEqual(game.count('PN_AMIIBO'), 1, 'GameActivity sets PN_AMIIBO only through AmiiboSwitch.env')
-        self.assertRegex(game, r'dev\.peanuts\.amiibo\.AmiiboSwitch\.env\(this, id, env\);   // PEANUTS: ')
+        self.assertRegex(game, r'dev\.peanuts\.amiibo\.AmiiboSwitch\.env\(this, id, env\);')
         settings = (ROOT / 'app/src/main/java/dev/peanuts/app/GameSettings.java').read_text(encoding='utf-8')
-        self.assertRegex(settings, r'if \(dev\.peanuts\.amiibo\.AmiiboSwitch\.offered\(a, id\)\) options\.add\(.*"amiibo".*// PEANUTS: ')
+        self.assertRegex(settings, r'if \(dev\.peanuts\.amiibo\.AmiiboSwitch\.offered\(a, id\)\) options\.add\(.*"amiibo"')
         self.assertLess(settings.index('AmiiboSwitch.offered(a, id)) options.add('), settings.index('// ---- Controls ----'), 'the game\'s switch is with its options, not its Controls')
         sections = (ROOT / 'app/src/main/java/dev/peanuts/ui/SettingsSections.java').read_text(encoding='utf-8')
         users = sections[sections.index('new Section("users"'):sections.index('new Section("app"')]

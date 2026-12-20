@@ -1,42 +1,34 @@
 # A light clone
 
-Three generated tables in every game's profile folder, `shader_map.tsv`, `shader_pairs.tsv` and `pso_manifest.tsv`, are most of what a
-clone puts on disk. A clone without them is enough for work on the app, the engine, the tools and the docs. A full clone is 1,056 MB on
-disk; the light one below is 230 MB (72 MB of it in `.git`). Checked with git 2.56 against GitHub, 2026-12-17.
+The three generated tables of each game, `shader_map.tsv`, `shader_pairs.tsv` and `pso_manifest.tsv`, are no longer in the working tree
+once they have landed ([tables.md](tables.md)): `kits/tables/<title ID>.tsv` names them, and their bytes stay in the history. So a plain
+clone is already the light one. Its working folder is 156 MB without `.git`.
 
 ## Cloning
 
 ```sh
-git clone --filter=blob:none --no-checkout --branch dev https://github.com/igawa6/peanuts-native.git peanuts-native
-cd peanuts-native
-git sparse-checkout set --no-cone '/*' '!shader_map.tsv' '!shader_pairs.tsv' '!pso_manifest.tsv'
-git checkout dev
+git clone --depth 1 --branch dev https://github.com/igawa6/peanuts-native.git peanuts-native
 ```
 
-`--filter=blob:none` makes a partial clone: it downloads the history without the files' contents, and git fetches a file's content from
-GitHub when a command first needs it. The `sparse-checkout` patterns take every file but the three tables, wherever they are, so the
-checkout never asks for them. `git status` then says "You are in a sparse checkout with 90% of tracked files present", and `git pull`
-works as in any clone.
+A clone of one commit is 220 MB on disk, 64 MB of it in `.git`. A full clone (without `--depth 1`) adds the history, about 230 MB of
+`.git`, and needs no network for the tables afterwards. Measured with git 2.56 on a local copy of the tree, 2026-12-18.
 
-A clone that already has every file takes the same `git sparse-checkout set` line: the three tables leave the working folder. What
-`.git` already holds stays, so such a clone went from 1,007 MB to 345 MB.
+That clone is enough for work on the app, the engine, the tools and the docs, and for a new game's profile: the split writes its tables
+into `games/<title ID>/`, and they are committed with the profile as before.
 
-## What does not work in it
-
-- Build kits: `scripts/kits.py build` and `equivalence` take a game's whole profile folder ([BUILD-KITS.md](BUILD-KITS.md)).
-- The APK: `app/build.gradle` reads `shader_map.tsv` and `shader_pairs.tsv` of every game it is built for.
-- The packer tools that read a game's tables, such as `packer/shader_split.py` and `packer/vk_android_build.py`.
-- Six tests fail, and pass again with the full tree: `tests/test_runtime_shader_map.py`, `tests/test_profile_manifest.py`,
-  `tests/test_kits_tools.py`, `packer/tests/test_android_games.py`, `packer/tests/test_android_shader_delta.py` and
-  `packer/tests/test_pack_android_builds.py`.
-- Adding or changing one of the three tables: `git add` refuses a path the patterns leave out ("outside of your sparse-checkout
-  definition"). A new game's profile and a new shader split need the full tree.
-
-## The full tree again
+## The tables, when a command needs them
 
 ```sh
-git sparse-checkout disable
+python3 scripts/tables.py get
 ```
 
-It downloads the three tables of the commit that is checked out and puts them in place: about 1 GB on disk afterwards. The clone stays a
-partial one, so a command that needs an older file's content still fetches it from GitHub then.
+It puts every table the manifests name into the store, `.git/peanuts-tables/` (644 MB). A full clone takes them from its own objects. A
+shallow or partial clone fetches the 576 distinct blobs by id in one go: 106 MB from GitHub, in 24 seconds on the line it was measured on.
+Build kits, the APK, the packer tools that read a game's tables and the tests that read them need them; without them each stops, or a test
+is skipped, with a line that names this command.
+
+## A clone made before the tables left the tree
+
+`git pull` takes the tables out of the working folder like any other deleted file. Its own objects still hold them, so
+`python3 scripts/tables.py get` needs no network. A sparse checkout set up with the earlier recipe of this page (`!shader_map.tsv` and
+the others) can be turned off with `git sparse-checkout disable`: the patterns are no longer needed.

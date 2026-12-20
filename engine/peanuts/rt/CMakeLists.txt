@@ -147,6 +147,12 @@ if(PEANUTS_RT_TEST)
   add_test(NAME svc_test COMMAND svc_test)
   add_test(NAME gaps_test COMMAND gaps_test ${CMAKE_CURRENT_BINARY_DIR}/gaps_test.scratch)
   add_test(NAME vka_readback_test COMMAND vka_readback_test)
+  # The shim's VFS: a package path ("file:", "romfs:", an overlay, a provider RomFS) never leaves its folder
+  add_executable(vfs_test test/vfs_test.cpp)
+  target_link_libraries(vfs_test PRIVATE peanuts_rt)
+  target_include_directories(vfs_test PRIVATE ${PNRT_DIR}/shim ${PNRT_DIR} ${PNRT_INC_ROOT} ${PNRT_THIRD_PARTY})
+  target_compile_definitions(vfs_test PRIVATE PNRT=1 EDEN_DSMOD_BUILD_DEV_TOOLS=0)
+  add_test(NAME vfs_test COMMAND vfs_test ${CMAKE_CURRENT_BINARY_DIR}/vfs_test.scratch)
   add_executable(rt_test test/rt_test.cpp)
   target_link_libraries(rt_test PRIVATE peanuts_rt)
   target_include_directories(rt_test PRIVATE ${PNRT_THIRD_PARTY}/stb ${PNRT_THIRD_PARTY})
@@ -155,6 +161,12 @@ if(PEANUTS_RT_TEST)
   target_link_libraries(aux_sink_test PRIVATE peanuts_rt)
   target_include_directories(aux_sink_test PRIVATE ${PNRT_DIR}/shim ${PNRT_INC_ROOT} ${PNRT_THIRD_PARTY})
   target_compile_definitions(aux_sink_test PRIVATE PNRT=1 EDEN_DSMOD_BUILD_DEV_TOOLS=0)
+  # The caps a package meets: manifest numbers, a wide image blit, deep JSON, an MSBT bomb, image headers larger than their data
+  add_executable(limits_test test/limits_test.cpp)
+  target_link_libraries(limits_test PRIVATE peanuts_rt)
+  target_include_directories(limits_test PRIVATE ${PNRT_DIR}/shim ${PNRT_INC_ROOT} ${PNRT_THIRD_PARTY})
+  target_compile_definitions(limits_test PRIVATE PNRT=1 EDEN_DSMOD_BUILD_DEV_TOOLS=0)
+  add_test(NAME limits_test COMMAND limits_test)
   # R6: the host's .nup RomFS provider (engine/peanuts/peanuts_nup.c over engine/host/nup_image.h) read on this PC. nup_image.h
   # includes engine/host/plat/plat.h, which refuses any target but Apple / Android arm64: the provider unit alone is compiled
   # as if for Android (declarations only; nothing of plat.h is called but plat_sha256, which nup_test defines over the
@@ -167,5 +179,12 @@ if(PEANUTS_RT_TEST)
       COMPILE_DEFINITIONS "DM_NUP_ZSTD;PN_NUP_HOST_TEST;__ANDROID__=1;__aarch64__=1;_ASM_X86_SIGCONTEXT_H"
       COMPILE_OPTIONS "-Wno-unused-function;-std=gnu11")
     set_source_files_properties(${PNRT_DIR}/../../../third_party/zstd/zstddeclib.c PROPERTIES COMPILE_OPTIONS "-O2;-w")
+  endif()
+  # The lift rule (PORT.md): given an exported Eden Duo v1.4.0 tree, -DPNRT_EDEN_TREE=<tree>, ctest also runs check_pnrt_marks.py.
+  # Off without it (CI has no Eden Duo tree and fetches nothing).
+  set(PNRT_EDEN_TREE "" CACHE PATH "Eden Duo source tree of the lifted release, for the PNRT marks check (optional)")
+  if(PNRT_EDEN_TREE)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME pnrt_marks COMMAND ${Python3_EXECUTABLE} ${PNRT_DIR}/test/check_pnrt_marks.py ${PNRT_EDEN_TREE})
   endif()
 endif()

@@ -153,7 +153,7 @@ pub fn backend_defaults(input: &PnBackendDefaultsInput) -> PnBackendDefaults {
         depth_only_blend: old,
         pso_single_slot: turnip,
         cs_warm: turnip,
-        terrain_normal_centroid: turnip && input.adreno_740,
+        terrain_normal_centroid: turnip,
         dyn_filter: !old,
         push_delta: turnip || qcom,
         mesh_prepass_skip: qcom,

@@ -261,7 +261,8 @@ size_t pn_rt_status(PnRt* rt, char* buf, size_t n);
 /// What the shim headers call (shim.cpp has the bodies): Core::System::RunWithGuestThreadsSuspended and the emulated
 /// controllers the runtime reads for controller focus mode.
 namespace PnShim {
-/// Runs `fn` with every game thread stopped. False, without running it, when the host cannot stop them now.
+/// Runs `fn` with every game thread stopped. False, without running it, when the host cannot stop them now; false too when a
+/// guest write inside `fn` failed, and then every guest write `fn` made is put back before the threads run again.
 bool RunWithGuestStopped(const std::function<void()>& fn);
 void SetGuest(const PnRtGuest& guest);
 /// Inside the function of RunWithGuestStopped only: how many game threads may be executing in [lo, hi) or return into it

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <unordered_set> // PNRT: Parse's label names
 
 #include "core/mods/mod_msbt.h"
 #include "core/mods/mod_types.h"
@@ -184,6 +185,7 @@ bool Parse(std::span<const u8> bytes, const Options& options, File& out, std::st
     }
     const u16 sections = r.U16(14);
     std::vector<std::pair<u32, std::string>> labels;
+    std::unordered_set<std::string> label_names; // PNRT: see LBL1 below
     u64 txt_at = 0, txt_size = 0;
     u64 at = 0x20;
     for (u16 s = 0; s < sections && r.Has(at, 16); ++s) {
@@ -203,9 +205,13 @@ bool Parse(std::span<const u8> bytes, const Options& options, File& out, std::st
                     if (!r.Has(p + 1, u64{len} + 4)) {
                         break;
                     }
-                    labels.emplace_back(
-                        r.U32(p + 1 + len),
-                        std::string(reinterpret_cast<const char*>(bytes.data() + p + 1), len));
+                    // PNRT: a label name seen before is dropped here (the first one won anyway): buckets pointing at the same
+                    // entries made a list, and a decode per entry, as long as the file allowed
+                    std::string name(reinterpret_cast<const char*>(bytes.data() + p + 1), len);
+                    const bool keep = label_names.insert(name).second;
+                    if (keep) { // first occurrence wins
+                        labels.emplace_back(r.U32(p + 1 + len), std::move(name));
+                    }
                     p += 1 + u64{len} + 4;
                 }
             }
@@ -225,9 +231,23 @@ bool Parse(std::span<const u8> bytes, const Options& options, File& out, std::st
         return false;
     }
     out.texts.reserve(labels.size());
+    // PNRT: each TXT2 entry is decoded once (a label sharing it takes a copy), and the texts together stay within a few times
+    // the TXT2 section: many labels on one long message made output of the file's size squared
+    std::unordered_map<u32, const std::string*> decoded;
+    const u64 budget = 4 * txt_size + 4096;
+    u64 total = 0;
     for (const auto& [index, name] : labels) {
         if (index >= count) {
             continue;
+        }
+        if (const auto seen = decoded.find(index); seen != decoded.end()) { // PNRT: decoded before
+            if ((total += seen->second->size()) <= budget) {
+                out.texts.emplace(name, *seen->second);
+                continue;
+            }
+            error = "decoded text over " + std::to_string(budget) + " bytes";
+            out = {};
+            return false;
         }
         const u64 begin = txt_at + r.U32(txt_at + 4 + u64{index} * 4);
         const u64 end =
@@ -237,7 +257,8 @@ bool Parse(std::span<const u8> bytes, const Options& options, File& out, std::st
         }
         std::string text;
         DecodeMessage(r, begin, end, out.encoding, options, out, text);
-        out.texts.emplace(name, std::move(text));
+        total += text.size(); // PNRT: one decode is at most about 1.5 times its bytes, so this stays within the budget
+        decoded.emplace(index, &out.texts.emplace(name, std::move(text)).first->second);
     }
     return true;
 }

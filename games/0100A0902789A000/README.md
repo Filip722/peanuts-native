@@ -1,4 +1,5 @@
 # SpongeBob SquarePants: Titans of the Tide (`0100A0902789A000`)
+<!-- games table row: build=1.4.0 | sdk=20.5.6 | engine=Unreal Engine 4 (IoStore, FMallocBinned3) -->
 
 Base cart v0, SDK 20.5.6. THQ Nordic / Purple Lamp, Unreal Engine 4 (IoStore containers beside one pak, FMallocBinned3), NVN. Modules `main`, `subsdk0` (`NintendoSDK_movie`) and `sdk`. Profile only: no engine change, no memory write, no rewriter patch. Started from the survey (`games/profile_guess.py`).
 

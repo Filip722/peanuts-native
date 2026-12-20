@@ -108,7 +108,6 @@ static void mem_init(void) {
 }
 
 // Older SDKs initialize fixed stack bounds before the stack-region GetInfo types existed.
-#if defined(__ANDROID__)
 void dm_legacy_stack_region(void) {
     for (int i = 0; i < g_nmod; i++) {
         module_t *sdk = &g_mod[i];
@@ -125,7 +124,6 @@ void dm_legacy_stack_region(void) {
         return;
     }
 }
-#endif
 
 // Application memory pool = the 3285 MB the Switch (4 GB model) gives applications. At startup (main+0x1b66160) the game sets the whole total reported by QueryMemoryInfo as the heap, retrying with 2 MB less on failure,
 // and hands the whole block to its own StandardAllocator (main+0x32137a0) -- so heap size = pool − image footprint, it has only as much as the host reports.
@@ -134,7 +132,7 @@ void dm_legacy_stack_region(void) {
 #define APP_POOL DM_GAME_APP_POOL   // game profile app_pool (Mario 0xCD500000)
 // The total GetInfo TotalMemorySize / TotalNonSystemMemorySize report: the pool, or a smaller value where DM_APP_POOL_MB=<MiB> is set (a test value, any device). The SDK sizes its cache of freed pages from the total it reads at startup, so a smaller
 // total keeps that cache small. Only the report changes: SetHeapSize and the map limit keep the pool, so no map is refused below it, and used memory is reported as is.
-// A memory read whose used memory comes within 64 MiB of the reported total lifts it to the pool for the session (one line). hle_nvn.c's sparse-pool rule keeps app_pool
+// A memory read whose used memory comes within 64 MiB of the reported total lifts it to the pool for the session (one line). nvn_vpool.c's sparse-pool rule keeps app_pool
 #define REP_LIFT_MARGIN (UINT64_C(64) << 20)
 static _Atomic uint64_t g_rep_total;   // 0 until the first read
 static uint64_t reported_total(void) {
@@ -203,7 +201,7 @@ static void map_add(uint64_t b, uint64_t n, uint64_t src, uint32_t st) {   // ca
     g_map[g_nmap++] = (typeof(g_map[0])){b, n, src, st};
 }
 static void map_del(int i) { g_map[i] = g_map[--g_nmap]; }   // caller holds g_map_lock
-// PEANUTS: writable views of module code the process made of itself (svcMapProcessMemory in a run with a hook module, process_view below: exlaunch's hooks and JIT pools), under
+// writable views of module code the process made of itself (svcMapProcessMemory in a run with a hook module, process_view below: exlaunch's hooks and JIT pools), under
 // g_map_lock. before: the bytes of main's text the view covers (blen of them) as they were, for the hook guard (svc_hook_views_check, unmap); NULL for another module
 #define MAX_PMAP 64
 static struct { uint64_t dst, size, src; uint8_t *before; size_t blen; } g_pmap[MAX_PMAP];
@@ -455,8 +453,8 @@ static void *alias_windows_thread(void *arg) {
 typedef struct { uint64_t off, size, via; char who[40]; } region_t;   // via: the outermost sdk return address on the way (the SDK API the request came through)
 static region_t *g_rgn; static int g_nrgn, g_rgn_cap; static pthread_mutex_t g_rgn_lock = PTHREAD_MUTEX_INITIALIZER;   // grows as needed: Unity 6 takes all its memory as regions
 static _Thread_local uint64_t t_rgn_size, t_rgn_via; static _Thread_local char t_rgn_who[40];
-static _Thread_local int t_rgn_pending;    // PEANUTS: set by region_ask, cleared by region_got (the success store); still set at the next ask = that request was refused
-static _Atomic uint64_t g_rgn_refused;     // PEANUTS: refused requests inferred so far, all threads
+static _Thread_local int t_rgn_pending;    // set by region_ask, cleared by region_got (the success store); still set at the next ask = that request was refused
+static _Atomic uint64_t g_rgn_refused;     // refused requests inferred so far, all threads
 // Where a request at an sdk function's entry gate returns to in the game: buf gets "main+0x…", *via the outermost sdk return address on the way (0 = none)
 static void guest_caller(const uint64_t *r, char *buf, size_t n, uint64_t *via) {
     // at the function's entry the return address is the x30 the gate block pushed (at the block's sp, regs[99]: x29, x30; entry.S), x30 itself holds the gate's own
@@ -473,17 +471,17 @@ static void guest_caller(const uint64_t *r, char *buf, size_t n, uint64_t *via) 
 }
 static void region_ask(uint64_t *r, int param) {
     (void)param;
-    if (t_rgn_pending) {   // PEANUTS: the previous request on this thread never reached the success store (Result 0x1803 no room / 0x1003)
+    if (t_rgn_pending) {   // the previous request on this thread never reached the success store (Result 0x1803 no room / 0x1003)
         uint64_t n = atomic_fetch_add(&g_rgn_refused, 1) + 1, p = 1;
         while (p < n && p <= UINT64_MAX / 10) p *= 10;
         if (p == n) LOG("[mem] address region refused (inferred): %.2f GB asked, returning to %s, via sdk+%#llx; %llu refused so far",
                         t_rgn_size / 1073741824.0, t_rgn_who, (unsigned long long)t_rgn_via, (unsigned long long)n);
     }
     t_rgn_size = r[2]; guest_caller(r, t_rgn_who, sizeof t_rgn_who, &t_rgn_via);
-    t_rgn_pending = 1;   // PEANUTS
+    t_rgn_pending = 1;
 }
 static void region_got(uint64_t *r, int param) {
-    t_rgn_pending = 0;   // PEANUTS
+    t_rgn_pending = 0;
     mem_init();
     uint64_t a = param >= 0 && param < 31 ? r[param] : 0, ab = (uint64_t)(uintptr_t)g_alias;
     if (a < ab || a - ab >= g_alias_cap) return;
@@ -597,14 +595,14 @@ static void *regions_thread(void *arg) {
     return NULL;
 }
 
-// PEANUTS begin: exlaunch hook modules (dm.h g_hook_pack): free spans of host memory, views of code, protections
+// exlaunch hook modules (dm.h g_hook_pack): free spans of host memory, views of code, protections
 // [b, b + n) as a neighbour of addr: an end at or below addr raises *lo, a start above it lowers *hi (0 = the end of the address space)
 static void span_edge(uint64_t addr, uint64_t *lo, uint64_t *hi, uint64_t b, uint64_t n) {
     if (!n) return;
     if (b + n <= addr) { if (b + n > *lo) *lo = b + n; }
     else if (b > addr && (!*hi || b < *hi)) *hi = b;
 }
-// Host memory around addr, answered free: from the end of the region below to the start of the next one above, among the regions the guest   // PEANUTS(upstream-candidate): every run, not only one with a hook module (QueryMemory)
+// Host memory around addr, answered free: from the end of the region below to the start of the next one above, among the regions the guest   // every run, not only one with a hook module (QueryMemory)
 // knows (the guest block, this thread's stack, the stand-in rtld, the modules and the loaded NROs). The last span runs to 2^64 (size 2^64 - base), so a walk that adds the
 // size wraps to 0 and ends. Caller holds g_map_lock
 static void host_free_span(uint64_t addr, uint64_t *base, uint64_t *size, uint64_t stack, uint64_t stack_size) {
@@ -711,7 +709,7 @@ static uint32_t process_perm(uint64_t *regs) {
     LOG("SetProcessMemoryPermission %s+%#llx +%#llx %s", m->name, (unsigned long long)(addr - (uintptr_t)m->base), (unsigned long long)size, perm == 5 ? "r-x" : perm == 3 ? "rw-" : "r--");
     return 0;
 }
-// PEANUTS end
+
 
 int svc_thread(int num, uint64_t *regs);   // hle_thread.c: thread and synchronization kind
 
@@ -743,7 +741,10 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         }
         int rc = 0;
         if (size > g_heap_cur) { dm_gfx_guest_open(g_heap + g_heap_cur, size - g_heap_cur); rc = mprotect(g_heap + g_heap_cur, size - g_heap_cur, PROT_READ | PROT_WRITE); }
-        else if (size < g_heap_cur) (void)guest_release((uintptr_t)g_heap + size, (uintptr_t)g_heap + g_heap_cur);
+        else if (size < g_heap_cur) {   // the open size goes first: a host reader that finds a page inside it (dm_guest_unmapped) must not find it inaccessible
+            size_t was = g_heap_cur; g_heap_cur = size;
+            (void)guest_release((uintptr_t)g_heap + size, (uintptr_t)g_heap + was);
+        }
         if (rc) { int err = errno; maps_red("SetHeapSize mprotect", (uintptr_t)g_heap + g_heap_cur, size - g_heap_cur, err); die("SetHeapSize mprotect failed: req=%#zx errno=%d", size, err); }
         if (g_flag.svc) LOG("SetHeapSize %#zx -> base %p mprotect=%d errno=%d", size, g_heap, rc, errno);
         else if (size > g_heap_cur) LOG("[mem] heap %.2f GB (heap region %.2f GB)", size / 1073741824.0, g_heap_cap / 1073741824.0);
@@ -764,7 +765,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         if (result) { regs[0] = result; return 0; }
         pthread_mutex_lock(&g_map_lock);
         char why[200] = "";
-        if (map_find(dst, size) || pmap_find(dst, size)) { result = 0xD401; snprintf(why, sizeof why, "the destination is mapped already"); }   // PEANUTS: or a view of code
+        if (map_find(dst, size) || pmap_find(dst, size)) { result = 0xD401; snprintf(why, sizeof why, "the destination is mapped already"); }   // or a view of code
         else if (map_source_busy(src, size)) { result = 0xD401; snprintf(why, sizeof why, "the source is mapped elsewhere"); }
         else if (!map_source_backed(src, size)) {
             result = 0xD401; void dm_ue_heap_why(uint64_t a, uint64_t n, char *buf, size_t len);   // hle_uemalloc.c
@@ -811,7 +812,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         if (in_alias) alias_query(addr, &rb, &rn, &mapped);
         if (a >= g_heap && a < g_heap + g_heap_cur) { base=(uint64_t)g_heap; size=g_heap_cur; state=5/*Heap*/; perm=3; }
         else if ((k = map_find(addr, 1))) { base=g_map[k-1].base; size=g_map[k-1].size; state=g_map[k-1].state; perm=3; }
-        else if ((k = pmap_find(addr, 1))) { base=g_pmap[k-1].dst; size=g_pmap[k-1].size; state=0x0F/*SharedCode*/; perm=3; }   // PEANUTS: a view of code
+        else if ((k = pmap_find(addr, 1))) { base=g_pmap[k-1].dst; size=g_pmap[k-1].size; state=0x0F/*SharedCode*/; perm=3; }   // a view of code
         else if (in_alias && mapped) { base=rb; size=rn; state=5; perm=3; }
         else if (a >= g_as && a < g_as + g_reserve) {   // free: up to the adjacent mapping/heap boundary
             uint64_t lo = (uint64_t)g_as, hi = (uint64_t)g_as + g_reserve;
@@ -830,9 +831,9 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
                 if ((mapped || edge > ab) && edge > lo) lo = edge;
             }
             for (int i = 0; i < g_nmap; i++) span_edge(addr, &lo, &hi, g_map[i].base, g_map[i].size);
-            for (int i = 0; i < g_npmap; i++) span_edge(addr, &lo, &hi, g_pmap[i].dst, g_pmap[i].size);   // PEANUTS
+            for (int i = 0; i < g_npmap; i++) span_edge(addr, &lo, &hi, g_pmap[i].dst, g_pmap[i].size);
             base=lo; size=hi-lo; state=0; perm=0; }
-        else if (g_rtld && a >= g_rtld && a < g_rtld + 3 * RTLD_PAGE) {   // PEANUTS: the stand-in rtld (loader.c rtld_standin): Code+RX, Code+R, CodeData+RW, as a module
+        else if (g_rtld && a >= g_rtld && a < g_rtld + 3 * RTLD_PAGE) {   // the stand-in rtld (loader.c rtld_standin): Code+RX, Code+R, CodeData+RW, as a module
             k = (int)((a - g_rtld) / RTLD_PAGE); base = (uint64_t)(uintptr_t)g_rtld + (uint64_t)k * RTLD_PAGE; size = RTLD_PAGE;
             state = k < 2 ? 3 : 4; perm = k == 0 ? 5 : k == 1 ? 1 : 3; }
         else if (module_of(a)) {
@@ -861,7 +862,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
             // so the main thread stack was recorded as one page. Whether the sp at init and a later sp share a page depends on the absolute position of the host stack top, which moves with the total length of environment variables / launch arguments (a different environment occasionally aborts at startup).
             uint64_t top, ssz; plat_thread_stack(&top, &ssz);
             if (addr < top && addr >= top - ssz) { base = top - ssz; size = ssz; state = 0xB/*Stack*/; perm = 3; }
-            // PEANUTS(upstream-candidate): other host memory is free, no permissions, from the end of the known region below to the start of the next one above (host_free_span),
+            // other host memory is free, no permissions, from the end of the known region below to the start of the next one above (host_free_span),
             // as Horizon answers a free region whole. It used to be the 4 KiB page around addr, and before that Code+RX (GetExceptionInfo walking back from main merged on through
             // host memory down to 0; a free answer of any size stops that walk). A walk of the whole address space from 0 answered a page at a time takes about 2^36 calls and the
             // game never starts: exlaunch's FindModules in a run with a hook module, and 010008301AA96000 at boot (about 9 million QueryMemory a second, no first frame)
@@ -956,9 +957,9 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         if (regs[0] & 0x80000000ull) return 0;   // notification only, can continue
         _exit(42);
     }
-    // PEANUTS(upstream-candidate): GetSystemTick: the tick in x0, as Horizon and libnx's svcGetSystemTick have it (no Result). x0 used to be 0 (the SDK reads cntpct_el0 instead, a gate):
+    // GetSystemTick: the tick in x0, as Horizon and libnx's svcGetSystemTick have it (no Result). x0 used to be 0 (the SDK reads cntpct_el0 instead, a gate):
     // a hook module's libnx seeds its random from this svc, so every pick of free address space was the same one, and its retry loop never ended (exlaunch)
-    // PEANUTS: gated by g_hook_pack: every other run keeps x0 = 0 (Result) and the tick in x1, as before
+    // gated by g_hook_pack: every other run keeps x0 = 0 (Result) and the tick in x1, as before
     case 0x1E: guest_clock_read_wait(); regs[1] = guest_ticks(); regs[0] = g_hook_pack ? regs[1] : 0; return 0;
     case 0x27: {  // OutputDebugString(str, len)
         if (g_flag.dbg) fprintf(stderr, "[guest] %.*s\n", (int)regs[1], (char *)regs[0]);
@@ -1007,17 +1008,17 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         // Horizon's other types (Atmosphère kern_svc_info.cpp), answered 0 as before they were named: no thread tick count, no SVC permission bits, no I/O region, and no extra alias
         // region size (SDK 18 and later ask for it; only a process created with the extra-size flag has one)
         case I_ThreadTickCount: case I_IsSvcPermitted: case I_IoRegionHint: case I_AliasExtraSize: v = 0; break;
-        case 0xF0000002u: v = 0; break;   // PEANUTS(upstream-candidate): ThreadTickCount's older ID, which the kernel still answers: an older SDK's caller gets the same as I_ThreadTickCount, not the >= 64 error below
+        case 0xF0000002u: v = 0; break;   // ThreadTickCount's older ID, which the kernel still answers: an older SDK's caller gets the same as I_ThreadTickCount, not the >= 64 error below
         // The Switch 2's remote region: nnosInitialize builds nn::os::detail::RemoteRegionManager's address space allocator over [type 29, type 29 + type 30), and
         // nn::os::GetRemoteMemoryUsage returns types 31 and 32. The SDK's only user is the GPU driver's boot (nv::InitializeGraphics → nn::gs::sdk::BootGraphicsSystem →
         // BootWithRemoteMemory), which the host's own nv::InitializeGraphics replaces (engine/gfx/hle_nv.c), so the process has no remote region and no remote memory (Donkey Kong Bananza)
         case I_RemoteAddr: case I_RemoteSize: case I_RemoteUsage0: case I_RemoteUsage1: v = 0; break;
-        // PEANUTS: Mesosphere's handle of the current process (65001, InfoType_MesosphereCurrentProcess; 65000 is its meta info): the pseudo handle, as the host is one process.
+        // Mesosphere's handle of the current process (65001, InfoType_MesosphereCurrentProcess; 65000 is its meta info): the pseudo handle, as the host is one process.
         // exlaunch passes it to svcMapProcessMemory; answered 0, every view it asked for was refused as an invalid handle
         case 65001: if (g_hook_pack) { v = 0xFFFF8001; break; }   // a run without a hook module: unknown, as before
             __attribute__((fallthrough));
         default: {
-            // PEANUTS(upstream-candidate): Horizon returns ResultInvalidEnumValue (0xf001) without clobbering x1 for invalid InfoTypes >= 64 (NBA 2K26 probes InfoType 0x55 and verifies x1 stays 0x55)
+            // Horizon returns ResultInvalidEnumValue (0xf001) without clobbering x1 for invalid InfoTypes >= 64 (NBA 2K26 probes InfoType 0x55 and verifies x1 stays 0x55)
             if (id >= 64) {
                 static uint64_t seen_hi; if (seen_hi != id) { seen_hi = id; LOG("svc GetInfo: invalid info type %#llx (ResultInvalidEnumValue, x1 preserved)", (unsigned long long)id); }
                 regs[0] = 0xf001; return 0;
@@ -1028,7 +1029,7 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         }
         regs[0] = 0; regs[1] = v; return 0;
     }
-    case 0x07: {   // PEANUTS: ExitProcess. Program N (1-15) of a multi-program application goes back to program 0, as leaving it on the console does (SONIC X SHADOW
+    case 0x07: {   // ExitProcess. Program N (1-15) of a multi-program application goes back to program 0, as leaving it on the console does (SONIC X SHADOW
         // GENERATIONS: Sonic Generations' "Return to Game Select" exits its process); the front end starts program 0 (hle_oe.c dm_program_return). Program 0, or
         // a front end that cannot start another program: as before (the SVC returns and the SDK aborts)
         const char *e = pn_env_get("DM_PROGRAM_ID"); uint64_t pid = e ? strtoull(e, NULL, 16) : DM_GAME_PROGRAM_ID;
@@ -1037,11 +1038,11 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
         if (!g_seen[num & 0xff]) { g_seen[num & 0xff] = 1; LOG("SVC %#x x0=%#llx x1=%#llx x2=%#llx (placeholder returns success)", num, regs[0], regs[1], regs[2]); }
         regs[0] = 0; return 0;
     }
-    case 0x73: case 0x74: case 0x75:   // PEANUTS: SetProcessMemoryPermission / MapProcessMemory / UnmapProcessMemory: done only in a run with a hook module (process_view)
+    case 0x73: case 0x74: case 0x75:   // SetProcessMemoryPermission / MapProcessMemory / UnmapProcessMemory: done only in a run with a hook module (process_view)
         if (g_hook_pack) { regs[0] = num == 0x73 ? process_perm(regs) : process_view(num, regs); return 0; }
         __attribute__((fallthrough));
     default:
-        if (!g_seen[num & 0xff]) { g_seen[num & 0xff] = 1; LOG("SVC %#x x0=%#llx x1=%#llx x2=%#llx (placeholder returns success)", num, regs[0], regs[1], regs[2]); }
+        if (!g_seen[num & 0xff]) { g_seen[num & 0xff] = 1; LOG("[RED] SVC %#x x0=%#llx x1=%#llx x2=%#llx (placeholder returns success)", num, regs[0], regs[1], regs[2]); }
         regs[0] = 0; return 0;
     }
 }

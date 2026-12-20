@@ -1,4 +1,4 @@
-// PEANUTS: a test of the fork's own classes (the Frontend folder's entries, GitHub issue #475); upstream has no dev.peanuts tests
+// a test of the fork's own classes (the Frontend folder's entries, GitHub issue #475); upstream has no dev.peanuts tests
 package dev.peanuts.launch;
 
 /** FrontendEntry on the JVM (no argument; prints "ok N" or throws): the file name of a game, the title ID back from a name and from a text, whose text counts. */

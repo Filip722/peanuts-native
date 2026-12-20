@@ -21,7 +21,7 @@ static const uint32_t vka_depthcopy_frag[141] = {
     0x0004003d, 0x0000000e, 0x00000011, 0x00000010, 0x00070058, 0x00000013, 0x00000014, 0x0000000d, 0x00000011, 0x00000002, 0x00000012, 0x00050051,
     0x00000006, 0x00000017, 0x00000014, 0x00000000, 0x0003003e, 0x00000008, 0x00000017, 0x000100fd, 0x00010038,
 };
-// PEANUTS(upstream-candidate) begin: multisample depth resolve fragment shader (sample 0 via texelFetch; glslc -O --target-env=vulkan1.1 -mfmt=num)
+// multisample depth resolve fragment shader (sample 0 via texelFetch; glslc -O --target-env=vulkan1.1 -mfmt=num)
 //   #version 450
 //   layout(set = 0, binding = 0) uniform sampler2DMS src;
 //   layout(location = 0) in vec2 uv;
@@ -57,4 +57,4 @@ static const uint32_t vka_depthresolve_frag[] = {
     0x0000001b,0x00050051,0x0000000a,0x0000002b,0x00000028,0x00000000,0x0003003e,0x00000023,
     0x0000002b,0x000100fd,0x00010038
 };
-// PEANUTS(upstream-candidate) end
+

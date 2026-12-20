@@ -1,4 +1,4 @@
-// PEANUTS: code cheats on Android (Mod menu, package A): the bodies of peanuts_cheats.h, included at the end of engine/host/hle_cheats.c, whose statics they use.
+// code cheats on Android (Mod menu, package A): the bodies of peanuts_cheats.h, included at the end of engine/host/hle_cheats.c, whose statics they use.
 //
 // What a cheat file asks of main's code (a community cheat file for Pokémon Legends: Z-A: 164 of its lines are instructions written over main, "STR W8" made "STR W9" for money,
 // a NOP over a branch for the donut berries) is written here the way peanuts_patches.cpp writes a package's patches: with the game's threads stopped, the page made
@@ -19,7 +19,7 @@
 // The launcher reads each cheat's state (nxhost_cheat_status, Native.cheatStatus) and reloads the file while the game runs (nxhost_cheats_reload, Native.cheatsReload).
 #if PN_CODE
 
-int dm_guest_stop_all(uint64_t timeout_ns);   // hle_thread.c (PEANUTS): every game thread stopped, G held until the resume; 0, or -1 / -2 when not in time
+int dm_guest_stop_all(uint64_t timeout_ns);   // hle_thread.c: every game thread stopped, G held until the resume; 0, or -1 / -2 when not in time
 void dm_guest_resume_all(void);
 int dm_guest_stopped_in(uint64_t lo, uint64_t hi);   // between the two: game threads that may be executing in [lo, hi) or come back into it
 

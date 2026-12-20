@@ -1,6 +1,7 @@
 # Brotato (`01002EF01A316000`)
+<!-- games table row: sdk=20.5.17 | engine=Godot 3.6.1 (Blobfish, .hvp archives) | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: Peanuts-only profile (Banana Native has none for this title) -->
+<!-- Peanuts-only profile (Banana Native has none for this title) -->
 
 Blobfish's *Brotato* (Godot 3.6.1 with its own NVN renderer, SDK `20.5.17`, NVN).
 
@@ -47,4 +48,4 @@ The RomFS is two Blobfish `.hvp` archives, `boot.hvp` (2 MB, 747 files) and `dat
 - Saves across a relaunch not checked.
 - A run killed by Android and resumed; the touchscreen in play; devices other than the Odin 2: not checked.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

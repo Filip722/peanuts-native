@@ -29,7 +29,7 @@ public final class AudioFocusJvmTest {
         AudioFocus g = new AudioFocus(); g.requested(false);
         check(g.askAgain(), "refused at start");
         check(!g.changed(0), "an unknown change does not interrupt");
-        // PEANUTS begin: Play with other apps' sound (no focus): which audio modes interrupt the game's sound
+        // Play with other apps' sound (no focus): which audio modes interrupt the game's sound
         // Media, a video in picture-in-picture, a notification: the mode stays normal, the game plays beside them
         check(!AudioFocus.interrupts(AudioFocus.MODE_NORMAL), "normal: the game plays");
         // A phone call, from the ringing to the hang-up
@@ -41,7 +41,7 @@ public final class AudioFocusJvmTest {
         check(!AudioFocus.interrupts(AudioFocus.MODE_IN_COMMUNICATION), "voice chat: the game plays");
         check(!AudioFocus.interrupts(AudioFocus.MODE_COMMUNICATION_REDIRECT), "redirected voice chat: the game plays");
         check(!AudioFocus.interrupts(-2) && !AudioFocus.interrupts(-1) && !AudioFocus.interrupts(7), "an unknown or invalid mode does not interrupt");
-        // PEANUTS end
+
         System.out.println("ok");
     }
 }

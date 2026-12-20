@@ -1,4 +1,4 @@
-"""PEANUTS: a game's home-screen shortcut shows its whole cover (issue #258): dev.peanuts.launch's ShortcutArt on the JVM (app/src/jvmtest's
+"""a game's home-screen shortcut shows its whole cover (issue #258): dev.peanuts.launch's ShortcutArt on the JVM (app/src/jvmtest's
 ShortcutArtJvmTest; skipped without a JDK), and GameShortcuts drawing the cover where ShortcutArt says, in the part of the adaptive icon a launcher shows."""
 import shutil
 import subprocess

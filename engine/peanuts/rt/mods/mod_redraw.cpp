@@ -1263,6 +1263,13 @@ void ModRuntime::PublishUi(const StateSnapshot& snapshot) {
         dispatch_page = current_page;
         dispatch_w = target_w;
         dispatch_h = target_h;
+        // PNRT: Eden Duo 57a1365da2 (runtime 27), taken early.
+        // This frame is drawn into worker_canvas, not canvas: canvas still holds whatever a
+        // transition or a synchronous redraw last put there (for a page entered by a transition,
+        // the page as it looked on ARRIVAL). Leaving canvas_page set let DrivePageTransition
+        // (mod_pages.cpp) reuse that canvas as its "from" frame, so every change made on the page
+        // snapped back while it animated out. Clear it, so the page being left is drawn fresh.
+        canvas_page = ~size_t{0};
     } else {
         if (!RenderPageRects(page, snapshot, dl, &animating, &map_draw_records,
                              groups_dirty || !render_extras.groups.empty() ? &render_extras
@@ -2317,24 +2324,27 @@ std::array<s32, 4> RepeatTemplateUnionRect(const Widget& w, const Page& page) {
             return region->rect;
         }
     }
-    s32 x0 = w.rect[0], y0 = w.rect[1];
-    s32 x1 = w.rect[0] + w.rect[2], y1 = w.rect[1] + w.rect[3];
+    // PNRT: the union in 64 bits, then clamped to +-(1 << 29), so the width fits too (the s32 products of a count and a step wrapped)
+    s64 x0 = w.rect[0], y0 = w.rect[1];
+    s64 x1 = s64{w.rect[0]} + w.rect[2], y1 = s64{w.rect[1]} + w.rect[3];
     for (s64 i = 0; i < w.repeat; ++i) {
-        s32 ox, oy;
+        s64 ox, oy; // PNRT: 64 bits
         if (w.repeat_cols > 0) {
             const s64 col = i % w.repeat_cols, row = i / w.repeat_cols;
-            ox = static_cast<s32>(col) * w.repeat_dx;
-            oy = static_cast<s32>(row) * w.repeat_row_dy;
+            ox = col * w.repeat_dx; // PNRT: 64 bits
+            oy = row * w.repeat_row_dy;
         } else {
-            ox = static_cast<s32>(i) * w.repeat_dx;
-            oy = static_cast<s32>(i) * w.repeat_dy;
+            ox = i * w.repeat_dx; // PNRT: 64 bits
+            oy = i * w.repeat_dy;
         }
         x0 = std::min(x0, w.rect[0] + ox);
         y0 = std::min(y0, w.rect[1] + oy);
         x1 = std::max(x1, w.rect[0] + ox + w.rect[2]);
         y1 = std::max(y1, w.rect[1] + oy + w.rect[3]);
     }
-    return {x0, y0, x1 - x0, y1 - y0};
+    static constexpr s64 Lim = s64{1} << 29; // PNRT
+    const auto fit = [](s64 v) { return static_cast<s32>(std::clamp(v, -Lim, Lim)); };
+    return {fit(x0), fit(y0), fit(x1) - fit(x0), fit(y1) - fit(y0)};
 }
 
 /// Whether the redraw worker may repaint a Map widget marker-only (RenderExtras::maps): a plain

@@ -2,8 +2,8 @@
 """What a change to the shader translator does to the games you have (CONTRIBUTING.md, "The shader chain"): each game's Android shader library built at
 the merge base of <base> and <head> and at <head>, and its entries compared by the entry hash a phone's delta update keeps an entry by
 (packer/vk_android_delta.py, peanuts-docs/development/android/SHADERS.md#delta-updates). It prints how many entries change per game and in which stage, and writes those
-counts (no hashes, no game data) to <work>/reports/<merge base>..<head>.tsv, which `pr_ready.py --impact --vk-work <work>` and
-`regress.py impact --vk-work <work>` show. It never refuses a change.
+counts (no hashes, no game data) to <work>/reports/<merge base>..<head>.tsv, which `pr_ready.py --impact --vk-work <work>`
+shows. It never refuses a change.
 
   vk_impact.py <base>..<head> --game <dump folder or .nup> [--game ...] --work <dir> [--every N] [-J N] [--publish]
 
@@ -91,7 +91,7 @@ def in_tree(t, game_path, gwork, key, every, jobs, tag):
     keys = pa.selected_keys(g.dir)
     absent = pa.absent_optional(g, pkg, ver)
     if every > 1:   # a sample of the set the phone builds, without the keys this dump lacks
-        with open(g.dir / 'shader_map.tsv', encoding='utf-8') as f:
+        with open(g.table('shader_map.tsv'), encoding='utf-8') as f:
             every_key = {c[3] for c in (l.rstrip('\n').split('\t', 4) for l in f if l.strip() and not l.startswith(('#', 'package\t'))) if len(c) > 3}
         keys = sorted(set(keys if keys is not None else every_key) - absent)[::every]
     swork.mkdir(parents=True, exist_ok=True)
@@ -150,14 +150,14 @@ def read_report(path):
 
 
 def smoke_route(text):
-    """'yes' when a smoke.tsv (its text, None without one) is a route regress.py runs, 'phone' when it has only android_ rows (a phone's, device_smoke.py;
-    the Mac skips it), else 'no'"""
+    """'yes' when a smoke.tsv (its text, None without one) has rows that are not android_ ones, 'phone' when it has only android_ rows (a phone's,
+    device_smoke.py), else 'no'"""
     keys = [l.split('\t')[0].strip() for l in (text or '').splitlines() if l.strip() and not l.startswith('#')]
     return 'yes' if any(not k.startswith('android_') for k in keys) else 'phone' if keys else 'no'
 
 
 def impact_lines(work, base, head, paths, cwd=None):
-    """The report's lines for pr_ready.py --impact and regress.py impact, [] when no changed path can change a library: a Markdown table of the games measured
+    """The report's lines for pr_ready.py --impact, [] when no changed path can change a library: a Markdown table of the games measured
     (release or source-built, whether it has a route, the counts), which pasted under the pull request's impact heading is its per-game impact table, then the
     games whose entries change and have a route; or how to measure them. Empty lines keep the table apart in Markdown. cwd: the checkout (None: the current
     folder, as pr_ready.py's own git)"""
@@ -183,7 +183,7 @@ def impact_lines(work, base, head, paths, cwd=None):
         cells = [name.replace('|', '\\|'), g, 'release' if g in release else 'source-built', kind, f'{c["changed"]} of {c["entries"]}',
                  ', '.join(f'{s} {v}' for s, v in c['stages'].items()) or '-', c['new'], c['gone'], c['failing'], f'every {every}th' if every > 1 else 'all']
         out.append('| ' + ' | '.join(map(str, cells)) + ' |')
-    if routes: out += ['', f'run their routes: {", ".join(routes)} (games/<id>/smoke.tsv; scripts/regress.py check --games {",".join(routes)})']
+    if routes: out += ['', f'run their routes: {", ".join(routes)} (games/<id>/smoke.tsv; scripts/device_smoke.py run --games {",".join(routes)})']
     return out
 
 
@@ -205,7 +205,12 @@ def main(argv):
     base, _, head = a.range.partition('..')
     mb, h = revs(base, head or 'HEAD')
     sys.path.insert(0, str(REPO / 'scripts')); sys.path.insert(0, str(REPO / 'packer'))
-    import pack_dump, vk_android_delta as delta
+    import pack_dump, tables, vk_android_delta as delta
+    trees = {mb: tree(work, mb), h: tree(work, h)}
+    # the trees are no checkouts: they read the large tables their kits/tables names from this clone's store (scripts/tables.py), filled from its objects
+    os.environ.setdefault('DM_TABLES_STORE', str(tables.game.tables_store(REPO)))
+    for t in trees.values():
+        if tables.get(t, urls=[str(REPO)]): return 1
     rows, versions = {}, ['', '']
     for gp in a.game:
         app = pack_dump.scan(Path(gp))[0]
@@ -222,7 +227,7 @@ def main(argv):
             info.append(json.loads((gwork / f'{tag}.json').read_text()))
             versions[i] = info[-1]['version']
         old, new = (delta.parse_manifest((gwork / f'{sha[:12]}-{a.every}.tsv').read_text()) for sha in (mb, h))
-        rows[gid] = (a.every, compare(old, new, stages_of((trees[h] / 'games' / gid / 'shader_map.tsv').read_text(encoding='utf-8'))))
+        rows[gid] = (a.every, compare(old, new, stages_of(tables.tree_table(trees[h], gid, 'shader_map.tsv').read_text(encoding='utf-8'))))
         c = rows[gid][1]
         print(f'vk_impact: {gid}: {c["changed"]} of {c["entries"]} entries change {c["stages"]}, {c["new"]} new, {c["gone"]} gone, {c["failing"]} no longer built', flush=True)
         if a.publish:

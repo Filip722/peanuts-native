@@ -16,7 +16,7 @@ import java.io.FileNotFoundException;
  * Share build log's bundles, read-only, for the app the player shares them with: content://&lt;application ID&gt;.buildlog/build-log-&lt;title ID&gt;-&lt;time&gt;.zip,
  * from {@link BuildLogShare#outDir} only and only names {@link BuildLogBundle#validName} accepts (no folder, no other file of the app). The grant is the
  * share intent's one-time read permission. A bundle stays a day ({@link BuildLogBundle#MAX_AGE}), so an app that reads it later (a mail draft, after this
- * process has ended: Android starts it again for the provider) still finds it. Manifest: app/src/main/AndroidManifest.xml, a PEANUTS block.
+ * process has ended: Android starts it again for the provider) still finds it. Manifest: app/src/main/AndroidManifest.xml.
  */
 public final class BuildLogProvider extends ContentProvider {
     public static String authority(Context c) { return c.getPackageName() + ".buildlog"; }

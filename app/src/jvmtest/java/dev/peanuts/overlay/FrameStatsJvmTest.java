@@ -1,4 +1,4 @@
-package dev.peanuts.overlay;   // PEANUTS: the stats temperature labelled TEMP (0.1.8)
+package dev.peanuts.overlay;   // the stats temperature labelled TEMP (0.1.8)
 
 public final class FrameStatsJvmTest {
     private static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
@@ -66,6 +66,11 @@ public final class FrameStatsJvmTest {
         check(FrameStats.gpuText(11.24f, true, -1, 0).equals("11.2 ms"), "gpu: zero clock ignored");
         check(FrameStats.gpuText(-1f, false, 82, 587).equals("82% 587M"), "gpu: load and clock only");
         check(FrameStats.gpuText(-1f, false, -1, -1).isEmpty(), "gpu: nothing readable");
+        // frame generation's rate names the generator the host runs; an older host names none
+        check(FrameStats.fgRate("ZeroFG", 30.2f, 59.8f).equals("ZeroFG 30→60"), "fg: ZeroFG");
+        check(FrameStats.fgRate("LSFG", 30f, 90f).equals("LSFG 30→90"), "fg: LSFG");
+        check(FrameStats.fgRate(null, 30f, 60f).equals("30→60"), "fg: no name");
+        check(FrameStats.fgRate("", 30f, 60f).equals("30→60"), "fg: empty name");
         System.out.println("ok");
     }
 }

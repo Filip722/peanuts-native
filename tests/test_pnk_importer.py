@@ -671,7 +671,7 @@ public final class PnkImporterJvmTest {
         // 13. PnkStore.buildsColumnOf and overlayIndex col 4 population + placeForPack materialization & .py gates.
         File kdC = PnkStore.kitDir(pnkRoot, idA);
         File profDirC = new File(kdC, "profile");
-        File tablesDirC = new File(kdC, "tables");
+        File tablesDirC = new File(kdC, "shaders/main");
         File seedsDirC = new File(kdC, "seeds");
         Files.createDirectories(profDirC.toPath());
         Files.createDirectories(tablesDirC.toPath());
@@ -708,9 +708,9 @@ public final class PnkImporterJvmTest {
         check(new File(apkGameDir, "patches.py").isFile(), "APK patches.py must be preserved");
         check(new File(apkGameDir, "patches.tsv").isFile(), "existing patches.tsv preserved when .pnk does not replace it");
         check("s0\n".equals(Files.readString(new File(apkGameDir, "shader_map.tsv").toPath(), StandardCharsets.UTF_8)),
-                "tables/*.tsv overlays matching table in game root");
+                "shaders/<set>/*.tsv overlays matching table in game root");
         check(new File(apkGameDir, "vk_prewarm.bin").isFile(), "seeds/*.bin copied to game root");
-        check(new File(apkGameDir, "profile.bin").isFile(), "profile/*.bin copied to game root");
+        check(!new File(apkGameDir, "profile.bin").exists(), "profile/*.bin is not copied directly to game root (generated from game.tsv)");
         check(!new File(apkGameDir, ".installed.json").exists(), ".installed.json must not be copied to pack repo");
         String placedGameTsv = Files.readString(new File(apkGameDir, "game.tsv").toPath(), StandardCharsets.UTF_8);
         check(placedGameTsv.contains("modules\t"), "game.tsv without modules gets default modules row");
@@ -728,7 +728,7 @@ public final class PnkImporterJvmTest {
 
         // Synthesized game.tsv for a brand-new unsupported game (idB without pre-existing directory).
         PnkStore.deleteQuietly(existingB);
-        PnkStore.placeForPack(ctx, packRepo, idB);
+        PnkStore.placeForPack(PnkStore.dir(ctx), packRepo, idB, true);
         String synthTsv = Files.readString(new File(existingB, "game.tsv").toPath(), StandardCharsets.UTF_8);
         check(synthTsv.contains("title_id\t0x" + idB) && synthTsv.contains("modules\tmain"),
                 "synthesized game.tsv: " + synthTsv);

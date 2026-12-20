@@ -68,8 +68,14 @@ head -1 "$manifest" | grep -q "	app $version	" || { echo "$manifest is not for $
 # the kits are right
 if [ -n "$only" ]; then kits verify "$dir" $only_args; else kits verify "$dir" --complete; fi
 
+# the large tables kits/tables names are in the store with their bytes, none is left in games/, DM_TABLES_STORE is not set elsewhere (scripts/tables.py)
+if [ -f scripts/tables.py ] && ! python3 scripts/tables.py check --release; then
+    echo "the large tables are not as kits/tables names them (python3 scripts/tables.py get, and sweep for the ones in games/)" >&2
+    [ -n "$allow" ] || { echo "(--allow publishes anyway)" >&2; exit 1; }
+fi
+
 # the profiles and the versions are committed
-dirty=$(git status --porcelain --ignored --untracked-files=all -- games kits/games)
+dirty=$(git status --porcelain --ignored --untracked-files=all -- games kits/games kits/tables)
 if [ -n "$dirty" ]; then
     echo "games or kits/games is not as committed, so the kits could not be made again from the tag:" >&2
     echo "$dirty" | sed 's/^/  /' >&2

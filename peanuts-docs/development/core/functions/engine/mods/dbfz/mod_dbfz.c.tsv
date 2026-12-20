@@ -1,0 +1,2 @@
+kind	name	function	commit	fate	where	test	why
+branch	if (!host || host->abi != DM_MOD_ABI || host->size < sizeof(dm_mod_host_t))	dm_mod_init	ba5eb6f58a	gone			replaced by dm_mod_host_t ABI/size check supporting env_get and env_str

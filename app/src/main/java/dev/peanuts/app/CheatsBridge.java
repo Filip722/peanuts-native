@@ -26,9 +26,9 @@ import dev.peanuts.mods.CheatPick;
 import dev.peanuts.mods.CheatSources;
 
 /**
- * PEANUTS: Game settings' Cheat files for every game, on the game's cheat sources (dev.peanuts.mods.CheatSources) instead of upstream's imported/ folder. A
+ * Game settings' Cheat files for every game, on the game's cheat sources (dev.peanuts.mods.CheatSources) instead of upstream's imported/ folder. A
  * Peanuts Native file in upstream's launcher package, as ModCheats.java: Prefs, Pack, Profile, Ui and PadFocus are package-private. CheatsUi.rows asks
- * {@link #filesRow} for the row (PEANUTS hook); the sheet, its pickers and their results are here (LibrarySettings.result asks {@link #result} first).
+ * {@link #filesRow} for the row (hook); the sheet, its pickers and their results are here (LibrarySettings.result asks {@link #result} first).
  * <ul>
  * <li>Import cheat file… takes a .txt or a .zip, Import cheat folder… a folder, each in the Atmosphère, Eden / Yuzu or Ryujinx layout or as a bare build file
  *     (dev.peanuts.mods.CheatImport): the files of the game's build become a source, the other versions' files are kept with it; another game's, a file that
@@ -115,7 +115,7 @@ public final class CheatsBridge {
         if (gameDir == null || gameDir.isEmpty()) return java.util.Collections.emptyList();
         File game = new File(gameDir);
         try {
-            return dev.peanuts.mods.ModRuntime.cheatsDirs(dev.peanuts.build.NspDirect.gameHome(game), titleId, packDir == null || packDir.isEmpty() ? null : new File(packDir));   // PEANUTS: the mods' home (beside direct/ for a direct NSP/XCI game)
+            return dev.peanuts.mods.ModRuntime.cheatsDirs(dev.peanuts.build.NspDirect.gameHome(game), titleId, packDir == null || packDir.isEmpty() ? null : new File(packDir));   // the mods' home (beside direct/ for a direct NSP/XCI game)
         } catch (RuntimeException e) {
             return java.util.Collections.emptyList();
         }
@@ -127,7 +127,7 @@ public final class CheatsBridge {
     public static void on(Context c, String titleId, String key, boolean on) { Prefs.cheatOn(c, titleId, key, on); }
 
     /**
-     * Prefs.cheats (PEANUTS hook): whether a start hands the host the game's cheats. Any game may (the profile's cheats rows are no longer asked); it does when a
+     * Prefs.cheats (hook): whether a start hands the host the game's cheats. Any game may (the profile's cheats rows are no longer asked); it does when a
      * source is on. The first time for a game, its earlier state moves over: the app's own cheats are on when the game's old Cheats switch was (master), and upstream's
      * imported files become sources (CheatSources.migrate)
      */
@@ -172,7 +172,7 @@ public final class CheatsBridge {
 
     // ---- The row and its sheet ----
 
-    /** CheatsUi.rows (PEANUTS hook): Cheat files, what the game has, opening the sheet. Its tile is the Peanuts folder icon (the sheet imports files and folders) */
+    /** CheatsUi.rows (hook): Cheat files, what the game has, opening the sheet. Its tile is the Peanuts folder icon (the sheet imports files and folders) */
     static Ui.Setting filesRow(MainActivity a, Game g, Runnable again) {
         File folder = folder(a, g.titleId);
         migrate(folder);
@@ -250,7 +250,7 @@ public final class CheatsBridge {
 
     // ---- The pickers' results ----
 
-    /** LibrarySettings.result (PEANUTS): the documents of the sheet's pickers; true when the request was one of them */
+    /** LibrarySettings.result: the documents of the sheet's pickers; true when the request was one of them */
     public static boolean result(Activity act, int request, int result, Intent data) {
         if (request < REQ_FILE || request > REQ_IMPORT_ZIP) return false;
         Game g = pendingFor;

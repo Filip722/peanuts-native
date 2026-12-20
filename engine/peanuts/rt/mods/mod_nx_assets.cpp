@@ -401,6 +401,10 @@ bool DecodeTextureInto(const ReadAt& read, u64 bntx_size, const BntxTexture& t, 
         return false;
     }
     const u64 available = std::min(layer_bytes, bntx_size - offset);
+    if (available < u64{grid_w} * grid_h * bpp) { // PNRT: fewer bytes than the texture's blocks: refused before the allocations below
+        error = "short texture data";
+        return false;
+    }
     std::vector<u8> tiled(available);
     if (!read(offset, tiled)) {
         error = "short texture data";

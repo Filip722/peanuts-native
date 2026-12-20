@@ -226,7 +226,7 @@ class NativeDirectRomfsTests(unittest.TestCase):
         self.assertNotIn(f, romfs._fd_ranges)
 
     def test_whole_reads_slices_without_a_copy(self):
-        # PEANUTS (#1821): a range scan of the shader split takes all of an archive with romfs.mmap.whole; from a direct NSP that reads the slices it is asked
+        # #1821: a range scan of the shader split takes all of an archive with romfs.mmap.whole; from a direct NSP that reads the slices it is asked
         # for, never a copy of the whole file (each of Super Smash Bros. Ultimate's 128 data.arc jobs copied 17.6 GB)
         rel, want = max(self.expected['lz4'].items(), key=lambda kv: len(kv[1]))
         fp = romfs.Path(f'{self.root / "direct_lz4" / "nsp-direct.tsv"}:romfs') / rel

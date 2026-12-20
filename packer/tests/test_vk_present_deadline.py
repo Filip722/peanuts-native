@@ -1,4 +1,4 @@
-# PEANUTS: exercise the production present scheduling block with controlled queue delays.
+# exercise the production present scheduling block with controlled queue delays.
 """A present deadline must use readiness after GPU and queue waits."""
 from pathlib import Path
 import shutil
@@ -111,6 +111,67 @@ int main(void) {
             compiled = subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(ROOT), str(src), '-o', str(exe)], capture_output=True, text=True)
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
             ran = subprocess.run([str(exe)], capture_output=True, text=True)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_failed_submission_frees_its_slot(self):
+        # A failed submission leaves frame k's fence reset: the next wait for slot k must not spin on it, and the acquired image and semaphore are rebuilt
+        src = (ROOT / 'engine/gfx/vk_android/vka_present.c').read_text(encoding='utf-8')
+        one = src.index('static int present_one(')
+        wait = src.index('    VkResult rb_fw = VK_SUCCESS;', one)
+        wait = src[wait:src.index('    if (vka_hung())', wait)]
+        tail = src.index('    g_fr[k].held = im;', one)
+        tail = src[tail:src.index('    if (pr == VK_ERROR_OUT_OF_DATE_KHR)', tail)]
+        code = r'''
+#include <assert.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <vulkan/vulkan_core.h>
+static struct { VkFence fence; VkSemaphore acq; void *held; int submitted; } g_fr[1];
+static struct { VkDevice dev; } V;
+static int signalled = 1, waits, swaps = 1, lost, sems = 1, made = 1;
+static int vka_hung(void) { return lost; }
+static void swap_destroy(int surface_too) { (void)surface_too; swaps = 0; }
+static VkResult wait_fences(VkDevice d, uint32_t n, const VkFence *f, VkBool32 all, uint64_t t) {
+    (void)d; (void)n; (void)f; (void)all; (void)t; assert(++waits < 100); return signalled ? VK_SUCCESS : VK_TIMEOUT;
+}
+static void destroy_sem(VkDevice d, VkSemaphore s, const VkAllocationCallbacks *a) { (void)d; (void)a; assert(s == g_fr[0].acq); sems--; }
+static VkResult create_sem(VkDevice d, const VkSemaphoreCreateInfo *ci, const VkAllocationCallbacks *a, VkSemaphore *s) {
+    (void)d; (void)ci; (void)a; sems++; *s = (VkSemaphore)(uintptr_t)++made; return VK_SUCCESS;
+}
+static struct { PFN_vkWaitForFences vkWaitForFences; PFN_vkDestroySemaphore vkDestroySemaphore; PFN_vkCreateSemaphore vkCreateSemaphore; } vk = {wait_fences, destroy_sem, create_sem};
+#define VRED(...) ((void)0)
+#define vka_ctl_shot_done(f) ((void)0)
+#define vka_rb_submitted(f, ok) ((void)0)
+#define vka_device_lost(what) (lost = 1)
+static int present(VkResult submit) {
+    unsigned k = 0; int rb = 0; void *im = 0;
+''' + wait + r'''
+    (void)rb_fw;
+    signalled = 0;   // vkResetFences
+    VkResult r = submit, pr = r;
+    if (!r) signalled = 1;   // the GPU finishes the submission
+''' + tail + r'''
+    return 1;
+}
+int main(void) {
+    g_fr[0].acq = (VkSemaphore)(uintptr_t)1;
+    assert(present(VK_SUCCESS) && swaps && sems == 1);
+    assert(!present(VK_ERROR_OUT_OF_DEVICE_MEMORY));
+    int swapped = !swaps; VkSemaphore acq = g_fr[0].acq; waits = 0; swaps = 1;
+    assert(present(VK_SUCCESS) && !waits);   // the unsignalled fence is not waited for (before the fix: wait_fences' assert, the endless wait)
+    assert(swapped && sems == 1 && acq == (VkSemaphore)(uintptr_t)2);   // the failed present gave its image back and replaced the semaphore
+    assert(!present(VK_ERROR_DEVICE_LOST) && lost && swaps);       // a lost device keeps the swapchain: nothing more is presented
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / 'present'
+            compiled = subprocess.run(['cc', '-std=c11', '-Wall', '-Werror', '-I', str(ROOT / 'third_party/vulkan-headers/include'),
+                                       '-x', 'c', '-', '-o', str(exe)], input=code, capture_output=True, text=True)
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
             self.assertEqual(ran.returncode, 0, ran.stderr)
 
 

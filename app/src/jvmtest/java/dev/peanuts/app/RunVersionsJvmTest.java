@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * PEANUTS: the run log's version lines (RunVersions) on the JVM: the game versions with labels and the one run, the pack's maker against this app's version, a
+ * the run log's version lines (RunVersions) on the JVM: the game versions with labels and the one run, the pack's maker against this app's version, a
  * folder DLC row's title ID and version, which DLC file was given to the game (index and file, another copy, no aoc row). Prints "ok N"; run by
  * packer/tests/test_android_run_versions.py
  */

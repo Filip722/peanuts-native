@@ -81,12 +81,12 @@ class TextureRegistration(unittest.TestCase):
             self.skipTest('needs a C compiler')
         source = SOURCE.read_text()
         # Compile the actual registration and dirty-list functions, not a test copy.
-        functions = source[source.rindex('static void dirty(int **list,'):source.index('void mtl_reg_tex(int id,')]
+        functions = source[source.rindex('static void dirty(int **list,'):source.index('void gpb_reg_tex(int id,')]
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / 'registration.c').write_text(PRELUDE + functions + MAIN)
             build = subprocess.run([cc, '-std=c11', '-O1', '-fsanitize=undefined', '-fno-sanitize-recover=all',
-                                    '-pthread', '-I', str(SOURCE.parent),  # PEANUTS(upstream-candidate): vka_treg.h
+                                    '-pthread', '-I', str(SOURCE.parent),  # vka_treg.h
                                     str(path / 'registration.c'), '-o', str(path / 'registration')],
                                    capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)

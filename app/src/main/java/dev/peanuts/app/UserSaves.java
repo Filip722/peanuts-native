@@ -1,5 +1,5 @@
 package dev.peanuts.app;
-// PEANUTS: new file. Saves for each user on a game's Saves tab (issue #422). Each user has a save of their own (Users.saveDir), but Back up saves, Restore saves,
+// new file. Saves for each user on a game's Saves tab (issue #422). Each user has a save of their own (Users.saveDir), but Back up saves, Restore saves,
 // Import save and Delete save data worked on the first user's alone, so an import meant for a second user replaced the first user's save. With two or more
 // users (or the saves of a removed user) the tab shows whose save its rows work on, a card for each, starting at the user playing now; SaveUi takes that
 // user's folder (save), says whose save each dialog is about, and holds the game's own save lock around another user's backup or restore (locked), which a

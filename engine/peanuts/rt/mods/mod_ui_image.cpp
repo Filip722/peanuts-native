@@ -54,6 +54,182 @@ void Canvas::DrawImage(s32 x, s32 y, s32 rw, s32 rh, const Image& image, u32 tin
                     tint);
 }
 
+#if PNRT // PNRT: the column table covers only the clip's columns (c0..c1), not the whole rect: a rect of any width
+         // (a package's, or a zoomed map's) allocated and walked one entry a column. Same columns drawn, same pixels.
+void Canvas::DrawImageRegion(s32 x, s32 y, s32 rw, s32 rh, const Image& image, s32 sx, s32 sy,
+                             s32 sw, s32 sh, u32 tint, bool flip_x, bool flip_y) {
+    if (!image.Valid() || rw <= 0 || rh <= 0 || sw <= 0 || sh <= 0) {
+        return;
+    }
+    const bool plain = tint == 0xFFFFFFFFu;
+    // Precompute column -> source-x once instead of a 64-bit divide per pixel (~480x fewer divides
+    // for a full-panel map blit). Same floor formula and bounds, so the output is bit-identical;
+    // -1 marks a column sampling outside the image / off-canvas, skipped in the row loop.
+    static thread_local std::vector<s32> col_src;
+    const s32 c0 = static_cast<s32>(std::clamp<s64>(static_cast<s64>(clip_x0) - x, 0, rw));
+    const s32 c1 = static_cast<s32>(std::clamp<s64>(static_cast<s64>(clip_x1) - x, c0, rw));
+    col_src.assign(static_cast<size_t>(c1 - c0), -1);
+    const s32 iw = static_cast<s32>(image.w);
+    for (s32 col = c0; col < c1; ++col) {
+        const s32 px = x + col;
+        if (px < clip_x0 || px >= clip_x1) {
+            continue;
+        }
+        const s32 off = static_cast<s32>(static_cast<s64>(col) * sw / rw);
+        const s32 src_x = flip_x ? sx + (sw - 1) - off : sx + off;
+        if (src_x < 0 || src_x >= iw) {
+            continue;
+        }
+        col_src[static_cast<size_t>(col - c0)] = src_x;
+    }
+    // The drawn columns form one run (clipping and the image edge only cut the ends).
+    s32 run0 = rw, run1 = 0;
+    for (s32 col = c0; col < c1; ++col) {
+        if (col_src[static_cast<size_t>(col - c0)] >= 0) {
+            run0 = std::min(run0, col);
+            run1 = col + 1;
+        }
+    }
+    // An upscaled blit repeats source rows: a row drawn only with opaque texels does not depend on
+    // what was under it, so the next row from the same source row is a copy of it.
+    s32 reuse_src_y = -1;
+    const u32* reuse_row = nullptr;
+    const bool full_opacity = EffectiveOpacity() >= 1.0f; // ApplyDrawOpacity is the identity
+    if (run1 <= run0) {
+        return; // nothing of the image falls inside the clip
+    }
+    // Tint() per channel as a lookup; only worth building for a large blit (not for a glyph).
+    const bool use_lut = !plain && full_opacity && static_cast<s64>(rw) * rh >= 4096;
+    // A tint that only scales alpha (a translucent map icon): one small table, same result as Tint.
+    const bool alpha_only = !plain && !use_lut && (tint & 0x00FFFFFFu) == 0x00FFFFFFu;
+    // Filled only when used (every entry is written before any is read): a glyph blit used to
+    // zero 5 KB of tables it never touched.
+    std::array<u32, 256> alpha_lut;
+    if (alpha_only) {
+        const u32 ta = tint >> 24;
+        for (u32 v = 0; v < 256; ++v) {
+            alpha_lut[v] = ((v * ta) / 255) << 24;
+        }
+    }
+    std::array<std::array<u32, 256>, 4> tint_lut;
+    if (use_lut) {
+        for (u32 ch = 0; ch < 4; ++ch) {
+            const u32 t = (tint >> (ch * 8)) & 0xFF;
+            for (u32 v = 0; v < 256; ++v) {
+                tint_lut[ch][v] = ((v * t) / 255) << (ch * 8);
+            }
+        }
+    }
+    // Untinted, unflipped: the drawn columns split into spans whose source columns are
+    // consecutive (the whole row at 1:1, a few texels long when scaling). A span of opaque texels
+    // is stored exactly as the per-pixel loop would store it, so it is copied whole; a span holding
+    // any other alpha takes the per-pixel path below. (A 1:1 map blit is one copy per row.)
+    struct Span {
+        s32 col, src_x, len;
+    };
+    static thread_local std::vector<Span> spans;
+    spans.clear();
+    const bool use_spans = plain && !flip_x;
+    if (use_spans) {
+        for (s32 col = run0; col < run1; ++col) {
+            const s32 src_x = col_src[static_cast<size_t>(col - c0)];
+            if (src_x < 0) {
+                continue;
+            }
+            if (!spans.empty() && spans.back().col + spans.back().len == col &&
+                spans.back().src_x + spans.back().len == src_x) {
+                ++spans.back().len;
+            } else {
+                spans.push_back({col, src_x, 1});
+            }
+        }
+    }
+    const s32 row0 = std::max(0, clip_y0 - y);
+    const s32 row1 = std::min(rh, clip_y1 - y);
+    for (s32 row = row0; row < row1; ++row) {
+        const s32 py = y + row;
+        const s32 off_y = static_cast<s32>(static_cast<s64>(row) * sh / rh);
+        const s32 src_y = flip_y ? sy + (sh - 1) - off_y : sy + off_y;
+        if (src_y < 0 || src_y >= static_cast<s32>(image.h)) {
+            continue;
+        }
+        u32* const dst = pixels.data() + static_cast<size_t>(py) * w;
+        const u32* const src = image.pixels.data() + static_cast<size_t>(src_y) * image.w;
+        if (!full_opacity) {
+            for (s32 col = c0; col < c1; ++col) {
+                const s32 src_x = col_src[static_cast<size_t>(col - c0)];
+                if (src_x < 0) {
+                    continue;
+                }
+                u32 texel = src[src_x];
+                if (!plain) {
+                    texel = Tint(texel, tint);
+                }
+                dst[x + col] = Blend(dst[x + col], ApplyDrawOpacity(texel));
+            }
+            continue;
+        }
+        // Full opacity (the common case): the tint comes from the per-channel table and an opaque
+        // texel is stored directly -- exactly what Tint + Blend compute, without their per-pixel
+        // arithmetic (a tinted full-page background went from ~9 ms to ~1.5 ms).
+        if (src_y == reuse_src_y && reuse_row != nullptr && run1 > run0) {
+            std::memcpy(dst + x + run0, reuse_row + x + run0,
+                        static_cast<size_t>(run1 - run0) * sizeof(u32));
+            continue;
+        }
+        bool opaque_row = true;
+        if (use_spans) {
+            for (const Span& span : spans) {
+                const u32* const s = src + span.src_x;
+                u32* const d = dst + x + span.col;
+                u32 alpha_and = 0xFF000000u;
+                for (s32 i = 0; i < span.len; ++i) {
+                    alpha_and &= s[i];
+                }
+                if ((alpha_and >> 24) == 0xFF) {
+                    std::memcpy(d, s, static_cast<size_t>(span.len) * sizeof(u32));
+                    continue;
+                }
+                for (s32 i = 0; i < span.len; ++i) {
+                    const u32 texel = s[i];
+                    if ((texel >> 24) == 0xFF) {
+                        d[i] = texel;
+                    } else {
+                        d[i] = Blend(d[i], texel);
+                        opaque_row = false;
+                    }
+                }
+            }
+            reuse_src_y = opaque_row ? src_y : -1;
+            reuse_row = opaque_row ? dst : nullptr;
+            continue;
+        }
+        for (s32 col = c0; col < c1; ++col) {
+            const s32 src_x = col_src[static_cast<size_t>(col - c0)];
+            if (src_x < 0) {
+                continue;
+            }
+            u32 texel = src[src_x];
+            if (use_lut) {
+                texel = tint_lut[0][texel & 0xFF] | tint_lut[1][(texel >> 8) & 0xFF] |
+                        tint_lut[2][(texel >> 16) & 0xFF] | tint_lut[3][texel >> 24];
+            } else if (alpha_only) {
+                texel = (texel & 0x00FFFFFFu) | alpha_lut[texel >> 24];
+            } else if (!plain) {
+                texel = Tint(texel, tint);
+            }
+            if ((texel >> 24) == 0xFF) {
+                dst[x + col] = texel;
+            } else {
+                dst[x + col] = Blend(dst[x + col], texel);
+                opaque_row = false;
+            }
+        }
+        reuse_src_y = opaque_row ? src_y : -1;
+        reuse_row = opaque_row ? dst : nullptr;
+    }
+}
+#else // PNRT: Eden Duo's function, unchanged
 void Canvas::DrawImageRegion(s32 x, s32 y, s32 rw, s32 rh, const Image& image, s32 sx, s32 sy,
                              s32 sw, s32 sh, u32 tint, bool flip_x, bool flip_y) {
     if (!image.Valid() || rw <= 0 || rh <= 0 || sw <= 0 || sh <= 0) {
@@ -225,6 +401,7 @@ void Canvas::DrawImageRegion(s32 x, s32 y, s32 rw, s32 rh, const Image& image, s
         reuse_row = opaque_row ? dst : nullptr;
     }
 }
+#endif // PNRT
 
 void Canvas::DrawImageMask(s32 x, s32 y, s32 rw, s32 rh, const Image& image, s32 sx, s32 sy, s32 sw,
                            s32 sh, u32 argb) {
@@ -271,10 +448,11 @@ void Canvas::DrawImageRegionRotated(s32 x, s32 y, s32 rw, s32 rh, const Image& i
     const float c = std::cos(angle_rad), s = std::sin(angle_rad);
     const float half_w = static_cast<float>(rw) * 0.5f, half_h = static_cast<float>(rh) * 0.5f;
     const float radius = std::sqrt(half_w * half_w + half_h * half_h) + 1.0f;
-    const s32 x0 = std::max(clip_x0, static_cast<s32>(std::floor(cx - radius)));
-    const s32 x1 = std::min(clip_x1 - 1, static_cast<s32>(std::ceil(cx + radius)));
-    const s32 y0 = std::max(clip_y0, static_cast<s32>(std::floor(cy - radius)));
-    const s32 y1 = std::min(clip_y1 - 1, static_cast<s32>(std::ceil(cy + radius)));
+    // PNRT: the bounding box is clamped to the clip before it becomes an integer (a rect past the s32 range made the cast undefined)
+    const s32 x0 = static_cast<s32>(std::max<double>(clip_x0, std::min<double>(std::floor(cx - radius), clip_x1)));
+    const s32 x1 = static_cast<s32>(std::min<double>(clip_x1 - 1, std::max<double>(std::ceil(cx + radius), clip_x0 - 1)));
+    const s32 y0 = static_cast<s32>(std::max<double>(clip_y0, std::min<double>(std::floor(cy - radius), clip_y1)));
+    const s32 y1 = static_cast<s32>(std::min<double>(clip_y1 - 1, std::max<double>(std::ceil(cy + radius), clip_y0 - 1)));
     const float su = static_cast<float>(sw) / static_cast<float>(rw);
     const float sv = static_cast<float>(sh) / static_cast<float>(rh);
     const s32 iw = static_cast<s32>(image.w), ih = static_cast<s32>(image.h);

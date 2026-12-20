@@ -1,4 +1,5 @@
 # Subnautica: Below Zero (`010014C011146000`)
+<!-- games table row: sdk=13.3.5 | engine=Unity 2019.4.36f1 IL2CPP, FMOD -->
 
 Update 1.23.55063 (v655360) over the base game, SDK 13.3.5. Unity 2019.4.36f1 IL2CPP with FMOD on NVN. Modules `main`, `subsdk0` (the movie module) and `sdk`; `sdk` and `subsdk0` are the builds of AI: THE SOMNIUM FILES - nirvanA Initiative ([0100713016CCC000](../0100713016CCC000/README.md)) and Pokémon Scarlet 1.0.0 ([0100A3D008C5C000](../0100A3D008C5C000/README.md)). Plays on the Mac. Tested there (a short test, at the user's request): the title, the main menu, a new Survival game, the opening in the hangar and the drop to the planet, then walking and looking around at the crash site, at 30 fps with music. One red line, an audio device stall at the landing ([Audio](#audio)). An unsigned IPA is built; iOS is untested.
 

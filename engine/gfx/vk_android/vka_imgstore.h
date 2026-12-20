@@ -1,4 +1,4 @@
-// PEANUTS(upstream-candidate): keep render-pass colour storeOp consistent when draws write via raster vs shader imageStore (vka_draw.c rp_begin)
+// keep render-pass colour storeOp consistent when draws write via raster vs shader imageStore (vka_draw.c rp_begin)
 #ifndef VKA_IMGSTORE_H
 #define VKA_IMGSTORE_H
 #include <stdint.h>

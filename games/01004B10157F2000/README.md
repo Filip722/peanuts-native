@@ -1,4 +1,5 @@
 # Persona 5 Royal (Asia) (01004B10157F2000)
+<!-- games table row: name=Persona 5 Royal, Asian release | sdk=13.3.2 | engine=Atlus GFD / Needle (CRI middleware) -->
 
 ## Status
 

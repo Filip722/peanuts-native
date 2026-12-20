@@ -1,4 +1,5 @@
 # Pokémon Brilliant Diamond (`0100000011D90000`)
+<!-- games table row: sdk=11.4.3 | engine=Unity 2019.4.27f1 IL2CPP -->
 
 Update 1.3.0 (v393216) over the base game. Unity 2019.4.27f1 IL2CPP, SDK 11.4.3, NVN, Wwise and FMOD. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`; the latter two are the builds used by [Metroid Dread](../010093801237C000/README.md). Plays on the Mac at 60 fps with 1.3.0. An unsigned IPA is built; iOS is untested.
 
@@ -80,14 +81,13 @@ Actual ARM64 fixtures for both builds passed 2,192 checks: checked 76-word trans
 
 Source: [Fl4sh9174 Switch emulator mods](https://github.com/Fl4sh9174/Switch-Emulator-Ultrawide-FPS-Mods), reviewed commit `5eed21701e8091389e2e746f073f694ea2ad4ec6`. These community timing patches are separate from FPSLocker Warehouse configs.
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on 1.3.0 through 1 `aspect_plan` row that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->
 
-- <!-- PEANUTS --> The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [12 observed RomFS files](shader_files.tsv) out of 18,022 on 1.3.0. A full split took 12.9 s and the targeted one 2.8 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [12 observed RomFS files](shader_files.tsv) out of 18,022 on 1.3.0. A full split took 12.9 s and the targeted one 2.8 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
 
 ## Engine frame-limit row (`fps_lock`)
 

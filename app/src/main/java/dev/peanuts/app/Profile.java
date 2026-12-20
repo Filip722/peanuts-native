@@ -34,15 +34,15 @@ public final class Profile {
     String presets = "";   // game.tsv res_preset rows with their windows' scene_output rows (build.gradle presetsOf): "id|label|window|mode|height|outW|outH|measured", ';' between them; Game settings › Resolution (ResPresets)
     boolean steps;   // game.tsv has fps_steps rows (build.gradle stepsOf): a framework of whole fixed steps a frame, which Hold 60 fps keeps at one (Prefs.steps)
     boolean presentOnly;   // game.tsv fps_limit_present 1 (build.gradle presentOnlyOf): the frame limit only paces the presents, the game's own logic is not known to follow it (Prefs.presentOnly)
-    boolean elapsedFrameStep; // PEANUTS: Android hooks derive game time from elapsed time.
-    boolean ownedByDefault;   // PEANUTS: game.tsv fps_owned_default 1: Game owned until the player picked a rate before 0.1.8; it starts at 60 fps now (FrameRateCaps.defaultLimit)
+    boolean elapsedFrameStep; // Android hooks derive game time from elapsed time.
+    boolean ownedByDefault;   // game.tsv fps_owned_default 1: Game owned until the player picked a rate before 0.1.8; it starts at 60 fps now (FrameRateCaps.defaultLimit)
     int fpsLimit;   // game.tsv fps_limit (build.gradle fpsLimitOf): the host's frame limit by default, frames a second (0 = none); the launcher offers a frame limit for it (Prefs.limited)
     String fpsLockerPlan = "";
     String fpsModes = "";   // explicit supported numeric rates; Game owned is always available
     String fpsPlan120 = "";   // static timing plan, selected at launch only
     String fpsLocker = "";   // reviewed build-gated FPSLocker memory writes, serialized by build.gradle
     String drsFloors = "";   // game.tsv drs_floor rows (build.gradle drsFloorOf): a native dynamic resolution's verified floor, passed as DM_DRS_FLOOR_ROWS at every start (hle_fpslock.c)
-    String fpsLocks = "";   // PEANUTS: game.tsv fps_lock rows (build.gradle fpsLockOf): the engine frame-limit rows the host sets to the frame rate cap, passed as DM_FPS_LOCK_ROWS at every start (hle_fpslock.c)
+    String fpsLocks = "";   // game.tsv fps_lock rows (build.gradle fpsLockOf): the engine frame-limit rows the host sets to the frame rate cap, passed as DM_FPS_LOCK_ROWS at every start (hle_fpslock.c)
     int fpsLimitMin = 20;   // checked lower bound for timing correction plans
     public int fpsLimitMax = 60;   // launcher-only opt-in to higher caps; does not change the runtime profile ABI
     int fpsTarget;   // PEANUTS: game.tsv fps_target (build.gradle fpsTargetOf), 0 without one: the host's default target, which a game without a frame limit starts at until the player picks a cap (Prefs.fpsCap)
@@ -69,7 +69,7 @@ public final class Profile {
     public String cameraAspects = "";   // game.tsv aspect rows (build.gradle aspectsOf): "21:9,4:3", ',' between them; picture shapes the host's own 3D camera patch follows, with no module variant (Game settings › Aspect ratio)
     String variants = "";   // game.tsv variant rows (build.gradle variantsOf): "<name>=<label>", ',' between them; a native 4:3 mod is "43=4:3" (Game settings › Aspect ratio)
 
-    // PEANUTS: Leave present-only rates opt-in: fps_limit_present with no fps_limit starts at 60 fps (30 without 60: FrameRateCaps.defaultLimit; Game owned before 0.1.8) and offers the frame limits up to fps_limit_max (60 without one).
+    // Leave present-only rates opt-in: fps_limit_present with no fps_limit starts at 60 fps (30 without 60: FrameRateCaps.defaultLimit; Game owned before 0.1.8) and offers the frame limits up to fps_limit_max (60 without one).
     // Before 0.1.8 this also needed fps_limit_max above 60, so the max-60 profiles (Yoshi's Crafted World, Star Ocean The Second Story R, Trails in the Sky 1st
     // Chapter, Hogwarts Legacy) fell to the fps_target list and lost their caps (fps cap audit B1; FrameRateCaps.legacyLimited keeps the old rule for saved values)
     boolean optInPresentRate() { return presentOnly && fpsLimit == 0 && !decoupled; }
@@ -87,14 +87,14 @@ public final class Profile {
         for (int cap : fpsModeCaps()) if (cap == value) return value;
         return 0;   // an unsupported saved choice returns to the safe 60 fps default
     }
-    // PEANUTS: game.tsv aspect_plan rows (build.gradle aspectPlanOf): "<main build>,<kind>,m0x<offset>,<expected word>", ';' between them.
+    // game.tsv aspect_plan rows (build.gradle aspectPlanOf): "<main build>,<kind>,m0x<offset>,<expected word>", ';' between them.
     // The host's loader makes the game's own 16:9 number the picture's shape (engine/host/aspect_plan.h); exact main build only.
     public String aspectPlan = "";
     public boolean aspectUntested;   // the profile has aspect_plan rows that release/aspect-tested.tsv does not list: candidates from a scan of the game's code, not run on a device; Fill says so
     // PEANUTS: Display › Fill for a pack whose main build is mainBuild (null: not known): the host's camera patch (aspect rows) holds for every build, aspect_plan
     // rows only for the builds they name, as the game's start passes them (GameActivity). Rows for another build offered Fill that then kept 16:9 (issue #362)
     boolean fillable(String mainBuild) { return !cameraAspects.isEmpty() || (!aspectPlan.isEmpty() && aspectPlanMatches(mainBuild)); }
-    // PEANUTS: Fill as a card's choice: offered for that card's main build and stored for the title (fillStored: GameSettings reads the stored ScreenShape.CHOICE,
+    // Fill as a card's choice: offered for that card's main build and stored for the title (fillStored: GameSettings reads the stored ScreenShape.CHOICE,
     // so Profile, which many tests compile on its own, does not need ScreenShape). The Display dialog, its checked item, the row's value and a stored Fill's
     // clearing take the build of the card they are about (GameSettings: the opened card), not the title's card played last (#701 review)
     boolean filling(String mainBuild, boolean fillStored) { return fillable(mainBuild) && fillStored; }
@@ -109,16 +109,16 @@ public final class Profile {
         if (p != null && p.fillable(mainBuild)) return null;
         return p != null && !p.aspectPlan.isEmpty() ? "Fill: not available for this version of the game yet" : "Fill: not available for this game yet";
     }
-    // PEANUTS begin: tuning is opt-in for an exact device model and pack build.
+    // tuning is opt-in for an exact device model and pack build.
     boolean threadTuningMatches(String model, String mainBuild) {
         if (mainBuild == null || threadTuning.isEmpty()) return false;
         String key = model + "|" + mainBuild;
         for (String row : threadTuning.split(";")) if (row.equals(key)) return true;
         return false;
     }
-    // PEANUTS end
 
-    // PEANUTS: the ordinary FPSLocker code plan requires a matching main build.
+
+    // the ordinary FPSLocker code plan requires a matching main build.
     boolean fpsLockerPlanMatches(String mainBuild) {
         if (fpsLockerPlan.isEmpty() || mainBuild == null) return true;
         for (String row : fpsLockerPlan.split(";"))
@@ -129,7 +129,7 @@ public final class Profile {
     boolean fpsRestart(int started, int selected) {
         return (started == -2) != (selected == -2) || !fpsPlan120.isEmpty() && (started == 120) != (selected == 120);
     }
-    // PEANUTS: native timing modes need an engine target as well as a presentation limit.
+    // native timing modes need an engine target as well as a presentation limit.
     boolean usesFpsModeTarget() {
         return !fpsPlan120.isEmpty() || (!fpsModes.isEmpty() && fpsLocker.isEmpty() && fpsLockerPlan.isEmpty());
     }
@@ -154,7 +154,7 @@ public final class Profile {
         for (String v : variants.split(",")) { int eq = v.indexOf('='); if (eq > 0 && v.substring(eq + 1).equals(label)) return v.substring(0, eq); }
         return null;
     }
-    // PEANUTS begin: a frame rate that starts another version of the game's code (game.tsv variant row labelled "<rate>fps": Animal Crossing: New Horizons' 60 fps
+    // a frame rate that starts another version of the game's code (game.tsv variant row labelled "<rate>fps": Animal Crossing: New Horizons' 60 fps
     // speed fix, games/01006F8002326000/speedfix60). The frame limit list's cap of that rate starts the pack's <variant>/ modules and its RomFS overlay, display paced
     /** The variant the frame rate cap of this rate starts (60 for the stored 0 of the frame limit list), or null when the profile has none for it */
     String fpsVariant(int rate) {
@@ -166,7 +166,7 @@ public final class Profile {
         for (String v : variants.split(",")) if (v.matches("[^=]+=[0-9]+fps")) return true;
         return false;
     }
-    // PEANUTS end
+
     boolean dlss;   // game.tsv has dlss_standin rows (build.gradle dlssOf): the game's DLSS runs on the host's GSR2 stand-in, with its Upscaler modes and sliders (Prefs.dlssGame)
     boolean decoupled;   // game.tsv has fps_decouple rows (build.gradle decoupleOf): the game's speed follows its measured frame rate, so it gets a frame limit (Prefs.paced)
     String romfsChecks = "";   // game.tsv romfs_check rows (build.gradle romfsChecksOf): "<path>|<line>|<expected or main>", ';' between them (RomfsCheck)
@@ -199,7 +199,7 @@ public final class Profile {
         public final String implies; // env var of option implied by this option, or ""
         public final String needs;   // fixup marker required by this option (e.g. "TEST_MARKER"), or ""
         public final String patches; // exact-build literal code words, '~' between rows
-        public final String group;   // PEANUTS: the option_group it belongs to (one radio choice, at most one member on), or ""
+        public final String group;   // the option_group it belongs to (one radio choice, at most one member on), or ""
 
         public Option(String env, String label, String description, boolean live, String implies, String needs) {
             this(env, label, description, live, implies, needs, "");
@@ -209,7 +209,7 @@ public final class Profile {
             this(env, label, description, live, implies, needs, patches, "");
         }
 
-        public Option(String env, String label, String description, boolean live, String implies, String needs, String patches, String group) {   // PEANUTS: group
+        public Option(String env, String label, String description, boolean live, String implies, String needs, String patches, String group) {   // group
             this.group = group != null ? group : "";
             this.env = env != null ? env : "";
             this.label = label != null ? label : "";
@@ -240,21 +240,21 @@ public final class Profile {
             Option that = (Option) o;
             return live == that.live && env.equals(that.env) && label.equals(that.label)
                     && description.equals(that.description) && implies.equals(that.implies)
-                    && needs.equals(that.needs) && patches.equals(that.patches) && group.equals(that.group);   // PEANUTS: group
+                    && needs.equals(that.needs) && patches.equals(that.patches) && group.equals(that.group);   // group
         }
 
         @Override public int hashCode() {
-            return java.util.Objects.hash(env, label, description, live, implies, needs, patches, group);   // PEANUTS: group
+            return java.util.Objects.hash(env, label, description, live, implies, needs, patches, group);   // group
         }
 
         @Override public String toString() {
             return env + "|" + label + "|" + description + "|" + (live ? "live" : "restart")
                     + (hasImplies() ? "|implies=" + implies : "") + (hasNeeds() ? "|needs=" + needs : "")
-                    + (patches.isEmpty() ? "" : "|patches=" + patches) + (group.isEmpty() ? "" : "|group=" + group);   // PEANUTS: group
+                    + (patches.isEmpty() ? "" : "|patches=" + patches) + (group.isEmpty() ? "" : "|group=" + group);   // group
         }
     }
 
-    // PEANUTS begin: option groups (game.tsv option_group <name> <label> <description>, members' group=<name>): Game settings and the in-game panel show the
+    // option groups (game.tsv option_group <name> <label> <description>, members' group=<name>): Game settings and the in-game panel show the
     // members as one radio choice, Default (none on) first; choosing one turns the others off (Prefs.gameOptionGroup), and the launch takes at most one member
     public static final class OptionGroup {
         public final String name, label, description;
@@ -293,10 +293,10 @@ public final class Profile {
         for (OptionGroup gr : optionGroups) if (!groupMembers(options, gr.name).isEmpty()) out.add(gr);
         return out;
     }
-    // PEANUTS end
+
 
     /** Parse option rows encoded as "<env>|<label>|<description>|<restart|live>[|<implies>[|<needs>[|<patches>[|<key>=<value>...]]]]", ';' between them.
-     *  PEANUTS: from the 8th field on, <key>=<value> tokens written only when set, in any order, unknown keys ignored: group=<name> (option_group) */
+     *  from the 8th field on, <key>=<value> tokens written only when set, in any order, unknown keys ignored: group=<name> (option_group) */
     static List<Option> parseOptions(String text) {
         if (text == null || text.trim().isEmpty()) return Collections.emptyList();
         List<Option> out = new ArrayList<>();
@@ -309,12 +309,12 @@ public final class Profile {
                 String implies = f.length > 4 ? f[4].trim() : "";
                 String needs = f.length > 5 ? f[5].trim() : "";
                 String patches = f.length > 6 ? f[6].trim() : "";
-                String group = "";   // PEANUTS begin: fields from the 8th on are <key>=<value> tokens in any order (build.gradle optionsOf); a key this build does not know is ignored
+                String group = "";   // fields from the 8th on are <key>=<value> tokens in any order (build.gradle optionsOf); a key this build does not know is ignored
                 for (int k = 7; k < f.length; k++) {
                     String tok = f[k].trim();
                     if (tok.startsWith("group=")) group = tok.substring("group=".length()).trim();
                 }
-                // PEANUTS end
+
                 out.add(new Option(f[0].trim(), f[1].trim(), f[2].trim(), live, implies, needs, patches, group));
             }
         }
@@ -339,7 +339,7 @@ public final class Profile {
         List<String> patches = new ArrayList<>();
         for (Option opt : options) {
             boolean on = isOptionOn.test(opt.env) || findImpliedBy(options, opt, isOptionOn) != null;
-            if (!opt.group.isEmpty()) on = groupChoice(options, opt.group, isOptionOn) == opt;   // PEANUTS: one member of a group at most
+            if (!opt.group.isEmpty()) on = groupChoice(options, opt.group, isOptionOn) == opt;   // one member of a group at most
             if (on) {
                 env.add(opt.envLine());
                 if (!opt.patches.isEmpty()) patches.add(opt.patches.replace('~', ';'));
@@ -542,24 +542,24 @@ public final class Profile {
             p.fpsLimitMin = c.length > 34 && "30".equals(c[34]) ? 30 : 20;
             p.fpsModes = c.length > 35 ? c[35] : "";
             p.fpsPlan120 = c.length > 36 ? c[36] : "";
-            p.elapsedFrameStep = c.length > 37 && c[37].equals("1"); // PEANUTS: Optional trailing field for older profile tables.
-            p.ownedByDefault = c.length > 38 && c[38].equals("1");   // PEANUTS: fps_owned_default
-            p.aspectPlan = c.length > 39 ? c[39] : "";   // PEANUTS: aspect_plan
-            p.aspectUntested = c.length > 40 && c[40].equals("1");   // PEANUTS: aspect_plan rows not in release/aspect-tested.tsv
-            try { p.fpsTarget = c.length > 41 && !c[41].isEmpty() ? Math.max(0, Integer.parseInt(c[41])) : 0; } catch (NumberFormatException e) { p.fpsTarget = 0; }   // PEANUTS: fps_target
-            p.fpsRates = c.length > 42 ? c[42] : "";   // PEANUTS: the rates the engine rows hold beyond 60, 30, 20 and 15
-            p.thermalCap = c.length > 43 && c[43].equals("1");   // PEANUTS: thermal_cap
-            p.optionGroups = parseOptionGroups(c.length > 44 ? c[44] : "");   // PEANUTS: option groups
-            p.localPlay = c.length > 45 ? c[45] : "";   // PEANUTS: local_play (Peanuts Local)
-            p.threadTuning = c.length > 46 ? c[46] : "";   // PEANUTS: android_thread_tuning
-            p.handheld = c.length > 47 && c[47].equals("handheld");   // PEANUTS: op_mode handheld
-            p.code = c.length > 48 && c[48].equals("1");   // PEANUTS: the profile has code (patches.py)
-            p.ueMalloc = c.length > 49 ? c[49] : "";   // PEANUTS: ue_malloc
+            p.elapsedFrameStep = c.length > 37 && c[37].equals("1"); // Optional trailing field for older profile tables.
+            p.ownedByDefault = c.length > 38 && c[38].equals("1");   // fps_owned_default
+            p.aspectPlan = c.length > 39 ? c[39] : "";   // aspect_plan
+            p.aspectUntested = c.length > 40 && c[40].equals("1");   // aspect_plan rows not in release/aspect-tested.tsv
+            try { p.fpsTarget = c.length > 41 && !c[41].isEmpty() ? Math.max(0, Integer.parseInt(c[41])) : 0; } catch (NumberFormatException e) { p.fpsTarget = 0; }   // fps_target
+            p.fpsRates = c.length > 42 ? c[42] : "";   // the rates the engine rows hold beyond 60, 30, 20 and 15
+            p.thermalCap = c.length > 43 && c[43].equals("1");   // thermal_cap
+            p.optionGroups = parseOptionGroups(c.length > 44 ? c[44] : "");   // option groups
+            p.localPlay = c.length > 45 ? c[45] : "";   // local_play (Peanuts Local)
+            p.threadTuning = c.length > 46 ? c[46] : "";   // android_thread_tuning
+            p.handheld = c.length > 47 && c[47].equals("handheld");   // op_mode handheld
+            p.code = c.length > 48 && c[48].equals("1");   // the profile has code (patches.py)
+            p.ueMalloc = c.length > 49 ? c[49] : "";   // ue_malloc
             p.screenModeFree = c.length > 50 && c[50].equals("1");   // screen_mode_free
             p.screenModeHandheld = c.length > 51 ? c[51] : "";   // screen_mode_handheld
             p.screenModeNote = c.length > 52 ? c[52] : "";   // screen_mode_note
             p.firmwareFonts = c.length > 53 && c[53].equals("1");   // needs_firmware_fonts
-            p.fpsLocks = c.length > 54 ? c[54] : "";   // PEANUTS: fps_lock
+            p.fpsLocks = c.length > 54 ? c[54] : "";   // fps_lock
             p.drsFloors = c.length > 55 ? c[55] : "";   // drs_floor
             p.onlinePlay = c.length > 56 ? c[56] : "";   // online_play (Nextendo)
             out.add(p);
@@ -571,7 +571,7 @@ public final class Profile {
 
     /** The games this APK runs, in build.gradle's order (the first is the default) */
     static synchronized List<Profile> all() {
-        if (all == null) all = kitAdded(parse(kitIndex(BuildConfig.NX_PROFILES)), BuildConfig.NX_PROFILES);   // PEANUTS: a remote APK's build kit index: a fix release's rows of this APK's games, and data-only games it adds
+        if (all == null) all = kitAdded(parse(kitIndex(BuildConfig.NX_PROFILES)), BuildConfig.NX_PROFILES);   // a remote APK's build kit index: a fix release's rows of this APK's games, and data-only games it adds
         return all;
     }
 
@@ -592,7 +592,6 @@ public final class Profile {
         Profile p = of(titleId);
         return p != null && p.kitAdded && p.handheld;
     }
-    // PEANUTS end
 
     /** Bridge for dev.peanuts.build.Kits without adding a compile-time dependency for standalone Profile JVM tests */
     public interface KitBridge {
@@ -625,7 +624,7 @@ public final class Profile {
             } catch (RuntimeException | LinkageError e2) { return table; }
         }
     }
-    // PEANUTS end
+
 
     /** This APK's profile of a title ID, null when it has none */
     public static Profile of(String titleId) {
@@ -645,12 +644,12 @@ public final class Profile {
         if (of(titleId) != null) return null;
         Profile other = null;
         for (Profile p : otherPrograms(titleId)) {
-            if (titleId != null && titleId.startsWith("01") && p.titleId.startsWith("04")) { other = p; break; }   // PEANUTS: only a Switch 2 Edition (04... beside 01...) asks for an Edition upgrade re-dump; a Switch 1 multi-program application's other program does not
+            if (titleId != null && titleId.startsWith("01") && p.titleId.startsWith("04")) { other = p; break; }   // only a Switch 2 Edition (04... beside 01...) asks for an Edition upgrade re-dump; a Switch 1 multi-program application's other program does not
         }
         if (other != null)   // a dump of the game alone, whose other program (a Switch 2 Edition) this APK runs: say what the dump lacks (Pack.playableIdOf)
-            return "These game files hold only the Switch game. This app version runs " + other.name + ", which they do not hold. Dump the game again with its "   // PEANUTS: build text in the player's words (0.1.8)
+            return "These game files hold only the Switch game. This app version runs " + other.name + ", which they do not hold. Dump the game again with its "   // build text in the player's words (0.1.8)
                     + "Nintendo Switch 2 Edition upgrade, then add the new game files.";
-        String notAdded = kitNotAdded(titleId);   // PEANUTS: a game the build kit index names and does not add (a profile with code): say why
+        String notAdded = kitNotAdded(titleId);   // a game the build kit index names and does not add (a profile with code): say why
         if (notAdded != null) return "This app version does not include " + (name == null || name.isEmpty() || name.equals(titleId) ? "this game, " + titleId : name) + ": " + notAdded + ".";
         return notIncluded(titleId, name);
     }
@@ -665,7 +664,7 @@ public final class Profile {
 
     /** missing's sentence for a title this APK has no profile of, whatever else it has (a dump that holds the other program says only this: DumpLayout.find) */
     static String notIncluded(String titleId, String name) {
-        return "This app version does not include " + (name == null || name.isEmpty() || name.equals(titleId) ? "this game, " + titleId : name) + ". Install an app version that includes it.";   // PEANUTS: build text in the player's words (0.1.8)
+        return "This app version does not include " + (name == null || name.isEmpty() || name.equals(titleId) ? "this game, " + titleId : name) + ". Install an app version that includes it.";   // build text in the player's words (0.1.8)
     }
 
     /** A title ID without its platform byte (01 Switch, 04 Switch 2): scripts/pack_dump.py TITLE_NUMBER */
@@ -698,7 +697,7 @@ public final class Profile {
     /** A version of a dump in words: 0 is the base game itself (no update installed; Mario Kart World 1.8.0's supported build), any other an update */
     static String versionName(long version) { return version == 0 ? "the base game" : "update " + version; }
 
-    /** A version for a card's main text: "version 1.8.0" when game.tsv names it, else "" (versionName's "update 458752" is for Details only) */   // PEANUTS: build text in the player's words (0.1.8)
+    /** A version for a card's main text: "version 1.8.0" when game.tsv names it, else "" (versionName's "update 458752" is for Details only) */   // build text in the player's words (0.1.8)
     static String shownVersion(String titleId, long version) {
         Profile p = of(titleId);
         String d = p == null ? null : p.display(version);

@@ -86,6 +86,14 @@ static void tcp_opts(csock s) {
 #ifdef SO_NOSIGPIPE
     setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
+#ifdef TCP_NOTSENT_LOWAT
+    // At most 16 KiB not yet sent stays in the kernel: four of the biggest frames a game datagram makes (5 + 12 + 4,096 bytes), eleven of Mario Kart 8
+    // Deluxe's. Without it Android lets a stalled link's send buffer grow to megabytes, about a second of stale datagrams that the transport can no
+    // longer drop (coop_mpnet.c DGRAM_TX_MAX drops them while they wait in the link's own buffer). Bytes already in flight are not limited, unlike a
+    // small SO_SNDBUF, so a link's speed stays the network's
+    int lowat = 16 << 10;
+    setsockopt(s, IPPROTO_TCP, TCP_NOTSENT_LOWAT, &lowat, sizeof lowat);
+#endif
     set_nonblock(s);
 }
 static uint16_t bound_port(csock s) { struct sockaddr_in a; socklen_t l = sizeof a; if (getsockname(s, (struct sockaddr *)&a, &l)) return 0; return ntohs(a.sin_port); }

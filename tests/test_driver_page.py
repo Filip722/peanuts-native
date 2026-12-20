@@ -30,10 +30,8 @@ class Wiring(unittest.TestCase):
         main = MAIN.read_text(encoding='utf-8')
         hooks = [l for l in main.splitlines() if 'DriverActivity.open(this)' in l]
         self.assertEqual(len(hooks), 2, 'the Settings row and the Readiness check open the page')
-        for l in hooks:
-            self.assertIn('PEANUTS', l)
         self.assertNotIn('GpuDriver.dialog(this, PICK_DRIVER)', main)
-        self.assertRegex(MANIFEST.read_text(encoding='utf-8'), r'<activity android:name="dev\.peanuts\.ui\.DriverActivity"[^\n]*android:exported="false"[^\n]*PEANUTS')
+        self.assertRegex(MANIFEST.read_text(encoding='utf-8'), r'<activity android:name="dev\.peanuts\.ui\.DriverActivity"[^\n]*android:exported="false"')
 
     def test_installs_through_upstream(self):
         page = (UI / 'DriverActivity.java').read_text(encoding='utf-8')

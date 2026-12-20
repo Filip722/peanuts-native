@@ -1,4 +1,5 @@
 # Ghost Trick: Phantom Detective (`010029B018432000`)
+<!-- games table row: sdk=13.3.0 | engine=Capcom's RE Engine, Wwise -->
 
 Base game 1.0.0 (v0), SDK 13.3.0, with the Bonus Content add-on (add-on index 1: songs and backgrounds, unlocked at the first boot). Capcom's RE Engine on NVN, Wwise audio, Havok. Modules `main`, `subsdk0` (the SDK's movie library, NintendoSDK_movie 13.3.0) and `sdk`. Plays on the iPhone (IPA 3.0 GB).
 

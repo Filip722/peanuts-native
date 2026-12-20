@@ -1,4 +1,5 @@
 # Chained Echoes (`0100C510166F0000`)
+<!-- games table row: sdk=14.3.0 | engine=Unity 2020.3.36f1 IL2CPP -->
 
 Update v1310720 over the base game, with the Ashes of Elrant DLC (`0100C510166F1001`), SDK 14.3.0. **Unity 2020.3.36f1** (IL2CPP), rendering with **NVN**. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`.
 
@@ -49,11 +50,10 @@ This profile was written from a survey of the game files. With it the game was p
 - The DLC: the title menu lists `DLC - Ashes of Elrant`, and the entry opens the DLC's own title screen (`Start`, `Load`) on the Thor. The DLC itself was not started.
 - No readiness rows (`readiness.tsv`): the game is not marked as supported on Android.
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on ? through 1 `aspect_plan` row that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->
 
-- <!-- PEANUTS --> The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [12 observed RomFS files](shader_files.tsv) out of 661 on the profile's build. A full split took 6.1 s and the targeted one 4.5 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [12 observed RomFS files](shader_files.tsv) out of 661 on the profile's build. A full split took 6.1 s and the targeted one 4.5 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.

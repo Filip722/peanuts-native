@@ -1,6 +1,6 @@
 package dev.peanuts.app;
 
-/** PEANUTS: the last driver environment line wins, just as it does at game startup. */
+/** the last driver environment line wins, just as it does at game startup. */
 final class DriverLaunch {
     private DriverLaunch() {}
 

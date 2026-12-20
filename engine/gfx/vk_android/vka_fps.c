@@ -2,7 +2,6 @@
 // frames apart from frames the frame generation made (vka_framegen.c), and publishes the counts once a second. Nothing is drawn here: the launcher reads the numbers through JNI,
 // draws its text into a bitmap and hands it back (nxhost_overlay_set), and the present draws that into the game's images (vka_present.c ovl_draw). The log gets the same
 // numbers every 15 s ("[vk] fps: ...")
-#if defined(__ANDROID__)
 #include "vka.h"
 #include "vk_android.h"
 
@@ -40,10 +39,10 @@ void vka_fps_note(int shown, int generated) {
 
 // The GPU's busy time a frame, averaged over up to 32 recent frames whose time is in (vka_exec.c reads two timestamps per submission; a frame's time is in 8 frames
 // later): only when the overlay asks (twice a second), a few atomic loads a frame. -1 without GPU timestamps
-uint64_t vka_frame(void); double mtl_gpu_ms(uint64_t f);
+uint64_t vka_frame(void); double gpb_gpu_ms(uint64_t f);
 static float gpu_ms(void) {
     uint64_t f = vka_frame(); double sum = 0; int n = 0;
-    for (uint64_t i = f > 41 ? f - 41 : 0; i + 9 <= f; i++) { double g = mtl_gpu_ms(i); if (g >= 0) { sum += g; n++; } }
+    for (uint64_t i = f > 41 ? f - 41 : 0; i + 9 <= f; i++) { double g = gpb_gpu_ms(i); if (g >= 0) { sum += g; n++; } }
     return n ? (float)(sum / n) : -1;
 }
 
@@ -60,4 +59,3 @@ int nxhost_fps(float *out, int n) {
     for (int i = 0; i < n && i < 6; i++) out[i] = v[i];
     return fresh;
 }
-#endif

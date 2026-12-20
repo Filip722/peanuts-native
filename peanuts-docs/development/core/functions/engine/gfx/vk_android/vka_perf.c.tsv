@@ -1,0 +1,3 @@
+kind	name	function	commit	fate	where	test	why
+function	mtl_frame_extra		ba5eb6f58a	gone			replaced by gpb_frame_extra in upstream #3446
+function	mtl_gpu_extra		ba5eb6f58a	gone			replaced by gpb_gpu_extra in upstream #3446

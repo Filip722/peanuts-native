@@ -32,7 +32,7 @@ class Docs(unittest.TestCase):
     def test_players_pages_point_to_it(self):
         self.assertIn('(../multiplayer/local/README.md)', read(REPO / 'peanuts-docs/players/README.md'))
         side = read(REPO / 'peanuts-docs/players/Side-Panel-In-Game.md')
-        self.assertIn('### Players <!-- PEANUTS -->', side)
+        self.assertIn('### Players\n', side)
         self.assertIn('(../multiplayer/local/README.md)', side)
 
 

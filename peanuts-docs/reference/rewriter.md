@@ -63,7 +63,7 @@ To enroll a cut for any game's own module:
 - **Found on:** [Fire Emblem Engage](../../games/0100A6301214E000/README.md) `main`: 7 jump tables (beside 1 call and 1 `sp` write).
 - **Check:** [Super Mario Bros. Wonder](../../games/010015100B514000/README.md)'s output stays byte-identical.
 
-<!-- PEANUTS(upstream-candidate): scheduled offset jump tables -->
+<!-- scheduled offset jump tables -->
 ### Offset jump tables with a distant unsigned guard
 
 - **Symptom:** `AssertionError: jump table 7a352c` in `patch_nso.py`.
@@ -89,10 +89,10 @@ To enroll a cut for any game's own module:
 
 ### The same bounds check on every path into the load
 
-- **Symptom:** `AssertionError: jump table <addr>` at a `ldrsw x18,[xB,xI,lsl #2]; add x18,x18,xB; br x18` reached by more than one bounds check: two `b.ls` after `cmp w18,#4` and the fall-through of a third `cmp w18,#4; b.hi`, with the index copied before them all. <!-- PEANUTS -->
-- **Cause:** `check_before_copy` walks back in address order from the load and stops at a block in between that writes `x18` on its way out of the function, though no path into the load passes through it. <!-- PEANUTS -->
-- **Fix:** `jump_guarded_paths`, tried after every other form so their sites come out the same: every edge into the load must be a guard of one register against one bound, and every path back from each guard (direct branches, fall-through, and the function's other switches, each a table of known targets) must meet `mov wI, wS` before a write of either register, a call or the function's start. Tests: `test_jump_copies.py` `GuardedPaths`. <!-- PEANUTS -->
-- **Found on:** Spyro Reignited Trilogy 1.01 (`010077B00E046000`) `main+0x22eb86c`, five targets; its `main`, `subsdk0` and `sdk` rewrite on the PC and on the phone. <!-- PEANUTS -->
+- **Symptom:** `AssertionError: jump table <addr>` at a `ldrsw x18,[xB,xI,lsl #2]; add x18,x18,xB; br x18` reached by more than one bounds check: two `b.ls` after `cmp w18,#4` and the fall-through of a third `cmp w18,#4; b.hi`, with the index copied before them all.
+- **Cause:** `check_before_copy` walks back in address order from the load and stops at a block in between that writes `x18` on its way out of the function, though no path into the load passes through it.
+- **Fix:** `jump_guarded_paths`, tried after every other form so their sites come out the same: every edge into the load must be a guard of one register against one bound, and every path back from each guard (direct branches, fall-through, and the function's other switches, each a table of known targets) must meet `mov wI, wS` before a write of either register, a call or the function's start. Tests: `test_jump_copies.py` `GuardedPaths`.
+- **Found on:** Spyro Reignited Trilogy 1.01 (`010077B00E046000`) `main+0x22eb86c`, five targets; its `main`, `subsdk0` and `sdk` rewrite on the PC and on the phone.
 
 ### 64-bit bounds check of the index
 
@@ -182,7 +182,7 @@ To enroll a cut for any game's own module:
 - **Note:** a census of all the `br x18` sites first (each shape within 16 / 32 / 48 instructions) saves a 12-minute rewrite per site.
 
 ### A TLS access uses the guest x18 register
-<!-- PEANUTS: Guest TLS register handling. -->
+<!-- Guest TLS register handling. -->
 
 - **Symptom:** a rewritten TLS load faults at an unmapped low address after the game executes `mrs x18, tpidr_el0`.
 - **Cause:** the system-register rewrite put the guest TLS pointer in the real `x18`. Later rewritten instructions loaded `x18` from the guest's saved slot, which still held the previous value.
@@ -245,7 +245,7 @@ To enroll a cut for any game's own module:
 
 ### A local branch inside an exclusive window
 
-- **Symptom:** `retry block overlaps a window` when rewriting Trails in the Sky 2nd Chapter 1.0.3. <!-- PEANUTS(upstream-candidate) -->
+- **Symptom:** `retry block overlaps a window` when rewriting Trails in the Sky 2nd Chapter 1.0.3.
 - **Cause:** The zero-value branch goes straight to the same window's store-exclusive. The nonzero path clears the reservation with `clrex` and skips the store. The rewriter classified the local branch as an out-of-line retry.
 - **Fix:** Keep the zero-value branch inside the relocated window. Route the unconditional skip through an exit stub only when no branch can bypass its `clrex`. Outside branches still cannot enter a window midstream except through the existing retry-block rule.
 - **Check:** `test_exclusive_window.py` inspects the emitted Android code for both paths and rejects external entry and branches that bypass `clrex`.
@@ -407,15 +407,13 @@ To enroll a cut for any game's own module:
 - **Fix:** registered games rewrite with the revision's original profile; provisional games retain their external profile path. Shader builds continue using their writable copies. The harness regression covers both selections.
 - **Found on:** [NieR:Automata geometry review](../../games/010056B015FE8000/README.md#geometry-optimization-review), when comparing rewrites after reconciling PRs #336 and #416.
 
-<!-- PEANUTS(upstream-candidate) begin -->
 ### Frame-step state page collides with PATCH_OFF near a 64 KiB boundary
 
-- **Symptom:** `patch_nso.py` aborts with `AssertionError: frame step state page` when rewriting a `main` module that registers `FRAME_STEP` in `patches.py` and uses a near patch area (`PATCH_OFF > 0`). <!-- PEANUTS(upstream-candidate) -->
+- **Symptom:** `patch_nso.py` aborts with `AssertionError: frame step state page` when rewriting a `main` module that registers `FRAME_STEP` in `patches.py` and uses a near patch area (`PATCH_OFF > 0`).
 - **Cause:** in the non-`FAR` branch, `patch_nso.py` extends `IMG` by `0x4000` for `KEY_PAGE_OFF` and rounds `PATCH_OFF` up to `64 KiB` (`(len(IMG) + 0xFFFF) & ~0xFFFF`). When `KEY_PAGE_OFF` lands `16 KiB` before a `64 KiB` boundary (`0x...c000`), `PATCH_OFF` lands at `KEY_PAGE_OFF + 0x4000`, leaving zero room for `FS_STATE_OFF` (`KEY_PAGE_OFF + 0x4000`).
 - **Fix:** when `not FAR`, `NAME == 'main'`, `BUILD_ID in PATCHES['FRAME_STEP']`, and `KEY_PAGE_OFF + 0x8000 > PATCH_OFF`, bump `PATCH_OFF` to `(KEY_PAGE_OFF + 0x8000 + 0xFFFF) & ~0xFFFF` so the `16 KiB` state page precedes `PATCH_OFF` while keeping every module without `FRAME_STEP` (or already clearing it) byte-identical.
 - **Found on:** DARK SOULS: REMASTERED 1.0.3 (`main` `df3766a2bb651a3e822828abf10b6f7b`: `KEY_PAGE_OFF` `0x55ec000`, `FPS_STATE_OFF` `0x55f0000`, bumped `PATCH_OFF` `0x5600000`).
 - **Check:** `packer/tests/test_framestep_state_page.py` rewrites a synthetic NSO whose `KEY_PAGE_OFF` lands at `0xc000`, verifying `PATCH_OFF` stays `0x10000` without `FRAME_STEP` and advances to `0x20000` (`FPS_STATE_OFF` `0x10000`) with `FRAME_STEP`.
-<!-- PEANUTS(upstream-candidate) end -->
 
 ## Rewriter performance
 
@@ -444,7 +442,7 @@ To enroll a cut for any game's own module:
 
 ### The spin wait search in C
 
-- **Symptom:** after the one-decode change above, the spin wait search was still the largest phase of a large `main`'s rewrite with one worker (the phone's): Super Mario Bros. Wonder's `main` spent 18 of its 29 s there on a PC, most of it in capstone's Python wrapper (the detailed decodes for `spin_rw`'s register lists, about 300,000 words) and in the search itself (the node dictionaries, `walk`, the live registers). On an AYN Thor the rewrite (78 s for Wonder) is the build's critical path. <!-- PEANUTS(upstream-candidate) -->
+- **Symptom:** after the one-decode change above, the spin wait search was still the largest phase of a large `main`'s rewrite with one worker (the phone's): Super Mario Bros. Wonder's `main` spent 18 of its 29 s there on a PC, most of it in capstone's Python wrapper (the detailed decodes for `spin_rw`'s register lists, about 300,000 words) and in the search itself (the node dictionaries, `walk`, the live registers). On an AYN Thor the rewrite (78 s for Wonder) is the build's critical path.
 - **Cause:** a Python loop over about 200,000 candidate heads, each running up to ten searches over its words.
 - **Fix:** `libdmsh_rwspin` (`packer/rwspin_native/rwspin.c`, loaded through `ctypes` by `patch_nso.py` `spin_native`) answers, for each head of a job, whether `spin_region` finds a region: `spin_quick`, `spin_region`'s two searches and `spin_region1` (nodes, `prune`, `walk`, the live registers) transliterated. The words are decoded from their bits for the classes that give capstone's values (integer data processing, loads and stores, branches, barriers and hints: 96-97 % of the text words of the modules below); `spin_rmw` and `spin_lock` are decided there where every word they read has an encoding checked the same way. Any other word or sequence is asked from `patch_nso.py` through a callback (`spin_native_ask`, which answers with `spin_word`, `spin_rw_at`, `spin_rmw` and `spin_lock`). The regions of the heads that have one are then built by `spin_region` in Python as before, so the output is the Python's. `find_spin_regions` makes the library's state (a copy of the text, the touched words, the data blocks) before the workers fork, so forked workers and `in_forks` children share it. Which library: `DM_REWRITE_NATIVE` (unset: the APK's `libdmsh_rwspin.so` on Android, elsewhere one compiled from `rwspin.c` into `DM_REWRITE_NATIVE_CACHE`, default `~/.cache/dmsh_rwspin`; `0`: the Python search; a path: that library). Without a library (no C compiler), or when a question cannot be answered, the Python search runs. The library carries `rwspin.c`'s SHA-256, and `patch_nso.py` names it (`RWSPIN_SHA`) and refuses any other: `rwspin.c` decides which heads have a region, so changing it changes `patch_nso.py` and with it the rewrite key, without a new file in `REWRITER`. `PHASES` has the new shares.
 - **Check:** Super Mario Bros. Wonder's `main` and `sdk`, Animal Crossing's `main` (update v2228224) and Mario Kart 8 Deluxe's `main` (update v1441792) are byte-identical (SHA-256 of every output file except `build_src.sha256`) to the earlier rewriter's with the library and with `DM_REWRITE_NATIVE=0`, with one, four and eight workers, and through `in_forks` (a Python without `_multiprocessing`, four workers). The decoder gives `spin_word_make`'s and `spin_rw`'s values (capstone) for every text word it decodes of those four modules (28 million words, 1.1 million left to capstone) and of 12 million random words (4.5 million decoded; 4 million of them at offset 0, where branches reach below the text); `spin_rmw` and `spin_lock` give the Python's result at every text address of the four modules where the C decides (4.7 million) and over 6 million generated words of lock, release, exclusive add and test loop sequences with their fields and branch offsets now and then wrong. Wall time on a shared 32-thread PC (best of two to three runs, one and four workers): Wonder `main` 27 to 12 s and 11 to 7 s, `sdk` 6 to 3 s and 3.5 to 2.8 s, Animal Crossing `main` 55 to 22 s and 20 to 13 s, Mario Kart 8 Deluxe `main` 6.6 to 2.6 s and 3.1 to 1.9 s; peak memory the same (Wonder `main` 595 MB, Animal Crossing `main` 1.0 GB). Wonder's `main` with one worker by phase: load 3.4 s, x18 0.5 s, scan 0.8 s, functions 4.9 s, sites 0.7 s, spin 0.7 s (was 18 s), write 0.6 s. The rewriter file before it is in `packer/rewriter_equiv` (`patch_nso.py.5b7e6a2af704`), so existing packs stay current. Tests: `packer/tests/test_rwspin.py` (the decoder against capstone on generated words, `spin_rmw` and `spin_lock` on generated lock sequences, the same heads with a region on generated loops, `RWSPIN_SHA`), `test_spin_waits.py`, `tests/test_rewrite_forks.py`.

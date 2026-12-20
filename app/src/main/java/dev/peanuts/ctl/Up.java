@@ -204,11 +204,11 @@ final class Up {
     static int[] caps(boolean paced, String titleId) throws ReflectiveOperationException {
         return paced ? dev.peanuts.app.Prefs.paceCaps(titleId) : caps(false);
     }
-    /** PEANUTS: the caps the game's Frame rate cap row enables (Prefs.offeredCaps), as stored values: what Game settings, the in-game panel and the stats page enable */
+    /** the caps the game's Frame rate cap row enables (Prefs.offeredCaps), as stored values: what Game settings, the in-game panel and the stats page enable */
     static int[] offeredCaps(Context c, String titleId) throws ReflectiveOperationException {
         return dev.peanuts.app.Prefs.offeredCaps(c, titleId).clone();
     }
-    /** PEANUTS: why a frame limit the game has is not offered (the display's limit, Prefs.screenNote), null when that is not the reason */
+    /** why a frame limit the game has is not offered (the display's limit, Prefs.screenNote), null when that is not the reason */
     static String screenWhy(Context c, String titleId, String value, int[] offered) throws ReflectiveOperationException {
         int v;
         try { v = Integer.parseInt(value.trim()); } catch (NumberFormatException e) { return null; }

@@ -10,7 +10,7 @@ import java.util.Set;
 /** The second display keeps Peanuts' page while a launcher settings page is in front. */
 public final class AppScreens {
     static final String STATE = "dev.peanuts.APP_PAGE";
-    private static final Set<String> PAGES = Set.of("dev.peanuts.CatalogActivity", DriverActivity.class.getName(), ThemePage.class.getName(), UpdatePage.class.getName(), GameCatalogPage.class.getName(),
+    private static final Set<String> PAGES = Set.of("dev.peanuts.companion.CatalogActivity", DriverActivity.class.getName(), ThemePage.class.getName(), UpdatePage.class.getName(), GameCatalogPage.class.getName(),
             "dev.peanuts.app.ReadinessActivity", "dev.peanuts.app.SelftestActivity",
             "dev.peanuts.app.TouchPage", "dev.peanuts.app.TouchEditor");
 
@@ -20,7 +20,7 @@ public final class AppScreens {
 
     static String key(Activity a) { return Application.getProcessName() + "/" + a.getClass().getName() + "@" + System.identityHashCode(a); }
 
-    /** NxApp.onCreate (PEANUTS hook), every process. Pages in another process than the launcher's tell BottomScreen when they come and go */
+    /** NxApp.onCreate (hook), every process. Pages in another process than the launcher's tell BottomScreen when they come and go */
     public static void install(Application app) {
         String p = Application.getProcessName();
         if (p == null || p.equals(app.getPackageName()) || p.endsWith(":game")) return;   // the launcher sees its own; a game has GameScreen

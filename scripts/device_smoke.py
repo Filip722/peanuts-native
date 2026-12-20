@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 # A boot smoke check of two builds of the app on one Android device over adb, game by game, along each game's route (games/<id>/smoke.tsv): the multi-game check a
-# change to shared runtime code asks for before it lands (peanuts-docs/project/ARCHITECTURE.md, the regress guardrail of pr_ready.py). regress.py does the same on a Mac with
-# the Mac host; this runs the APKs a pull request ships, on a phone.
+# change to shared runtime code asks for before it lands (peanuts-docs/project/ARCHITECTURE.md, the regress guardrail of pr_ready.py): it runs the APKs a pull request ships, on a phone.
 #
 # Usage: python3 scripts/device_smoke.py run --package <app id> --baseline <apk> --candidate <apk> --games <id>[,<id>...] --build-dir <folder on the device>
 #                [--saves <folder>] [--route <id>=<smoke.tsv>] [--order ABBA] [--serial <adb serial>] [--out <folder>]
@@ -28,7 +27,7 @@
 # A run: whether the game reached the route's frame by its second (reach), crashed (the game process gone before Stop, or a crash line), hung (no new frame for `hang`
 # seconds once frames came, or a GPU fence not reached), its frame rate over the window (the replay's "pace up to frame N" lines inside it, else frames from two "stats" answers over the seconds
 # between them) and frame
-# times (the replay's "timing up to frame N" lines inside the window: the median p50 and p95), [RED] lines (normalized as regress.py does), [gate] lines and the
+# times (the replay's "timing up to frame N" lines inside the window: the median p50 and p95), [RED] lines (normalized by normalize_red), [gate] lines and the
 # shaders not in the shader library. A game is NEW-FAIL (a crash, hang or missed reach only the candidate has), REGRESSION ([RED] kinds every candidate run prints and no baseline run does, fps lower or p95 frame
 # time higher beyond the tolerance or twice the baseline's own spread, twice the missing shaders), CHANGED (other [gate] lines or other numbers within the
 # tolerances), PASS, or ERROR (the runner could not check it). With the same APK as baseline and candidate the report gives the device's own spread.
@@ -101,7 +100,7 @@ class Stop(Exception):
 # ---------------------------------------------------------------- routes
 
 def read_route(text, where='route'):
-    """A route as a phone plays it: each android_<key> row in place of <key>, the values in the shapes regress.py read_route gives them"""
+    """A route as a phone plays it: each android_<key> row in place of <key>, the values in the shapes pr_ready.py ROUTE_KEYS describes"""
     bad = pr_ready.route_problems(text)
     if bad: raise Stop(f'{where}: ' + '; '.join(bad))
     rows, own = {}, {}
@@ -793,7 +792,7 @@ def one_run(dev, gid, route, rd, keep_minutes, driver_notice=False):
 
 # ---------------------------------------------------------------- a run's numbers
 
-def normalize_red(msg):   # as regress.py normalize_red: paths, hex, keys and numbers made alike, so two runs' lines compare
+def normalize_red(msg):   # paths, hex, keys and numbers made alike, so two runs' lines compare
     s = msg.split('[RED]', 1)[1].strip()
     s = re.sub(r'(/[^\s:;,()\'"]+)(\s+\S*/[^\s:;,()\'"]+)*', '<path>', s)
     s = re.sub(r'\b0x[0-9a-fA-F]+\b', '#', s)

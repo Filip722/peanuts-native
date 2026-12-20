@@ -3,8 +3,9 @@
 // (engine/gfx/vk_android/vka_readback.h) and turns the replay's answer into the runtime's result with the runtime's own rules, unchanged:
 // VideoCore::DSMod::PickReadbackImage chooses the image among the candidates the replay lists, PackReadbackPixels makes the tight R8 / RGBA8 rows.
 // Formats: exactly the emulator's. R8 from an R8 texture; four bytes a pixel, R, G, B, A in memory order, from an RGBA8 or BGRA8 texture, linear or sRGB (the bytes as
-// stored, no conversion of the sRGB curve). Block-compressed, depth, float, packed and 16-bit formats, arrays, 3D and multisampled textures answer MISMATCH (by
-// address) or NOT_FOUND (by size). Rows are the image's own, first row first. A colour target's sRGB or linear class is that of the view the game draws it
+// stored, no conversion of the sRGB curve). With the Peanuts flag EDEN_DSMOD_TEXTURE_DECODE_BLOCKS and format RGBA8, a BC1 to BC5 (unsigned) texture is also
+// served, decoded to R, G, B, A bytes (shim/pn_bc_decode.h). Other block-compressed formats (and BC1 to BC5 without the flag), depth, float, packed and
+// 16-bit formats, arrays, 3D and multisampled textures answer MISMATCH (by address) or NOT_FOUND (by size). Rows are the image's own, first row first. A colour target's sRGB or linear class is that of the view the game draws it
 // through (textures of both formats over one storage share one image on this host).
 // A request's gpu_address is, on this host, the address of the texture's storage in the game's memory (there is no GPU address space): a module gets it from a
 // result and passes it back, as on the emulator; an address taken from the emulator's own GPU address space means nothing here.

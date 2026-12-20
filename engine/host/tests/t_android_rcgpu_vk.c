@@ -1,4 +1,4 @@
-// PEANUTS: DM_VK_RC_GPU's predicate pass (engine/gfx/vk_android/selftest/rcpred.comp, SPV_RCPRED_COMP) and conditional rendering on a desktop Vulkan device (make
+// DM_VK_RC_GPU's predicate pass (engine/gfx/vk_android/selftest/rcpred.comp, SPV_RCPRED_COMP) and conditional rendering on a desktop Vulkan device (make
 // android-rcgpu-vk; not part of `run`: it needs a GPU with VK_EXT_conditional_rendering and buffer device addresses, and skips without one).
 // Each case, in one command buffer and in this order: the counters are written by GPU work (vkCmdFillBuffer) after the CPU wrote other values, the predicate pass reads
 // them through their device addresses, and a dispatch under conditional rendering on its word writes a marker. The marker must be there exactly when NVN's comparison

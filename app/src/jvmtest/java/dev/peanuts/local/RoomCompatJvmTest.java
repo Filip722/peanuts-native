@@ -1,4 +1,4 @@
-// PEANUTS: a test of the fork's own classes (Peanuts Local: whether this device can join a room it found)
+// a test of the fork's own classes (Peanuts Local: whether this device can join a room it found)
 package dev.peanuts.local;
 
 import java.nio.charset.StandardCharsets;

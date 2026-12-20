@@ -2,14 +2,14 @@
 
 Peanuts Native is built on [Banana Native](https://git.eden-emu.dev/moceure/BananaNative) and adds a second-screen
 companion for dual-screen Android handhelds. It is no longer synced from Banana Native: it was detached on 2026-12-02
-and is developed on its own from there, so no `PEANUTS` markers or upstream edit rows are needed. The `PEANUTS`
-comments already in the code stay; leave them as they are. Read `PEANUTS.md` at the repository root first. Where
+and is developed on its own from there, so no `PEANUTS` markers or upstream edit rows are needed, and the old ones were
+taken out of the comments on 2026-12-18. Read `PEANUTS.md` at the repository root first. Where
 Peanuts code hooked into the files that came from Banana Native is recorded in [hooks.md](peanuts-docs/development/hooks.md), and the
 day-by-day status log of what's been built and verified on the Thor is [status-log.md](peanuts-docs/project/status-log.md).
 
-Setting up: clone the repository and run `sh scripts/install-hooks.sh` once. A clone without the three large generated tables of
-each game is 230 MB on disk instead of 1,056 MB, and is enough for most changes that add or change no game's tables:
-[light-clone.md](peanuts-docs/development/light-clone.md).
+Setting up: clone the repository and run `sh scripts/install-hooks.sh` once. The three large generated tables of the games that have
+landed are not in the working tree; `python3 scripts/tables.py get` fetches them when a build, a kit or a test needs them
+([tables.md](peanuts-docs/development/tables.md)). A clone of one commit is 220 MB on disk: [light-clone.md](peanuts-docs/development/light-clone.md).
 
 ## Reporting a problem
 
@@ -71,6 +71,15 @@ What the pull request brings, each under its own heading in [new-game-pr.md](pea
 - [Checks](peanuts-docs/development/new-game-pr.md#checks-paste-the-result-lines): `pr_ready.py`, `docs_patches.py`, the Python tests and the profile checks, with their result lines.
 - [Device evidence](peanuts-docs/development/new-game-pr.md#device-evidence-in-two-tiers): Tier A to land as a profile, Tier B to be considered for the release list.
 
+The three large tables (`shader_map.tsv`, `shader_pairs.tsv`, `pso_manifest.tsv`) go into `games/<title ID>/` with the profile, as the
+split writes them. The tables of games already in the project are not in the working tree: `kits/tables/<title ID>.tsv` names them, and
+`python3 scripts/tables.py get` fetches them. A maintainer sweeps landed tables out of the tree ([tables.md](peanuts-docs/development/tables.md)).
+To change a table of such a game, put its current bytes into the folder and change them there:
+`python3 scripts/tables.py get`, then `cp "$(python3 scripts/tables.py path <title ID> <name>)" games/<title ID>/ && chmod u+w games/<title ID>/<name>`
+(or run the split again). Commit the file in `games/<title ID>/`; a maintainer sweeps it out after it lands. A branch from before the
+sweep gets a modify/delete conflict on that file (`CONFLICT (modify/delete): ... deleted in ...`): keep the file with `git add games/<title ID>/<name>`, and never
+accept the deletion, or the change is lost ([tables.md](peanuts-docs/development/tables.md#changing-a-table-of-a-game-already-in-the-project)).
+
 ## The profile rules
 
 `python3 scripts/pr_ready.py` checks each rule a game profile is held to and says how to fix what it finds. The Game rules check
@@ -99,7 +108,7 @@ A maintainer migration moves a game-specific special case out of shared code int
 
 ## The game lane
 
-A pull request that changes one game's files and nothing else (its folder, its kit notes, its row in the games table, and the patches index
+A pull request that changes one game's files and nothing else (its folder, its kit notes, and the patches index
 `docs_patches.py` writes) is in the game lane, `scripts/game_lane.py`. It gets the label `game-lane`, a review request to the accounts named in
 the game's kit notes and the Game rules check ([the profile rules](#the-profile-rules)), and the maintainer lands the green ones once a day:
 [game-lane.md](peanuts-docs/development/game-lane.md).
@@ -180,8 +189,8 @@ Run the relevant automated gates locally and report exact results in your PR:
   without a gate ([peanuts-docs/development/development.md, Default gates](peanuts-docs/development/development.md#default-gates)).
 - **Where findings go.** A fact about one game goes in its note (`games/<id>/README.md`). A general mechanism gets
   an entry in `peanuts-docs/reference/<subsystem>.md` (Symptom, Cause, Fix, Found on), followed by
-  `python3 packer/docs_symptoms.py`. A new game takes its profile, its note and its row in the games table
-  ([games/README.md](games/README.md)).
+  `python3 packer/docs_symptoms.py`. A new game takes its profile and its note, whose games table row line gives its row in the games table
+  ([games/README.md](games/README.md), which `scripts/games_table.py` writes: do not edit it).
 - **The PR text.** Fill in the template: what and why, what was checked (tests, games, device, drivers), and which
   docs changed.
 - **Say what you did not check.** If you only tested on the system driver, or only reached the title screen, say so.
@@ -234,6 +243,9 @@ the launcher and `Profile.reload`.
 
 `scripts/kits.py`'s commands: [BUILD-KITS.md, Making and checking kits](peanuts-docs/development/BUILD-KITS.md#making-and-checking-kits). The commands of a
 release, in order, and a fix of a game's tables: [release-and-kits.md, Build kits](peanuts-docs/development/release-and-kits.md#build-kits).
+
+A `.pnk` build kit is one file a player imports for one game, checked by the app's Rust library: [pnk-kits.md](peanuts-docs/development/pnk-kits.md).
+A pull request never brings a `.pnk` file; a change to the kit code runs `tests/test_pnk_importer.py` with a JDK and cargo.
 
 ### The catalogue
 

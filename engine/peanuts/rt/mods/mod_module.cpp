@@ -197,7 +197,10 @@ std::unique_ptr<GameModule> GameModule::Load(FileSys::VirtualDir assets, u64 tit
     }
     try {
         const auto raw = ReadBounded(assets->GetFile("manifest.json"), MaxPackageMetadataBytes);
-        const auto manifest = nlohmann::json::parse(raw);
+        const auto manifest = ParsePackageJsonBytes(raw); // PNRT: depth-limited (mod_package_io.h)
+        if (manifest.is_discarded()) {
+            throw std::runtime_error("manifest.json is not valid JSON or is nested too deeply");
+        }
         if (!manifest.contains("module")) {
             if (manifest.value("requires_module", false)) {
                 throw std::runtime_error(

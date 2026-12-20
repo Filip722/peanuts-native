@@ -625,8 +625,6 @@ class RewriteKey(unittest.TestCase):
         sdk_wide = REPO / 'packer/sdk_patches.py'   # its SDK-wide MATCH_CUTS apply to any build, so it always counts
         self.assertEqual(nsp.patch_files(REPO, tmp, ['main', 'sdk']), [sdk_wide])   # an unregistered build: no game's patch file counts
         self.assertEqual(nsp.patch_files(REPO, tmp, ['main', 'sdk'], gid), [sdk_wide] + own)
-        g = game.load(gid)
-        for p in own: self.assertNotIn(p, nsp.profile_files(g))   # only the rewrite step reads them
 
     def test_patch_files_of_a_provisional_profile(self):
         spec = importlib.util.spec_from_file_location('build_ipa_from_nsp', REPO / 'scripts/build_ipa_from_nsp.py')

@@ -1,4 +1,4 @@
-// PEANUTS: a test of the fork's own classes (Peanuts Local: what the name field says, DESIGN 5 and the canvas' P9)
+// a test of the fork's own classes (Peanuts Local: what the name field says, DESIGN 5 and the canvas' P9)
 package dev.peanuts.users;
 
 /** NameHint on the JVM (no argument; prints "ok" or throws) */

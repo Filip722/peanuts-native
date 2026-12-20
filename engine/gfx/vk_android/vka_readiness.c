@@ -1,9 +1,8 @@
 // The readiness check's Vulkan facts (vk_android.h nxhost_vk_readiness): what the device and the driver the game would run on report, for the launcher to compare with
 // the host's own needs and the game profile's req rows (app Readiness.java; app/README.md "Readiness check"). Its own instance, made and destroyed here, on the
 // same driver the replay loads (DM_VK_DRIVER through vka_driver_open, else the system's libvulkan.so) and the same physical device (the first, as vka_dev.c takes).
-// PEANUTS: a temporary device checks guest-buffer mapping and is destroyed before the replay's own vka_init. Nothing here decides: the facts are "key=value" lines
+// a temporary device checks guest-buffer mapping and is destroyed before the replay's own vka_init. Nothing here decides: the facts are "key=value" lines
 // whose keys the profiles' readiness.tsv rows name (games/README.md "Readiness rows"), and a key the driver does not report is simply absent (it reads as missing)
-#if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_hal.h"
 #include <dlfcn.h>
@@ -13,7 +12,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include "vka_fd_alias.h"
-#include "../../peanuts/peanuts_memory_probe.h"   // PEANUTS: probe actual guest-buffer remaps (#47)
+#include "../../peanuts/peanuts_memory_probe.h"   // probe actual guest-buffer remaps (#47)
 
 typedef struct { char *p; int n, at, truncated; } outbuf;
 static void put(outbuf *o, const char *fmt, ...) {
@@ -203,7 +202,7 @@ static void probe_memory_impl(PFN_vkGetInstanceProcAddr gipa, VkInstance inst, V
         return;
     }
 #define D(f) PFN_##f f = (PFN_##f)vkGetDeviceProcAddr(dev, #f);
-    D(vkDestroyDevice)   // PEANUTS: the shared probe loads allocation functions below
+    D(vkDestroyDevice)   // the shared probe loads allocation functions below
 #undef D
     PFN_vkMapMemory2KHR map2 = (PFN_vkMapMemory2KHR)vkGetDeviceProcAddr(dev, "vkMapMemory2KHR");
     if (!map2) map2 = (PFN_vkMapMemory2KHR)vkGetDeviceProcAddr(dev, "vkMapMemory2");
@@ -841,4 +840,3 @@ __attribute__((visibility("default"))) int nxhost_vk_hal_probe(char *json_buf, i
     }
     return 0;
 }
-#endif

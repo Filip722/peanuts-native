@@ -1,4 +1,4 @@
-// PEANUTS: how a buffer texture bound to a texel buffer slot is read (vka_draw.c tbuf_view), as pure logic, free of Android and Vulkan so a unit test on Linux can check
+// how a buffer texture bound to a texel buffer slot is read (vka_draw.c tbuf_view), as pure logic, free of Android and Vulkan so a unit test on Linux can check
 // it (engine/host/tests/t_android_tbuf.c).
 // A read-only buffer texture of up to 1 MiB is read through a copy of the CPU's bytes taken when its draw or dispatch is recorded (DM_VK_TBUF_COPY: the game may refill
 // the buffer for its next frame before the GPU has drawn this one). That copy is wrong for a buffer the GPU itself writes earlier in the same work: the CPU sees those
@@ -6,14 +6,14 @@
 // the particle system's instance counts are cleared and counted by compute dispatches through storage texel buffers, and the dispatch that turns them into indirect
 // draw arguments (544e80ec57b3a10b) read them through such a copy: in a scene's first frame it held leftover memory, the draws got a huge instance count and the GPU
 // timed out in 40-50 % of the loads (0 in 12 with DM_VK_TBUF_COPY=0).
-// So a store through a storage texel buffer is kept as a GPU write of that range (vka_tex.c vka_tex_gw_tbuf: an opaque write, flagged), and while such a write is not
+// So a store through a storage texel buffer is kept as a GPU write of that range (vka_tex_gw.c vka_tex_gw_tbuf: an opaque write, flagged), and while such a write is not
 // done (its submission has not completed: vka_tbuf_gw_pending) a read-only texel buffer over the range is not read through the CPU's copy (DM_VK_TBUF_GW, default 1):
 //   - viewed where it is, when the device can view it there (placed memory, the offset a multiple of minTexelBufferOffsetAlignment: 64 on Adreno);
 //   - else, outside a draw pass (a dispatch), through a copy the GPU makes before the dispatch (vkCmdCopyBuffer into scratch memory, a full barrier before the first
 //     copy and one after the last), which sees what the work recorded before it wrote;
 //   - else (a draw: no copy can be recorded inside its pass) through the CPU's copy as before, noted.
 // Only stores through storage texel buffers count, not every opaque write: a storage buffer bound without a size is marked over the device's whole storage range, which
-// would take the CPU's copy away from buffers the CPU does write (the case the copy was made for). PEANUTS: a storage buffer bound with a size of its own is a real range, and
+// would take the CPU's copy away from buffers the CPU does write (the case the copy was made for). a storage buffer bound with a size of its own is a real range, and
 // its stores count as well, for every game (vka_tbuf_sb_tb; DM_VK_SB_GW=0, live, turns it off for a diagnostic run): Hyrule Warriors: Age of
 // Calamity's clustered lighting stores its light list (a buffer texture of 4 MB, read by the lit draws through an image binding) from a dispatch through such a
 // buffer. Read as the row image of the CPU's bytes in the same submission, it held leftover memory in the save menu's first frame, the per-cluster light counts in it
@@ -28,12 +28,12 @@
 enum { VKTB_NONE, VKTB_PLACE, VKTB_CPU, VKTB_GPU };   // an empty texel buffer; a view of guest memory; a view of the CPU's copy; a view of a copy the GPU makes
 #define VKTB_COPY_MAX (1u << 20)                      // the largest buffer read through a copy where it could be viewed in place
 
-// One GPU write as the tracker keeps it (vka_tex.c gw_t): [lo, hi), its submission's fence (0: the submission being recorded), tb: a storage texel buffer's stores.
+// One GPU write as the tracker keeps it (vka_tex_int.h gw_t): [lo, hi), its submission's fence (0: the submission being recorded), tb: a storage texel buffer's stores.
 // 1 = it is such a write, overlaps [a, b) and is not done (done: the newest completed fence)
 static inline int vka_tbuf_gw_pending(uint64_t lo, uint64_t hi, uint64_t fence, int tb, uint64_t a, uint64_t b, uint64_t done) {
     return tb && (!fence || fence > done) && lo < b && hi > a;
 }
-// PEANUTS: a storage buffer binding the shader may store into (vka_draw.c bind_sets): 1 = its stores are kept as a storage texel buffer's (counted by vka_tbuf_gw_pending).
+// a storage buffer binding the shader may store into (vka_draw.c bind_sets): 1 = its stores are kept as a storage texel buffer's (counted by vka_tbuf_gw_pending).
 // size: the binding's own size (0: bound to the end of its chunk, marked over the device's whole storage range); sw: DM_VK_SB_GW, else 1
 static inline int vka_tbuf_sb_tb(uint64_t size, int sw) { return sw && size != 0; }
 // storage: a storage texel buffer binding; placed: all of it is in placed guest memory; aligned: its offset there is one the device can view; copy_sw: DM_VK_TBUF_COPY;
@@ -43,7 +43,7 @@ static inline int vka_tbuf_path(int storage, uint64_t bytes, int placed, int ali
     if (copyable && gw) return viewable ? VKTB_PLACE : placed && !in_pass ? VKTB_GPU : VKTB_CPU;
     if (copyable && (!viewable || copy_sw)) return VKTB_CPU;
     if (viewable) return VKTB_PLACE;
-    // PEANUTS: a read-only buffer over 1 MiB that cannot be viewed (it spans two neighbouring pools placed apart, or is outside placed memory) is read through the CPU's
+    // a read-only buffer over 1 MiB that cannot be viewed (it spans two neighbouring pools placed apart, or is outside placed memory) is read through the CPU's
     // copy as well, kept once per submission (vka_draw.c g_tbc), instead of as an empty texel buffer: models drawn from a 2 MiB buffer texture over two pools were invisible (#2730)
     return !storage && bytes ? VKTB_CPU : VKTB_NONE;
 }
@@ -73,7 +73,7 @@ static inline int vktb_memo_put(vktb_memo *m, int tid, uint8_t dim, int gpu) {  
 }
 static inline void vktb_memo_fresh(vktb_memo *m, int tid, uint8_t dim) { int i = vktb_memo_find(m, tid, dim); if (i >= 0 && m->e[i].gpu) m->e[i].fresh = 1; }
 static inline int vktb_memo_bind_gpu(const vktb_memo *m, int tid, uint8_t dim) { int i = vktb_memo_find(m, tid, dim); return i >= 0 && m->e[i].gpu && m->e[i].fresh; }
-// PEANUTS: A copy of the CPU's bytes kept for the submission (vka_draw.c g_tbc) may be bound again only in the submission that made it: its scratch memory retires with that
+// A copy of the CPU's bytes kept for the submission (vka_draw.c g_tbc) may be bound again only in the submission that made it: its scratch memory retires with that
 // submission's fence. sub: a count of the submissions recorded (vka_draw_sub_begin), not vka_fence_last() + 1, which stays the same over the submissions whose fences
 // the worker reserved ahead (Hogwarts Legacy: three a frame; a copy of the first was bound in the next two from memory handed out again: plants and ground black for single frames)
 static inline int vka_tbuf_copy_live(uint64_t made_sub, uint64_t cur_sub) { return made_sub == cur_sub; }
@@ -86,7 +86,7 @@ static inline int vka_tbuf_copy_live(uint64_t made_sub, uint64_t cur_sub) { retu
 enum { VKTS_WATCH, VKTS_STATIC, VKTS_DYNAMIC };
 #define VKTS_QUIET 8
 #define VKTS_WRITES 4
-// gseq: the GPU writes' sequence number at its last binding (vka_tex.c vka_tex_gw_seq): a GPU write recorded since then over the range counts as a write (vka_draw.c tbuf_static)
+// gseq: the GPU writes' sequence number at its last binding (vka_tex_gw.c vka_tex_gw_seq): a GPU write recorded since then over the range counts as a write (vka_draw.c tbuf_static)
 typedef struct { uint64_t addr, n, stamp, sub, gseq; uint16_t quiet; uint8_t writes, state; } vktb_static;
 // A range seen for the first time in submission sub: watched from now on. 1 = the caller stamps it and protects its pages
 static inline int vktb_static_start(vktb_static *e, uint64_t addr, uint64_t n, uint64_t sub) {

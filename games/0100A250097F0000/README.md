@@ -1,9 +1,10 @@
-<!-- PEANUTS begin: Android bring-up profile. -->
+<!-- Android bring-up profile. -->
 # DRAGON BALL FIGHTERZ
+<!-- games table row: name=DRAGON BALL FIGHTERZ | build=1.0.0 (base), v1703936 (1.33) | sdk=4, 4.5.0 | engine=Unreal Engine 4.18 / 4.19 (RED) | comment=PEANUTS: Android bring-up -->
 
 ## Status
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 Playable offline on Android via the title screen's **Play offline** option. Title, opening movie, Offline Lobby, Training, and 1v1 Local Battle run at 60 FPS with no missing shaders or failed pipelines on Xiaomi POCO F7 (Snapdragon 8s Gen 4 / Adreno 825) with Mainline Turnip v32. Story Mode currently stalls on its "Now Loading" screen after the initial loading transition.
 
@@ -28,7 +29,6 @@ Playable offline on Android via the title screen's **Play offline** option. Titl
 
 - Runs at **59.9–60.1 FPS** (`16.6–16.7 ms` frame time, `6.1–7.3 ms` GPU busy) in menus, Offline Lobby, and 1v1 matches at the 60 FPS cap on POCO F7 with Mainline Turnip v32.
 
-<!-- PEANUTS end -->
 
 ## Update 1.33 (v1703936) and picture shapes
 

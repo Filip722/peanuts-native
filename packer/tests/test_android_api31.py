@@ -1,4 +1,4 @@
-"""The launcher runs on Android 12 (API 31/32): no Java call that exists only from API 33 without a version check (PEANUTS: Android 12 support; after
+"""The launcher runs on Android 12 (API 31/32): no Java call that exists only from API 33 without a version check (Android 12 support; after
 upstream v0.3.41's test of the same name, which checks its -PnxMinSdk=31 build. Here minSdk 31 is the default build's).
 
 - A source scan that needs no SDK, for the calls that crash there (NoSuchMethodError) or need a guard. A line with a `SDK_INT` check on it or within the three
@@ -102,7 +102,7 @@ class Api31(unittest.TestCase):
 
     def test_internal_senders(self):
         """The in-app senders of those broadcasts name this package (sent as this app, they hold the permission); the installer's PendingIntent too"""
-        for rel, needle in (('main/java/dev/peanuts/Companion.java', 'new android.content.Intent(STATE).setPackage(c.getPackageName())'),
+        for rel, needle in (('main/java/dev/peanuts/companion/Companion.java', 'new android.content.Intent(STATE).setPackage(c.getPackageName())'),
                             ('main/java/dev/peanuts/ui/AppScreens.java', 'new Intent(STATE).setPackage(a.getPackageName())'),
                             ('main/java/dev/peanuts/ctl/Ctl.java', 'new Intent(GameLive.ACTION).setPackage(app.getPackageName())'),
                             ('main/java/dev/peanuts/app/Updater.java', 'new Intent(app.getPackageName() + ACTION).setPackage(app.getPackageName())')):

@@ -11,7 +11,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * PEANUTS: the overlay's SoC temperature line ("soc" in Overlay.ITEMS): the hottest CPU / GPU thermal zone (SocZones), read every 2 s on a thread of its own while the
+ * the overlay's SoC temperature line ("soc" in Overlay.ITEMS): the hottest CPU / GPU thermal zone (SocZones), read every 2 s on a thread of its own while the
  * item is on (Overlay.tick asks twice a second); the UI thread only formats the last reading. The same source as nx2android's SOC row.
  */
 public final class SocTemp {

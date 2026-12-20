@@ -1,6 +1,6 @@
-// PEANUTS: texture readback for the companion runtime (the whole file; vka_readback.inc in vka_tex.c is the replay's side, engine/peanuts/rt/shim/shim_readback.cpp the runtime's).
+// texture readback for the companion runtime (the whole file; vka_readback.inc in vka_tex.c is the replay's side, engine/peanuts/rt/shim/shim_readback.cpp the runtime's).
 // A companion's module may ask for a CPU copy of one texture the game keeps only on the GPU (a fog-of-war mask painted into a render target, a minimap rendered to a texture).
-// The contract is the companion runtime's own (its "texture" module extension): plain 8-bit textures only (and, PEANUTS, BC1 to BC5 ones when the request asks for them decoded), R8 or four bytes a pixel, one whole level 0 of at most 2048 a side
+// The contract is the companion runtime's own (its "texture" module extension): plain 8-bit textures only (and, BC1 to BC5 ones when the request asks for them decoded), R8 or four bytes a pixel, one whole level 0 of at most 2048 a side
 // and 16 MiB, found by its storage address or as the newest of a size and format, narrowed by selector flags; nothing ever waits for the GPU.
 //
 // How it runs here: vka_rb_submit only queues the request (any thread). The present thread picks the image under the texture cache's lock, holds it (vka_tex_acquire's

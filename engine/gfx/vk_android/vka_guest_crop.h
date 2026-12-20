@@ -1,4 +1,4 @@
-// PEANUTS: source crop of buffers queued by the direct Vulkan guest, in pre-transform pixels.
+// source crop of buffers queued by the direct Vulkan guest, in pre-transform pixels.
 #pragma once
 #include <errno.h>
 #include <stddef.h>

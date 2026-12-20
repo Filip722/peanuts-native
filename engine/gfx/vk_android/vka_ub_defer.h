@@ -1,4 +1,4 @@
-// PEANUTS: deferred inline uniform buffer updates (coalescing, overlap test, and CPU shadow apply), pure C with no Vulkan dependency.
+// deferred inline uniform buffer updates (coalescing, overlap test, and CPU shadow apply), pure C with no Vulkan dependency.
 // Used by engine/gfx/vk_android/vka_draw.c (vka_rp_ub_defer, ub_overlaps, ub_apply) and checked by engine/host/tests/t_android_ubdefer.c.
 #pragma once
 #include <stdint.h>
@@ -12,7 +12,7 @@ typedef struct {
     uint8_t *data;
 } vka_ub_ent;
 
-// PEANUTS: deferred uniform updates keep several shadows (vka_ub_defer.h)
+// deferred uniform updates keep several shadows (vka_ub_defer.h)
 // Shadows already built for a uniform buffer binding (vka_draw.c ubo_desc keeps the scratch span of memo slot i in its own array): a slot stays good while no changed update
 // since it was made touched its range (the update log) and no other write to guest memory was recorded (the caller's `other` count)
 // m_hash (the caller sets it, DM_VK_UBM_HASH): the slot is a hash of the key, one probe (DOOM Eternal binds ~6,900 copied uniform ranges a frame; the 8 round-robin slots
@@ -22,16 +22,16 @@ enum { VKA_UBM_N = 512, VKA_UBM_SCAN = 8, VKA_UBL_N = 128 };
 typedef struct {
     int n;
     uint64_t lo, hi;
-    // PEANUTS: deferred uniform updates keep several shadows (vka_ub_defer.h)
+    // deferred uniform updates keep several shadows (vka_ub_defer.h)
     uint64_t seq;                                         // changed updates so far (never reset): the update log's clock
     struct { uint64_t lo, hi; } log[VKA_UBL_N];           // update number s (1 based) is log[s % VKA_UBL_N]
-    struct { uint64_t addr, size, seq, other, valid; int clean; } m[VKA_UBM_N];   // PEANUTS: clean: the shadow was read with every pending write known (vka_ub_memo_prev)
+    struct { uint64_t addr, size, seq, other, valid; int clean; } m[VKA_UBM_N];   // clean: the shadow was read with every pending write known (vka_ub_memo_prev)
     int m_next, m_hash;
     uint64_t m_epoch;
     vka_ub_ent e[VKA_UB_MAX];
 } vka_ub_q;
 
-// PEANUTS: deferred uniform updates keep several shadows (vka_ub_defer.h)
+// deferred uniform updates keep several shadows (vka_ub_defer.h)
 static inline void vka_ub_memo_clear(vka_ub_q *q) {
     q->m_epoch++;
 }
@@ -43,7 +43,7 @@ static inline void vka_ub_reset(vka_ub_q *q) {
     q->n = 0;
     q->lo = 0;
     q->hi = 0;
-    // PEANUTS: deferred uniform updates keep several shadows (vka_ub_defer.h)
+    // deferred uniform updates keep several shadows (vka_ub_defer.h)
     vka_ub_memo_clear(q);
 }
 
@@ -74,7 +74,7 @@ static inline int vka_ub_memo_put(vka_ub_q *q, uint64_t addr, uint64_t size, uin
     return i;
 }
 
-// PEANUTS: incremental shadows (vka_draw.c ubo_desc, DM_VK_UB_INC). The newest clean slot of exactly [addr, addr + size) made with this `other` count, whether or not an
+// incremental shadows (vka_draw.c ubo_desc, DM_VK_UB_INC). The newest clean slot of exactly [addr, addr + size) made with this `other` count, whether or not an
 // update touched its range since, or -1. Its shadow plus the queue's updates over the range (vka_ub_apply) is the range as the GPU will see it now: since it was made no
 // other write was recorded, and every update since is in the queue, which holds each updated byte's newest value (the same assumption the memo makes: the CPU does not
 // write a range that inline updates are deferred over while the pass is open). A clean slot also says the range has no pending opaque write or copy over it (ub_hazard)
@@ -93,7 +93,7 @@ static inline void vka_ub_free(vka_ub_q *q) {
 }
 
 static inline int vka_ub_overlaps(const vka_ub_q *q, uint64_t addr, uint64_t size) {
-    uint64_t b = size <= UINT64_MAX - addr ? addr + size : UINT64_MAX;   // PEANUTS: bounded draw ranges
+    uint64_t b = size <= UINT64_MAX - addr ? addr + size : UINT64_MAX;   // bounded draw ranges
     if (!q->n || !size || b <= q->lo || addr >= q->hi) return 0;
     for (int i = 0; i < q->n; i++) {
         if (q->e[i].dst < b && addr < q->e[i].dst + q->e[i].n) return 1;
@@ -170,7 +170,7 @@ static inline int vka_ub_defer(vka_ub_q *q, uint64_t dst, uint64_t n, const void
         }
         q->n++;
     }
-    // PEANUTS: deferred uniform updates keep several shadows (vka_ub_defer.h)
+    // deferred uniform updates keep several shadows (vka_ub_defer.h)
     q->seq++;
     q->log[q->seq % VKA_UBL_N].lo = dst;
     q->log[q->seq % VKA_UBL_N].hi = end;

@@ -9,8 +9,8 @@ REPO = Path(__file__).resolve().parents[2]
 
 class Folders(unittest.TestCase):
     def test_no_file_name_in_both(self):
-        packer = {p.name for p in (REPO / 'packer').iterdir() if p.is_file()}
-        tools = {p.name for p in (REPO / 'tools').iterdir() if p.is_file()}
+        packer = {p.name for p in (REPO / 'packer').iterdir() if p.is_file() and p.name != 'README.md'}   # each folder has its own README
+        tools = {p.name for p in (REPO / 'tools').iterdir() if p.is_file() and p.name != 'README.md'}
         self.assertEqual(sorted(packer & tools), [], 'in packer/ and in tools/: keep the one in tools/ and git rm the one in packer/')
 
 

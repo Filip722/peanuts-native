@@ -1,4 +1,5 @@
 # Dreadout 2
+<!-- games table row: sdk=15.3.2 | engine=Unreal Engine 4 (NVN) | graphics=NVN → Vulkan -->
 
 ## Status
 
@@ -47,4 +48,4 @@ The v393216 build (update 0.7 over the base game; base and update were combined 
 - The only device available has 8 GB RAM, below the README's 12 GB recommendation; the 12 GB / 10-minute release-list run was not done.
 - Other phones, other builds and companion state not checked.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

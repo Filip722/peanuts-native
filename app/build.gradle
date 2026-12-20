@@ -25,7 +25,7 @@ def nxModLibs = (file('../engine/mods').listFiles() ?: []).findAll { it.isDirect
 def nxRelease = providers.gradleProperty('nxRelease').getOrElse('false') == 'true'
 if (nxRelease && nxApp != 'peanuts') throw new GradleException('nxRelease builds the Peanuts Native release: give -PnxApp=peanuts')
 def nxVersion = providers.gradleProperty('nxVersion').getOrElse('0.1-bringup')
-// PEANUTS: without -PnxVersionCode a version X.Y.Z or X.Y.Z.W (a "-<suffix>" after it ignored) gives X*10^7 + Y*10^5 + Z*10^2 + W, which rises with every release and
+// without -PnxVersionCode a version X.Y.Z or X.Y.Z.W (a "-<suffix>" after it ignored) gives X*10^7 + Y*10^5 + Z*10^2 + W, which rises with every release and
 // hotfix (peanuts-docs/project/RELEASING.md); any other version (the default 0.1-bringup) keeps 1, so a test app built without a version never goes down
 def nxVersionCode = providers.gradleProperty('nxVersionCode').orNull?.toInteger()
 if (nxVersionCode == null) {
@@ -40,15 +40,14 @@ if (nxVersionCode == null) {
 def signStore = System.getenv('NX_SIGN_STORE'), signAlias = System.getenv('NX_SIGN_ALIAS'), signPass = System.getenv('NX_SIGN_PASS')
 if (nxRelease && !(signStore && signAlias && signPass && new File(signStore).isFile()))
     throw new GradleException('nxRelease needs the release key: NX_SIGN_STORE (an existing keystore), NX_SIGN_ALIAS and NX_SIGN_PASS')
-// PEANUTS begin: Android 12 support (upstream v0.3.41's -PnxMinSdk switch, groundwork there): the APK's minSdk is 31 (Android 12/12L) by default here, where
+// Android 12 support (upstream v0.3.41's -PnxMinSdk switch, groundwork there): the APK's minSdk is 31 (Android 12/12L) by default here, where
 // upstream keeps 33. -PnxMinSdk=32 or 33 raises it again; only 31..33 are accepted. The launcher runs on 31/32 (every API 33 call has a SDK_INT guard, lint's
 // NewApi check finds none unguarded: packer/tests/test_android_api31.py); games still need Android 13 or a Vulkan 1.3 driver (Readiness's android.sdk row)
 def nxMinSdk = (providers.gradleProperty('nxMinSdk').getOrElse('31') as int)
 if (nxMinSdk < 31 || nxMinSdk > 33) throw new GradleException("nxMinSdk must be 31, 32 or 33, not $nxMinSdk")
-// PEANUTS end
-def nxAppId = providers.gradleProperty('nxAppId').getOrElse(nxApp)   // PEANUTS: -PnxAppId=<suffix> (with -PnxApp=peanuts) installs a development build beside the Peanuts Native app, with its own data
-if (nxAppId && !(nxAppId ==~ /[a-z][a-z0-9]*/)) throw new GradleException("nxAppId must be lower-case letters and digits, not $nxAppId")   // PEANUTS
-// PEANUTS: the release is "Peanuts Native" without -PnxLabel (0.1.11's first APK said "Banana Native peanuts"); any other build of the app "Peanuts Native dev",
+def nxAppId = providers.gradleProperty('nxAppId').getOrElse(nxApp)   // -PnxAppId=<suffix> (with -PnxApp=peanuts) installs a development build beside the Peanuts Native app, with its own data
+if (nxAppId && !(nxAppId ==~ /[a-z][a-z0-9]*/)) throw new GradleException("nxAppId must be lower-case letters and digits, not $nxAppId")
+// the release is "Peanuts Native" without -PnxLabel (0.1.11's first APK said "Banana Native peanuts"); any other build of the app "Peanuts Native dev",
 // one beside it "Peanuts Native <its -PnxAppId>" (-PnxAppId=peanutstest: "Peanuts Native peanutstest"), another test app "Peanuts Native <its -PnxApp>"
 def nxLabel = providers.gradleProperty('nxLabel').getOrElse(nxRelease ? 'Peanuts Native' : nxApp ? "Peanuts Native ${nxAppId == 'peanuts' ? 'dev' : nxAppId}" : '')
 // The build tag the launcher shows over the game and in its main screen, and writes as the first line of each game log: branch@commit[+dirty] (no build time: the commit and the signer identify a build)
@@ -56,7 +55,7 @@ def gitOut = { List<String> a -> try { providers.exec { commandLine(['git'] + a)
 def commit = gitOut(['rev-parse', '--short=12', 'HEAD'])
 def branch = gitOut(['rev-parse', '--abbrev-ref', 'HEAD'])
 def dirty = gitOut(['status', '--porcelain', '--untracked-files=no']) ? '+dirty' : ''
-// PEANUTS: what the Peanuts Native app shows as its build, in place of branch@commit[+dirty]: "peanuts-native-<version>" for the release (-PnxRelease=true, its
+// what the Peanuts Native app shows as its build, in place of branch@commit[+dirty]: "peanuts-native-<version>" for the release (-PnxRelease=true, its
 // -PnxVersion) and "peanuts-native-<version>-dev" for every other build, <version> then being the one in work (VERSION, unless -PnxVersion names one).
 // The commit stays in each log's "nxnative <version> (<commit>)" line. Empty for any other app
 def peanutsVersionFile = file('../VERSION')
@@ -64,6 +63,9 @@ def peanutsVersion = providers.gradleProperty('nxVersion').getOrElse(peanutsVers
 def nxPeanutsId = nxApp == 'peanuts' ? "peanuts-native-${peanutsVersion}" + (nxRelease ? '' : '-dev') : ''
 // Lossless Scaling frame generation (GPL-3.0-or-later, engine/gfx/vk_android/lsfg): in by default, which makes the APK GPL-3.0-or-later; -PnxLsfg=false builds without it (the packer's libdmsh_xlate.so is GPL-3.0-or-later too: app/NOTICE.md)
 def nxLsfg = providers.gradleProperty('nxLsfg').getOrElse('true') != 'false'
+// ZeroFG frame generation (third_party/zerofg, Apache-2.0): in by default, the frame generator when there is no Lossless.dll (DM_FG_BACKEND); -PnxZerofg=false builds without it.
+// It needs LSFG's pacer, so -PnxLsfg=false leaves it out too (app/host/CMakeLists.txt)
+def nxZerofg = nxLsfg && providers.gradleProperty('nxZerofg').getOrElse('true') != 'false'
 // The Rust core (crates/rt-*) is part of every build: the host does not configure without its static library, librt_host.a (crates/rt-host; app/host/CMakeLists.txt)
 if (providers.gradleProperty('nxRust').getOrElse('true') == 'false') throw new GradleException('-PnxRust=false is no longer supported: the Rust core libraries (crates/rt-*) are required by every build')
 def nxRustDir = layout.buildDirectory.dir('nxrust')
@@ -84,15 +86,15 @@ def nxNextendoClientId = nxNextendo ? providers.gradleProperty('nxNextendoClient
 if (nxNextendo && nxRelease && !nxNextendoClientId && !providers.gradleProperty('nxNextendoClientId').isPresent()) throw new GradleException('nxRelease needs the Nextendo client ID: NX_NEXTENDO_CLIENT_ID (or -PnxNextendoClientId=, empty for a release that cannot sign in)')
 if (!(nxNextendoClientId ==~ /(nxc_[A-Za-z0-9_-]{4,64})?/)) throw new GradleException("nxNextendoClientId must be nxc_ followed by letters, digits, _ or -, not $nxNextendoClientId")
 if (!(nxPackEngine in ['fake', 'native'])) throw new GradleException("nxPackEngine must be native or fake, not $nxPackEngine")
-// PEANUTS: build kits (peanuts-docs/development/BUILD-KITS.md). -PnxKits=bundled keeps every game's tables in tools.zip as before (the default, for every build); remote
+// build kits (peanuts-docs/development/BUILD-KITS.md). -PnxKits=bundled keeps every game's tables in tools.zip as before (the default, for every build); remote
 // leaves them out of the APK, and the app downloads each game's build kit (./gradlew nxKits) when it builds the game. A release turns it on with -PnxKits=remote
 // once the kits of its version are on its line's kits release (scripts/release-kits.sh): an APK without its kits published could build nothing
 def nxKits = providers.gradleProperty('nxKits').getOrElse('bundled')
 if (!(nxKits in ['bundled', 'remote'])) throw new GradleException("nxKits must be bundled or remote, not $nxKits")
 if (nxKits == 'remote' && !(nxGenericHost && nxPackEngine == 'native')) throw new GradleException('-PnxKits=remote needs the generic host and the native pack engine')
-// PEANUTS: the releases' signing key (BUILD-KITS.md, Signing): a remote app takes a fetched manifest, history or index only with its signature (Kits.signed).
+// the releases' signing key (BUILD-KITS.md, Signing): a remote app takes a fetched manifest, history or index only with its signature (Kits.signed).
 // kits/signing-key.pub (kits.py keygen), or -PnxKitsKey=<file> for a test key
-// PEANUTS: mod kits (BUILD-KITS.md, "Mod kits"): a bundled APK brings each port's newest kit, a remote one gets it when the mod is added; -PnxModKits=true (the default)
+// mod kits (BUILD-KITS.md, "Mod kits"): a bundled APK brings each port's newest kit, a remote one gets it when the mod is added; -PnxModKits=true (the default)
 // also lets a bundled APK take newer ones once the player allows downloads, which needs the key in it too. -PnxModKits=false: it keeps the kits it came with
 def nxModKits = providers.gradleProperty('nxModKits').getOrElse('true').toBoolean()
 def nxKitsKey = ''
@@ -102,11 +104,11 @@ if (nxKits == 'remote' || nxModKits) {
     if (keyFile.isFile()) nxKitsKey = keyFile.getText('US-ASCII').replaceAll(/-----[A-Z ]+-----/, '').replaceAll(/\s/, '')
 }
 // What the on-device job checks a dump against and stamps its outputs with: the profile's builds (game.tsv build rows: version, then module=NSO build ID) and the
-// shader chain versions (a job translated with other versions starts its translation over, ONDEVICE.md "Versions")
+// shader chain versions (a job translated with other versions starts its translation over; the versions: peanuts-docs/development/android/SHADERS.md "Versions")
 def repo = file('..')
 nxGames.each { g -> if (!new File(repo, "games/$g/game.tsv").isFile()) throw new GradleException("nxGames: $g has no profile (games/$g/game.tsv)") }
 def tsvRows = { String game, String key -> def t = new File(repo, "games/$game/game.tsv"); t.isFile() ? t.readLines().findAll { it.startsWith(key + '\t') }.collect { it.split('\t') } : [] }
-// PEANUTS begin: game.tsv android_builds <version> ...: the builds of the profile this app builds and plays, when not all of them (Super Mario Bros. Wonder: 1.2.1 only).
+// game.tsv android_builds <version> ...: the builds of the profile this app builds and plays, when not all of them (Super Mario Bros. Wonder: 1.2.1 only).
 // The launcher then reads the others as any build the profile does not name ("Not one of this build's versions", Build anyway asks first). Without the key: every build row
 def androidBuildsOf = { String game ->
     def only = tsvRows(game, 'android_builds').collectMany { r -> r.drop(1).collectMany { (it.trim().split(/\s+/) as List) } }.findAll { it }
@@ -114,38 +116,51 @@ def androidBuildsOf = { String game ->
     only.each { v -> if (!known.contains(v)) throw new GradleException("games/$game/game.tsv: android_builds names $v, which no build row has (${known.join(' ')})") }
     only
 }
-// PEANUTS end
-def buildsOf = { String game -> def only = androidBuildsOf(game); tsvRows(game, 'build').findAll { c -> only.isEmpty() || only.contains(c[1].trim()) /* PEANUTS: android_builds */ }.collect { c -> def m = (c[1] =~ /\d+/); (m.find() ? m.group() : c[1]) + (c.size() > 2 && c[2] ==~ /\d+(\.\d+)+/ ? ' @' + c[2] : '') + ' ' + c.drop(3).join(' ') }.join(';') }   // "<version> [@<display version>] <module>=<build ID> ..."
+def buildsOf = { String game -> def only = androidBuildsOf(game); tsvRows(game, 'build').findAll { c -> only.isEmpty() || only.contains(c[1].trim()) /* android_builds */ }.collect { c -> def m = (c[1] =~ /\d+/); (m.find() ? m.group() : c[1]) + (c.size() > 2 && c[2] ==~ /\d+(\.\d+)+/ ? ' @' + c[2] : '') + ' ' + c.drop(3).join(' ') }.join(';') }   // "<version> [@<display version>] <module>=<build ID> ..."
 def nameOf = { String game -> tsvRows(game, 'name').collect { it[1] }.find() ?: game }
 def defineOf = { String path, String name -> def f = new File(repo, path); def m = f.isFile() ? (f.text =~ /#define\s+${name}\s+"([^"]*)"/) : null; (m != null && m.find()) ? m.group(1) : 'unknown' }
+// a game's three large generated tables (games/game.py LARGE_TABLES) may be kept outside games/<title ID>/: kits/tables/<title ID>.tsv then names
+// each one and its bytes are in the store (peanuts-docs/development/tables.md). tableOf is where this build reads a table: the folder's own file, else the
+// store's file as scripts/tables.py paths prints it, which asks games/game.py's lookup, the one every Python tool reads through (the child of shaderInputsOf
+// too). It exits 1 when a named table of nxGames is not in the store, and the build stops here, at configuration: read as missing, a table would only
+// change the shader count and the inputs digest (shaderInputsOf turns its tool's failure into "unknown"). Without a manifest of nxGames nothing is run
+def nxStoredTables = { ->
+    if (!nxGames.any { new File(repo, "kits/tables/${it}.tsv").isFile() }) return [:]
+    def run = providers.exec { commandLine(['python3', new File(repo, 'scripts/tables.py').path, 'paths'] + nxGames); ignoreExitValue = true }
+    if (run.result.get().exitValue != 0) throw new GradleException("the large tables kits/tables names are not all in the store (python3 scripts/tables.py get):\n${run.standardError.asText.get().trim()}")
+    run.standardOutput.asText.get().readLines().findAll { it }.collectEntries { def c = it.split('\t'); [("${c[0]}/${c[1]}".toString()): new File(c[2])] }
+}()
+def tableOf = { String game, String name -> def own = new File(repo, "games/$game/$name"); own.isFile() ? own : (nxStoredTables["$game/$name".toString()] ?: own) }
+// the ones read from the store, by name (tables.py paths leaves out a table the folder has): tools.zip and the kit take them under the folder's name
+def storedTablesOf = { String game -> nxStoredTables.findAll { k, f -> k.startsWith("$game/") }.sort { it.key }.values() as List }
 // The shaders Prepare builds: every key of the profile's shader_map.tsv, or for a profile with a selected set (shader_seen.tsv; ShaderLibs.selection, peanuts-docs/development/android/SHADERS.md
 // "Selected shaders") the set's keys that the map has, with the pixel shaders paired with them (shader_pairs.tsv, pso_pairs.tsv: dmsh_build.py build_keys, the tool's total)
 def shaderKeysOf = { String game ->
-    def f = new File(repo, "games/$game/shader_map.tsv"); if (!f.isFile()) return [] as Set
+    def f = tableOf(game, 'shader_map.tsv'); if (!f.isFile()) return [] as Set
     def map = f.readLines().findAll { it && !it.startsWith('#') && !it.startsWith('package\t') }.collect { it.split('\t') }.findAll { it.size() > 3 }.collect { it[3] } as Set
     def seen = new File(repo, "games/$game/shader_seen.tsv"); if (!seen.isFile()) return map
     def sel = seen.readLines().findAll { it ==~ /(?s)[0-9a-f]{16}.*/ }.collect { it.substring(0, 16) }.findAll { it in map } as Set
     def keys = new HashSet(sel)
-    ['shader_pairs.tsv', 'pso_pairs.tsv'].each { t -> def pf = new File(repo, "games/$game/$t"); if (pf.isFile()) pf.eachLine { l -> if (l.trim() && !l.startsWith('#')) { def c = l.trim().split(/\s+/); if (c.size() == 2 && c[0] in sel && c[1] in map) keys << c[1] } } }
+    ['shader_pairs.tsv', 'pso_pairs.tsv'].each { t -> def pf = tableOf(game, t); if (pf.isFile()) pf.eachLine { l -> if (l.trim() && !l.startsWith('#')) { def c = l.trim().split(/\s+/); if (c.size() == 2 && c[0] in sel && c[1] in map) keys << c[1] } } }
     keys
 }
 def shaderTotalOf = { String game -> shaderKeysOf(game).size() }
 def nxRewriter = { def m = (new File(repo, 'scripts/pack_android.py').text =~ /(?m)^REWRITER = \(([^)]*)\)/); if (!m.find()) throw new GradleException('scripts/pack_android.py has no REWRITER tuple'); (m.group(1) =~ /'([^']+)'/).collect { it[1] }.join(' ') }()
 def shaderInputsOf = { String game ->
-    def banks = tsvRows(game, 'guest_spirv')  // PEANUTS: build-locked guest Vulkan input instead of an NVN shader library
+    def banks = tsvRows(game, 'guest_spirv')  // build-locked guest Vulkan input instead of an NVN shader library
     if (!banks.isEmpty()) {
         def c = banks[0].drop(1)
         if (banks.size() != 1 || c.size() != 4 || !(c[0] ==~ /[0-9a-f]{32}/) || !(c[1] ==~ /[0-9a-f]{1,8}/) || !(c[2] ==~ /[1-9a-f][0-9a-f]{0,7}/) || !(c[3] ==~ /[0-9a-f]{64}/))
             throw new GradleException("$game: guest_spirv requires main build ID, hex offset and size, SHA-256")
         return 'spirv:' + c.join(':')
     }
-    def vk = tsvRows(game, 'guest_vulkan')  // PEANUTS: a guest Vulkan game whose SPIR-V is RomFS files (Hades): locked to its main build
+    def vk = tsvRows(game, 'guest_vulkan')  // a guest Vulkan game whose SPIR-V is RomFS files (Hades): locked to its main build
     if (!vk.isEmpty()) {
         if (vk.size() != 1 || vk[0].size() != 2 || !(vk[0][1] ==~ /[0-9a-f]{32}/))
             throw new GradleException("$game: guest_vulkan requires one main build ID")
         return 'vulkan:' + vk[0][1]
     }
-    try { def r = providers.exec { commandLine('python3', new File(repo, 'packer/dmsh_chain.py').path, '--inputs'); environment('DM_GAME', game); ignoreExitValue = true }.standardOutput.asText.get().trim(); r ==~ /[0-9a-f]{12}/ ? r : 'unknown' } catch (Exception e) { 'unknown' }
+    try { def r = providers.exec { commandLine('python3', new File(repo, 'packer/dmsh_chain.py').path, '--inputs'); environment('DM_GAME', game); environment('PYTHONDONTWRITEBYTECODE', '1'); ignoreExitValue = true }.standardOutput.asText.get().trim(); r ==~ /[0-9a-f]{12}/ ? r : 'unknown' } catch (Exception e) { 'unknown' }
 }
 // The games' profiles as the launcher reads them (Profile.java): one line per game, tab-separated: title ID, name, the shader count Prepare translates (shaderTotalOf:
 // vk_android_build.py's total), the shader inputs digest (dmsh_chain.py --inputs: a pack's library is current only when its stamp
@@ -194,7 +209,7 @@ def fpsLimitMaxOf = { String game ->
 // Whether the game's DLSS runs on the host's stand-in upscaler (game.tsv dlss_standin rows): "1", or empty. The launcher's Upscaler row then offers the stand-in's modes, with
 // Motion clarity and Temporal sharpness (Prefs.dlssGame, GameUpscaler, DlssTune: DM_VK_DLSS, DM_VK_GSR2_CLARITY, DM_VK_DLSS_SHARP)
 // Reviewed FPSLocker memory-write rows; executable-code configs are not accepted here.
-// PEANUTS begin: optional device and build pairs for Android thread tuning.
+// optional device and build pairs for Android thread tuning.
 def androidThreadTuningOf = { String game ->
     tsvRows(game, 'android_thread_tuning').collect { c ->
         if (c.size() != 3 || !(c[1] ==~ /[A-Za-z0-9][A-Za-z0-9._ -]*/) || !(c[2] ==~ /[0-9a-f]{32}/))
@@ -202,8 +217,7 @@ def androidThreadTuningOf = { String game ->
         c[1] + '|' + c[2]
     }.join(';')
 }
-// PEANUTS end
-// PEANUTS begin: Unreal's allocator at fixed addresses (game.tsv ue_malloc rows, for a main the rewriter cannot search: Unreal Engine 3), as the launcher's DM_UE_MALLOC
+// Unreal's allocator at fixed addresses (game.tsv ue_malloc rows, for a main the rewriter cannot search: Unreal Engine 3), as the launcher's DM_UE_MALLOC
 // (Profile.ueMalloc): "<main build>,<layout>,<object>,<vtable>,<cut>,<cut instruction>", ';' between rows; engine/host/ue_malloc_row.h parses it, empty without rows
 def ueMallocOf = { String game ->
     tsvRows(game, 'ue_malloc').collect { c ->
@@ -214,23 +228,22 @@ def ueMallocOf = { String game ->
         c[1..6].join(',')
     }.join(';')
 }
-// PEANUTS end
 def fpsLockerOf = { String game ->
-    // PEANUTS: Keep these writes limited to kinds the host parser supports.
+    // Keep these writes limited to kinds the host parser supports.
     def kinds = ['zero_i32', 'target_f32', 'frame_ms_f32', 'frame_ms2_f32', 'vsync_u32',
                  'inverse_f32', 'frame_scaled_f32', 'target_scaled_f32', 'time_ratio_f32',
                  'flag_cap_u8', 'target_i32', 'zero_u16', 'time_step_pair_f32', 'constant_i32',
                  'elapsed_fps_f32', 'flag_cap_u32_gt', 'step_ticks_u32', 'target_offset_f32',
                  'frame_offset_ms_f32', 'vsync_index_u32', 'vsync_floor_u32', 'zero_u8']
-    // PEANUTS: reviewed typed rows include dynamic elapsed FPS and full-width state caps.
+    // reviewed typed rows include dynamic elapsed FPS and full-width state caps.
     (tsvRows(game, 'fpslocker') + tsvRows(game, 'fps_memory')).collect { c ->
         if (c.size() != 6 || !(c[1] ==~ /[0-9a-f]{32}/) || !(c[2] in kinds)
-                || !(c[3] ==~ /[@%]?0x[0-9a-f]+(\/0x[0-9a-f]+){0,4}/) || !(c[4] in ['1', '2'])) // PEANUTS
+                || !(c[3] ==~ /[@%]?0x[0-9a-f]+(\/0x[0-9a-f]+){0,4}/) || !(c[4] in ['1', '2']))
             throw new GradleException("$game: invalid reviewed fpslocker row")
         c[1..5].join(',')
     }.join(';')
 }
-// PEANUTS: the profile's engine frame-limit rows (game.tsv fps_lock: build, kind, place, copies, scale, name), for DM_FPS_LOCK_ROWS: the host's lock rows (hle_fpslock.c,
+// the profile's engine frame-limit rows (game.tsv fps_lock: build, kind, place, copies, scale, name), for DM_FPS_LOCK_ROWS: the host's lock rows (hle_fpslock.c,
 // parsed by fpslocker_rows.h fpl_parse), which follow the frame rate cap. Kinds and places as the host takes them; a malformed row fails the build
 def fpsLockOf = { String game ->
     def kinds = ['fps_f32', 'vsyncs_i32', 'ms_f32', 'fps_i32', 'ticks_u32', 'secs_f32', 'mode_u32', 'fps_f64', 'min_vsyncs_i32', 'extra_vsyncs_u8', 'interval_i32', 'interval_mode_u32']
@@ -287,21 +300,20 @@ def presentOnlyOf = { String game -> tsvRows(game, 'fps_limit_present').isEmpty(
 // Whether the game's framework runs a whole number of fixed steps a frame that the host can hold (game.tsv fps_steps rows): "1", or empty. The launcher then offers
 // Hold 60 fps (Prefs.steps, Prefs.hold60: DM_FPS_HOLD60), one step a frame, where the game's own mode drops to two steps (30 fps) after a frame its work overran
 // or a host frame step (fps_target with the rewriter's FRAME_STEP stubs in the profile's patches.py: Ocarina of Time), which Hold 60 fps keeps at one vsync, late time paid back
-// PEANUTS: a FRAME_STEP the profile defines (step_put or step_reloc_site rows in its patches.tsv, or a line "FRAME_STEP = ..." in its patches.py), not the word in a header comment (Link's Awakening had a Hold 60 fps row that did nothing: fps cap audit B4)
+// a FRAME_STEP the profile defines (step_put or step_reloc_site rows in its patches.tsv, or a line "FRAME_STEP = ..." in its patches.py), not the word in a header comment (Link's Awakening had a Hold 60 fps row that did nothing: fps cap audit B4)
 def stepsOf = { String game -> def pp = new File(repo, "games/$game/patches.py"); def pt = new File(repo, "games/$game/patches.tsv"); def ft = tsvRows(game, 'fps_target'); (!tsvRows(game, 'fps_steps').isEmpty() || (!ft.isEmpty() && ft[0].size() > 1 && ft[0][1].trim() != '0' && ((pp.isFile() && pp.text =~ /(?m)^\s*FRAME_STEP\s*=/) || (pt.isFile() && pt.text =~ /(?m)^step_(put|reloc_site)\t/)))) ? '1' : '' }
-// PEANUTS begin: the profile's fps_target (empty without one or at 0): a game without a frame limit starts at it until the player picks a cap (Prefs.fpsCap; fps cap audit B3)
+// the profile's fps_target (empty without one or at 0): a game without a frame limit starts at it until the player picks a cap (Prefs.fpsCap; fps cap audit B3)
 def fpsTargetOf = { String game -> tsvRows(game, 'fps_target').with { rs -> rs.isEmpty() || rs[0].size() < 2 || !(rs[0][1].trim() ==~ /[1-9][0-9]*/) ? '' : rs[0][1].trim() } }
 // The rates beyond 60, 30, 20 and 15 the host's engine rows hold for the game: "40,45" when every main the app builds has an fps_lock row of a rate kind in the profile
 // (hle_fpslock.c rate_ok: not the vsync kinds, which hold only divisors of 60; a mode switch does not set a rate). The fps_target list then offers 40 and 45 (FrameRateCaps.targetCaps)
 def lockKinds = { String game -> def m = [:].withDefault { [] }; tsvRows(game, 'fps_lock').each { c -> if (c.size() > 2) m[c[1].trim()] << c[2].trim() }; m }
-def vsyncKinds = ['vsyncs_i32', 'min_vsyncs_i32', 'extra_vsyncs_u8', 'mode_u32', 'ticks_u32', 'interval_i32', 'interval_mode_u32']   // PEANUTS: ticks_u32 presents in whole vsyncs (hle_fpslock.c rate_ok)
+def vsyncKinds = ['vsyncs_i32', 'min_vsyncs_i32', 'extra_vsyncs_u8', 'mode_u32', 'ticks_u32', 'interval_i32', 'interval_mode_u32']   // ticks_u32 presents in whole vsyncs (hle_fpslock.c rate_ok)
 def fpsRatesOf = { String game ->
     def only = androidBuildsOf(game)
     def kinds = lockKinds(game)
     def mains = tsvRows(game, 'build').findAll { c -> only.isEmpty() || only.contains(c[1].trim()) }.collect { c -> c.drop(3).find { it.startsWith('main=') }?.substring(5) }.findAll { it }
     !mains.isEmpty() && mains.every { b -> kinds[b].any { !(it in vsyncKinds) } } ? '40,45' : ''
 }
-// PEANUTS end
 def variantsOf = { String game -> tsvRows(game, 'variant').findAll { it.size() > 1 && it[1].trim() }.collect { it[1].trim() + '=' + (it.size() > 3 && it[3].trim() ? it[3].trim() : it[1].trim()) }.join(',') }   // game.tsv variant rows: "43=4:3,..." (Game settings > Aspect ratio)
 // Profile-declared opt-in settings (game.tsv option rows: "<env>|<label>|<description>|<restart or live>", ';' between them: Profile.options)
 def optionsOf = { String game ->
@@ -312,7 +324,7 @@ def optionsOf = { String game ->
         def mode = 'restart'
         def implies = ''
         def needs = ''
-        def group = ''   // PEANUTS: option groups
+        def group = ''   // option groups
         def patches = tsvRows(game, 'option_patch').findAll { it.size() > 1 && it[1] == env }.collect { patch ->
             if (patch.size() != 6 || !(patch[2] ==~ /[0-9a-f]{32}/) || !(patch[3] ==~ /0x[0-9a-f]+/) || !(patch[4] ==~ /[0-9a-f]{8}/) || !(patch[5] ==~ /[0-9a-f]{8}/)) throw new GradleException("$game: invalid option_patch")
             [patch[2], 'm' + patch[3], patch[4], patch[5]].join(',')
@@ -322,14 +334,14 @@ def optionsOf = { String game ->
                 if (tok == 'restart' || tok == 'live') mode = tok
                 else if (tok.startsWith('implies=')) implies = tok.substring('implies='.length()).trim()
                 else if (tok.startsWith('needs=')) needs = tok.substring('needs='.length()).trim()
-                else if (tok.startsWith('group=')) group = tok.substring('group='.length()).trim()   // PEANUTS: option groups
+                else if (tok.startsWith('group=')) group = tok.substring('group='.length()).trim()   // option groups
             }
         }
-        // PEANUTS: fields from the 8th on are <key>=<value> tokens, written only when set (Profile.parseOptions ignores keys it does not know): group=<name>
+        // fields from the 8th on are <key>=<value> tokens, written only when set (Profile.parseOptions ignores keys it does not know): group=<name>
         ([env, label, desc, mode, implies, needs, patches] + (group ? ['group=' + group] : [])).collect { it.replaceAll(/[\t\n\\"]/, ' ').replaceAll(/[;|]/, ',').trim() }.join('|')
     }.join(';')
 }
-// PEANUTS: option groups (game.tsv option_group rows: "<name>|<label>|<description>", ';' between them: Profile.optionGroups, column 44, after thermal_cap; local_play follows as column 45)
+// option groups (game.tsv option_group rows: "<name>|<label>|<description>", ';' between them: Profile.optionGroups, column 44, after thermal_cap; local_play follows as column 45)
 def optionGroupsOf = { String game -> tsvRows(game, 'option_group').findAll { it.size() > 3 }.collect { c -> c[1..3].collect { it.trim().replaceAll(/[\t\n\\"]/, ' ').replaceAll(/[;|]/, ',') }.join('|') }.join(';') }
 // The 3D scene choices for Advanced (or 3D scene): the overlays (game.tsv scene_scale rows, only with a scene_scale_palette row: packer/scene_res.py), "<name>|<label>|<scale>|<mode>",
 // then the game arguments (scene_arg rows: games/game.py scene_args checks them), "<name>|<label>|<scale or ->|arg|<arguments with {s} replaced>"; ';' between them (Profile.scenes, SceneRes)
@@ -373,7 +385,7 @@ def recommendOf = { String game ->
     def fail = { String why -> throw new GradleException("games/$game/game.tsv: recommend: $why (games/README.md \"Recommended settings\")") }
     def presets = presetsOf(game).split(';').findAll { it }.collect { it.split('\\|')[0] }
     def opts = optionsOf(game).split(';').findAll { it }.collect { it.split('\\|')[0] }
-    def limited = decoupleOf(game) == '1' || fpsLimitOf(game) != '' || presentOnlyOf(game) == '1'   // PEANUTS: opt-in present pacing too (Profile.optInPresentRate)
+    def limited = decoupleOf(game) == '1' || fpsLimitOf(game) != '' || presentOnlyOf(game) == '1'   // opt-in present pacing too (Profile.optInPresentRate)
     def dlss = dlssOf(game) == '1'
     rows.collect { c ->
         def words = c.drop(1).collectMany { it.trim().split(/\s+/) as List }.findAll { it }
@@ -399,20 +411,20 @@ def recommendOf = { String game ->
             else if (k == 'drs') take(['off', '80', '70', '60', '50', '40', '30'], drsOf(game) == '1')
             else if (k == 'vegetation') take(['on', 'off'], !tsvRows(game, 'mesh_vegetation_cut').isEmpty())
             else if (k == 'skip_layers') take(['on', 'off'], skipLayersOf(game) != '')
-            else if (k == 'pso_async') take(['on', 'off'], true)   // PEANUTS(upstream-candidate): Background pipelines (DM_VK_PSO_ASYNC)
+            else if (k == 'pso_async') take(['on', 'off'], true)   // Background pipelines (DM_VK_PSO_ASYNC)
             else if (k.startsWith('option.')) take(['on', 'off'], k.substring(7) in opts)
-            else fail("unknown setting $k (res_preset, driver, upscaler, hold60, fps_cap, drs, vegetation, skip_layers, pso_async, option.<ENV>)")   // PEANUTS(upstream-candidate)
+            else fail("unknown setting $k (res_preset, driver, upscaler, hold60, fps_cap, drs, vegetation, skip_layers, pso_async, option.<ENV>)")
         }
         match + '|' + set.join(' ')
     }.join(';') }
-// PEANUTS: game.tsv local_play (Peanuts Local, dev.peanuts.local.LdnGames): its fields after the key, ' ' between them ("0": no Play together; "tested <hints>"; "<hints>":
+// game.tsv local_play (Peanuts Local, dev.peanuts.local.LdnGames): its fields after the key, ' ' between them ("0": no Play together; "tested <hints>"; "<hints>":
 // the game's short name, its local mode and where the player's name shows, '|' between them); empty without the row. Profile.localPlay, column 45, after option groups
 // Online play on Nextendo Network (dev.peanuts.online.Nextendo): game.tsv online_play, its fields after the key, ' ' between them ("tested": checked online;
 // anything else: offered, not tested yet; "0" or no row: the game does not go online). Profile.onlinePlay, column 56, the last
 def onlinePlayOf = { String game -> tsvRows(game, 'online_play').with { rs -> rs.isEmpty() || rs[0].size() < 2 ? '' : rs[0].drop(1).collect { it.trim() }.findAll { it }.join(' ').replaceAll(/[\t\n\\"]/, ' ') } }
 def localPlayOf = { String game -> tsvRows(game, 'local_play').with { rs -> rs.isEmpty() || rs[0].size() < 2 ? '' : rs[0].drop(1).collect { it.trim() }.findAll { it }.join(' ').replaceAll(/[\t\n\\"]/, ' ') } }
 def linkPlayOf = { String game -> tsvRows(game, 'link_play').any { it.size() > 1 && it[1].trim() == '1' } ? '1' : '' }   // opt-in join settings only for profiles with checked Link Play
-// PEANUTS: game.tsv aspect_plan rows (engine/host/aspect_plan.h): "<main build>,<kind>,m0x<offset>,<expected word>", ';' between them. The loader makes the game's own
+// game.tsv aspect_plan rows (engine/host/aspect_plan.h): "<main build>,<kind>,m0x<offset>,<expected word>", ';' between them. The loader makes the game's own
 // 16:9 number the picture's shape for a game that needs no camera code of its own. Such a profile gets Game settings > Display > Fill (GameSettings.fillable); fixed
 // shapes under Aspect ratio are its aspect rows, if it has any (aspectsOf)
 def aspectPlanOf = { String game ->
@@ -427,7 +439,7 @@ def aspectPlanOf = { String game ->
 def aspectTested = new File(repo, 'release/aspect-tested.tsv').readLines().findAll { it.trim() && !it.startsWith('#') }.collect { it.split('\t')[0].trim() } as Set
 def aspectUntestedOf = { String game -> !tsvRows(game, 'aspect_plan').isEmpty() && !aspectTested.contains(game) ? '1' : '' }
 def aspectsOf = { String game -> tsvRows(game, 'aspect').findAll { it.size() > 1 && it[1].trim() }.collect { it[1].trim() }.join(',') }   // game.tsv aspect rows: the picture shapes whose 3D cameras the host follows, no module variant ("21:9,4:3"); Game settings > Aspect ratio
-// PEANUTS: the Console mode row and the firmware-font check as profile facts (games/README.md screen_mode_free, screen_mode_handheld, screen_mode_note,
+// the Console mode row and the firmware-font check as profile facts (games/README.md screen_mode_free, screen_mode_handheld, screen_mode_note,
 // needs_firmware_fonts; dev.peanuts.app.ScreenMode, dev.peanuts.ui.FontGate) instead of title IDs in the app: Profile columns 50-53, after ue_malloc
 // screen_mode <free|always|low_ram|default> [note] is the one row; the older keys screen_mode_free 1, screen_mode_handheld <always|low_ram> and screen_mode_note <text> still read the same
 def screenModeRowOf = { String game ->
@@ -453,7 +465,7 @@ def firmwareFontsOf = { String game -> tsvRows(game, 'needs_firmware_fonts').any
 def handheldGames = nxConformance ? '' : nxGames.findAll { g -> tsvRows(g, 'op_mode').any { it.size() > 1 && it[1].trim() == 'handheld' } }.join(' ')   // PEANUTS: the games whose profile says op_mode handheld (ScreenMode's default for them)
 // Whether the game has cheat files (game.tsv cheats rows: pack_android.py place_cheats copies them into the pack): "1", or empty. The launcher then offers Game settings › Cheats (Cheats.java)
 def cheatsOf = { String game -> tsvRows(game, 'cheats').isEmpty() ? '' : '1' }
-// PEANUTS: the profile's op_mode handheld as a column ("handheld", or empty): handheldGames below is compiled for nxGames only, so a game a build kit adds
+// the profile's op_mode handheld as a column ("handheld", or empty): handheldGames below is compiled for nxGames only, so a game a build kit adds
 // (Kits.overlay, not in the APK's table) says it in its index row (ScreenMode.handheld). And whether the profile has code ("1" with a patches.py): code comes only with
 // an APK, so the app refuses a build kit index row that would add such a game (Kits.overlay), and kits.py makes none. A patches.tsv is data (its kit carries it): not code
 def opModeOf = { String game -> tsvRows(game, 'op_mode').any { it.size() > 1 && it[1].trim() == 'handheld' } ? 'handheld' : '' }
@@ -471,24 +483,25 @@ android {
     defaultConfig {
         applicationId nxApp ? "${nxAppBase}.${nxAppId}" : nxAppBase   // PEANUTS: nxAppId
         resValue 'string', 'app_name', nxApp ? nxLabel : 'Peanuts Native test'
-        minSdk nxMinSdk   // PEANUTS: 31 (see nxMinSdk above)
+        minSdk nxMinSdk   // 31 (see nxMinSdk above)
         targetSdk 35
         versionCode nxVersionCode
         versionName nxVersion
         ndk { abiFilters 'arm64-v8a' }
         // The games this APK runs, with what the launcher needs of their profiles (Profile.java)
-        // PEANUTS: one string literal per game, joined when the class loads: one literal of all of them passed javac's 65,535-byte limit for a constant
+        // one string literal per game, joined when the class loads: one literal of all of them passed javac's 65,535-byte limit for a constant
         // ("constant string too long") at 87 games
         buildConfigField 'String', 'NX_PROFILES', 'String.join("\\n", new String[] {' + nxProfiles.split(java.util.regex.Pattern.quote('\\n')).collect { "\"$it\"" }.join(', ') + '})'
         buildConfigField 'String', 'NX_COMMIT', "\"${commit ?: 'unknown'}\""
         buildConfigField 'String', 'NX_BRANCH', "\"${branch ?: 'unknown'}\""
         buildConfigField 'String', 'NX_DIRTY', "\"${commit ? dirty : ''}\""
-        buildConfigField 'String', 'NX_PEANUTS_HANDHELD', "\"$handheldGames\""   // PEANUTS: see handheldGames above
-        buildConfigField 'String', 'NX_PEANUTS_ID', "\"$nxPeanutsId\""   // PEANUTS: see nxPeanutsId above
+        buildConfigField 'String', 'NX_PEANUTS_HANDHELD', "\"$handheldGames\""   // see handheldGames above
+        buildConfigField 'String', 'NX_PEANUTS_ID', "\"$nxPeanutsId\""   // see nxPeanutsId above
         buildConfigField 'String', 'NEXTENDO_CLIENT_ID', "\"$nxNextendoClientId\""   // see nxNextendoClientId above
         buildConfigField 'boolean', 'NEXTENDO', "$nxNextendo"   // see nxNextendo above
         buildConfigField 'boolean', 'NX_LSFG', "$nxLsfg"
-        buildConfigField 'boolean', 'NX_RELEASE', "$nxRelease"   // PEANUTS: the Peanuts Native release (adb control is off by default in it, as in a play build: Prefs.adbControl)
+        buildConfigField 'boolean', 'NX_ZEROFG', "$nxZerofg"   // ZeroFG is built in: frame generation runs without a Lossless.dll (see nxZerofg above)
+        buildConfigField 'boolean', 'NX_RELEASE', "$nxRelease"   // the Peanuts Native release (adb control is off by default in it, as in a play build: Prefs.adbControl)
         // The shader library the host loads: <pack>/shaders/v-<DMSH_VK_CHAIN>/dmsh_vk.lib (vka_shader.c); the launcher checks a pack has it before starting the game
         buildConfigField 'String', 'NX_DMSH_CHAIN', "\"${defineOf('engine/gfx/nvn/dmsh_chain.h', 'DMSH_CHAIN')}\""
         buildConfigField 'String', 'NX_DMSH_VK_CHAIN', "\"${defineOf('engine/gfx/nvn/dmsh_chain_vk.h', 'DMSH_VK_CHAIN')}\""
@@ -503,14 +516,15 @@ android {
         buildConfigField 'String', 'NX_XLATE_SOURCE', "\"${lockOf('xlate_source')}\""
         // The rewriter's files in pack_android.py's rewrite key (its REWRITER tuple): the launcher computes the key a pack's code must have (PackCheck)
         buildConfigField 'String', 'NX_REWRITER', "\"$nxRewriter\""
-        buildConfigField 'boolean', 'NX_GENERIC_HOST', "$nxGenericHost"   // PEANUTS: Native.java/PackService.java branch on this instead of the per-title libnxhost_<id>.so name
-        buildConfigField 'String', 'NX_KITS', "\"$nxKits\""   // PEANUTS: bundled or remote (dev.peanuts.build.Kits)
-        buildConfigField 'String', 'NX_KITS_KEY', "\"$nxKitsKey\""   // PEANUTS: the releases' public key (Kits.signed); empty: a bundled APK that fetches no kits
-        buildConfigField 'boolean', 'NX_MOD_KITS', "$nxModKits"   // PEANUTS: whether a newer mod kit may come from the releases (dev.peanuts.build.ModKits)
+        buildConfigField 'boolean', 'NX_GENERIC_HOST', "$nxGenericHost"   // Native.java/PackService.java branch on this instead of the per-title libnxhost_<id>.so name
+        buildConfigField 'String', 'NX_KITS', "\"$nxKits\""   // bundled or remote (dev.peanuts.build.Kits)
+        buildConfigField 'String', 'NX_KITS_KEY', "\"$nxKitsKey\""   // the releases' public key (Kits.signed); empty: a bundled APK that fetches no kits
+        buildConfigField 'boolean', 'NX_MOD_KITS', "$nxModKits"   // whether a newer mod kit may come from the releases (dev.peanuts.build.ModKits)
         externalNativeBuild {
             cmake {
-                // PEANUTS: -PnxGenericHost=true builds one libnxhost.so/libnxlaunch.so that loads any of nxGames' profiles at
+                // -PnxGenericHost=true builds one libnxhost.so/libnxlaunch.so that loads any of nxGames' profiles at
                 // run time, instead of a compiled-in pair per title - gated here, not on by default, so the per-title path (today's APK) stays available.
+                arguments "-DNX_ZEROFG=${nxZerofg ? 'ON' : 'OFF'}"
                 def cmakeRustArgs = ["-DPN_RT_HOST_LIB=$nxRustHostLib".toString()]
                 if (nxGenericHost) {
                     arguments(*(['-DNX_GENERIC_HOST=ON', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DNX_LSFG=${nxLsfg ? 'ON' : 'OFF'}"] + cmakeRustArgs))
@@ -518,7 +532,7 @@ android {
                 } else {
                     arguments(*(["-DNX_GAMES=${nxGames.join(',')}", '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DNX_LSFG=${nxLsfg ? 'ON' : 'OFF'}"] + cmakeRustArgs))
                     // a host and its shim per game, then the custom GPU drivers' loader and hooks (DM_VK_DRIVER)
-                    targets(*(nxGames.collectMany { ["nxhost_$it".toString(), "nxlaunch_$it".toString()] } + ['nxadreno', 'hook_impl', 'main_hook'] + nxModLibs + (nxApp == 'peanuts' ? ['nximport'] : [])))   // PEANUTS: the importer library
+                    targets(*(nxGames.collectMany { ["nxhost_$it".toString(), "nxlaunch_$it".toString()] } + ['nxadreno', 'hook_impl', 'main_hook'] + nxModLibs + (nxApp == 'peanuts' ? ['nximport'] : [])))   // the importer library
                 }
             }
         }
@@ -682,7 +696,7 @@ if (!nxConformance) {
 
 // ./gradlew apk → out/peanuts-native.apk (-PnxApp=<suffix>: peanuts-native-<suffix>.apk; -PnxRelease=true: peanuts-native-<version>.apk)
 if (nxApp == 'peanuts') {
-    // PEANUTS: an incremental package can retain an entire replaced tools.zip as dead space. Recreate the final archive from its built inputs.
+    // an incremental package can retain an entire replaced tools.zip as dead space. Recreate the final archive from its built inputs.
     tasks.matching { it.name == 'packageRelease' }.configureEach { outputs.upToDateWhen { false } }
 }
 tasks.register('apk', Copy) {
@@ -692,7 +706,7 @@ tasks.register('apk', Copy) {
     rename { nxRelease ? "peanuts-native-${nxVersion}.apk" :   /* PEANUTS: nxRelease */ nxApp ? "peanuts-native-${nxApp}.apk" : 'peanuts-native.apk' }
 }
 
-// The on-device packer's native side (android/ONDEVICE.md "In the APK"; not with -PnxPackEngine=fake). packer/android/build.sh makes its stage on the Mac;
+// The on-device packer's native side (app/README.md, "Build the APK"; not with -PnxPackEngine=fake). packer/android/build.sh makes its stage on the Mac;
 // -PnxPackStage=<that stage> (or the environment's NX_PACK_STAGE) names it. Into the APK go:
 //   lib/arm64-v8a/libpython3.14.so, libnxpack.so      (jniLibs: loaded by PackNative in the :pack process only)
 //   lib/arm64-v8a/libdmsh_xlate.so, libSPIRV-Tools-shared.so   the translator and the validator, which vk_android_build.py loads through ctypes in that process
@@ -714,7 +728,7 @@ if (nxPackEngine == 'native') {
     need += ['lib/libunoodle.so']   // PEANUTS: the split's Oodle decoder (zbic makes it too); without it the split waits for the rewrite beside it at its first Oodle stream
     // PEANUTS: HAL's .cmp containers need lz4.frame; an older stage silently lost Kirby's 9,693 particle shaders (issue #78).
     need += ['python/lib/python3.14/site-packages/lz4/frame/__init__.py', 'python/lib/python3.14/site-packages/lz4/frame/_frame.cpython-314-aarch64-linux-android.so']
-    // PEANUTS: shader_split.py's Yaz0 in C (engine/peanuts/pack_worker/nxyaz0.c); a stage without it splits in Python, many times slower (scripts/ondevice-stage.sh <work dir> zbic adds it)
+    // shader_split.py's Yaz0 in C (engine/peanuts/pack_worker/nxyaz0.c); a stage without it splits in Python, many times slower (scripts/ondevice-stage.sh <work dir> zbic adds it)
     need += ['python/lib/python3.14/lib-dynload/_nxyaz0.cpython-314-aarch64-linux-android.so']
     need.each { if (!new File(stage, it).isFile()) throw new GradleException("$stage has no $it: run packer/android/build.sh <work dir> (it makes <work dir>/stage)") }
     // The stage's translator must be built from this tree: vk_android_build.py check_translator refuses any other on the phone, so an APK with a stale one fails
@@ -742,8 +756,7 @@ if (nxPackEngine == 'native') {
                 throw new GradleException("$lib was not built from this tree's rwspin.c (SHA-256 $sha): run packer/android/build.sh <work dir> zbic (Linux: scripts/ondevice-stage.sh <work dir> zbic)")
         }
     }
-    // PEANUTS end
-    // PEANUTS begin: likewise libunoodle.so and this tree's third_party/ooz: it carries the SHA-256 of its sources read in build.sh's order (unoodle_source=...).
+    // likewise libunoodle.so and this tree's third_party/ooz: it carries the SHA-256 of its sources read in build.sh's order (unoodle_source=...).
     // A library of other sources would decode with another decoder than the one checked (third_party/ooz/README.md)
     def unoodleCheck = tasks.register('nxPackUnoodleCheck') {
         def lib = new File(stage, 'lib/libunoodle.so'), ooz = new File(repo, 'third_party/ooz')
@@ -757,7 +770,6 @@ if (nxPackEngine == 'native') {
                 throw new GradleException("$lib was not built from this tree's third_party/ooz (sources SHA-256 $sha): run packer/android/build.sh <work dir> zbic (Linux: scripts/ondevice-stage.sh <work dir> zbic)")
         }
     }
-    // PEANUTS end
     def jni = tasks.register('nxPackJni', Sync) {
         dependsOn xlateCheck, rwspinCheck, unoodleCheck   // PEANUTS: rwspinCheck, unoodleCheck
         from(new File(stage, 'lib')) { include 'libpython3.14.so', 'libnxpack.so', 'libzbicdec.so', 'libcra.so', 'libdmsh_xlate.so', 'libSPIRV-Tools-shared.so' }
@@ -778,19 +790,19 @@ if (nxPackEngine == 'native') {
         from(repo) {
             include 'packer/formats/*.py'   // the split's readers (ssr_<name>.py): the glob packer/*.py below takes no folder under packer
             include 'scripts/pack_android.py', 'scripts/pack_dump.py', 'scripts/dump_layout.py', 'scripts/nsp_extract.py', 'scripts/nup_meta.py', 'scripts/log_digest.py', 'scripts/packer_env.py', 'packer/*.py', 'games/*.py', 'engine/gfx/nvn/*.h'
-            include 'engine/peanuts/profile/mod_memory.tsv'   // PEANUTS: a modded variant's memory numbers, read by gen_runtime_profile.py
-            include 'engine/peanuts/profile/gen_runtime_profile.py'   // PEANUTS: a build with a code mod that adds a module writes its own profile.bin with it (pack_android.py --modules); without the file every such build stopped at "Rewriting the game's code"
-            include 'engine/peanuts/nsp_romfs.py'   // PEANUTS: direct NSP/XCI RomFS reader for romfs.py (NSP Direct Stage 2)
-            include 'engine/peanuts/reuse/*.py', 'engine/peanuts/reuse/equiv.tsv'   // PEANUTS: the shaders step's wrapper that keeps the older library's unchanged shaders (shader_reuse.py, issue #120)
-            include 'engine/peanuts/mods/*.py'   // PEANUTS: the shaders a files mod brings (mod_shaders.py, dev.peanuts.mods.ModShaders)
+            include 'engine/peanuts/profile/mod_memory.tsv'   // a modded variant's memory numbers, read by gen_runtime_profile.py
+            include 'engine/peanuts/profile/gen_runtime_profile.py'   // a build with a code mod that adds a module writes its own profile.bin with it (pack_android.py --modules); without the file every such build stopped at "Rewriting the game's code"
+            include 'engine/peanuts/nsp_romfs.py'   // direct NSP/XCI RomFS reader for romfs.py (NSP Direct Stage 2)
+            include 'engine/peanuts/reuse/*.py', 'engine/peanuts/reuse/equiv.tsv'   // the shaders step's wrapper that keeps the older library's unchanged shaders (shader_reuse.py, issue #120)
+            include 'engine/peanuts/mods/*.py'   // the shaders a files mod brings (mod_shaders.py, dev.peanuts.mods.ModShaders)
             include 'packer/rewriter_equiv/*'   // earlier rewriter files of identical output: their pack keys still count (pack_android.py EQUIV, RewriteKey)
             include 'packer/sdk_patches.tsv'   // the SDK cuts as data, which sdk_patches.py reads; the rewrite key hashes the module's rows of it (RewriteKey.sdkRows)
-            nxGames.each { include nxKits == 'remote' ? "games/$it/game.tsv" : "games/$it/**" }   // the profile of each game the APK runs // PEANUTS: remote: its game.tsv only (PackCheck), the rest comes with its build kit
-            // PEANUTS: the phone packer needs neither the development notes nor the host's prewarm seeds (assets/profiles or compiled into the host).
-            exclude 'games/*/README.md', 'games/*/vk_prewarm.bin', 'games/*/vk_programs.bin', 'games/*/pc_build.tsv'   // PEANUTS: vk_programs.bin (the .programs asset, below)
+            nxGames.each { include nxKits == 'remote' ? "games/$it/game.tsv" : "games/$it/**" }   // the profile of each game the APK runs // remote: its game.tsv only (PackCheck), the rest comes with its build kit
+            // the phone packer needs neither the development notes nor the host's prewarm seeds (assets/profiles or compiled into the host).
+            exclude 'games/*/README.md', 'games/*/vk_prewarm.bin', 'games/*/vk_programs.bin', 'games/*/pc_build.tsv'   // vk_programs.bin (the .programs asset, below)
             include 'games/*/patches.py'   // every profile's rewriter patches: patch_nso.py lists them all in build_src.sha256, as on the Mac
-            if (nxKits != 'remote') include 'games/*/patches.tsv'   // and their tables as data, which the rewrite key hashes (PackCheck). PEANUTS: remote: the game's kit carries its patches.tsv (Kits.place puts it, PackCheck reads it there), never tools.zip: a copy here could differ from the kit's
-            exclude 'games/*/mod_ports/**'   // PEANUTS: a mod port comes as its mod kit (nxModKitsAssets below), never with the packer's tools
+            if (nxKits != 'remote') include 'games/*/patches.tsv'   // and their tables as data, which the rewrite key hashes (PackCheck). remote: the game's kit carries its patches.tsv (Kits.place puts it, PackCheck reads it there), never tools.zip: a copy here could differ from the kit's
+            exclude 'games/*/mod_ports/**'   // a mod port comes as its mod kit (nxModKitsAssets below), never with the packer's tools
             exclude 'games/*/thread_cuts.py'   // a development check's replay scenario (packer/check_thread_cuts.py): the packer never reads it
             include 'packer/*.lock', 'packer/vk_android_same.tsv', 'packer/dmsh_chain_same.tsv', 'packer/dmsh_xlate/Program.cs', 'packer/dmsh_xlate/*.csproj'
             // the other files DMSH_CHAIN hashes (dmsh_chain.py FILES): vk_android_build.py recomputes the version on the phone
@@ -802,6 +814,7 @@ if (nxPackEngine == 'native') {
             exclude '**/bin/**', '**/obj/**'
             exclude '**/__pycache__/**', '**/.DS_Store'
         }
+        if (nxKits != 'remote') nxGames.each { g -> from(storedTablesOf(g)) { into "games/$g"; include '*'; filePermissions { unix('rw-r--r--') } } }   // a game's large tables that are kept outside its folder (tableOf), at the paths and with the mode games/$g/** gave them (the store's files are read-only); remote: its build kit carries them. include '*': the includes of the nxGames.each line above land on the task's own spec, which every from() inherits, and they match no bare file name
         archiveFileName = 'tools.zip'
         destinationDirectory = nxPack.map { it.dir('zips') }
         preserveFileTimestamps = false
@@ -831,14 +844,14 @@ if (nxPackEngine == 'native') {
     tasks.named('preBuild') { dependsOn jni, assets }
 }
 
-// PEANUTS begin: mod kits (peanuts-docs/development/BUILD-KITS.md, "Mod kits"): assets/kits/mods/ holds each port's newest kit and the list, made by
+// mod kits (peanuts-docs/development/BUILD-KITS.md, "Mod kits"): assets/kits/mods/ holds each port's newest kit and the list, made by
 // kits.py mods build (the same bytes release-kits.sh publishes). A remote APK carries the list alone and gets a mod's kit when the mod is added, like a game's build kit
 def modKitsAssets = layout.buildDirectory.dir('generated/nxmodkits/assets')
 def modKits = tasks.register('nxModKitsAssets') {
     def script = new File(repo, 'scripts/kits.py')
     def out = modKitsAssets.get().dir('kits/mods').asFile
     def cmd = ['python3', script.path, 'mods', 'build', out.path] + (nxKits == 'remote' ? ['--list-only'] : []) + nxGames.collectMany { ['--only', it] }
-    inputs.files(script, new File(repo, 'kits/mods'), new File(repo, 'kits/catalog'), new File(repo, 'app/src/main/java/dev/peanuts/mods/ModPort.java'))   // PEANUTS: the catalogue's entries are rows of the list
+    inputs.files(script, new File(repo, 'kits/mods'), new File(repo, 'kits/catalog'), new File(repo, 'app/src/main/java/dev/peanuts/mods/ModPort.java'))   // the catalogue's entries are rows of the list
     inputs.files(nxGames.collect { new File(repo, "games/$it/mod_ports") })
     inputs.property('games', nxGames)
     inputs.property('kits', nxKits)
@@ -856,7 +869,7 @@ if (!nxConformance) {
 }
 // PEANUTS end
 
-// PEANUTS: -PnxGenericHost=true: each nxGames title's runtime profile (engine/peanuts/profile/gen_runtime_profile.py) and prewarm
+// -PnxGenericHost=true: each nxGames title's runtime profile (engine/peanuts/profile/gen_runtime_profile.py) and prewarm
 // seed, generated at build time (never compiled into libnxhost.so) into assets/profiles/<title ID>.profile.bin and .seed. dev.peanuts.build.GenericProfile copies
 // them to app-private storage and sets DM_PROFILE_PATH/DM_PROFILE_SEED (GameActivity.start()); PackService does the same for the on-device Unreal Oodle worker.
 if (nxGenericHost && !nxConformance) {
@@ -869,13 +882,13 @@ if (nxGenericHost && !nxConformance) {
         inputs.file(script)
         inputs.file(new File(repo, 'games/game.py'))
         nxGames.each { inputs.file(new File(repo, "games/$it/game.tsv")) }
-        // PEANUTS: a profile's prewarm seed is an input too (which games have one, and each one's bytes): without it a seed added or changed
+        // a profile's prewarm seed is an input too (which games have one, and each one's bytes): without it a seed added or changed
         // after the first build left the task up to date and the .seed asset empty (found 2026-11-15: ten new seeds packaged as 0 bytes)
         def seeds = nxGames.collect { new File(repo, "games/$it/vk_prewarm.bin") }.findAll { it.isFile() }
         inputs.property('seeds', seeds.collect { it.parentFile.name }.join(','))
-        inputs.files(nxGames.collect { new File(repo, "games/$it/vk_programs.bin") }.findAll { it.isFile() })   // PEANUTS: the .programs assets' inputs
+        inputs.files(nxGames.collect { new File(repo, "games/$it/vk_programs.bin") }.findAll { it.isFile() })   // the .programs assets' inputs
         inputs.files(seeds)
-        // PEANUTS: release seeds captured on the device are private build inputs.
+        // release seeds captured on the device are private build inputs.
         def manifest = new File(repo, 'release/prewarm-sha256.tsv')
         def seedDir = providers.environmentVariable('PN_PREWARM_SEEDS').getOrElse('')
         def expectedSeeds = manifest.readLines('UTF-8').collectEntries { line ->
@@ -892,7 +905,9 @@ if (nxGenericHost && !nxConformance) {
         outputs.dir(genDir)
         doLast {
             def run = { List<String> args ->
-                def p = new ProcessBuilder(['python3', script.path] + args).directory(repo).redirectErrorStream(true).start()
+                def pb = new ProcessBuilder(['python3', script.path] + args).directory(repo).redirectErrorStream(true)
+                pb.environment().put('PYTHONDONTWRITEBYTECODE', '1')   // no games/__pycache__ from its import of game.py: release-kits.sh wants games as committed, ignored files too
+                def p = pb.start()
                 def text = p.inputStream.text
                 if (p.waitFor() != 0) throw new GradleException("gen_runtime_profile.py ${args.join(' ')} failed:\n$text")
                 text
@@ -904,7 +919,7 @@ if (nxGenericHost && !nxConformance) {
             project.delete(o); o.mkdirs()
             nxGames.each { g ->
                 run(['profile', g, new File(o, "${g}.profile.bin").path])
-                // PEANUTS: check the actual bytes written, including on a same-version rebuild.
+                // check the actual bytes written, including on a same-version rebuild.
                 def output = new File(o, "${g}.seed")
                 def seed = releaseSeeds[g]
                 if (seed?.isFile()) {
@@ -917,7 +932,7 @@ if (nxGenericHost && !nxConformance) {
                 } else {
                     run(['seed', g, output.path])
                 }
-                // PEANUTS: the game's programs for the preparing step (vka_pso.c pp_prepare) are no asset: the launcher makes them from shader_pairs.tsv and
+                // the game's programs for the preparing step (vka_pso.c pp_prepare) are no asset: the launcher makes them from shader_pairs.tsv and
                 // pso_pairs.tsv in tools.zip (dev.peanuts.build.ProfilePairs), so the APK carries the tables once. The profile's program list
                 // (games/<id>/vk_programs.bin: PNTPGRP3 16-byte header + 144-byte records, or legacy 64-byte records, a run's learned programs) is one, as it is
                 def progs = new File(repo, "games/$g/vk_programs.bin")
@@ -938,7 +953,7 @@ if (nxGenericHost && !nxConformance) {
     android.sourceSets.main.assets.srcDir(genRoot)
     tasks.named('preBuild') { dependsOn genProfiles }
 
-    // PEANUTS begin: build kits (peanuts-docs/development/BUILD-KITS.md). ./gradlew nxKits writes, into build/nxkits, for each of nxGames the kit the app downloads when it
+    // build kits (peanuts-docs/development/BUILD-KITS.md). ./gradlew nxKits writes, into build/nxkits, for each of nxGames the kit the app downloads when it
     // builds the game: kit-<title ID>-<first 12 hex digits of its SHA-256>.zip, holding what a bundled APK carries for the game at the same paths (its
     // games/<title ID>/ as tools.zip takes it, and assets/profiles' files) and kit.tsv; and kits-<version>.tsv, the manifest
     // scripts/release-kits.sh uploads. A remote APK carries the manifest as assets/kits/manifest.tsv. Fixed entry times: the same tree makes the same bytes
@@ -954,6 +969,7 @@ if (nxGenericHost && !nxConformance) {
     def kits = tasks.register('nxKits') {
         dependsOn genProfiles
         inputs.files(nxGames.collect { new File(repo, "games/$it") })
+        inputs.files(nxGames.collectMany { storedTablesOf(it) })   // the large tables kept outside the folders
         inputs.files(genProfiles)
         inputs.property('version', nxVersion)
         inputs.property('commit', commit ?: 'unknown')
@@ -977,6 +993,7 @@ if (nxGenericHost && !nxConformance) {
                     def rel = dir.toPath().relativize(f.toPath()).toString().replace('\\', '/')
                     if (!skip(rel)) files["${kitGames}${g}/$rel".toString()] = f.bytes
                 }
+                storedTablesOf(g).each { f -> files["${kitGames}${g}/${f.name}".toString()] = f.bytes }   // its large tables that are kept outside the folder, under the folder's name (the map is sorted: the kit's bytes are the same)
                 ['profile.bin', 'seed', 'programs'].each { x -> def f = new File(genDir.get().asFile, "${g}.$x"); if (f.isFile()) files["profiles/${g}.$x".toString()] = f.bytes }
                 def profile = files["profiles/${g}.profile.bin".toString()]
                 // two digests over the files' SHA-256: what a build reads (dm/games/ kit format) and what play reads (profiles/). A fix that changes only the second needs no rebuild.
@@ -1039,5 +1056,4 @@ if (nxGenericHost && !nxConformance) {
         android.sourceSets.main.assets.srcDir(kitsAssets)
         tasks.named('preBuild') { dependsOn kits }
     }
-    // PEANUTS end
 }

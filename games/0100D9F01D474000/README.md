@@ -1,4 +1,5 @@
 # Rhythm Heaven Groove (`0100D9F01D474000`)
+<!-- games table row: sdk=21.4.0 | engine=Nintendo's own 2D engine -->
 
 Base game 1.0.0 (v0), SDK 21.4.0, the newest SDK so far. Nintendo's own 2D engine on NVN; audio is the SDK's AudioRenderer (`sound/sm/**/*.cwv`). Modules `main` and `sdk`. Plays on the iPhone, handheld with Boost.
 
@@ -74,4 +75,4 @@ General host changes first needed here; each applies to every game:
 - Game speed was judged in play with the host sound-follow median above; a stopwatch timing of 10 game seconds was not done.
 - The Qualcomm run is bonus evidence at about 6.9 min; the release-length run is the Turnip run above.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

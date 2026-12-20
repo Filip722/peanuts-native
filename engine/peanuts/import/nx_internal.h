@@ -12,7 +12,7 @@
 
 void nx_err(const char *fmt, ...) __attribute__((format(printf, 1, 2)));   // sets nximport_last_error()
 #define NX_FAIL(...) do { nx_err(__VA_ARGS__); goto fail; } while (0)
-// PEANUTS: moves a file or a folder into place (nx_direct.c): by one rename, else entry by entry, a file that will not move copied. 0, or -1 with nx_err set
+// moves a file or a folder into place (nx_direct.c): by one rename, else entry by entry, a file that will not move copied. 0, or -1 with nx_err set
 enum { NX_MOVE_ANY = 0, NX_MOVE_FILES = 1, NX_MOVE_COPY = 2 };   // NX_MOVE_FILES: no rename of a folder; NX_MOVE_COPY: no rename at all (the fallbacks, for the test)
 int nx_move_tree(const char *src, const char *dst, int how);
 
@@ -45,7 +45,7 @@ struct NxNca;
 typedef struct NxReloc { uint64_t virt, phys, end; uint32_t patch; } NxReloc;
 typedef struct NxSubsec { uint64_t off, end; uint32_t ctr_val; } NxSubsec;
 typedef struct NxBktr { NxReloc *r; uint32_t nr; NxSubsec *s; uint32_t ns; uint64_t total; uint64_t tables_off; } NxBktr;
-// PEANUTS: a sparse section (the fs header's SparseInfo @0x148, Atmosphère SparseStorage): virtual ranges of the section read from the NCA body at phys_base + phys (patch = 0)
+// a sparse section (the fs header's SparseInfo @0x148, Atmosphère SparseStorage): virtual ranges of the section read from the NCA body at phys_base + phys (patch = 0)
 // or as zeros (patch = 1, the storage index), each decrypted with the counter of its virtual position; no entries: the whole section is zeros
 typedef struct NxSparse { NxReloc *r; uint32_t nr; uint64_t phys_base; } NxSparse;
 // a compressed section (the fs header's CompressionInfo @0x178, LibHac/Atmosphère CompressedStorage): entries of the data level, sorted by virtual offset
@@ -70,7 +70,7 @@ typedef struct NxSection {
     NxBktr *bktr; struct NxNca *base; int base_sec;
     int compressed;              // the header has a compression table (loaded on the first read: for a BKTR section it lives in the patched bytes)
     NxComp *comp;
-    NxSparse *sparse;            // PEANUTS: the sparse layer's table (nx_nca_open), below everything else
+    NxSparse *sparse;            // the sparse layer's table (nx_nca_open), below everything else
     NxCheck *check;              // not NULL: every raw read is checked against the section's hash layers (nx_sec_verify)
 } NxSection;
 // An NCA whose bytes come from somewhere else than a plain file (an NCZ, nx_ncz.c): the reader asks it instead of reading fd. Set only by the importer
@@ -161,7 +161,7 @@ typedef struct NxTitle {
     const NxContainer *c; const NxEntry *meta;
     char name[256], publisher[256];
 } NxTitle;
-extern int nx_program, nx_program_max;   // the program index a base's and an update's records are read for (nximport_set_program; 0: the game itself); PEANUTS: nx_program_max,
+extern int nx_program, nx_program_max;   // the program index a base's and an update's records are read for (nximport_set_program; 0: the game itself); nx_program_max,
                                          // the highest program index (1-15) a base or update CNMT read since names (nximport_write_nup_take writes programs 1 to it)
 int nx_container_titles(NxContainer *c, NxTitle **out, int *count);   // every CNMT in the container (malloc'd array)
 int nx_title_control(const NxTitle *t, NxNca *control);               // opens the control NCA (-1 none)

@@ -1,4 +1,4 @@
-"""PEANUTS(upstream-candidate): a domain shader's tessellation mode on Vulkan. The translator compiles every domain shader as triangles, equal spacing, clockwise; the game's mode is in
+"""a domain shader's tessellation mode on Vulkan. The translator compiles every domain shader as triangles, equal spacing, clockwise; the game's mode is in
 the shader's control section (+0x738 primitive mode, +0x73c spacing, +0x744 vertex order, OpenGL enums), and vk_android_build.py tess_mode_read / tess_modes_set put it into the
 module's execution modes. No game files needed."""
 import re

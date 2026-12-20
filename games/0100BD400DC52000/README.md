@@ -1,4 +1,5 @@
 # Spiritfarer (`0100BD400DC52000`)
+<!-- games table row: sdk=13 | engine=Unity 2020.3.26f1 IL2CPP -->
 
 Update v917504 over the base game, SDK 13. Thunder Lotus Games' Unity 2020.3.26f1 (IL2CPP) on NVN; the base game (v0) was Unity 2019.4.1f1 on SDK 10. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`.
 

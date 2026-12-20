@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * PEANUTS: where the overlay's SoC temperature comes from (SocTemp): the thermal zones in /sys/class/thermal whose type starts with "cpu" or "gpu", not a trip point,
+ * where the overlay's SoC temperature comes from (SocTemp): the thermal zones in /sys/class/thermal whose type starts with "cpu" or "gpu", not a trip point,
  * not disabled, whose temp reads. A value above 1000 is millidegrees; 200 °C or more (or below -100) is no reading. The hottest zone counts. Pure Java: checked on the
  * JVM (SocZonesJvmTest).
  */

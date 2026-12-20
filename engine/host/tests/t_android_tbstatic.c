@@ -1,4 +1,4 @@
-// PEANUTS: static texel buffers (engine/gfx/vk_android/vka_tbuf.h vktb_static_step; vka_draw.c tbuf_static, DM_VK_TBUF_STATIC): which read-only texel buffers the replay
+// static texel buffers (engine/gfx/vk_android/vka_tbuf.h vktb_static_step; vka_draw.c tbuf_static, DM_VK_TBUF_STATIC): which read-only texel buffers the replay
 // views in place instead of copying for every submission, over a small model of the dirty tracker (a stamp, the pages protected, a CPU write after the stamp).
 // The cases: Hogwarts Legacy's skinning buffers, written once at load and then only read (viewed in place after VKTS_QUIET quiet submissions); Octopath Traveler 0's
 // boost particles, refilled by the CPU every frame (never in place, and no longer protected once seen refilled); a buffer found static and written later (back to

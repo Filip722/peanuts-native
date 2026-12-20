@@ -5,7 +5,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * PEANUTS (issue #120): whether the rewrite step runs in a process of its own beside the split and the shaders, and the command it runs there. Pure Java (the
+ * issue #120: whether the rewrite step runs in a process of its own beside the split and the shaders, and the command it runs there. Pure Java (the
  * JVM test RewriteBesidePlanJvmTest); RewriteBeside starts and stops the process, PackService decides and waits for it.
  *
  * The shaders step needs the split only, never the rewritten code, and the pack step is the first that needs both. Run one after the other, a build waits for the

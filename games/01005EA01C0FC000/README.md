@@ -1,4 +1,5 @@
 # SONIC X SHADOW GENERATIONS (`01005EA01C0FC000`)
+<!-- games table row: sdk=17.5.3 | engine=Hedgehog Engine 2, CRIWARE -->
 
 Update 1.1.0 (v131072) over the base game, SDK 17.5.3. Hedgehog Engine 2 on NVN, CRIWARE audio and movies (`subsdk0` is NintendoSDK_movie). Modules `main`, `subsdk0` and `sdk`. The title has two programs: Shadow Generations (program 0, this profile) and Sonic Generations (program 1).
 
@@ -52,4 +53,4 @@ The game holds 30 fps on the Switch. FPSLocker Warehouse's 1.1.0 row (`C8CDBFD62
 - Qualcomm's driver; the dynamic-resolution timing rows of the Warehouse file; prewarm seed.
 - `unorm_tie_rtne` ([#1679](https://github.com/igawa6/peanuts-native/pull/1679), Sonic Frontiers) looks not needed: Space Colony ARK lit right out of direct light without it; not checked in other stages.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

@@ -1,4 +1,4 @@
-// PEANUTS: CrackedCount on the JVM (tests/test_peanuts_cracked.py); prints "ok <n>" or throws
+// CrackedCount on the JVM (tests/test_peanuts_cracked.py); prints "ok <n>" or throws
 package dev.peanuts.ui;
 
 import java.util.Arrays;
@@ -45,7 +45,7 @@ public final class CrackedCountJvmTest {
         eq(0, CrackedCount.played(s, -5));
         eq(points + 15, s.points);
 
-        // PEANUTS: play time from the play-time ledger: what its total gained since the last look
+        // play time from the play-time ledger: what its total gained since the last look
         eq(0, CrackedCount.fromLedger(0, 0));
         eq(18 * 60_000L, CrackedCount.fromLedger(3_600_000L, 3_600_000L + 18 * 60_000L));
         eq(0, CrackedCount.fromLedger(5_000_000L, 4_000_000L));   // a smaller ledger (a game's line gone): nothing, and the new start
@@ -93,7 +93,7 @@ public final class CrackedCountJvmTest {
         eq("[50000, 100000, 200000, 300000]", Arrays.toString(CrackedCount.around(150_000)));
         eq("[100000, 200000, 300000, 400000]", Arrays.toString(CrackedCount.around(250_000)));
 
-        // PEANUTS: counting never fails its caller (BuildService: a finished build stays finished)
+        // counting never fails its caller (BuildService: a finished build stays finished)
         java.util.List<RuntimeException> seen = new java.util.ArrayList<>();
         CrackedCount.never(() -> { throw new IllegalStateException("job.json is not a job"); }, seen::add);
         eq(1, seen.size());

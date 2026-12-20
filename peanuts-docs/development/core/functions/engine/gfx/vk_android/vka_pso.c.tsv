@@ -3,3 +3,8 @@ function	pg_slot		1e2f4c104c	moved	crates/rt-gpu-hal/src/prep_guard.rs::pn_prep_
 branch	if (!PSO_CFG_GET(pso_prep_guard, true))	pg_open	1e2f4c104c	moved	crates/rt-gpu-hal/src/prep_guard.rs::pn_prep_open	crates/rt-gpu-hal/tests/prep_guard_tests.rs::the_files_carry_over_to_the_next_start	
 branch	if (!pn_env_get("DM_VK_PSO_PREP_THREADS"))	pp_prepare		moved	crates/rt-gpu-hal/src/prep_guard.rs::pn_prep_threads	crates/rt-gpu-hal/tests/prep_guard_tests.rs::the_threads_are_capped_by_memory_unless_set	
 branch	if (pn_prep_open(g_pcl_path, PSO_CFG_GET(pso_prep_guard, true)))	pg_open		moved	crates/rt-gpu-hal/src/prep_guard.rs::pn_prep_open	crates/rt-gpu-hal/tests/prep_guard_tests.rs::the_files_carry_over_to_the_next_start	
+function	mtl_create_ns		ba5eb6f58a	gone			replaced by gpb_create_ns in upstream #3446
+function	mtl_create_stats		ba5eb6f58a	gone			replaced by gpb_create_stats in upstream #3446
+function	mtl_hybrid_stats		ba5eb6f58a	gone			replaced by gpb_hybrid_stats in upstream #3446
+function	mtl_pso_line		ba5eb6f58a	gone			replaced by gpb_pso_line in upstream #3446
+branch	if (fs && variant == DMSH_VK_MOD_UINT_MIXED && k->samples <= 1 && s->key == UINT64_C(0x8094803e3085cb63) && vka_hal_defaults()->terrain_normal_centroid)	pstate_fill	ba5eb6f58a	gone			replaced by vka_hal_defaults()->terrain_normal_centroid and vka_shader_centroid_loc (upstream #3505)

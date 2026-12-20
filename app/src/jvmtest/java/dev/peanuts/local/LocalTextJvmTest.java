@@ -1,4 +1,4 @@
-// PEANUTS: a test of the fork's own classes (Peanuts Local: the words of the Play together sheet and its pages)
+// a test of the fork's own classes (Peanuts Local: the words of the Play together sheet and its pages)
 package dev.peanuts.local;
 
 /** LocalText on the JVM (no argument; prints "ok" or throws): the canvas boards' words, and which explanation each room's state gets */

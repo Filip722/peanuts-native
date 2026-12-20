@@ -25,11 +25,12 @@ public class CaptureEnvTest {
  static boolean active(Activity a){return a.capture;}
  HOOK
  public static void main(String[] args) {
-  List<String> player=List.of("DM_USERS=alice,bob", "DM_USER=bob", "DM_SAVE=/player-save", "DM_KEYS=A", "DM_AUDIO=1", "PN_COMPANION=on", "DM_GLSLC_CAPTURE=/old", "DM_VK_DRIVER=/driver");
+  List<String> player=List.of("DM_USERS=alice,bob", "DM_USER=bob", "DM_SAVE=/player-save", "DM_KEYS=A", "DM_AUDIO=1", "PN_COMPANION=on", "DM_GLSLC_CAPTURE=/old", "DM_SAVE_SYNC=/shared", "DM_VK_DRIVER=/driver");
   List<String> normal=new ArrayList<>(player);environment(new Activity(false),normal);
   if(!normal.equals(player))throw new AssertionError("normal Play changed");
   List<String> capture=new ArrayList<>(player);environment(new Activity(true),capture);
-  if(capture.stream().anyMatch(s->s.startsWith("DM_USERS=")||s.startsWith("DM_USER=")||s.startsWith("DM_KEYS=")))throw new AssertionError(capture);
+  // no shared save either: the empty preparation save must never be pushed over the player's (DM_SAVE_SYNC)
+  if(capture.stream().anyMatch(s->s.startsWith("DM_USERS=")||s.startsWith("DM_USER=")||s.startsWith("DM_KEYS=")||s.startsWith("DM_SAVE_SYNC=")))throw new AssertionError(capture);
   for(String key:List.of("DM_SAVE=","DM_AUDIO=","PN_COMPANION=","DM_GLSLC_CAPTURE="))
    if(capture.stream().filter(s->s.startsWith(key)).count()!=1)throw new AssertionError(capture);
   if(!capture.containsAll(List.of("DM_SAVE=/isolated-save","DM_AUDIO=0","PN_COMPANION=off","DM_GLSLC_CAPTURE=/captured","DM_VK_DRIVER=/driver")))throw new AssertionError(capture);

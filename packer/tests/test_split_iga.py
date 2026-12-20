@@ -1,4 +1,4 @@
-"""PEANUTS: shader_split reads Alchemy's igArchive version 13 (Crash Team Racing Nitro-Fueled's .pak files): the files are listed with their blocks from the
+"""shader_split reads Alchemy's igArchive version 13 (Crash Team Racing Nitro-Fueled's .pak files): the files are listed with their blocks from the
 archive's own block tables (iga_entries), each block is read at its sector and decoded when its entry says it is compressed (iga_member), and the GLSLC outputs
 of every file are taken (iga_shaders). A block that is stored as it is can begin with bytes that read as a small length, so only the table says which it is.
 Synthetic archives written from the layout in iga_entries. No game files needed."""
@@ -84,7 +84,7 @@ class Iga(unittest.TestCase):
     def test_other_files_and_versions(self):
         self.assertIsNone(ss.iga_entries(io.BytesIO(b'PAK\0' + bytes(0x40))))
         self.assertIsNone(ss.iga_entries(io.BytesIO(ss.IGA)))
-        self.assertEqual(self.read(archive([('a', b'x', 'c')], version=12)), {'a': b'x'})   # PEANUTS: Crash N. Sane Trilogy uses igArchive v12
+        self.assertEqual(self.read(archive([('a', b'x', 'c')], version=12)), {'a': b'x'})   # Crash N. Sane Trilogy uses igArchive v12
         with self.assertRaises(SystemExit) as e: ss.iga_entries(io.BytesIO(archive([('a', b'x', 'c')], version=14)))
         self.assertIn('version 14', str(e.exception.code))
         with self.assertRaises(SystemExit) as e: ss.iga_entries(io.BytesIO(archive([('a', b'x', 'c')], kind=3)))

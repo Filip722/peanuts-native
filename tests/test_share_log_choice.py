@@ -74,11 +74,9 @@ class Wiring(unittest.TestCase):
         self.assertNotIn('BuildLogUi.share(a, b.titleId, name)', self.lib)
         self.assertNotIn('"Share build log"', self.ond + self.lib + self.ui)
 
-    def test_marked(self):
-        for f, text in (('MainActivity', self.main), ('ExitWatch', self.exit), ('Ondevice', self.ond)):
-            for line in text.splitlines():
-                if 'BuildLogUi' in line:
-                    self.assertIn('PEANUTS', line, f + ': an upstream line without its marker: ' + line.strip())
+    def test_hook_lines(self):   # the hooks in upstream's files, and no other line
+        for f, text, n in (('MainActivity', self.main, 2), ('ExitWatch', self.exit, 1), ('Ondevice', self.ond, 2)):
+            self.assertEqual(sum('BuildLogUi' in l for l in text.splitlines()), n, f + ': a hook added or gone; change the count with the hook')
 
     def test_ask_only_with_both(self):
         game = body(self.ui, 'private static Pick gamePick(Context c, String titleId, String name, File run) {')

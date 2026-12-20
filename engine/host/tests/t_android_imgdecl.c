@@ -1,4 +1,4 @@
-// PEANUTS: vka_imgdecl.h vkid_spv_scan: a module's storage images at set 0 with their declared VkFormats, the set 1 image left out, a wrong magic word returns 0.
+// vka_imgdecl.h vkid_spv_scan: a module's storage images at set 0 with their declared VkFormats, the set 1 image left out, a wrong magic word returns 0.
 // vkid_float_rule: which integer storage image over a float texture is read as a float image (formatted reads, raw reads of half / 32-bit float texels), which keeps its bits
 #include <stdio.h>
 #include <string.h>

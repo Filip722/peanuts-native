@@ -1,0 +1,19 @@
+kind	name	function	commit	fate	where	test	why
+function	mtl_acquire_fence		ba5eb6f58a	gone			replaced by gpb_acquire_fence in upstream #3446
+function	mtl_display_hz		ba5eb6f58a	gone			replaced by gpb_display_hz in upstream #3446
+function	mtl_drawable_ns_take		ba5eb6f58a	gone			replaced by gpb_drawable_ns_take in upstream #3446
+function	mtl_fps_target		ba5eb6f58a	gone			replaced by gpb_fps_target in upstream #3446
+function	mtl_has_window		ba5eb6f58a	gone			replaced by gpb_has_window in upstream #3446
+function	mtl_link_active		ba5eb6f58a	gone			replaced by gpb_link_active in upstream #3446
+function	mtl_link_rate		ba5eb6f58a	gone			replaced by gpb_link_rate in upstream #3446
+function	mtl_link_stalled		ba5eb6f58a	gone			replaced by gpb_link_stalled in upstream #3446
+function	mtl_link_tick		ba5eb6f58a	gone			replaced by gpb_link_tick in upstream #3446
+function	mtl_link_wait_tick		ba5eb6f58a	gone			replaced by gpb_link_wait_tick in upstream #3446
+function	mtl_link_wait_ticks		ba5eb6f58a	gone			replaced by gpb_link_wait_ticks in upstream #3446
+function	mtl_present_flush		ba5eb6f58a	gone			replaced by gpb_present_flush in upstream #3446
+function	mtl_present_progress		ba5eb6f58a	gone			replaced by gpb_present_progress in upstream #3446
+function	mtl_present_wait		ba5eb6f58a	gone			replaced by gpb_present_wait in upstream #3446
+function	mtl_presented_time		ba5eb6f58a	gone			replaced by gpb_presented_time in upstream #3446
+function	mtl_snap_acquire_wait		ba5eb6f58a	gone			replaced by gpb_snap_acquire_wait in upstream #3446
+function	mtl_snap_on		ba5eb6f58a	gone			replaced by gpb_snap_on in upstream #3446
+function	mtl_xv_window_tex		ba5eb6f58a	gone			replaced by gpb_xv_window_tex in upstream #3446

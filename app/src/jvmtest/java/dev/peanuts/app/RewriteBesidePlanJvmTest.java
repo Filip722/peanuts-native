@@ -2,7 +2,7 @@ package dev.peanuts.app;
 
 import java.util.List;
 
-/** PEANUTS (issue #120): RewriteBesidePlan on the JVM (packer/tests/test_android_rewrite_beside.py). Prints "name value" lines; the Python test checks them. */
+/** issue #120: RewriteBesidePlan on the JVM (packer/tests/test_android_rewrite_beside.py). Prints "name value" lines; the Python test checks them. */
 public class RewriteBesidePlanJvmTest {
     static void out(String name, Object v) { System.out.println(name + " " + v); }
 

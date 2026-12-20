@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.function.LongFunction;
 
 /**
- * PEANUTS: the run log's version lines (GameActivity notes them at a start), so a shared log says which game versions and DLC a player has and what the pack
+ * the run log's version lines (GameActivity notes them at a start), so a shared log says which game versions and DLC a player has and what the pack
  * was made from: the game file's versions and the one the pack runs; the pack's version, main build, the app that made it and its tools; each DLC's title ID,
  * version and name, and whether the game got it. Pure (no Android, no file reads: GameActivity hands it what Nup/DumpLayout read), so RunVersionsJvmTest runs it.
  */

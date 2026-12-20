@@ -1,4 +1,4 @@
-// PEANUTS: LogChoice on the JVM (tests/test_share_log_choice.py)
+// LogChoice on the JVM (tests/test_share_log_choice.py)
 package dev.peanuts.ui;
 
 import java.text.SimpleDateFormat;

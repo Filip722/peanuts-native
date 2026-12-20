@@ -510,7 +510,7 @@ static void guest_helper(void) {
 }
 static void *init_worker(void *arg) { *(uint64_t *)arg = info(I_AliasAddr); return NULL; }
 
-// PEANUTS begin: a run with an exlaunch-style hook module (hle_svc.c process_view, process_perm, host_free_span; hle_hooks.c; loader.c rtld_standin): exlaunch's walk of the address
+// a run with an exlaunch-style hook module (hle_svc.c process_view, process_perm, host_free_span; hle_hooks.c; loader.c rtld_standin): exlaunch's walk of the address
 // space from 0 ends in a few calls and meets the stand-in rtld first, then main; GetInfo 65001 is the pseudo handle; a view of main is writable and shares its pages; at
 // unmap a one-word hook stays, on a word changed in place too, and a far hook over a rewritten word is written back
 #include "../hle_hooks.c"
@@ -541,7 +541,7 @@ static void hook_run(void) {
     { uint64_t r[31] = {0xdead}; svc_dispatch(0x1E, r, 0); assert(!r[0] && r[1]); }   // GetSystemTick: x0 = Result 0, the tick in x1
     uintptr_t rw = (uintptr_t)g_as + 0x100000, some = 0x10000;   // free ASLR space before the alias region; a host address below every region
     g_hook_pack = 0;
-    // PEANUTS(upstream-candidate): without a hook module too, host memory is one free span from 0 up to the first region the guest knows (it was a page at a time)
+    // without a hook module too, host memory is one free span from 0 up to the first region the guest knows (it was a page at a time)
     { memory_info s = query(some); assert(s.base == 0 && s.size > P && s.size >= some + P && !s.state && !s.perm); }
     { memory_info w = {0}; uint64_t prev, at = 0; int calls = 0;   // a walk of the whole address space from 0 ends: the last span runs to 2^64, so base + size wraps to 0
       do { prev = at; w = query(w.base + w.size); at = w.base; calls++; } while (at >= prev && calls < 1000);
@@ -609,7 +609,7 @@ static void hook_run(void) {
     char p[300]; snprintf(p, sizeof p, "%s/main.changed.tsv", hook_dir); unlink(p);
     snprintf(p, sizeof p, "%s/main.orig.bin", hook_dir); unlink(p); rmdir(hook_dir);
 }
-// PEANUTS end
+
 // Host reads of guest storage (dm_guest_read_mapped, the Vulkan replay's uploads): a page whose bitmap bit still says mapped but that is already inaccessible (the guest unmapping
 // it during the copy: Mario Kart World 1.8.0 docked, SEGV_ACCERR on vk-replay) reads as zeros without a fault, and after Unmap the pages read as zeros from the bitmap
 static void read_mapped_race(void) {
@@ -673,7 +673,7 @@ int main(int argc, char **argv) {
     for (unsigned i = 0; i < 8; ++i) { assert(!pthread_join(threads[i], NULL)); assert(addresses[i] == addresses[0]); }
     alias = addresses[0]; stack = info(I_StackAddr); heap = info(I_HeapAddr);
     lazy_commit(); alias_lifecycle(); ownership(); module_sources(); module_back_patch(); failures(); release_fallback(); concurrency(); fragmented_queries();
-    guest_helper(); read_mapped_race(); hook_run();   // PEANUTS: hook_run
+    guest_helper(); read_mapped_race(); hook_run();   // hook_run
     if (!DM_GAME_MEM_MAP_LIMIT) metadata_limit();
     else { reported_lower(); switch_pool(); }
 #ifdef TEST_REAL_DIRTY

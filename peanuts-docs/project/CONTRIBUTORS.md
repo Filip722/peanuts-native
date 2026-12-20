@@ -537,6 +537,10 @@ Everyone who brought code, games and tools to Peanuts Native, with what they mad
 
 - **Builds:** Zstd blocks in Unreal paks (BRAVELY DEFAULT II). (#2858)
 
+### [vfvx001](https://github.com/vfvx001)
+
+- **Graphics:** ZeroFG as a second frame generator, so frame generation runs without a Lossless.dll. (#3048)
+
 ## Features
 
 | Feature | What it is | Made by | Pull requests |

@@ -1,9 +1,9 @@
 # zstd-zbic: libzbicdec, a ZBIC decoder
 
-ZBIC is the Zstandard variant that system 22.0.0+ NSO modules use for their segments (NSO flag bit 7; [packing.md](../../../docs/reference/packing.md#zbic-compressed-nso-segments)).
+ZBIC is the Zstandard variant that system 22.0.0+ NSO modules use for their segments (NSO flag bit 7; [packing.md](../../peanuts-docs/reference/packing.md#zbic-compressed-nso-segments)).
 A ZBIC frame is a Zstandard frame with two differences: the frame magic is `ZBIC` (`0x4349425A` little-endian) instead of `0xFD2FB528`, and every FSE
 normalized-count table description (the sequence tables in FSE_Compressed mode and the FSE header of compressed Huffman weights) is coded differently. libzbicdec
-is upstream zstd's decoder with those two things changed. `dm/tools/nso.py` loads it through ctypes (`DM_ZBIC_LIB`, or `libzbicdec.so` on Android).
+is upstream zstd's decoder with those two things changed. `packer/nso.py` loads it through ctypes (`DM_ZBIC_LIB`, or `libzbicdec.so` on Android).
 
 ## What is upstream
 
@@ -14,7 +14,7 @@ compressor, dictionary builder, legacy formats or x86 assembly). Licence: BSD, `
 
 ## What changed
 
-Nothing in `lib/` is edited. The changes are four small files in `zbic/` (MIT, as the project; [LICENSE](../../../LICENSE)), written by Banana Native:
+Nothing in `lib/` is edited. The changes are four small files in `zbic/` (MIT, as the project; [LICENSE](../../LICENSE)), written for this project:
 
 - `zbic_ncount.c`: `FSE_readNCount` and `FSE_readNCount_bmi2` for ZBIC's table descriptions. It was written from a prose description of the format alone (a flag
   bit and a byte count, then a mixed-radix integer read backwards: the maximum symbol, the table log, the total, and the cumulative counts by binary interpolative
@@ -26,8 +26,8 @@ Nothing in `lib/` is edited. The changes are four small files in `zbic/` (MIT, a
   `-(zstd error code)`) and `const char *zbic_error_name(long)`.
 
 `build.sh <output> [compiler and flags]` builds it (default `cc`): only the two entry points are exported, and on ELF the library binds its own calls
-(`-Bsymbolic`), so a stock libzstd in the same process cannot stand in for the ZBIC reader. `android/ondevice/build.sh` builds the phone's `libzbicdec.so` with
-the NDK (16 KB pages); `dm/tools/tests/test_nso.py` builds a copy with the machine's `cc` for its tests.
+(`-Bsymbolic`), so a stock libzstd in the same process cannot stand in for the ZBIC reader. `packer/android/build.sh` builds the phone's `libzbicdec.so` with
+the NDK (16 KB pages); `packer/tests/test_nso.py` builds a copy with the machine's `cc` for its tests.
 
 ## Thanks
 

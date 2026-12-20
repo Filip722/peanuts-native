@@ -127,8 +127,6 @@ class Wiring(unittest.TestCase):
         main = MAIN.read_text(encoding='utf-8')
         hooks = [l for l in main.splitlines() if 'dev.peanuts.ui.SettingsPage' in l]
         self.assertEqual(len(hooks), 3)
-        for h in hooks:
-            self.assertIn('PEANUTS', h)
         self.assertRegex(main, r'refreshSettings\(\);\n\s*dev\.peanuts\.ui\.SettingsPage\.glancesNow\(\);[^\n]*\n\s*\}', 'the resume')
         self.assertRegex(main, r'if \(ReleasePage\.back\(this\)\) return;[^\n]*\n\s*if \(dev\.peanuts\.ui\.SettingsPage\.onBack\(this\)\) return;')
         body = between(main, 'private void buildSettings(LinearLayout content)', '/** A settings group\'s card of rows')
@@ -141,7 +139,6 @@ class Wiring(unittest.TestCase):
         line = [l for l in pad.splitlines() if 'FocusFrame.at' in l]
         self.assertEqual(len(line), 1)
         self.assertIn('now.setForeground(dev.peanuts.ui.FocusFrame.at(now, frame(now.getContext())));', line[0])
-        self.assertIn('// PEANUTS', line[0])
         frame = (UI / 'FocusFrame.java').read_text(encoding='utf-8')
         self.assertIn('canvas.translate(sx, sy)', frame)
         self.assertRegex(frame, r'hasFocusStateSpecified\(\) \{ return true; \}')

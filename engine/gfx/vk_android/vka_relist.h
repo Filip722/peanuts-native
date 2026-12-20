@@ -1,8 +1,8 @@
-// A sampled view in another format of the same texel size than an image's list takes (vka_tex.c id_view: the class twin a shader's sampled type asks for, R32G32_SFLOAT
-// over an R32G32_UINT texture): the image is remade with the format in its list, its content copied (vka_tex.c img_relist), instead of the binding reading as unbound for
+// A sampled view in another format of the same texel size than an image's list takes (vka_tex_desc.c id_view: the class twin a shader's sampled type asks for, R32G32_SFLOAT
+// over an R32G32_UINT texture): the image is remade with the format in its list, its content copied (vka_tex_desc.c img_relist), instead of the binding reading as unbound for
 // the life of an image made before the pair was learned. Free of Vulkan so the unit test (engine/host/tests/t_android_relist.c) can check it. Formats are VkFormat values.
 // A remake needs a command buffer outside a render pass; one asked inside a pass is kept here (pending) for the next draw's preparation, which ends the pass for it
-// (vka_tex.c vka_tex_id_pending). An image is remade at most once per format: an entry stays as done after its try, so a refused remake does not end a pass at every draw
+// (vka_tex_desc.c vka_tex_id_pending). An image is remade at most once per format: an entry stays as done after its try, so a refused remake does not end a pass at every draw
 #ifndef VKA_RELIST_H
 #define VKA_RELIST_H
 #include <stdint.h>

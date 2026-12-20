@@ -64,7 +64,7 @@ def check_row(g, words, o=None):
         k, eq, v = kv.partition('=')
         if not k or not eq or not v: raise Error(f"{where}: '{kv}' is not <setting>=<value>")
 
-        def take(ok, have=True, k=k, v=v):   # PEANUTS(upstream-candidate): bind the current setting.
+        def take(ok, have=True, k=k, v=v):   # bind the current setting.
             if not have: raise Error(f'{where}: {k}: this game does not offer the setting')
             if v not in ok: raise Error(f'{where}: {k} takes {", ".join(ok)}, not {v}')
         if k == 'res_preset': take(o['presets'], bool(o['presets']))
@@ -77,9 +77,9 @@ def check_row(g, words, o=None):
         elif k == 'drs': take(DRS, o['drs'])
         elif k == 'vegetation': take(ON_OFF, o['vegetation'])
         elif k == 'skip_layers': take(ON_OFF, o['skip_layers'])
-        elif k == 'pso_async': take(ON_OFF, True)   # PEANUTS(upstream-candidate): Background pipelines (DM_VK_PSO_ASYNC)
+        elif k == 'pso_async': take(ON_OFF, True)   # Background pipelines (DM_VK_PSO_ASYNC)
         elif k.startswith('option.'): take(ON_OFF, k[7:] in o['options'])
-        else: raise Error(f'{where}: unknown setting {k} (res_preset, driver, upscaler, hold60, fps_cap, drs, vegetation, skip_layers, pso_async, option.<ENV>)')   # PEANUTS(upstream-candidate)
+        else: raise Error(f'{where}: unknown setting {k} (res_preset, driver, upscaler, hold60, fps_cap, drs, vegetation, skip_layers, pso_async, option.<ENV>)')
     return match + '|' + ' '.join(sets)
 
 

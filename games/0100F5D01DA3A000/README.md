@@ -1,4 +1,5 @@
 # Brain Memory Training Academy (`0100F5D01DA3A000`)
+<!-- games table row: sdk=16.2.4 | engine=Unity 2022.3.5f1 IL2CPP -->
 
 Base game 1.0.0 (v0), SDK 16.2.4. Unity 2022.3.5f1 IL2CPP with FMOD on NVN. Modules `main`, `subsdk0` (the movie module) and `sdk`; the `sdk` is Unicorn Overlord 1.05's build ([010069401ADB8000](../010069401ADB8000/README.md)). Plays on the iPhone. On the Mac: the title, the controls screen, the level select and the levels with their Level Complete / Level Failed screens, at 60 fps with real sound and saves, no red line; about 0.75 GB resident, flat over 20 minutes.
 

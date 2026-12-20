@@ -1,4 +1,4 @@
-// PEANUTS: bounded draw ranges (engine/gfx/vk_android/vka_draw_range.h).
+// bounded draw ranges (engine/gfx/vk_android/vka_draw_range.h).
 #include <assert.h>
 #include <stdio.h>
 #include "../../gfx/vk_android/vka_draw_range.h"

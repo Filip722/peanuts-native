@@ -88,7 +88,7 @@ static inline int nvn_prog_snap_key(const prog_t *p, unsigned st, uint8_t out[8]
 }
 // Whether the replay may read p's stages: an initialized program object or a record's copy. Anything else is memory the game finalized or reused
 static inline int nvn_prog_is_program(const prog_t *p) { return p && (p->magic == PROG_MAGIC || p->magic == PROG_SNAP_MAGIC); }
-// A queue's own copy of a record's program (vka_dstate.pown; vka_draw.c vka_state_op OP_BIND_PROGRAM). A record lives in the game's command memory, which the game
+// A queue's own copy of a record's program (vka_dstate.pown; vka_dstate.c vka_state_op OP_BIND_PROGRAM). A record lives in the game's command memory, which the game
 // reuses once the submission's fence has passed, while a queue's bindings last into later submissions that draw without binding again: so the queue binds a copy it
 // owns. refs: the queue's n bindings; pool: npool > n slots, so one is always free (a slot no binding names). One copy per bind, shared by the stages that bind binds.
 // p that is no record's copy (the program object itself, which a finalize unbinds, or NULL) is bound as it is

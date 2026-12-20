@@ -312,6 +312,8 @@ bool ModRuntime::DecodeDds(std::span<const u8> file, Image& out) {
     const size_t avail = file.size() - data_off;
     const u32 block_bytes = bc1 ? 8u : 16u;
     const u32 wide = (w + 3) / 4, tall = (h + 3) / 4;
+    if (u64{wide} * tall * block_bytes > avail) // PNRT: refused before the allocation: a header alone asked for up to 1 GiB
+        return false;
     std::vector<u8> rgba(static_cast<size_t>(w) * h * 4, 0);
     size_t src = 0;
     for (u32 by = 0; by < tall; ++by) {

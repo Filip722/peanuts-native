@@ -1,4 +1,4 @@
-// PEANUTS(upstream-candidate): a program's stage keys in the host's side table (hle_nvn.c "Programs"): which record a program object finds, and who may drop it. Free of locks and of NVN, so
+// a program's stage keys in the host's side table (nvn_program.c "Programs"): which record a program object finds, and who may drop it. Free of locks and of NVN, so
 // engine/host/tests/t_nvn_progkeys.c can check it; the caller holds its lock.
 // The record is found by the program's serial, which nvnProgramSetShaders gives and a copy of the NVNprogram carries, not by the object's address: a game may copy its
 // program objects after SetShaders and draw with the copies (Ori and the Will of the Wisps, Unity 2018.4), and a copy found no keys by address. The record holds the

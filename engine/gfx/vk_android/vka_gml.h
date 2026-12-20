@@ -1,4 +1,4 @@
-// The raw global memory write log's two formats (dmsh_abi.h DMSH_KIND_GMEM_LOG; vka_tex.c vka_tex_gml_take, gml_poll). Plain C with no Vulkan, so the Mac unit test
+// The raw global memory write log's two formats (dmsh_abi.h DMSH_KIND_GMEM_LOG; vka_tex_gw.c vka_tex_gml_take, gml_poll). Plain C with no Vulkan, so the Mac unit test
 // (engine/host/tests t_android_shlib) reads logs written as the modules write them.
 // - The bitmap (this host's ABI): bit i of 32-bit word i / 32 set when a store or atomic went through table entry i (DMSH_GMEM_MAP_ENTRIES bits).
 // - The page-hash set (an older ABI with VKA_ABI_LOG_PAGES, vka_abi_compat.h): word 0 set when a page found no free slot, then 1 << VKA_GML_PAGES_LOG2 slots, each 0 (empty)

@@ -1,4 +1,5 @@
 # Hades II (`0100A00019DE0000`)
+<!-- games table row: build=base game | sdk=19.3.9 | engine=Supergiant Games' engine -->
 
 Base game v0 (the NACP's display version is 0.0.126424), SDK 19.3.9. Supergiant Games' engine on **NVN**, unlike Hades ([0100535012974000](../0100535012974000/README.md)), which renders with Vulkan. The ExeFS holds only `main` and `sdk`; this `sdk` is byte-identical to FINAL FANTASY TACTICS - The Ivalice Chronicles' ([010038B015560000](../010038B015560000/README.md)). The NSP script's provisional profile booted it on the Mac with no host change: the title, a new save, the opening and Erebus at 60 fps. Plays on the iPhone.
 
@@ -32,7 +33,7 @@ Base game v0 (the NACP's display version is 0.0.126424), SDK 19.3.9. Supergiant 
 - 88 BNSH files in `Shaders/NVN/bin` (`.vert` / `.frag`; the `.shader` files list each program's pair).
 - `romfs_marker` is `Audio/Switch/Music.bank`.
 
-<!-- PEANUTS: the 1.0 update on Android -->
+<!-- the 1.0 update on Android -->
 ## Builds (Peanuts)
 
 | Version | Display | main | sdk |
@@ -58,7 +59,7 @@ General host changes first needed here; each applies to every game:
 - **The SDK 19 `nn::ro::LoadModule` form** and `ro::Finalize` hooked (`hle_ro.c`): [`nn::ro` and its port](../../peanuts-docs/reference/services.md#nnro-and-its-port).
 - **Fullscreen startup from another fullscreen app (resolved):** the NX2Apple reporter reproduced the rollback on four of four launches and confirmed the deferred request succeeds: [A game opened from a fullscreen app stays a window](../../peanuts-docs/reference/frame-rate.md#a-game-opened-from-a-fullscreen-app-stays-a-window).
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Open
 

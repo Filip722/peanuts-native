@@ -20,7 +20,7 @@ FORMS = ROOT / '.github/ISSUE_TEMPLATE'
 REPO = 'https://github.com/igawa6/peanuts-native'
 OTHER_VERSION = 'One of these games, but another update or the base game (say which below)'
 ANOTHER_GAME = 'Another game the app supports (say which below; not for requests)'
-# PEANUTS: game requests are not taken as issues (owner, 2026-11-26): every form says so first, and the Game request form is gone
+# game requests are not taken as issues (owner, 2026-11-26): every form says so first, and the Game request form is gone
 NO_REQUESTS = ('**Requests for new games are not accepted.** Issues are for problems with the games and versions the app already supports '
                f'(the [Supported games]({REPO}/blob/main/peanuts-docs/players/supported-games.md) list). An issue asking for a game, another version or DLC is closed.\n')
 
@@ -574,7 +574,7 @@ def question():
 
 
 def with_notice(make):
-    """The form, its first text block starting with NO_REQUESTS (so the notice is the first thing a form shows)"""   # PEANUTS: owner 2026-11-26
+    """The form, its first text block starting with NO_REQUESTS (so the notice is the first thing a form shows)"""   # owner 2026-11-26
     def made():
         f = make()
         first = f['body'][0]['attributes']

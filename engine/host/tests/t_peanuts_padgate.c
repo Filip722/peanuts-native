@@ -1,4 +1,4 @@
-// PEANUTS: the companion runtime's two pad hooks in hle_hid.c: dm_pad_raw (what player 1 holds, before the gate and without taking a press away from the game) and
+// the companion runtime's two pad hooks in hle_hid.c: dm_pad_raw (what player 1 holds, before the gate and without taking a press away from the game) and
 // dm_pad_gate (the filter over every state the game reads). Built over t_hid.c, whose stand-ins for the rest of the host it uses; only its main is replaced.
 #define main t_hid_main
 #include "t_hid.c"

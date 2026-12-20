@@ -1,8 +1,8 @@
 """Smooth Experience (Settings › App › Extras; dev.peanuts.smooth.Smooth, SmoothItems, dev.peanuts.ui.StartCover) and Developer view
 (Settings › Developer; dev.peanuts.smooth.DevView, PlayerWords): the items and the in-game menu's words on the JVM (app/src/jvmtest's SmoothJvmTest;
 skipped without a JDK), and against the sources: both settings' names in their one place and wherever Settings spells them, the defaults (Smooth
-Experience off, each of its items on; Developer view on for an app installed before, off for a new install), every hook in an upstream file with its
-PEANUTS marker, the hidden notices and toasts still in the log, the start screen gone at the first frame, and the new text keeps UI-RULES.md."""
+Experience off, each of its items on; Developer view on for an app installed before, off for a new install), every hook in an upstream file once,
+the hidden notices and toasts still in the log, the start screen gone at the first frame, and the new text keeps UI-RULES.md."""
 import re
 import shutil
 import subprocess
@@ -113,7 +113,6 @@ class Hooks(unittest.TestCase):
             for call in calls:
                 hits = [l for l in lines if call in l]
                 self.assertEqual(len(hits), 1, f'{f.name}: {call}')
-                self.assertIn('PEANUTS', hits[0], f'{f.name}: {call}')
             # and nothing else of these classes in the file than the hooks above (each call site listed here)
             n = sum(l.count('dev.peanuts.smooth.') + l.count('dev.peanuts.ui.StartCover.') for l in lines)
             self.assertLessEqual(n, 2 * len(calls) + 2, f'{f.name}: a hook this test does not list')

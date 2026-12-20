@@ -194,7 +194,7 @@ static NxNca *job_nca(Job *j, const NxTitle *t, const char *id, const uint8_t sh
         }
         if (nx_nca_open(n, c, e)) return NULL;
     }
-    // PEANUTS fix (AUDIT #1): nx_nca_open can succeed with key_ok 0 (no titlekey/area key: key_why says why); it still opened the NCA's sections, so they must be closed here too
+    // fix (AUDIT #1): nx_nca_open can succeed with key_ok 0 (no titlekey/area key: key_why says why); it still opened the NCA's sections, so they must be closed here too
     if (!n->key_ok) { nx_err("%s in %s: %s", nm, c->path, n->key_why); nx_nca_close(n); nx_ncz_close(z); return NULL; }
     if (!z && nca_checks(n, t, e)) goto fail;
     if (z) {
@@ -233,7 +233,7 @@ static int add_pkg(Job *j, const NxTitle *t, int kind, uint64_t tid, uint32_t ve
     if (!(p->root = nx_node_new("", 0, 1))) { nx_err("out of memory"); return -1; }
     if (exefs) { char *nm = strdup("exefs"); if (!nm) { nx_err("out of memory"); return -1; } free(exefs->name); exefs->name = nm; if (!nx_node_add(p->root, exefs)) return -1; }
     if (romfs) { char *nm = strdup("romfs"); if (!nm) { nx_err("out of memory"); return -1; } free(romfs->name); romfs->name = nm; if (!nx_node_add(p->root, romfs)) return -1; }
-    if (kind < 2 && (tid & 0xF) && !nx_program) { if (kind == 0) snprintf(p->sel, sizeof p->sel, "program/%d/base", (int)(tid & 0xF)); else snprintf(p->sel, sizeof p->sel, "program/%d/update/%u", (int)(tid & 0xF), ver); }   // PEANUTS: program N
+    if (kind < 2 && (tid & 0xF) && !nx_program) { if (kind == 0) snprintf(p->sel, sizeof p->sel, "program/%d/base", (int)(tid & 0xF)); else snprintf(p->sel, sizeof p->sel, "program/%d/update/%u", (int)(tid & 0xF), ver); }   // program N
     else if (kind == 0) strcpy(p->sel, "base"); else if (kind == 1) snprintf(p->sel, sizeof p->sel, "update/%u", ver); else snprintf(p->sel, sizeof p->sel, "addon/%016llx", (unsigned long long)tid);
     j->npk++; return 0;
 }
@@ -555,7 +555,7 @@ static int write_nup(Job *j, const char *out) {
     if (toc_size > (1ull << 31)) NX_FAIL("TOC too large");
     // sha map and the base file index
     j->shacap = 1024; while (j->shacap < 2 * j->nf) j->shacap *= 2; if (!(j->shamap = calloc(j->shacap, sizeof *j->shamap))) NX_FAIL("out of memory");
-    for (int p = 0; p < j->npk; p++) if (j->pk[p].kind == 0 && !(j->pk[p].tid & 0xF)) {   // PEANUTS: program 0's base (base_share maps into j->base_rom)
+    for (int p = 0; p < j->npk; p++) if (j->pk[p].kind == 0 && !(j->pk[p].tid & 0xF)) {   // program 0's base (base_share maps into j->base_rom)
         NxNode *r = nx_node_find(j->pk[p].root, "romfs"); uint32_t bcap = 0;
         if (r && collect_files(r, &j->basefiles, &j->nbase, &bcap)) goto out;
         if (j->nbase) qsort(j->basefiles, j->nbase, sizeof *j->basefiles, cmp_off);
@@ -631,7 +631,7 @@ int nximport_write_nup_take(const char *out_nup, const char **inputs, int n_inpu
     nx_program_max = 0;
     for (int i = 0; i < n_inputs; i++) { if (nx_container_open(&src[i].c, inputs[i])) goto out; if (nx_container_titles(&src[i].c, &src[i].ts, &src[i].n)) goto out; }
     for (int i = 0; i < n_inputs; i++) j->cap += src[i].n;
-    // PEANUTS: a multi-program application (SONIC X SHADOW GENERATIONS: program 1 is Sonic Generations) has its other programs' NCAs in the same CNMTs, under
+    // a multi-program application (SONIC X SHADOW GENERATIONS: program 1 is Sonic Generations) has its other programs' NCAs in the same CNMTs, under
     // their program index. Unless one program was asked for (nximport_set_program), they go into the same .nup as base and update packages of title ID + N
     // (peanuts-docs/development/android/NUP.md, "Programs"): one import, one file, one game in the library
     nprog = nx_program ? 0 : nx_program_max;
@@ -672,11 +672,11 @@ int nximport_write_nup_take(const char *out_nup, const char **inputs, int n_inpu
         if (!(base_prog = job_nca(j, base, base->program, base->program_sha, base->program_size))) goto out;
         int ex = nx_nca_find_section(base_prog, NX_FS_PFS0); base_rom = nx_nca_find_section(base_prog, NX_FS_ROMFS);
         NxNode *exefs = ex >= 0 ? nx_pfs0_tree(base_prog, ex) : NULL; if (ex >= 0 && !exefs) goto out;
-        // PEANUTS: a sparse base RomFS (Castlevania: Belmont's Curse) holds only the ranges its update reads from it, its own header included only in the update: it is the
+        // a sparse base RomFS (Castlevania: Belmont's Curse) holds only the ranges its update reads from it, its own header included only in the update: it is the
         // update's base (nx_nca_set_base below), not a tree of its own
         int rom_tree = base_rom >= 0 && !base_prog->sec[base_rom].sparse;
         NxNode *romfs = rom_tree ? nx_romfs_tree(base_prog, base_rom) : NULL; if (rom_tree && !romfs) { nx_node_free(exefs); goto out; }
-        if (add_pkg(j, base, 0, base->title_id + (uint64_t)nx_program, base->version, exefs, romfs)) goto out;   // PEANUTS: program N: the application's title ID + N
+        if (add_pkg(j, base, 0, base->title_id + (uint64_t)nx_program, base->version, exefs, romfs)) goto out;   // program N: the application's title ID + N
         j->base_rom = base_prog; j->base_rom_sec = base_rom;
     }
 
@@ -691,21 +691,21 @@ int nximport_write_nup_take(const char *out_nup, const char **inputs, int n_inpu
             int ex = nx_nca_find_section(pn, NX_FS_PFS0), ro = nx_nca_find_section(pn, NX_FS_ROMFS);
             if (ro >= 0 && pn->sec[ro].crypt_type == 4) {
                 if (!base_prog) NX_FAIL("the update v%u patches the base game's RomFS: the base %s must be among the inputs", t->version, base_title_id);
-                // PEANUTS: a base whose program NCA has no RomFS section (Batman: Arkham Knight's 7 MB base, only ExeFS and a logo) gives the patch no base: its
+                // a base whose program NCA has no RomFS section (Batman: Arkham Knight's 7 MB base, only ExeFS and a logo) gives the patch no base: its
                 // relocations must then all point into the update's own data. One that points into the base is refused here, before the check below would
                 // read it and call the update damaged
                 if (nx_nca_set_base(pn, ro, base_rom >= 0 ? base_prog : NULL, base_rom)) goto out;
-                if (base_rom < 0) { const NxBktr *b = pn->sec[ro].bktr;   // PEANUTS
+                if (base_rom < 0) { const NxBktr *b = pn->sec[ro].bktr;
                     for (uint32_t r = 0; r < b->nr; r++) if (!b->r[r].patch && b->r[r].end > b->r[r].virt)
                         NX_FAIL("the update v%u reads parts of the base game's RomFS, and the base %s has no RomFS: the base is not the one this update was made for", t->version, base_title_id); }
                 // the patched image against the update's own hash levels (an NCZ was checked whole already): what the update carries and what it maps from the
                 // base, as the writer reads it. The base's bytes are checked against the base's levels on the way (bktr_read), so each file is named for its own
-                // PEANUTS: over a base with no RomFS every byte it checks is the update's own
+                // over a base with no RomFS every byte it checks is the update's own
                 if (!j->ncz[j->nncas - 1]) { char what[320]; title_what(t, what, sizeof what); if (nx_sec_verify(pn, ro, what)) goto out; }
             }
             NxNode *exefs = ex >= 0 ? nx_pfs0_tree(pn, ex) : NULL; if (ex >= 0 && !exefs) goto out;
             NxNode *romfs = ro >= 0 ? nx_romfs_tree(pn, ro) : NULL; if (ro >= 0 && !romfs) { nx_node_free(exefs); goto out; }
-            if (add_pkg(j, t, 1, t->title_id + (uint64_t)nx_program, t->version, exefs, romfs)) goto out;   // PEANUTS: program N
+            if (add_pkg(j, t, 1, t->title_id + (uint64_t)nx_program, t->version, exefs, romfs)) goto out;   // program N
             j->pk[j->npk - 1].flags = base ? 0 : 1;
         } else {
             int dup = 0; for (int p = 0; p < j->npk; p++) if (j->pk[p].kind == 2 && j->pk[p].tid == t->title_id) dup = 1; if (dup) continue;
@@ -716,7 +716,7 @@ int nximport_write_nup_take(const char *out_nup, const char **inputs, int n_inpu
             if (add_pkg(j, t, 2, t->title_id, t->version, NULL, romfs)) goto out;
         }
     }
-    // PEANUTS: programs 1-N: each its base (title ID + N) and its updates (the update's title ID + N), its update's RomFS patched over its own base. The
+    // programs 1-N: each its base (title ID + N) and its updates (the update's title ID + N), its update's RomFS patched over its own base. The
     // update the pick takes is the application's version, which every program of it has
     for (int q = 1; q <= nprog; q++) {
         const NxTitle *pb = NULL; NxNca *pp = NULL; int pr = -1;
@@ -753,9 +753,9 @@ int nximport_write_nup_take(const char *out_nup, const char **inputs, int n_inpu
       // a sparse base (above) has no data of its own to start from
       if (take && !take->update && base_prog && base_rom >= 0 && base_prog->sec[base_rom].sparse) NX_FAIL("the base game of %s holds only a part of its data: it needs its update", base_title_id); }
     if (!j->npk) NX_FAIL("nothing for %s in the inputs (no base, update or add-on with that application id)", base_title_id);
-    // PEANUTS: leave the base package out when the newest update carries the whole game (nximport_set_keep_base). Its dump stays open: the update's
+    // leave the base package out when the newest update carries the whole game (nximport_set_keep_base). Its dump stays open: the update's
     // BKTR RomFS reads through it, and with no base package write_nup has no base files to share, so every update file is written from the patched image
-    if (!nx_keep_base) for (int q = 0; q <= nprog; q++) {   // PEANUTS: for each program on its own
+    if (!nx_keep_base) for (int q = 0; q <= nprog; q++) {   // for each program on its own
         int b = -1, nw = -1;
         for (int p = 0; p < j->npk; p++) { if ((int)(j->pk[p].tid & 0xF) != q || j->pk[p].kind > 1) continue; if (j->pk[p].kind == 0) b = p; else if (nw < 0 || j->pk[p].ver > j->pk[nw].ver) nw = p; }
         NxNode *main = nw >= 0 ? nx_node_find(j->pk[nw].root, "exefs/main") : NULL, *npdm = nw >= 0 ? nx_node_find(j->pk[nw].root, "exefs/main.npdm") : NULL,
@@ -767,7 +767,7 @@ int nximport_write_nup_take(const char *out_nup, const char **inputs, int n_inpu
         }
     }
     { int app = -1;   // the base carries the application's records, else the newest update (where dev.peanuts.ui.NupIcon looks next), else the first package
-      for (int p = 0; p < j->npk; p++) if (j->pk[p].kind == 0 && !(j->pk[p].tid & 0xF)) { app = p; break; }   // PEANUTS: program 0's
+      for (int p = 0; p < j->npk; p++) if (j->pk[p].kind == 0 && !(j->pk[p].tid & 0xF)) { app = p; break; }   // program 0's
       if (app < 0) for (int p = 0; p < j->npk; p++) if (j->pk[p].kind == 1 && !(j->pk[p].tid & 0xF) && (app < 0 || j->pk[p].ver > j->pk[app].ver)) app = p;
       if (app < 0) app = 0;
       for (int p = 0; p < j->npk; p++) if (pkg_meta(&j->pk[p], p == app)) goto out; }
@@ -787,7 +787,7 @@ fail:
         if (j->tmp[0] && !getenv("NXIMPORT_TMPDIR")) rmdir(j->tmp);   // the folder made for it, when empty (a folder of the caller's stays)
         free(j->dirs); free(j->files); free(j->pool); free(j->idx); free(j->shamap); free(j->basefiles); free(j);
     }
-    if (psrc) { for (int i = 0; i < nprog * n_inputs; i++) free(psrc[i].ts); free(psrc); }   // PEANUTS: their containers are src's
+    if (psrc) { for (int i = 0; i < nprog * n_inputs; i++) free(psrc[i].ts); free(psrc); }   // their containers are src's
     if (src) { for (int i = 0; i < n_inputs; i++) { free(src[i].ts); nx_container_close(&src[i].c); } free(src); }
     nx_ncz_thread_done();
     atomic_store(&nx_stop, 0);   // a Stop ends this import only
@@ -799,14 +799,14 @@ typedef struct FontJob {
     int got_std, got_ext; int found_ncas; int got_cjk[4];
     uint8_t *data[6]; size_t size[6];   // decode first; an invalid import must not replace any installed font
     char why[2][256];   // required font's read/decryption failure, not a missing archive (issue #22)
-    int got_mii, nmii; char mii_name[16][64]; uint8_t *mii_data[16]; size_t mii_size[16];   // PEANUTS: MiiModel 0100000000000802's files (optional)
-    int got_avatar, navatar; char (*av_name)[64]; uint8_t **av_data; size_t *av_size;   // PEANUTS: AvatarImage 010000000000080A's chara pictures (optional)
+    int got_mii, nmii; char mii_name[16][64]; uint8_t *mii_data[16]; size_t mii_size[16];   // MiiModel 0100000000000802's files (optional)
+    int got_avatar, navatar; char (*av_name)[64]; uint8_t **av_data; size_t *av_size;   // AvatarImage 010000000000080A's chara pictures (optional)
 } FontJob;   // got_cjk: cjk_sc, cjk_sc_ext, cjk_tc, cjk_kr (optional)
 // The firmware's Chinese and Korean shared fonts, written beside the two the app needs: a game set to one of those languages asks the console for them (types 1 to 4 of
 // the shared font service) and drew most characters as "?" with the standard font (Pokemon Shield with a Chinese save). FontKorean 0100000000000812 (one file),
 // FontChineseTraditional 0100000000000813 (one file), FontChineseSimple 0100000000000814 (the base file and an "ext" one). Not required: a firmware without them still gives the two
 static int read_bfttf(const NxNode *f, uint8_t **data, size_t *size);
-static int font_all(const FontJob *fj) { return fj->got_std && fj->got_ext && fj->got_cjk[0] && fj->got_cjk[1] && fj->got_cjk[2] && fj->got_cjk[3] && fj->got_mii && fj->got_avatar; }   // nothing left to look for (PEANUTS: MiiModel, AvatarImage)
+static int font_all(const FontJob *fj) { return fj->got_std && fj->got_ext && fj->got_cjk[0] && fj->got_cjk[1] && fj->got_cjk[2] && fj->got_cjk[3] && fj->got_mii && fj->got_avatar; }   // nothing left to look for (MiiModel, AvatarImage)
 static void font_try_cjk(FontJob *fj, NxNca *n) {
     int base = n->title_id == 0x0100000000000814ull ? 0 : n->title_id == 0x0100000000000813ull ? 2 : n->title_id == 0x0100000000000812ull ? 3 : -1;
     if (base < 0) return;
@@ -822,7 +822,7 @@ static void font_try_cjk(FontJob *fj, NxNca *n) {
     nx_node_free(root);
 }
 
-// PEANUTS begin: the console's MiiModel system data (0100000000000802), written beside the fonts for the host's MountSystemData (hle_mii.c). A game that
+// the console's MiiModel system data (0100000000000802), written beside the fonts for the host's MountSystemData (hle_mii.c). A game that
 // builds Mii heads from it (Mario Kart 8 Deluxe) drew none with the host's empty stand-in; the firmware the player gives the app has the real one. Optional:
 // a firmware without it still gives the fonts. Its RomFS holds the files at the root (NXTexture*.dat, Shape*.dat)
 // A file name from the firmware becomes a path in miimodel.tmp: only a plain name is taken (no separator, not . or ..)
@@ -886,7 +886,7 @@ static void font_write_set(const char *out_dir, const char *sub, int n, char (*n
 }
 static void font_write_mii(FontJob *fj, const char *out_dir) { if (fj->got_mii) font_write_set(out_dir, "miimodel", fj->nmii, fj->mii_name, fj->mii_data, fj->mii_size); }
 static void font_write_avatar(FontJob *fj, const char *out_dir) { if (fj->got_avatar) font_write_set(out_dir, "avatar/chara", fj->navatar, fj->av_name, fj->av_data, fj->av_size); }
-// PEANUTS end
+
 static int read_bfttf(const NxNode *f, uint8_t **data, size_t *size) {
     uint8_t *b = NULL; int rc = -1;
     if (f->size < 8 || nx_node_read_whole(f, &b, 64u << 20)) goto out;
@@ -909,8 +909,8 @@ static int font_try_nca_fd(FontJob *fj, int fd, uint64_t off, uint64_t size) {
     if (nx_nca_open(&n, &c, &e)) return 0;   // header didn't decrypt to NCA3/NCA2, or too small: not a readable NCA, skip quietly
     int rc = 0;
     if (n.key_ok) font_try_cjk(fj, &n);
-    if (n.key_ok) font_try_mii(fj, &n);   // PEANUTS: MiiModel
-    if (n.key_ok) font_try_avatar(fj, &n);   // PEANUTS: AvatarImage (the console's profile pictures)
+    if (n.key_ok) font_try_mii(fj, &n);   // MiiModel
+    if (n.key_ok) font_try_avatar(fj, &n);   // AvatarImage (the console's profile pictures)
     if (n.title_id == 0x0100000000000810ull || n.title_id == 0x0100000000000811ull) {
         int std = n.title_id == 0x0100000000000811ull;
         int s = nx_nca_find_section(&n, NX_FS_ROMFS);
@@ -1039,13 +1039,13 @@ int nximport_firmware_fonts(const char *firmware_dir, const char *out_dir) {
         if (rc) { remove(tmp); continue; }
         if (rename(tmp, path)) { nx_err("cannot replace %s: %s", path, strerror(errno)); remove(tmp); rc = -1; }
     }
-    if (!rc) font_write_mii(&fj, out_dir);   // PEANUTS: MiiModel beside the fonts, when the firmware has it
-    if (!rc) font_write_avatar(&fj, out_dir);   // PEANUTS: the profile pictures too
+    if (!rc) font_write_mii(&fj, out_dir);   // MiiModel beside the fonts, when the firmware has it
+    if (!rc) font_write_avatar(&fj, out_dir);   // the profile pictures too
 done:
     for (int i = 0; i < 6; i++) free(fj.data[i]);
-    for (int i = 0; i < fj.nmii; i++) free(fj.mii_data[i]);   // PEANUTS
-    for (int i = 0; i < fj.navatar; i++) free(fj.av_data[i]);   // PEANUTS
-    free(fj.av_name); free(fj.av_data); free(fj.av_size);   // PEANUTS
+    for (int i = 0; i < fj.nmii; i++) free(fj.mii_data[i]);
+    for (int i = 0; i < fj.navatar; i++) free(fj.av_data[i]);
+    free(fj.av_name); free(fj.av_data); free(fj.av_size);
     return rc;
 }
 
@@ -1103,7 +1103,7 @@ static int nup_walk(Walk *w, uint32_t dir, char *path, size_t plen, int depth) {
 int nximport_verify_nup(const char *nup, int (*entry)(void *, const char *, unsigned long long, unsigned long long, int), void *user) {
     NupView v; if (nup_open(&v, nup)) return -1;
     Walk w = { &v, entry, user, 0 }; char path[2100]; int rc = 0;
-    // PEANUTS: another program's packages are program/<n>/base and program/<n>/update/<version> (peanuts-docs/development/android/NUP.md, Programs); the file's own program, the lowest
+    // another program's packages are program/<n>/base and program/<n>/update/<version> (peanuts-docs/development/android/NUP.md, Programs); the file's own program, the lowest
     // among its base and update packages, keeps base and update/<version> (a .nup of one program alone reads as a game)
     int own = 15;
     for (uint32_t p = 0; p < v.npk; p++) { const uint8_t *r = v.toc + v.o_pk + 0x40ull * p; if (r[0x18] < 2 && (int)(u64(r) & 0xF) < own) own = (int)(u64(r) & 0xF); }

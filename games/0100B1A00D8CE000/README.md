@@ -1,4 +1,5 @@
 # DOOM Eternal (0100B1A00D8CE000)
+<!-- games table row: sdk=12.3.1 | engine=id Tech 7, Havok, Wwise -->
 
 id Tech 7, SDK 12.3.1, NVN, Havok, Wwise. Shaders are NVN GLSLC outputs stored in Oodle Kraken-compressed `renderProgResource` entries inside `IDCL` v12 `.resources` archives (`base/gameresources.resources`, `base/gameresources_patch1.resources`, `base/gameresources_patch2.resources`; read by `packer/shader_split.py`).
 
@@ -19,12 +20,12 @@ Plays on Turnip 27.0.0-R2 only (Odin 2 and Thor, Level 1, 21 minutes each): 60 f
   - All 5 DLCs (`0100B1A00D8CF001`..`005`) mounted and detected.
 
 
-## Dynamic resolution and game clock <!-- PEANUTS -->
+## Dynamic resolution and game clock
 
 - **Dynamic resolution (`DM_NVN_REPORT_VALUE_TS`, recommended on every phone).** The renderer times its GPU work with two `nvnCommandBufferReportValue` reports 16 bytes apart, at the start and end of a command list (main 1.15: issued at `0x3289658` and `0x328cd04`, summed at `0x3288c4c`), and subtracts the 64-bit words at +8. A value report wrote only its 32-bit value, so the scaler (`0x3274308`; `+set rs_showResolutionChanges 2` prints `GPU msec` and `resolutionScale`) read `GPU msec: 0.0` and kept the full 1280x720. With the option the value report also records the GPU time at +8: the game reads 12.8 ms on the title screen and 31 to 33 ms in heavy gameplay, and lowers the resolution to its floor (0.49, 896x504) when the GPU falls behind. AYN Odin 2, Turnip 27.0.0-R2, the same Level 1 combat area: about 22 fps without, 26 to 33 fps with.
 - **Game clock (`audio_clock own`).** The game steps by measured time: its adaptive tick (`com_adaptiveTick`, immediate mode, `0xd3a4a4`) sets the game rate from the last frame's duration read with `nn::os::GetSystemTickOrdered`, clamped between the frame cap (`com_adaptiveTickMaxHz`, written by the `target_i32` row) and 15 Hz. Counted by frames, the audio follower took the game for slowed below the cap (16 fps at a 30 cap read as half speed) and the sound ran up to 382 ms ahead. With `audio_clock own` it reads 0.98 to 1.01 of real time and the sound stays within 37 ms (10.5 minutes, Odin 2).
 
-## Adreno 740 (Snapdragon 8 Gen 2): 30 fps by default <!-- PEANUTS -->
+## Adreno 740 (Snapdragon 8 Gen 2): 30 fps by default
 
 On the Snapdragon 8 Gen 2 the frame rate cap defaults to 30 (`recommend ... fps_cap=30`); 60 stays selectable. Occlusion queries are off and shader preambles are off on Turnip there. AYN Odin 2, Turnip 27.0.0-R2, GPU at 680 MHz, each pair at the same spot:
 

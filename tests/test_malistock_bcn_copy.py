@@ -27,7 +27,7 @@ TOUCHED = (
     "engine/gfx/vk_android/vka_tex.c",
     "engine/gfx/vk_android/vka_hal.h",
     "engine/gfx/vk_android/vka.h",
-    "engine/gfx/nvn/hle_nvn.c",
+    "engine/gfx/nvn/nvn_texture.c",
     "engine/gfx/nvn/nvn_obj.h",
     "tests/conformance/scenarios.toml",
     "tests/conformance/baselines/malistock.json",
@@ -86,7 +86,7 @@ class TestMaliStockBcnCopy(unittest.TestCase):
         self.assertIn("out:\n    free(raw);", sw)
 
     def test_write_region_and_write_back_exclude_swbcn(self) -> None:
-        wr = _func(self.tex_c, "void mtl_tex_write_region(")
+        wr = _func(self.tex_c, "void gpb_tex_write_region(")
         self.assertLess(wr.index("vka_bcn_is_nvn(im->d.format) && !compressed(f)"), wr.index("uint32_t bx = (r->width + f->bw - 1) / f->bw;"))
         self.assertIn("!vka_bcn_is_nvn(im->d.format)", _func(self.tex_c, "static int tiled_wb_kind(const vka_img *im) {"))
         img_wb = next(l for l in self.tex_c.splitlines() if l.startswith("static int img_wb_kind("))

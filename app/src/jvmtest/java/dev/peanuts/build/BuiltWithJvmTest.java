@@ -1,4 +1,4 @@
-// PEANUTS: BuiltWith on the JVM: a library version's release and what the game's sheet says of it (this app version, one the upgrade takes, one made again
+// BuiltWith on the JVM: a library version's release and what the game's sheet says of it (this app version, one the upgrade takes, one made again
 // once while it plays, an older one, an unknown one), and which of a pack's libraries it reads. tests/test_built_with.py compiles and runs it. CUR and
 // DM are made up: nothing here depends on this tree's DMSH_VK_CHAIN or DMSH_CHAIN; V18 / DM18 are 0.1.8's, the end of the upgrade tool's hops
 package dev.peanuts.build;
@@ -9,7 +9,7 @@ import java.io.IOException;
 public final class BuiltWithJvmTest {
     private static void check(boolean c, String what) { if (!c) throw new AssertionError(what); }
 
-    // PEANUTS begin: 0.1.9, a whole upgrade path to this version with its DMSH_CHAIN, and the REMAKE line for 0.1.7 and 0.1.8
+    // 0.1.9, a whole upgrade path to this version with its DMSH_CHAIN, and the REMAKE line for 0.1.7 and 0.1.8
     static final String CUR = "aaaaaaaaaaaa", DM = "bbbbbbbbbbbb", V18 = "327c6383b614", DM18 = "cdcf140b1558", GAME = "0100ABCD00000000", ABI = "111111111111";
 
     static void lib(File pack, String version, String game) throws IOException { ShaderUpgradeJvmTest.lib(new File(pack, "shaders/v-" + version + "/dmsh_vk.lib"), version, game, ABI, 0); }
@@ -100,5 +100,5 @@ public final class BuiltWithJvmTest {
         check(BuiltWith.of(p, GAME, CUR, DM).kind == BuiltWith.Kind.UNKNOWN, "an unreadable header says nothing");
         System.out.println("ok");
     }
-    // PEANUTS end
+
 }

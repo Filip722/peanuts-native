@@ -129,6 +129,16 @@ std::vector<u8> VfsFile::ReadAllBytes() const {
     return ReadBytes(GetSize(), 0);
 }
 
+namespace {
+// One step of a path inside a VFS folder: a name of that folder, never one that leads out of it. Refused: empty, ".", "..", and a
+// name holding '/', '\' or NUL. A package's "file:", "romfs:", "base:" or "aoc:" path, and a RomFS overlay, must stay under its
+// root; ".." or an absolute name in a step would open any file the app may read.
+bool IsPlainName(std::string_view name) {
+    return !name.empty() && name != "." && name != ".." &&
+           name.find_first_of(std::string_view{"/\\\0", 3}) == std::string_view::npos;
+}
+} // namespace
+
 VirtualFile VfsDirectory::GetFileRelative(std::string_view path) const {
     VirtualDir dir;
     std::string_view rest = path;
@@ -138,10 +148,14 @@ VirtualFile VfsDirectory::GetFileRelative(std::string_view path) const {
     const VfsDirectory* at = this;
     for (;;) {
         const auto slash = rest.find('/');
-        if (slash == std::string_view::npos) {
-            return at->GetFile(rest);
+        const auto part = rest.substr(0, slash);
+        if (!IsPlainName(part)) {
+            return nullptr;
         }
-        dir = at->GetSubdirectory(rest.substr(0, slash));
+        if (slash == std::string_view::npos) {
+            return at->GetFile(part);
+        }
+        dir = at->GetSubdirectory(part);
         if (!dir) {
             return nullptr;
         }
@@ -160,6 +174,9 @@ VirtualDir VfsDirectory::GetDirectoryRelative(std::string_view path) const {
         if (rest.empty()) break;
         const auto slash = rest.find('/');
         const auto part = rest.substr(0, slash);
+        if (!IsPlainName(part)) {
+            return nullptr;
+        }
         dir = at->GetSubdirectory(part);
         if (!dir) {
             return nullptr;
@@ -224,10 +241,10 @@ public:
         return out;
     }
     VirtualFile GetFile(std::string_view name) const override {
-        return OpenHostFile(path / std::string{name});
+        return IsPlainName(name) ? OpenHostFile(path / std::string{name}) : nullptr;
     }
     VirtualDir GetSubdirectory(std::string_view name) const override {
-        return OpenHostDirectory(path / std::string{name});
+        return IsPlainName(name) ? OpenHostDirectory(path / std::string{name}) : nullptr;
     }
     std::string GetFullPath() const override {
         return path.string();
@@ -432,6 +449,9 @@ public:
         return out;
     }
     VirtualFile GetFile(std::string_view name) const override {
+        if (!IsPlainName(name)) {
+            return nullptr;
+        }
         const std::string full = ProviderJoin(path, name);
         u64 size = 0;
         const int handle = state->cb.open(state->cb.user, full.c_str(), &size);
@@ -441,7 +461,7 @@ public:
         return std::make_shared<ProviderFile>(state, full, handle, size);
     }
     VirtualDir GetSubdirectory(std::string_view name) const override {
-        if (state->cb.list == nullptr) {
+        if (state->cb.list == nullptr || !IsPlainName(name)) {
             return nullptr;
         }
         const std::string full = ProviderJoin(path, name);
@@ -492,6 +512,86 @@ VirtualDir OpenProviderDirectory(const PnRtRomfs& provider) {
 } // namespace FileSys
 
 // --- guest memory -------------------------------------------------------------------------------
+// The undo log of a stop (RunWithGuestStopped below). While the game's threads are stopped, every Write8..64 and WriteBlock
+// first keeps the bytes it replaces. A write that fails (the backend refuses it, the old bytes cannot be read, the log is full)
+// fails the whole stop: no later write of that stop is made, the kept bytes are put back newest first, and RunWithGuestStopped
+// returns false. So a module's write batch and a manifest action's stores land whole or not at all, as on the emulator where a
+// write into mapped memory cannot fail. The buffers are made before the first stop of a thread: nothing allocates inside one
+// (a stopped game thread may hold the allocator's lock).
+namespace PnShim {
+namespace {
+struct UndoEntry {
+    const Core::Memory::Backend* backend;
+    u64 address;
+    u32 offset; // into UndoLog::bytes
+    u32 size;
+};
+struct UndoLog {
+    static constexpr size_t MaxEntries = 1024;     // a write batch is at most 32 writes (EDEN_DSMOD_WRITE_BATCH_MAX_OPS)
+    static constexpr size_t MaxBytes = 64 * 1024; // of at most 64 bytes each
+    std::unique_ptr<UndoEntry[]> entries;
+    std::unique_ptr<u8[]> bytes;
+    size_t count{}, used{};
+    bool active{}, failed{};
+};
+thread_local UndoLog t_undo;
+
+/// A guest write. Outside a stop, the backend's write as it is. Inside one, logged first and refused after a failure.
+bool GuestWrite(const Core::Memory::Backend& b, u64 address, const void* src, size_t size) {
+    UndoLog& log = t_undo;
+    if (!log.active) {
+        return b.write && b.write(b.user, address, src, size);
+    }
+    if (log.failed) {
+        return false;
+    }
+    if (!b.write || !b.read || size == 0 || log.count == UndoLog::MaxEntries || size > UndoLog::MaxBytes - log.used ||
+        !b.read(b.user, address, log.bytes.get() + log.used, size)) {
+        log.failed = true;
+        return false;
+    }
+    // Kept before the write: a write that fails half way is put back too
+    log.entries[log.count++] = {&b, address, static_cast<u32>(log.used), static_cast<u32>(size)};
+    log.used += size;
+    if (!b.write(b.user, address, src, size)) {
+        log.failed = true;
+        return false;
+    }
+    return true;
+}
+
+void UndoReserve() {
+    UndoLog& log = t_undo;
+    if (!log.entries) {
+        log.entries = std::make_unique<UndoEntry[]>(UndoLog::MaxEntries);
+        log.bytes = std::make_unique<u8[]>(UndoLog::MaxBytes);
+    }
+}
+
+void UndoBegin() {
+    UndoLog& log = t_undo;
+    log.count = log.used = 0;
+    log.failed = false;
+    log.active = true;
+}
+
+/// Ends the log of a stop: puts the kept bytes back, newest first, when a write failed or `fn` did not finish. True when it kept them.
+bool UndoEnd(bool finished) {
+    UndoLog& log = t_undo;
+    const bool undo = log.failed || !finished;
+    if (undo) {
+        for (size_t i = log.count; i-- > 0;) {
+            const UndoEntry& e = log.entries[i];
+            e.backend->write(e.backend->user, e.address, log.bytes.get() + e.offset, e.size);
+        }
+    }
+    log.count = log.used = 0;
+    log.active = false;
+    return !undo;
+}
+} // namespace
+} // namespace PnShim
+
 namespace Core::Memory {
 
 bool Memory::IsValidVirtualAddressRange(VAddr base, u64 size) const {
@@ -518,9 +618,7 @@ static T ReadT(const Backend& b, VAddr addr) {
 }
 template <typename T>
 static void WriteT(const Backend& b, VAddr addr, T value) {
-    if (b.write) {
-        b.write(b.user, addr, &value, sizeof(T));
-    }
+    PnShim::GuestWrite(b, addr, &value, sizeof(T));
 }
 u8 Memory::Read8(VAddr addr) {
     return ReadT<u8>(backend, addr);
@@ -558,7 +656,7 @@ bool Memory::ReadBlock(VAddr src_addr, void* dest_buffer, std::size_t size) {
     return true;
 }
 bool Memory::WriteBlock(VAddr dest_addr, const void* src_buffer, std::size_t size) {
-    return backend.write && backend.write(backend.user, dest_addr, src_buffer, size);
+    return PnShim::GuestWrite(backend, dest_addr, src_buffer, size);
 }
 std::string Memory::ReadCString(VAddr vaddr, std::size_t max_length) {
     std::string out;
@@ -579,7 +677,8 @@ std::string Memory::ReadCString(VAddr vaddr, std::size_t max_length) {
 // refused while a pause or resume is under way). Here the host stops the game's real threads
 // through PnRtGuest. What is kept of Eden's contract: `fn` runs only while no game thread executes
 // game code, and a stop that cannot be had is reported as false so the caller writes nothing (a
-// module's write batch) or says so. What this host adds is a bound: Eden waits for its cores
+// module's write batch) or says so. A write that fails inside the stop undoes every write of it and also gives false (the
+// undo log above). What this host adds is a bound: Eden waits for its cores
 // without one, a host thread in the middle of host work may take long to come back to game code.
 //
 // Threads: any thread may call RunWithGuestStopped (the tick thread does); the host's stop is
@@ -635,9 +734,9 @@ int StoppedIn(uint64_t lo, uint64_t hi) {
 }
 
 bool RunWithGuestStopped(const std::function<void()>& fn) {
-    if (t_stopped_depth > 0) { // this thread already holds the game stopped
+    if (t_stopped_depth > 0) { // this thread already holds the game stopped: its writes join the outer stop's log
         fn();
-        return true;
+        return !t_undo.failed;
     }
     if (g_guest.stop == nullptr || g_guest.resume == nullptr) {
         g_stop_failed.fetch_add(1, std::memory_order_relaxed);
@@ -651,6 +750,7 @@ bool RunWithGuestStopped(const std::function<void()>& fn) {
         g_stop_failed.fetch_add(1, std::memory_order_relaxed);
         return false; // a stop was given up a moment ago: do not hold the game up again so soon
     }
+    UndoReserve(); // before the stop: nothing allocates inside it
     const int stopped = g_guest.stop(g_guest.user, StopTimeoutMs);
     if (stopped < 0) {
         // Busy: another stop held the game for the whole bound (the host waited for it). Not a sign that the game's threads
@@ -677,10 +777,22 @@ bool RunWithGuestStopped(const std::function<void()>& fn) {
             g_guest.resume(g_guest.user);
         }
     };
+    // Destroyed before Resume: the kept bytes are back before a game thread runs again (also when `fn` throws)
+    struct Undo {
+        bool finished{};
+        bool& kept;
+        ~Undo() {
+            kept = UndoEnd(finished);
+        }
+    };
+    bool kept = false;
     {
         ++t_stopped_depth;
         const Resume resume;
+        UndoBegin();
+        Undo undo{.kept = kept};
         fn();
+        undo.finished = true;
     }
     const int64_t t1 = MonoNs();
     g_stop_failed_at.store(0, std::memory_order_relaxed);
@@ -688,6 +800,14 @@ bool RunWithGuestStopped(const std::function<void()>& fn) {
     RaiseMax(g_stop_longest_ns, static_cast<uint64_t>(t1 - t0));
     RaiseMax(g_longest_window_ns, static_cast<uint64_t>(t1 - t0));
     ReportStops(t1);
+    if (!kept) {
+        static std::atomic<bool> warned{false};
+        if (!warned.exchange(true)) {
+            LOG_WARNING(Core, "peanuts_rt: a guest write failed while the game's threads were stopped: every write of that stop was put back "
+                              "(logged once)");
+        }
+        return false;
+    }
     return true;
 }
 

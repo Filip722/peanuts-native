@@ -109,7 +109,7 @@ class UnityTextGlslc(unittest.TestCase):
 
 class GlslcComputeLayout(unittest.TestCase):
     def test_use_section_offset_only_when_it_recovers_the_compute_header(self):
-        # PEANUTS(upstream-candidate): a valid section may put code after an extended control area.
+        # a valid section may put code after an extended control area.
         start, nctl, gap, ncode = 0x120, 0x850, 0x180, 0x120
         code_at = start + nctl + gap
         blob = bytearray(code_at + ncode)
@@ -122,20 +122,19 @@ class GlslcComputeLayout(unittest.TestCase):
         struct.pack_into('<I', blob, start + 0x20, nctl)
         struct.pack_into('<I', blob, start + 0x704, ncode)
         struct.pack_into('<3I', blob, start + 0x748, 32, 1, 1)
-        # PEANUTS: headerless code that starts with a scheduling word recovers too (FIFA 18's sh_irradiance_prefilter.cs, SDK 3.4); an all-zero code area does not
+        # headerless code that starts with a scheduling word recovers too (FIFA 18's sh_irradiance_prefilter.cs, SDK 3.4); an all-zero code area does not
         sched = struct.pack('<Q', 0x001fc480efe007fc)
         for magic, ctl_end in ((ss.CS_MAGIC + bytes(4), code_at), (bytes(8), start + nctl), (sched, code_at)):
             with self.subTest(magic=magic.hex()):
                 blob[code_at:code_at + 8] = magic
-                [(source, stage, ctl, code)] = ss.glslc_shaders(bytes(blob), 'program.nvn', wide=magic == sched)   # PEANUTS: the scheduling-word rule is EA BIG4 content's (wide)
+                [(source, stage, ctl, code)] = ss.glslc_shaders(bytes(blob), 'program.nvn', wide=magic == sched)   # the scheduling-word rule is EA BIG4 content's (wide)
                 self.assertEqual((source, stage), ('program.nvn#GLSLC@0x0', 'cs'))
                 self.assertEqual(ctl, bytes(blob[start:ctl_end]))
                 self.assertEqual(code, bytes(blob[ctl_end:ctl_end + ncode]))
-        # PEANUTS begin: any other game's content (wide off) keeps the rule it had: the scheduling-word code is not taken
+        # any other game's content (wide off) keeps the rule it had: the scheduling-word code is not taken
         blob[code_at:code_at + 8] = sched
         [(_, _, ctl, _)] = ss.glslc_shaders(bytes(blob), 'program.nvn')
         self.assertEqual(ctl, bytes(blob[start:start + nctl]))
-        # PEANUTS end
 
 
 if __name__ == '__main__':

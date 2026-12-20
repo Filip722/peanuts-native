@@ -87,7 +87,7 @@ public final class BuildService extends Service {
     private volatile String lastTimes = "";
     // The game's build log (BuildLog, Share build log): what this run did, in <app files>/build-logs/<title ID>.log beside logcat
     private volatile String logId;
-    private int notCaptured;   // PEANUTS: run-time shaders the capture start did not reach, left out of this build's pack (stepRuntimeShaders)
+    private int notCaptured;   // run-time shaders the capture start did not reach, left out of this build's pack (stepRuntimeShaders)
     private long runStart;
     private String logKey = "";
     private volatile boolean afterFailedPrepare;   // the companion installs after Prepare failed: the build stopped in Prepare, so its step stays Prepare's (#1442)
@@ -363,7 +363,7 @@ public final class BuildService extends Service {
     }
 
     /**
-     * The packer's remembered Go on anyway (PackService's PEANUTS prefs peanuts_heat / go_on_anyway, #93), read from its file: the ":pack" process writes it,
+     * The packer's remembered Go on anyway (PackService's prefs peanuts_heat / go_on_anyway, #93), read from its file: the ":pack" process writes it,
      * and this process's own SharedPreferences would keep what it read first
      */
     private boolean heatGoOnRemembered() {
@@ -560,7 +560,7 @@ public final class BuildService extends Service {
     }
 
     /**
-     * PEANUTS: what an input file holds by the importer's probe (title ID, kind, version, a DLC's name: BuildLogBundle.holds), " holds …" for its log line; ""
+     * what an input file holds by the importer's probe (title ID, kind, version, a DLC's name: BuildLogBundle.holds), " holds …" for its log line; ""
      * for a folder, a missing file, no importer or keys, or a probe that fails (the line then names the file only, as before)
      */
     private String holdsLine(File f) {
@@ -582,7 +582,7 @@ public final class BuildService extends Service {
     /** The run's first lines: what was asked, from what files, into which folders, with how much memory and space */
     private void logStart(BuildRequest r) {
         runStart = System.currentTimeMillis();
-        notCaptured = 0;   // PEANUTS
+        notCaptured = 0;
         logKey = "";
         logBucket = -1;
         log(BuildLog.START + "build of " + name + " (" + r.titleId + "), " + Upstream.buildTag(this) + ", engine " + dev.peanuts.app.BuildConfig.NX_PACK_ENGINE
@@ -613,7 +613,7 @@ public final class BuildService extends Service {
      * What the ready message adds when the shader library was written without some shaders (they did not translate or validate, and the build went on with Try
      * anyway): the count, so a build that ends as ready does not hide them. Final Fantasy Resonance was "ready" with 115 of 73,496 left out, Octopath Traveler 0
      * with 2,142 of 10,324, and only ondevice/logs/shaders.log said so. Empty when all were built.
-     * PEANUTS: the run-time shaders the capture start did not reach too (notCaptured)
+     * the run-time shaders the capture start did not reach too (notCaptured)
      */
     private String shadersLeftOut(BuildRequest r, File dump) {
         return shadersNotMade(r, dump) + (notCaptured > 0 ? String.format(Locale.ROOT, " %,d of the shaders it makes while it runs were not made in the build, so some effects may not show.", notCaptured) : "");
@@ -845,7 +845,7 @@ public final class BuildService extends Service {
             return nup;
         }
         if (!r.needsImport()) { log("import: not needed, the base is a .nup, a dump or a plaintext NSP, used in place"); for (File f : r.leftOut()) log("import: left out, a dump folder takes in only what it holds: " + f); progress("import", percent.skip(BuildPercent.IMPORT, SystemClock.elapsedRealtime()), "Game files ready"); return r.base; }
-        // PEANUTS: a build folder (Settings - Library - Build folder), when set, is where this title's .nup and pack both go (<build folder>/<title ID>/),
+        // a build folder (Settings - Library - Build folder), when set, is where this title's .nup and pack both go (<build folder>/<title ID>/),
         // instead of beside the game and in the app's own storage; PeanutsPrefs.buildGameDir validates the title ID and returns null without one set
         File buildGameDir = destination(r);
         File replace = r.replaceNup;   // Import again: the .nup to make anew, where it is
@@ -854,7 +854,7 @@ public final class BuildService extends Service {
         String dlcError = r.dlcInputError();
         if (dlcError != null) throw new IOException(dlcError);
         List<File> inputs = r.inputs();
-        // PEANUTS: both volumes move to the build folder when it is set (the .nup and the pack land under the same <title ID> folder there)
+        // both volumes move to the build folder when it is set (the .nup and the pack land under the same <title ID> folder there)
         File importDest = again ? replace.getAbsoluteFile().getParentFile() : buildGameDir != null ? buildGameDir : r.gameDir;
         File packVolume = buildGameDir != null ? new File(buildGameDir, "pack") : getExternalFilesDir(null);
         File dir = again ? importDest : buildGameDir != null ? buildGameDir : new File(r.gameDir, nupName(r)), out = again ? replace : new File(dir, nupName(r) + ".nup");
@@ -1224,7 +1224,7 @@ public final class BuildService extends Service {
         int runtimeLeft = RuntimeShaders.missingInPack(this, r.titleId, rebuilt);
         // Shaders still missing after the capture: when the capture made a difference (fewer missing), or its captures were already there from an earlier
         // build, no Build again could get further: the pack is kept, with a log line. Only a capture that changed nothing on its first try is an error.
-        // PEANUTS: run-time shaders too, when a Retry would start no new capture (RuntimeShaderMap.stillMissing, issue #1764): a start of 150 s can miss some
+        // run-time shaders too, when a Retry would start no new capture (RuntimeShaderMap.stillMissing, issue #1764): a start of 150 s can miss some
         int stop = RuntimeShaderMap.stillMissing(need, before, RuntimeShaders.captured(RuntimeShaders.captureDir(work)), left, runtimeLeft);
         if (stop > 0) throw new IOException(String.format(Locale.ROOT, "Finishing graphics setup stopped with %,d shaders still missing, so some text or graphics may not show. ", stop) + Prepare.RETRY_SHARE);
         notCaptured = runtimeLeft;
@@ -1252,27 +1252,17 @@ public final class BuildService extends Service {
     /** A remote APK carries no shader tables: the game's build kit comes first (Kits), so a missing one stops the build in seconds, before anything is imported */
     private void stepKit(BuildRequest r) throws IOException {
         if (!Kits.remote()) return;
-        if (PnkStore.installedMeta(this, r.titleId) != null) {
-            if (Kits.kit(this, r.titleId) == null) {
-                try {
-                    Kits.fetch(this, r.titleId, name, (done, total) -> progress("import", percent.hold(SystemClock.elapsedRealtime()), "Getting the build kit, " + BuildLogBundle.size(done) + " of " + BuildLogBundle.size(total)), this::log);
-                } catch (IOException e) {
-                    log("build kit: using installed .pnk kit for " + r.titleId);
-                }
-            } else {
-                log("build kit: using installed .pnk kit for " + r.titleId);
-            }
-        } else {
-            progress("import", percent.hold(SystemClock.elapsedRealtime()), "Getting the build kit");
+        progress("import", percent.hold(SystemClock.elapsedRealtime()), "Getting the build kit");
+        try {
             Kits.fetch(this, r.titleId, name, (done, total) -> progress("import", percent.hold(SystemClock.elapsedRealtime()), "Getting the build kit, " + BuildLogBundle.size(done) + " of " + BuildLogBundle.size(total)), this::log);
+        } catch (IOException e) {   // an installed .pnk kit is the game's build kit when the releases have none (PnkStore.placeForPack, in the packer)
+            if (PnkStore.installedMeta(this, r.titleId) == null) throw e;
+            log("build kit: none downloaded (" + e.getMessage() + "): the installed .pnk kit of " + r.titleId + " builds the game");
         }
-        // PEANUTS: the kits of the game's other programs (Kits.programs), now, while downloads are allowed: program n's build runs after this one in the packer's
+        // the kits of the game's other programs (Kits.programs), now, while downloads are allowed: program n's build runs after this one in the packer's
         // process, which asks no one. One that cannot be had now is logged; that program's build gets it then, or says why it cannot
         for (String id : Kits.programs(this, r.titleId)) {
-            if (PnkStore.installedMeta(this, id) != null) {
-                log("build kit: using installed .pnk kit for " + id);
-                continue;
-            }
+            if (PnkStore.installedMeta(this, id) != null) { log("build kit: program " + id + ": its installed .pnk kit"); continue; }
             String program = name + " (program " + (Long.parseUnsignedLong(id, 16) & 0xF) + ", " + id + ")";
             try { Kits.fetch(this, id, program, (done, total) -> { }, this::log); }
             catch (IOException e) { log("build kit: " + program + ": not downloaded now: " + e.getMessage()); }
@@ -1311,7 +1301,7 @@ public final class BuildService extends Service {
         return new File(dp != null ? dp : new File("."), r.titleId + "-work");
     }
 
-    /** Where the runtime looks (engine/peanuts/peanuts.c rt_find_package, dev.peanuts.Games.Entry.companionRoot): beside the pack, <pack>/../peanuts (the app's packs/peanuts for a pack
+    /** Where the runtime looks (engine/peanuts/peanuts.c rt_find_package, dev.peanuts.companion.Games.Entry.companionRoot): beside the pack, <pack>/../peanuts (the app's packs/peanuts for a pack
      *  the app owns, <title ID>-work/peanuts for one beside the dump); without a pack, beside the dump */
     static File companionRoot(File pack, File work) {
         File parent = pack == null ? null : pack.getAbsoluteFile().getParentFile();

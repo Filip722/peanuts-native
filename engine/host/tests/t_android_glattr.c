@@ -1,4 +1,4 @@
-// PEANUTS: the EGL attribute lists the Android GL layer hands the system's EGL (vka_glattr.h; vka_gl.c eglBindAPI, eglChooseConfig, eglCreateContext)
+// the EGL attribute lists the Android GL layer hands the system's EGL (vka_glattr.h; vka_gl.c eglBindAPI, eglChooseConfig, eglCreateContext)
 #include "../../gfx/vk_android/vka_glattr.h"
 #include <stdio.h>
 
@@ -26,7 +26,7 @@ int main(void) {
     CHECK(n == 2 && out[0] == 0x3098 && out[1] == 3, "the version kept");
     CHECK(out[2] == VKG_CONTEXT_FLAGS && out[3] == 0x1 && out[4] == VKG_NONE, "the profile mask gone, forward compatibility dropped from the flags");
 
-    // PEANUTS begin: the GL names with more than two stack-passed arguments: the ones with a wrapper (vka_gl.c WIDE) are no longer refused, the rest still are
+    // the GL names with more than two stack-passed arguments: the ones with a wrapper (vka_gl.c WIDE) are no longer refused, the rest still are
     const char *wrapped[] = {"glTexSubImage3D", "glTexSubImage3DOES", "glCompressedTexSubImage3D", "glCompressedTexSubImage3DOES", "glCopyImageSubData", "glCopyImageSubDataEXT", "glCopyImageSubDataOES"};
     const char *refused[] = {"glCopyImageSubDataNV", "glTexSubImage3DNV", "glCompressedTexSubImage3DNV", "glExtGetTexSubImageQCOM", "glClearTexSubImageEXT", "glGetPerfCounterInfoINTEL"};
     int w = 1, r = 1;
@@ -36,7 +36,7 @@ int main(void) {
     CHECK(r && sizeof vkg_wide_refused / sizeof *vkg_wide_refused == sizeof refused / sizeof *refused, "the other wide names are still refused");
     CHECK(!vkg_wide_is_wrapped("glTexSubImage2D") && !vkg_wide_is_refused("glTexSubImage2D") && !vkg_wide_is_wrapped("glTexImage3D") && !vkg_wide_is_refused("glTexImage3D"), "names with ten arguments or fewer are neither");
     CHECK(vkg_wide_is_refused("glTexSubImage3DNV") && vkg_wide_is_refused("glCompressedTexSubImage3DNV"), "GL_NV_texture_array's eleven-argument functions are refused");
-    // PEANUTS end
+
 
     printf("GL layer attributes: %d/%d checks %s\n", checks - fails, checks, fails ? "FAIL" : "ok");
     return fails != 0;

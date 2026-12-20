@@ -6,3 +6,18 @@ function	srgb_twin		fa304891fb	moved	crates/rt-texture/src/format.rs::srgb_twin	
 branch	if (pn_mem_sh_tick(TEX_LIVE_BOOL(mem_shadow, 0)))	img_limit_update	7073f8c98b	gone			replaced by the same tick on with DM_VK_MEM_LIFETIME too: if (pn_mem_sh_tick(TEX_LIVE_BOOL(mem_shadow, 0) || pn_mem_switch_on(TEX_LIVE_I32(mem_lifetime, -1), vka_hal_get()->mem_lifetime))) in img_limit_update
 branch	if (total < (uint64_t)(minb > 0 ? minb : 1u) || npieces > 4096 || TEX_LIVE_I32(upload_mt, 3) <= 0)	upload_mt	23ada10864	moved	crates/rt-texture/src/upload.rs::plan	crates/rt-texture/tests/upload_tests.rs::the_serial_path_keeps_what_upload_mt_refused	
 function	vl_save			moved	crates/rt-texture/src/viewlearn.rs::save	crates/rt-texture/tests/viewlearn_tests.rs::the_table_through_the_abi_writes_its_file	
+function	mtl_cpu_tex_count		ba5eb6f58a	gone			replaced by gpb_cpu_tex_count in upstream #3446
+function	mtl_pkg_stats		ba5eb6f58a	gone			replaced by gpb_pkg_stats in upstream #3446
+function	mtl_read_texels		ba5eb6f58a	gone			replaced by gpb_read_texels in upstream #3446
+function	mtl_reg_image		ba5eb6f58a	gone			replaced by gpb_reg_image in upstream #3446
+function	mtl_reg_samp		ba5eb6f58a	gone			replaced by gpb_reg_samp in upstream #3446
+function	mtl_reg_tex		ba5eb6f58a	gone			replaced by gpb_reg_tex in upstream #3446
+function	mtl_set_tex_pool_n		ba5eb6f58a	gone			replaced by gpb_set_tex_pool_n in upstream #3446
+function	mtl_tex_cpu_written		ba5eb6f58a	gone			replaced by gpb_tex_cpu_written in upstream #3446
+function	mtl_tex_flushed		ba5eb6f58a	gone			replaced by gpb_tex_flushed in upstream #3446
+function	mtl_tex_gpu_owned		ba5eb6f58a	gone			replaced by gpb_tex_gpu_owned in upstream #3446
+function	mtl_tex_init		ba5eb6f58a	gone			replaced by gpb_tex_init in upstream #3446
+function	mtl_tex_release		ba5eb6f58a	gone			replaced by gpb_tex_release in upstream #3446
+function	mtl_tex_write_region		ba5eb6f58a	gone			replaced by gpb_tex_write_region in upstream #3446
+function	mtl_upload_bytes		ba5eb6f58a	gone			replaced by gpb_upload_bytes in upstream #3446
+function	mtl_upload_ns_take		ba5eb6f58a	gone			replaced by gpb_upload_ns_take in upstream #3446

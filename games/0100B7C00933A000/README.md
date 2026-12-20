@@ -1,4 +1,5 @@
 # Pikmin 4 (`0100B7C00933A000`)
+<!-- games table row: sdk=10.4.8 | engine=Unreal Engine 4.26.2 -->
 
 Updates 1.1.1 (v262144) and 2.0.0 (v327680) over the base game (the pack's default is 2.0.0), SDK 10.4.8 (its own `sdk` build). Nintendo EPD / Eighting, Unreal Engine 4.26.2 (`Carrot4`; `SDK MW+EpicGames+UnrealEngine-4_26_2` in `main`), NVN, PhysX 3.4, Wwise (its own `AudioOut` sink, Opus through the host's software decoder), VP9 movies through Unreal's Switch media player and the SDK's movie module. Modules `main`, `subsdk0` (the movie module: the title and the opening are VP9 movies) and `sdk`. Plays on the iPhone (IPA 10.8 GB); 30 fps, as on the Switch.
 

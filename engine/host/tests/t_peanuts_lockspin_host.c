@@ -1,4 +1,4 @@
-// PEANUTS: hle_thread.c built for t_lockspin on the Linux PC lane (make GAME=<id> peanuts-lockspin; GitHub issue #392). The same setup as t_peanuts_syncstress.c:
+// hle_thread.c built for t_lockspin on the Linux PC lane (make GAME=<id> peanuts-lockspin; GitHub issue #392). The same setup as t_peanuts_syncstress.c:
 // the file is compiled as if for Android on arm64 (PN_ASIF), with the signal context read as x86's and the host services it takes from other files stubbed.
 // t_lockspin.c, the test itself, is the second unit and is the same file the Mac builds with t_condvar_stub.c.
 #define _GNU_SOURCE
@@ -37,6 +37,7 @@ void crash_thread_init(void) {}
 void guest_thread_init(void) {}
 void guest_thread_set_id(uint64_t id) { (void)id; }
 void guest_gate_stack(int own_stack) { (void)own_stack; }
+void gate_obs_set(int id, void (*fn)(uint64_t *regs, int param)) { (void)id; (void)fn; }   // hle.c's observation gates (hle_thread.c guest_lock_attach registers one)
 void *guest_sym(const char *name) { (void)name; return NULL; }
 uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 uint64_t guest_ns(void) { return now_ns(); }

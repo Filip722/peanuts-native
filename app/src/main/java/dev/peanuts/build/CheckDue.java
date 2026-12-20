@@ -32,7 +32,7 @@ public final class CheckDue {
         return t == null ? null : text(t, "library");
     }
 
-    // PEANUTS begin: the unchecked marker (the in-place shader upgrade, ShaderUpgrade; critique B1, review M3/M4). <lib>.unchecked names, one line each, the ids
+    // the unchecked marker (the in-place shader upgrade, ShaderUpgrade; critique B1, review M3/M4). <lib>.unchecked names, one line each, the ids
     // (shader_reuse.py library_id) of libraries written at that path with kept shaders whose full check has not passed. shader_reuse.py writes a line with the
     // library a build keeps shaders in and takes it out when the full check passes or replaces it, so a dropped, replaced or forgotten check leaves it; the pack
     // step's copy takes it into the pack (copyMarker), and the drops here write one for check.todo's library too (a library from before the marker). It goes
@@ -119,7 +119,7 @@ public final class CheckDue {
         if (failed != null && todo[0].equals(text(failed, "library"))) return null;   // the check ran to its end: the full translation took the library's place, or the pack holds another one now
         return markUnchecked(pack, todo[1], todo[0]);
     }
-    // PEANUTS end
+
 
     /**
      * The check will never run (its job cannot make it, it failed MAX_TRIES times, an app update since the build): the kept shaders were then checked by the

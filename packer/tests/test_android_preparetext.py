@@ -41,7 +41,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('j.fail(PrepareText.notIncluded(missing))', work)
         self.assertNotIn('j.state("failed"', src, 'every failure goes through Job.fail (short text, Details, the offer)')
 
-    def test_missing_shaders_name_the_addon_content(self):   # PEANUTS: a game imported without its DLC was told to dump the game again (2026-11-15; no game is known that needs it)
+    def test_missing_shaders_name_the_addon_content(self):   # a game imported without its DLC was told to dump the game again (2026-11-15; no game is known that needs it)
         src = (ONDEVICE / 'PackService.java').read_text(encoding='utf-8')
         m = src[src.index('private String splitMatchesProfile'):src.index('static List<String> splitSkipped')]
         self.assertLess(m.index('Lack lack = lack(j, have);'), m.index('Outputs.delete(split);'), 'the split\'s map is read before it is deleted')
@@ -55,7 +55,7 @@ class Wiring(unittest.TestCase):
         self.assertIn('Nup.open(dump).of(Nup.ADDON).size()', m)
         self.assertIn('n.lookup(p, "romfs" + s)', m, 'a file is looked up in the RomFS the split read')
 
-    def test_addon_cause_reaches_the_job_file(self):   # PEANUTS: the build stops and asks for this cause instead of pressing Try anyway by itself (dev.peanuts.build.AutoRelax)
+    def test_addon_cause_reaches_the_job_file(self):   # the build stops and asks for this cause instead of pressing Try anyway by itself (dev.peanuts.build.AutoRelax)
         text = (SRC / 'PrepareText.java').read_text(encoding='utf-8')
         self.assertIn('static final String CAUSE_ADDON = "addon_not_imported";', text)
         self.assertIn('detail, FIX_ANYWAY, CAUSE_ADDON, absent, total);', text, 'addonNotImported names its cause; Try anyway stays the card\'s offer')
@@ -78,12 +78,12 @@ class Wiring(unittest.TestCase):
     def test_translator_mismatch_is_the_tools_text(self):   # the trigger (2026-11-10): an APK with a stale translator library; its card said Tap Retry
         java = (SRC / 'PrepareText.java').read_text(encoding='utf-8')
         m = re.search(r'static final String XLATE_MISMATCH = "([^"]+)";', java)
-        assert m is not None, 'PrepareText.XLATE_MISMATCH'   # PEANUTS(upstream-candidate): required text definition.
+        assert m is not None, 'PrepareText.XLATE_MISMATCH'   # required text definition.
         tool = (REPO / 'packer/vk_android_build.py').read_text(encoding='utf-8')
         self.assertIn(f"sys.exit('\\n'.join('[RED] {m.group(1)}' + b for b in _bad))", tool, 'check_translator refuses with the text PrepareText matches')
         self.assertIn('if (red.startsWith(XLATE_MISMATCH))', java)
 
-    def test_guest_vulkan_version_is_the_tools_text(self):   # PEANUTS: Hades' base game built anyway ran the whole rewrite, then asked for Retry nine times (#2184)
+    def test_guest_vulkan_version_is_the_tools_text(self):   # Hades' base game built anyway ran the whole rewrite, then asked for Retry nine times (#2184)
         java = (SRC / 'PrepareText.java').read_text(encoding='utf-8')
         m = re.search(r'static final String GUEST_VULKAN_ONLY = "([^"]+)";', java)
         assert m is not None, 'PrepareText.GUEST_VULKAN_ONLY'
@@ -91,7 +91,7 @@ class Wiring(unittest.TestCase):
         self.assertIn(f"GUEST_VULKAN_ONLY = '{m.group(1)}'", tool, 'pack_android.py refuses with the text PrepareText matches')
         self.assertIn('{GUEST_VULKAN_ONLY} version {', tool, 'the version follows the text, up to a \';\'')
 
-    def test_guest_vulkan_version_ends_without_retry(self):   # PEANUTS: review of #2294: Home and the Builds page still offered Retry, which stops the same way
+    def test_guest_vulkan_version_ends_without_retry(self):   # review of #2294: Home and the Builds page still offered Retry, which stops the same way
         java = (SRC / 'PrepareText.java').read_text(encoding='utf-8')
         self.assertRegex(java, r'int only = red\.indexOf\(GUEST_VULKAN_ONLY\);[^}]*new Failure\([^;]*FIX_NONE, CAUSE_GUEST_VULKAN, 0, 0\)\);', 'the card: no Retry, its cause')
         ui = REPO / 'app/src/main/java/dev/peanuts'

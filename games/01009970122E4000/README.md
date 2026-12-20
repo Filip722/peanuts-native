@@ -1,4 +1,5 @@
 # Borderlands 3 Ultimate Edition (`01009970122E4000`)
+<!-- games table row: sdk=16.2.3 | engine=Unreal Engine 4.20 (Gearbox / Saber / Fractured Byte), Havok, Wwise, Bink 2 | comment=PEANUTS: Peanuts-only profile -->
 
 Update 1.0.3 (`v196608`, Switch build `2023.11.10_1.8.3413400_Shipping`); Unreal Engine 4.20 (Gearbox Software / Saber / Fractured Byte), NVN, SDK 16.2.3, Havok, Wwise, Bink 2.
 
@@ -43,7 +44,7 @@ Base `v0` alone is not listed: only update 1.0.3 (`v196608`) was surveyed and pl
 
 `nninitStartup` reserves a 62 GB engine address region and creates `FMallocBinned3` (Unreal Engine 4.20, vtable `+0xc1af818`, `GetDescriptiveName` at slot 17, without `TryMalloc` / `TryRealloc`). The engine-wide rewriter hooks (`packer/ue_region.py` and `packer/ue_malloc.py` with `hle_uemalloc.c`'s `UE4_20` layout) scale the reservation to the alias region and back Unreal's heap with the host malloc zone.
 
-Empty-pool command segments are reused after 8 frames under the UE 4.20 allocator layout (`hle_nvn.c` `hostseg_take`), keeping the host under the 1 GB segment cap.
+Empty-pool command segments are reused after 8 frames under the UE 4.20 allocator layout (`nvn_cmdmem.c` `hostseg_take`), keeping the host under the 1 GB segment cap.
 
 ## Shaders
 
@@ -63,4 +64,4 @@ A full split of update `v196608` extracts 66,477 shaders from 17 paks (8,032 pak
 
 `t.MaxFPS` and `rhi.SyncInterval` are found by name ([Unreal's frame limit and present interval, found by name](../../peanuts-docs/reference/frame-rate.md#unreals-frame-limit-and-present-interval-found-by-name)); `fps_target 30` is the default, 60 stays selectable.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK); device runs by the author, owner decision 2026-12-10. <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK); device runs by the author, owner decision 2026-12-10. <!-- on the 0.2.0 release list -->

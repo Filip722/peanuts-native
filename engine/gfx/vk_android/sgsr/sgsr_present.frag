@@ -6,7 +6,7 @@
 //                              SPDX-License-Identifier: BSD-3-Clause
 //
 //============================================================================================================
-// PEANUTS: Snapdragon Game Super Resolution 1 (SGSR 1) as the present's scaling step (vka_present.c sgsr_copy, DM_VK_PRESENT_SGSR), from Qualcomm's
+// Snapdragon Game Super Resolution 1 (SGSR 1) as the present's scaling step (vka_present.c sgsr_copy, DM_VK_PRESENT_SGSR), from Qualcomm's
 // sgsr/v1/include/glsl/sgsr1_shader_mobile_edge_direction.frag (https://github.com/SnapdragonStudios/snapdragon-gsr, d926f074), under its licence:
 //
 // Copyright (c) 2023, Qualcomm Innovation Center, Inc. All rights reserved.

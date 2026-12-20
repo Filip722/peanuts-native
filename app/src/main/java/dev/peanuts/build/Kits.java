@@ -193,7 +193,7 @@ public final class Kits {
      * version in place of the APK's: a fix release can add a game version (a new build row in game.tsv) or change what Home and the sheet show of a game,
      * with no app update. A row of a game the APK lacks adds that game after the APK's own (C4: a build kit adds a game), but only a data-only one (addProblem):
      * a game whose profile has code (patches.py) comes only with an APK. Read once a process (Profile caches it), so a newer index counts from the next start.
-     * A bundled APK, or no fetched index: the APK's table as it is. The index file is kept only when the releases' key signed it (refresh)
+     * A bundled APK, or no fetched index: the APK's table as it is, with the games installed .pnk kits add (PnkStore.overlayIndex). The index file is kept only when the releases' key signed it (refresh)
      */
     public static String index(String apkTable) { return index(apkTable, true); }
 
@@ -212,7 +212,7 @@ public final class Kits {
             }
             if (unsignedToo) t = unsignedRows(app, t, apkTable, NOT_ADDED::put);
         }
-        return PnkStore.overlayIndex(PnkStore.dir(app), t);
+        return PnkStore.overlayIndex(PnkStore.dir(app), t, Kits::rowParses);   // the games installed .pnk kits add, in every APK
     }
 
     /** Games the index in hand names and does not add (addProblem), with why: Profile.missing says it to the player */
@@ -408,7 +408,7 @@ public final class Kits {
     }
 
     /**
-     * PEANUTS: the other programs of a multi-program application (the application's title ID + n, n 1-15: peanuts-docs/development/android/NUP.md, Programs)
+     * the other programs of a multi-program application (the application's title ID + n, n 1-15: peanuts-docs/development/android/NUP.md, Programs)
      * that this app version has a build kit for. Their builds follow the game's own (PackService.nextProgram) in the packer's process, after the build that asked
      * for downloads, so BuildService.stepKit gets their kits with the game's (SONIC X SHADOW GENERATIONS: Sonic Generations, program 1, has a kit of its own)
      */
@@ -1235,6 +1235,47 @@ public final class Kits {
                 : "its patches.tsv is not the app's own (patch tables change the game's code: only a checked kit may change them)";
     }
 
+    /**
+     * Why a .pnk kit of this trust tier cannot be installed, or null: its patch tables (PnkStore.patchesProblem, the rule of tablesProblem) and its game.tsv
+     * (PnkStore.gameTsvProblem: strict text of this game, and a kit that is not signed changes no row that writes into the code) against what the game's build
+     * has without it: the game's build kit on the phone (a remote APK), else the APK's tools. The packer checks the same again before it places the kit
+     */
+    public static String pnkCodeProblem(Context c, File pnk, String titleId, int tierLevel) throws IOException {
+        byte[] kitPatches, kitGame;
+        try { kitPatches = PnkStore.kitPatchesOf(pnk); kitGame = PnkStore.kitGameTsvOf(pnk); }
+        catch (java.util.zip.ZipException e) { return null; }   // not a zip: the library's own check says what it is
+        catch (IOException e) { return e.getMessage(); }
+        String id = titleId.toUpperCase(java.util.Locale.ROOT);
+        Map<String, byte[]> base = baseFiles(c, id);
+        String why = PnkStore.gameTsvProblem(tierLevel, kitGame, base.get("game.tsv"), id);
+        if (why != null || kitPatches == null) return why;
+        byte[] own = base.get("patches.tsv");
+        return PnkStore.patchesProblem(tierLevel, kitPatches, own != null ? sha256(own) : ownTables(c, id));
+    }
+
+    /** The SHA-256 of the app's own patches.tsv of a game, for the packer when the game's folder has none to compare a .pnk kit's with: "" when it has none */
+    public static String ownPatchesSha256(Context c, String titleId) throws IOException {
+        byte[] own = baseFiles(c, titleId.toUpperCase(java.util.Locale.ROOT)).get("patches.tsv");
+        return own != null ? sha256(own) : ownTables(c, titleId.toUpperCase(java.util.Locale.ROOT));
+    }
+
+    /** game.tsv and patches.tsv of a game as a build has them without a .pnk kit: its build kit on the phone (a remote APK), else the APK's tools; a file neither has is left out */
+    private static Map<String, byte[]> baseFiles(Context c, String id) throws IOException {
+        Map<String, byte[]> out = new HashMap<>();
+        File k = remote() ? kit(c, id) : null;
+        String[] names = {KIT_GAMES + id + "/", TOOLS_GAMES + id + "/"};
+        try (ZipInputStream z = k != null ? new ZipInputStream(new FileInputStream(k)) : new ZipInputStream(c.getAssets().open("pack/tools.zip"))) {
+            for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
+                for (String pre : names) {
+                    if (!e.getName().startsWith(pre)) continue;
+                    String rest = e.getName().substring(pre.length());
+                    if (rest.equals("game.tsv") || rest.equals("patches.tsv")) out.put(rest, readAll(z));
+                }
+            }
+        } catch (FileNotFoundException e) { /* no tools in this APK */ }
+        return out;
+    }
+
     /** The SHA-256 (hex) of the APK's own patches.tsv of a game (BAKED_TABLES), "" when its profile has none, the APK does not list the game or has no such list */
     static String ownTables(Context c, String id) throws IOException {
         byte[] list;
@@ -1453,9 +1494,11 @@ public final class Kits {
      * changed (the newer kit's codeKey against the one the pack's record names); {@link #FIX_SHADERS} when only the shader inputs did (its digest against the
      * stamp of the pack's library); {@link #FIX_BUILD} when both did or either cannot be told (no stamp, a record or kit from before these keys): both steps, as
      * before; {@link #FIX_PENDING} when only the newer kit is not on the phone yet and downloads are allowed (KitsAhead.judged brings it; the cover does not ask
-     * meanwhile), FIX_BUILD for that while they are not, so a fix is never hidden. null when none or the pack keeps no record
+     * meanwhile), FIX_BUILD for that while they are not, so a fix is never hidden. null when none or the pack keeps no record. FIX_BUILD first, in every APK,
+     * when the pack was built with another .pnk kit than the game has now, or none (PnkStore.changedSince)
      */
     public static String fix(Context c, String titleId, File pack) {
+        if (PnkStore.changedSince(c, titleId, pack)) return FIX_BUILD;   // a .pnk kit installed, updated or removed since the pack was built (PnkStore.recordBuilt), in every APK
         if (!remote()) return null;
         File f = kept(pack, RECORD);
         Kit k = f == null ? null : manifest(c).get(titleId);

@@ -666,7 +666,7 @@ final class LogDigest {
         return c;
     }
 
-    // PEANUTS(upstream-candidate) begin: GameActivity.tail's "the run failed" test. A game's own log output reaches the log as "[game] <text>" (hle_sdk16.c), and a game may
+    // GameActivity.tail's "the run failed" test. A game's own log output reaches the log as "[game] <text>" (hle_sdk16.c), and a game may
     // print FATAL for something it handles itself: Dead Cells writes "FATAL : Could not read save file." on every first start, before it makes its save, and the log stayed over
     // the picture for that whole run. A FATAL counts only on a line that is not the game's; a host crash report (CRASH sig=) always counts. cut: text starts inside
     // a line (the tail's window begins at a byte offset, not a line), so its first line is skipped: a game's line cut before its "[game] " would count otherwise
@@ -678,5 +678,5 @@ final class LogDigest {
         }
         return false;
     }
-    // PEANUTS(upstream-candidate) end
+
 }

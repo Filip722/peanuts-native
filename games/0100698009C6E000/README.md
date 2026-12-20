@@ -1,4 +1,5 @@
 # Blasphemous (`0100698009C6E000`)
+<!-- games table row: sdk=8.3.1 | engine=Unity 2017.4.28f1 IL2CPP, FMOD -->
 
 Update 1.0.8 (v524288) over the base game, SDK 8.3.1, Unity 2017.4.28f1 IL2CPP with FMOD on NVN. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`. Plays on the Mac: title, patch notes, new game, opening H.264 cinematic, awakening, healing, movement, jumping and a sword swing in the first room. Gameplay testing deliberately stops there. iPhone/iPad validation remains open.
 

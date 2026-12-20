@@ -191,7 +191,6 @@ class InGame(unittest.TestCase):
                      'if (dev.peanuts.amiibo.AmiiboTab.padKey(k, confirm)) return true;'):
             hit = [l for l in mods.splitlines() if line in l]
             self.assertEqual(len(hit), 1, line)
-            self.assertIn('PEANUTS', hit[0], 'a hunk in an upstream file carries its marker')
         tab = (PKG / 'AmiiboTab.java').read_text(encoding='utf-8')
         self.assertIn('takeOff = run;', tab, "the controller's X reaches Take off")
         self.assertIn('if (!has || v.isInTouchMode() || passed[0]) return;', tab, "a controller's first focus goes past the search, so the keyboard stays shut")

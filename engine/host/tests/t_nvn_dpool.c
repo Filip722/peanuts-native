@@ -1,4 +1,4 @@
-// The descriptor pools' ranges in the host's tables (engine/gfx/nvn/nvn_dpool.h; hle_nvn.c "Descriptor pools"). Mario Tennis Fever makes a 4,096-entry texture pool and sampler
+// The descriptor pools' ranges in the host's tables (engine/gfx/nvn/nvn_dpool.h; nvn_dpool.c "Descriptor pools"). Mario Tennis Fever makes a 4,096-entry texture pool and sampler
 // pool for each sub-menu it opens and finalizes them when it is left: the 17th took the first pool's numbering (16 ranges, none given back), its textures overwrote the
 // scene pool's IDs and the menus lost their text after a few sub-menus in and out
 #include <stdio.h>
@@ -30,7 +30,7 @@ int main(void) {
     int bd = nvn_dpool_add(&u, &d, 4096);
     CHECK(bd == ba, "a 4,096-entry pool did not take the freed 4,096-entry range (it took %d)", bd);
     CHECK(nvn_dpool_find(&u, &a) == 0 || nvn_dpool_find(&u, &a) == bd, "a finalized pool still has its old base");
-    // PEANUTS(upstream-candidate): NVN_NDPOOL live pools fill the table; a release makes room for the next without giving up a live one
+    // NVN_NDPOOL live pools fill the table; a release makes room for the next without giving up a live one
     nvn_dpool_tab v = {0}; static char p[NVN_NDPOOL + 1];
     for (int i = 0; i < NVN_NDPOOL; i++) nvn_dpool_add(&v, &p[i], 256);
     nvn_dpool_release(&v, &p[3]);
@@ -38,7 +38,7 @@ int main(void) {
     // ASTLIBRA Revision during play: thousands of new 272-entry pools (256 reserved + 16) over fresh memory, none finalized. Each small pool takes 16 host entries;
     // the scene's pool (bound every frame) and the newest ones keep their own numbering; the least recently used give their slots up; the table stays in its limit
     for (int lim = 0; lim < 2; lim++) {
-        nvn_dpool_tab z = {0}; z.limit = lim ? 4096 * 4 : NVN_DPOOL_TEX_IDS;   // hle_nvn.c g_spt / g_tpt
+        nvn_dpool_tab z = {0}; z.limit = lim ? 4096 * 4 : NVN_DPOOL_TEX_IDS;   // nvn_dpool.c g_spt / g_tpt
         static char scene2, many[5000]; static char zmem[5000 * 8704];
         nvn_dpool_add2(&z, &scene2, 4096, zmem);
         int zbad = 0, zlate = 0;
@@ -64,7 +64,7 @@ int main(void) {
     int r1b = nvn_dpool_add(&r, &r1, 272), r2b = nvn_dpool_add(&r, &r2, 257), sm = 0;
     CHECK(r1b + 256 == 4096 && r2b + 256 == 4096 + 16, "small pools' IDs from 256 start at %d and %d, not 4096 and 4112", r1b + 256, r2b + 256);
     CHECK(nvn_dpool_touch(&r, &r1, &sm) == r1b && sm, "a small pool is not marked small");
-    // PEANUTS(upstream-candidate): the tables as hle_nvn.c makes them (g_tpt, g_spt: their production limits). Only small pools are held to the limit and given up
+    // the tables as nvn_dpool.c makes them (g_tpt, g_spt: their production limits). Only small pools are held to the limit and given up
     {   // Trails through Daybreak II: three 1,048,576-entry texture pools, never finalized: each its own numbering
         static nvn_dpool_tab tt = {.limit = NVN_DPOOL_TEX_IDS}; static char d[3], dmem[3];
         int b0 = nvn_dpool_add2(&tt, &d[0], 1 << 20, &dmem[0]), b1 = nvn_dpool_add2(&tt, &d[1], 1 << 20, &dmem[1]), b2 = nvn_dpool_add2(&tt, &d[2], 1 << 20, &dmem[2]);
@@ -114,7 +114,7 @@ int main(void) {
         int a = nvn_dpool_add2(&tt, &t0, 12544, &t0), b = nvn_dpool_add2(&tt, &t1, 4096, &t1), c = nvn_dpool_add2(&ss, &s0, 3856, &s0), d = nvn_dpool_add2(&ss, &s1, 4096, &s1);
         CHECK(a == 0 && b == 12544 && c == 0 && d == 4096, "Fire Emblem: Three Houses' pools got %d, %d (textures) and %d, %d (samplers), not 0, 12544, 0, 4096", a, b, c, d);
     }
-    {   // a registration into a pool given up for a newer one is skipped: read from 0 it would overwrite the scene pool's descriptor (hle_nvn.c dpool_id)
+    {   // a registration into a pool given up for a newer one is skipped: read from 0 it would overwrite the scene pool's descriptor (nvn_dpool.c dpool_id)
         static nvn_dpool_tab tt = {.limit = NVN_DPOOL_TEX_IDS}; static char scene, sm[1100], smem[1100];
         nvn_dpool_add2(&tt, &scene, 4096, &scene);
         for (int i = 0; i < 1100; i++) nvn_dpool_add2(&tt, &sm[i], 272, &smem[i]);

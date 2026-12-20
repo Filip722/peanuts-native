@@ -1,4 +1,4 @@
-package dev.peanuts.mods;   // PEANUTS: a mod port's text pane in a game's layout
+package dev.peanuts.mods;   // a mod port's text pane in a game's layout
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;

@@ -1,4 +1,5 @@
 # Big Brain Academy: Brain vs. Brain (`0100620012D6E000`)
+<!-- games table row: sdk=11.4.3 | engine=NintendoWare Bezel Engine 1.56 -->
 
 Update 1.2.0 (v131072), SDK 11.4.3. NintendoWare Bezel Engine 1.56 on NVN. Modules `main`, `subsdk0` (GLSLC: imported, never called, as `main` holds no GLSL source), `subsdk1` (the movie module) and `sdk`. Plays on the iPhone, handheld with Boost; 60 fps (present interval 1). The README lists its IPA at about 0.8 GB.
 

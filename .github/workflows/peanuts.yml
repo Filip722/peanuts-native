@@ -25,7 +25,7 @@ jobs:
   checks:
     name: Tool tests, importer and profiles
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25   # the job takes 13 to 15 minutes since 2026-12; 15 cancelled passing runs
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,6 +37,8 @@ jobs:
           cache-dependency-path: .github/requirements/lint.txt
       - name: Install the packages the tools import
         run: python -m pip install -r .github/requirements/lint.txt
+      - name: The large tables
+        run: if [ -f scripts/tables.py ]; then python scripts/tables.py get; fi
       # four at a time; a failing module needs its row (owner, kind, why) in tests/known_failures.tsv, which only shrinks
       - name: Tool tests
         run: python scripts/run_tool_tests.py -j 4
@@ -61,7 +63,7 @@ jobs:
   # PEANUTS: what a pull request (not to main) makes fail (scripts/pr_checks.sh): the tool tests (packer/tests, which
   # tests.yml runs only with UPSTREAM_CI), the catalog, issue-form, docs-index, switch-table and profile checks, each at the
   # pull request's head and at its merge-base; only a failure the head adds fails the job (the base already fails some tool tests). Then the publishing
-  # rules (PEANUTS: check-publish.sh: no AI attribution in its commits, no private data in the files it changes).
+  # rules (check-publish.sh: no AI attribution in its commits, no private data in the files it changes).
   pr-checks:
     name: What this pull request makes fail
     if: github.event_name == 'pull_request' && github.base_ref != 'main'
@@ -79,5 +81,9 @@ jobs:
           cache-dependency-path: .github/requirements/lint.txt
       - name: Install the packages the tools import
         run: python -m pip install -r .github/requirements/lint.txt
+      - name: Rust's Android target (a Gradle run builds libpeanuts_pack.so first, the lint test's too)
+        run: rustup target add aarch64-linux-android
       - name: Checks, the pull request's head against its merge-base
+        env:
+          PN_TABLES_REQUIRED: '1'   # pr_checks.sh fetches the large tables of both trees (scripts/tables.py)
         run: sh scripts/pr_checks.sh "origin/${{ github.base_ref }}"

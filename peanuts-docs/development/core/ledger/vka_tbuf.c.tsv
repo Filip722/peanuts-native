@@ -1,6 +1,10 @@
 line	ref	note	disposition	proof	phase	function
-60	PEANUTS	PEANUTS: resolve virtual pool texel buffers	open			vka_tbuf_view
-129	#503	PEANUTS: #503	open			img_make
-179	PEANUTS	PEANUTS: resolve virtual pool texel buffers	open			vka_tbuf_refresh
-206	PEANUTS	PEANUTS	open			vka_tbuf_image_view
-211	PEANUTS	PEANUTS: img_make's VkImageViewCreateInfo::format	open			vka_tbuf_image_view
+60	note	resolve virtual pool texel buffers	open		intake	vka_tbuf_view
+129	#503	#503	open		intake	img_make
+179	note	resolve virtual pool texel buffers	open		intake	vka_tbuf_refresh
+211	note	img_make's VkImageViewCreateInfo::format	open		intake	vka_tbuf_image_view
+-	PEANUTS	PEANUTS: resolve virtual pool texel buffers	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		vka_tbuf_view
+-	#503	PEANUTS: #503	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		img_make
+-	PEANUTS	PEANUTS: resolve virtual pool texel buffers	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		vka_tbuf_refresh
+-	PEANUTS	PEANUTS	obsolete	upstream #3464 removed bare marker comment		vka_tbuf_image_view
+-	PEANUTS	PEANUTS: img_make's VkImageViewCreateInfo::format	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		vka_tbuf_image_view

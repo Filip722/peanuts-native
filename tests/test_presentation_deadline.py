@@ -13,7 +13,7 @@ class PresentationDeadline(unittest.TestCase):
     def test_activity_forwards_current_display_deadline(self):
         activity = (ROOT / 'app/src/main/java/dev/peanuts/app/GameActivity.java').read_text()
         begin = activity.index('    private void presentationDeadlineUpdate() {')
-        helper = activity[begin:activity.index('    // PEANUTS end', begin)]
+        helper = activity[begin:activity.index('\n\n', begin)]   # the block ends at its blank line
         harness = '''package dev.peanuts.app;
 class Native {static long deadline; static void presentationDeadlineSet(long ns){deadline=ns;}}
 public class DeadlineTest {

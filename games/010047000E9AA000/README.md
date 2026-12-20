@@ -1,5 +1,6 @@
-<!-- PEANUTS: new profile (not in Banana Native), added 2026-12-03 -->
+<!-- new profile (not in Banana Native), added 2026-12-03 -->
 # AO Tennis 2 (`010047000E9AA000`)
+<!-- games table row: sdk=8.3.0 | engine=Big Ant Studios' engine | comment=PEANUTS: Peanuts-only profile -->
 
 Update v458752 (display version 1.7.0), SDK 8.3.0. Big Ant Studios' own engine on **NVN**, with Wwise audio: the engine of [Tiebreak](../010008301AA96000/README.md), five years older. The ExeFS holds `main` and `sdk`. The update carries the whole RomFS, so the `.nup` has one package (`update/458752`) and no `base/` folder.
 
@@ -46,4 +47,4 @@ The build ID from the log: `PN_BUILD_ID=01EB7A6DE827BFD9D12CC4E5DFCCA722…`. Th
 - **Headerless compute code.** The 153 compute code areas fill the end of the blob (from `0x15678d4`) and start straight with Maxwell code, with no `79563412` code header (Tiebreak's have it), so the header search missed them: `1993 of its 2146 control sections paired`. The blob's records still name each one; `bigant_shaders` (igawa6/peanuts-native#2397, on `dev`) looks up, for the controls left unpaired only, a record whose code area lies after the last headered one and starts with a scheduling word. All 153 pair with exactly one code area and pass `check`; Tiebreak's blob, whose controls all pair, reads as before.
 - Split result: `shaders: 2146 (compute 153, pixel 1815, vertex 178)`, about 1 minute on the Mac from the dump. No vertex–pixel pair table, so every vertex shader is paired with a cover of one pixel shader (`0dc5b886ee998aa6`, 178 rows in `shader_pairs.tsv`). `shader_files.tsv` (from `DM_SPLIT_FILES`) names the one blob for the targeted split.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). One cutscene hang was seen, at 5.5 minutes on Turnip; the matches and the other modes played through. <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). One cutscene hang was seen, at 5.5 minutes on Turnip; the matches and the other modes played through. <!-- on the 0.2.0 release list -->

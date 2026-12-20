@@ -1,6 +1,6 @@
 package dev.peanuts.app;
 
-import android.content.Context;   // PEANUTS: the page of a game without a build (openBuild)
+import android.content.Context;   // the page of a game without a build (openBuild)
 import android.widget.LinearLayout;
 
 import java.io.File;
@@ -10,7 +10,7 @@ import java.io.File;
  * MainActivity.gameTab still build every row, its value, its dialog and its switch; this builds the page once off the page (one column with every
  * section, Advanced too) and the Saves and Storage tabs when their area shows, and hands their views to GamePage, which lays them out in areas. The
  * hooks: GameSettings.build's first line ({@link #build}), its wide line and its sections line ({@link #harvesting}), stepTab ({@link #step}) and
- * openOn ({@link #at}). PEANUTS: a game the library found that has no build yet is in no list of upstream's: its page is made for it here
+ * openOn ({@link #at}). a game the library found that has no build yet is in no list of upstream's: its page is made for it here
  * ({@link #openBuild}) with the areas it can have before its first build (Build, Files, Help) and none of upstream's rows.
  */
 public final class GamePagePort {
@@ -18,13 +18,13 @@ public final class GamePagePort {
 
     private static boolean harvesting;   // upstream's page is being built off the page for its rows: the hooks stand aside
 
-    /** GameSettings.build's wide line (PEANUTS hook): while its rows are taken, upstream builds its narrow column, where every section is in the page */
+    /** GameSettings.build's wide line (hook): while its rows are taken, upstream builds its narrow column, where every section is in the page */
     static boolean harvesting() { return harvesting; }
 
-    /** GameSettings.build's first line (PEANUTS hook): the page in areas into content, true; false where GamePage is not used (upstream's page builds) */
+    /** GameSettings.build's first line (hook): the page in areas into content, true; false where GamePage is not used (upstream's page builds) */
     static boolean build(MainActivity a, LinearLayout content, Game g, Runnable again, Runnable close) {
         if (harvesting || !dev.peanuts.ui.GamePage.used(a)) return false;
-        boolean listed = listed(a, g);   // PEANUTS: the Build area of a game without a build
+        boolean listed = listed(a, g);   // the Build area of a game without a build
         if (!listed) {   // a game without a build: its own page, until the build lists it (then upstream's page, with every area)
             Game now = byTitle(a, g.titleId);
             if (now != null) { content.post(() -> a.gameSettings(now)); return true; }   // (posted: this is inside the page's own build)
@@ -49,7 +49,7 @@ public final class GamePagePort {
         }
         f.savesLine = UserSaves.several(a, g) ? UserSaves.saveOf(a, g, "save").replace(" of " + g.name, "") : null;
         f.meta = done -> GameMeta.loadControl(new File(g.gameDir), Edition.control(a, g), m -> done.meta(m.icon, m.version, m.publisher));
-        f.sheet = dev.peanuts.ui.GameSheet.forPage(a, g.titleId, g.name);   // PEANUTS: its Build area
+        f.sheet = dev.peanuts.ui.GameSheet.forPage(a, g.titleId, g.name);   // its Build area
         String area = dev.peanuts.ui.GamePage.area(g.titleId);
         String was = tab();
         harvesting = true;
@@ -65,7 +65,7 @@ public final class GamePagePort {
         return true;
     }
 
-    // PEANUTS begin: a game without a build, the Builds page
+    // a game without a build, the Builds page
     /** The page of a game the library found but that has no build yet: Build, Files and Help, none of upstream's rows (they need a game in its list) */
     private static void scanned(MainActivity a, LinearLayout content, Game g, Runnable again, Runnable close) {
         dev.peanuts.ui.GamePage.Facts f = new dev.peanuts.ui.GamePage.Facts();
@@ -165,7 +165,7 @@ public final class GamePagePort {
         }
         if (section != null) act.getWindow().getDecorView().post(() -> dev.peanuts.ui.SettingsPage.go(act, section));
     }
-    // PEANUTS end
+
 
     /** One of upstream's settings tabs, built off the page */
     private static LinearLayout off(MainActivity a, Game g, String t, Runnable again, Runnable close) {
@@ -182,7 +182,7 @@ public final class GamePagePort {
     }
 
     /**
-     * GameSettings.stepTab (PEANUTS hook, after Mods & Cheats' own): L1 / R1 on the page in areas: true when another area shows (the caller builds the
+     * GameSettings.stepTab (hook, after Mods & Cheats' own): L1 / R1 on the page in areas: true when another area shows (the caller builds the
      * page again), false on the tiles (nothing to step); null where GamePage is not used (upstream's tabs step)
      */
     static Boolean step(Game g, int delta) { return dev.peanuts.ui.GamePage.step(g.titleId, delta); }

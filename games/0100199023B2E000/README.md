@@ -1,4 +1,5 @@
 # Atelier Ryza: Ever Darkness & the Secret Hideout DX (`0100199023B2E000`)
+<!-- games table row: sdk=18.3.2 | engine=Gust's engine on Koei Tecmo's KTGL -->
 
 Update 1.2.0 (v65536; the title screen says "Ver. 1.02") over the base game, SDK 18.3.2. Gust's engine on Koei Tecmo's KTGL (`KtglFsThread_Host`, `KTSL2` sound) on NVN. Modules `main`, `subsdk0` (NintendoSDK_movie: the opening movie) and `sdk`. The DLC NSP is a licence only. Plays on the Mac at 30 fps, as on the Switch: the opening movie, the title, a new game through the opening story into the field on Kurken Island (walking, the menu, the map), and a load of that save. An unsigned IPA has not been built; iOS is untested.
 

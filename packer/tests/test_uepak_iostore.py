@@ -70,7 +70,7 @@ class IoStore(unittest.TestCase):
         self.assertTrue(all(e[1] == e[2] and e[3] == 3 for e in a['shaders']))
         return [b[a['code'] + e[0]:a['code'] + e[0] + e[1]] for e in a['shaders']]
 
-    # PEANUTS: an asset-only sibling must not force an archive decode for inline shaders.
+    # an asset-only sibling must not force an archive decode for inline shaders.
     def test_movie_pak_is_neither_inline_nor_archive(self):
         with patch.object(uepak, 'footer', return_value=(0, 0, 40, b'', 11)):
             for filename, expected in (
@@ -186,7 +186,7 @@ class IoStore(unittest.TestCase):
         self.assertEqual(self.run_job(), ([], 0))
 
 
-    # PEANUTS begin: streaming IoStore writes and zero-copy hardlink in finish().
+    # streaming IoStore writes and zero-copy hardlink in finish().
     def test_streams_each_group_before_decoding_the_next(self):
         raw0 = b'LSLG' + b'group-zero-' * 20
         raw1 = b'LSLG' + b'group-one--' * 20
@@ -254,6 +254,33 @@ class IoStore(unittest.TestCase):
             self.assertEqual(uepak.finish(str(self.work), str(out_copy)), [name])
         self.assertNotEqual(src_path.stat().st_ino, (out_copy / name).stat().st_ino)
         self.assertEqual((out_copy / name).read_bytes(), src_path.read_bytes())
-    # PEANUTS end
+
+
+class DirectoryIndex(unittest.TestCase):   # Toc.names: the container's directory index, whose lists link by index
+    NONE = 0xffffffff
+
+    def names(self, dirs, files, strs):
+        def fstr(s): b = s.encode() + b'\0'; return struct.pack('<i', len(b)) + b
+        d = fstr('../../../') + struct.pack('<i', len(dirs)) + b''.join(struct.pack('<4I', *r) for r in dirs)
+        d += struct.pack('<i', len(files)) + b''.join(struct.pack('<3I', *r) for r in files) + struct.pack('<i', len(strs)) + b''.join(map(fstr, strs))
+        t = object.__new__(uepak.Toc); t.dir_index = d; t.path = 'x.utoc'
+        return t.names()
+
+    def test_paths(self):   # root (no name) -> Game -> a.bin, b.bin
+        N = self.NONE
+        self.assertEqual(self.names([(N, 1, N, N), (0, N, N, 0)], [(1, 1, 7), (2, N, 9)], ['Game', 'a.bin', 'b.bin']), {7: 'Game/a.bin', 9: 'Game/b.bin'})
+
+    def test_lists_that_link_back_are_refused(self):   # each would never end
+        N = self.NONE
+        for name, dirs, files in (('file links to itself', [(N, N, N, 0)], [(0, 0, 0)]),
+                                  ('directory sibling links back', [(N, 1, N, N), (0, N, 1, N)], []),
+                                  ('child links to the root', [(N, 1, N, N), (0, 0, N, N)], [])):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, 'twice'): self.names(dirs, files, ['a.bin'])
+
+    def test_index_out_of_range_is_refused(self):
+        N = self.NONE
+        for name, dirs, files in (('directory', [(N, 5, N, N)], []), ('file', [(N, N, N, 3)], [(0, N, 0)]), ('string', [(N, N, N, 0)], [(4, N, 0)])):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, 'of 1'): self.names(dirs, files, ['a.bin'])
+
 
 if __name__ == '__main__': unittest.main()

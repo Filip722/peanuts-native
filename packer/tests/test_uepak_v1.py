@@ -1,10 +1,10 @@
-"""PEANUTS: Unreal Engine 4.20's version 1 shader code archives (Spyro Reignited Trilogy), read without the game's decoder."""
+"""Unreal Engine 4.20's version 1 shader code archives (Spyro Reignited Trilogy), read without the game's decoder."""
 import hashlib
 import io
 from pathlib import Path
 import struct
 import sys
-import tempfile  # PEANUTS: a synthetic version 8 pak on disk
+import tempfile  # a synthetic version 8 pak on disk
 import unittest
 import zlib
 
@@ -33,7 +33,7 @@ class V1Archive(unittest.TestCase):
             self.assertEqual(size, raw)
             self.assertEqual(b[a['code'] + off:a['code'] + off + size], data)
 
-    # PEANUTS begin: the early version 8 layout used by Minecraft Dungeons.
+    # the early version 8 layout used by Minecraft Dungeons.
     def test_early_v8_shader_archive(self):
         name = b'ShaderArchive-Global-GLSL_SWITCH.ushaderbytecode\0'
         payload = archive_v1([(b'LSLG' + b'x' * 200, 3, True)])
@@ -49,7 +49,6 @@ class V1Archive(unittest.TestCase):
             archives = uepak.v1_archives(folder)
             self.assertEqual([path for path, _ in archives], [name[:-1].decode()])
             self.assertEqual(len(uepak.archive(archives[0][1])['shaders']), 1)
-    # PEANUTS end
 
     def test_a_short_stream_is_refused(self):
         bad = bytearray(archive_v1([(b'LSLG' + b'x' * 200, 3, True)]))

@@ -1,5 +1,6 @@
-<!-- PEANUTS begin: Android bring-up profile. -->
+<!-- Android bring-up profile. -->
 # DRAGON BALL Z: KAKAROT + A NEW POWER AWAKENS SET
+<!-- games table row: sdk=9.3.1 | engine=Unreal Engine 4 | comment=PEANUTS: Android bring-up -->
 
 ## Build and content
 
@@ -46,4 +47,3 @@ sweep, and the remaining DLC story checks are open.
   image was filled once. Tracking SPARSE compressed textures outside sparse
   pools from their first use fixed Raditz and Gohan on Thor (Turnip v27.0.0 R2).
 
-<!-- PEANUTS end -->

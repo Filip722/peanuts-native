@@ -1,0 +1,53 @@
+kind	name	function	commit	fate	where	test	why
+function	NVN(nvnMemoryPoolBuilderSetDefaults)		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	NVN(nvnMemoryPoolBuilderSetDevice)		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	NVN(nvnMemoryPoolBuilderSetFlags)		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	NVN(nvnMemoryPoolBuilderSetStorage)		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	NVN(nvnMemoryPoolFinalize)		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	NVN(nvnMemoryPoolInitialize)		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	dm_gl_drain		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	dm_low_power_now		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	dm_main_yield_stats		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	dm_perf_present		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	dm_thermal_now		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	dm_thread_cpu		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	dm_vk_drain		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	fstep_cpu_slowed		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	link_wait		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	mtl_acquire_fence		ba5eb6f58a	gone			replaced by gpb_acquire_fence in upstream #3446
+function	mtl_event_cpu_signal		ba5eb6f58a	gone			replaced by gpb_event_cpu_signal in upstream #3446
+function	mtl_frame_extra		ba5eb6f58a	gone			replaced by gpb_frame_extra in upstream #3446
+function	mtl_gpu_extra		ba5eb6f58a	gone			replaced by gpb_gpu_extra in upstream #3446
+function	mtl_prog_forget		ba5eb6f58a	gone			replaced by gpb_prog_forget in upstream #3446
+function	mtl_queue_wait_fence		ba5eb6f58a	gone			replaced by gpb_queue_wait_fence in upstream #3446
+function	mtl_tex_flushed		ba5eb6f58a	gone			replaced by gpb_tex_flushed in upstream #3446
+function	nvn_ft_poll		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	nvn_ft_written		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	nvn_gl_sync_free		ba5eb6f58a	gone			dead: unused GL backend helper removed in upstream #3472 NVN split
+function	nvn_gl_sync_from_gl		ba5eb6f58a	gone			dead: unused GL backend helper removed in upstream #3472 NVN split
+function	nvn_gl_sync_to_gl		ba5eb6f58a	gone			dead: unused GL backend helper removed in upstream #3472 NVN split
+function	nvn_gl_sync_wait		ba5eb6f58a	gone			dead: unused GL backend helper removed in upstream #3472 NVN split
+function	nvn_gl_tex_bind		ba5eb6f58a	gone			dead: unused GL backend helper removed in upstream #3472 NVN split
+function	nvn_gl_tex_desc		ba5eb6f58a	gone			dead: unused GL backend helper removed in upstream #3472 NVN split
+function	nvn_gl_tex_release		ba5eb6f58a	gone			dead: unused GL backend helper removed in upstream #3472 NVN split
+function	nvn_gpu_recent		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	nvn_sparse_alias		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	nvn_tex_follow		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	nvn_tex_follow_counts		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	nvn_tf_ctl_note		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	power_line		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	rt_comp_fixed_ms		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	rt_comp_tick		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	set_time_constraint_comp		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	thr_counts		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	thr_instr		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	thr_sys_ns		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	thread_selfcounts		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	vka_panel_line		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	vka_panel_tick		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	vka_swbcn_line		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	vka_tex_follow_line		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+function	vrun_set		ba5eb6f58a	gone			replaced by split nvn_*.c implementation in upstream #3472
+branch	else if (!DM_GAME_TEX_DIRTY_UPLOAD)	nvn_ft_poll	ba5eb6f58a	gone			replaced by nvn_texture.c profile check after upstream #3472 NVN split
+branch	if (!DM_GAME_TEX_DIRTY_UPLOAD || !t->serial)	nvn_ft_written	ba5eb6f58a	gone			replaced by nvn_texture.c profile check after upstream #3472 NVN split
+branch	if (DM_GAME_TEX_DIRTY_UPLOAD)	ft_add	ba5eb6f58a	gone			replaced by nvn_texture.c profile check after upstream #3472 NVN split

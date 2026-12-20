@@ -1,4 +1,4 @@
-// PEANUTS: equivalence test, PC side A (scripts/check-runtime-profile.sh). Built once per title against that title's compile-time
+// equivalence test, PC side A (scripts/check-runtime-profile.sh). Built once per title against that title's compile-time
 // game_profile.h (games/game.py header <id>), the exact header every per-title Android host compiles today. Prints every DM_GAME_* field in a
 // fixed text form; dump_runtime.c (built once, not per title) prints the same fields read from the runtime profile.bin the generic host would load.
 // A byte-for-byte diff of the two outputs, run over every games/* profile, is the "for all 131 profiles, compare field by field" equivalence gate.
@@ -70,6 +70,8 @@ int main(void) {
     printf("mem_fileback=%d\n", (int)DM_GAME_MEM_FILEBACK);
     printf("pool_giveback_async=%d\n", (int)DM_GAME_POOL_GIVEBACK_ASYNC);
     printf("depth_split_after=%llu\n", (unsigned long long)DM_GAME_DEPTH_SPLIT_AFTER);
+    printf("ncentroid_input=%d\n", (int)DM_GAME_NCENTROID_INPUT);
+    printf("nd16_pass_end=%d\n", (int)DM_GAME_ND16_PASS_END);
 // END GENERATED: scalar-dump
     { static const char *mods[] = DM_GAME_MODULES; for (int i = 0; i < DM_GAME_NMOD; i++) printf("modules[%d]=%s\n", i, mods[i]); }
     { static const struct { const char *build, *ver; } dv[] = {DM_GAME_DISPLAY_VERSIONS};   // real call sites wrap it in braces (hle_sdk16.c:16, hle_cheats.c:1719); no NDISPLAY_VERSIONS counterpart, sizeof is the count
@@ -89,5 +91,7 @@ int main(void) {
       } }
     { static const struct { const char *build; unsigned long long params, pick, budget, preset; } d[] = DM_GAME_DRS_CTL;
       for (int i = 0; i < DM_GAME_NDRS_CTL; i++) printf("drs_ctl[%d]=%s,%llu,%llu,%llu,%llu\n", i, d[i].build, d[i].params, d[i].pick, d[i].budget, d[i].preset); }
+    { static const unsigned long long cin[] = DM_GAME_CENTROID_INPUT; for (int i = 0; i < DM_GAME_NCENTROID_INPUT; i++) printf("centroid_input[%d]=%llu\n", i, cin[i]); }
+    { static const unsigned long long dpe[] = DM_GAME_D16_PASS_END; for (int i = 0; i < DM_GAME_ND16_PASS_END; i++) printf("d16_pass_end[%d]=%llu\n", i, dpe[i]); }
     return 0;
 }

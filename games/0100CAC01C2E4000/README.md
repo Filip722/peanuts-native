@@ -1,6 +1,7 @@
 # Mighty Morphin Power Rangers: Rita's Rewind
+<!-- games table row: build=1.0.7 (Android bring-up) | sdk=17.5.4 | engine=Digital Eclipse | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: Android profile and bring-up notes for Rita's Rewind. -->
+<!-- Android profile and bring-up notes for Rita's Rewind. -->
 
 ## Status
 
@@ -35,7 +36,7 @@ The full file split scanned 589 RomFS files and found zero NVN shaders. A fresh 
 
 The NPDM declares zero system resource memory. The default 64 MiB used-memory report led the SDK to request a `0xc9400000` heap. The host counted 82 MiB of loaded modules, so the heap request exceeded the application pool and the game aborted during startup at `main+0x7723f8`. Setting `mem_used 0x5200000` reports the measured module footprint and let the game complete startup with the original pool. The address-space split is the survey's estimate.
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Open
 

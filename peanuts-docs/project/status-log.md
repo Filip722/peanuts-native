@@ -118,7 +118,7 @@ Peanuts Native is: [PEANUTS.md](../../PEANUTS.md). Where its code hooked into th
   the app version (VERSION first), device, chip with its GPU, RAM, Android, the driver family, the settings changed, whether it
   worked before, and a required check that the log is this game's; every form keeps optional text boxes, and Game problem and Setup or app problem take
   an optional save zip (Back up saves, or the backup folder with its manifest). The fields come from what issues
-  #1-#170 had to ask for again and again. `.github/workflows/catalog.yml` (PEANUTS, own repository only) runs both scripts (the catalog with
+  #1-#170 had to ask for again and again. `.github/workflows/catalog.yml` (own repository only) runs both scripts (the catalog with
   `--refresh`) on a push to main that touches their inputs and once a day, and commits what changed. `tests/test_issue_forms.py` checks the scripts and the forms' structure and
   only skips, never fails, while the written files are out of date.
 

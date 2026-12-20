@@ -1,2 +1,3 @@
 line	ref	note	disposition	proof	phase	function
-1	PEANUTS	PEANUTS: the guest sees Nintendo VI in place of the Android loader's actual surface extension.	open			guest_title_selected
+1	note	the guest sees Nintendo VI in place of the Android loader's actual surface extension.	open		intake	guest_title_selected
+-	PEANUTS	PEANUTS: the guest sees Nintendo VI in place of the Android loader's actual surface extension.	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		guest_title_selected

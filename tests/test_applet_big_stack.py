@@ -1,4 +1,4 @@
-"""PEANUTS (#1336): every library applet stand-in (a take-over whose body calls DM_APPLET) runs on the big host stack.
+"""#1336: every library applet stand-in (a take-over whose body calls DM_APPLET) runs on the big host stack.
 DM_APPLET logs on entry; on a game thread's small stack (as small as 8 KB, often only its top page committed) that overflowed:
 Mario Kart 8 Deluxe crashed in AppendMii at the Mii prompt. A stand-in declared with HLE_FORCE instead of HLE_FORCE_BIG fails here."""
 import re

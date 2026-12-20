@@ -143,6 +143,12 @@ bool ModRuntime::DecodeBctex(std::span<const u8> file, Image& out) {
         return false;
     }
     static constexpr u32 FormatBc1 = 0x42, FormatBc3 = 0x44;
+    // PNRT: fewer pixel bytes than the texture's blocks (or texels) is refused before the image is allocated
+    if (pixels.size() < (format == FormatBc1 ? u64{(width + 3) / 4} * ((height + 3) / 4) * 8
+                         : format == FormatBc3 ? u64{(width + 3) / 4} * ((height + 3) / 4) * 16
+                                               : u64{width} * height * 4)) {
+        return false;
+    }
     if (format == FormatBc1 || format == FormatBc3) {
         // Block-compressed. The tiling works on 4x4 blocks rather than pixels, so the deswizzle
         // runs over a grid a quarter the size with the block as its unit. Dread's fonts are BC3,

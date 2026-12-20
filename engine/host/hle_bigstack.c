@@ -7,10 +7,10 @@
 // The implementation's own return address is then the instruction after the entry's call, not the game's call site: the entry keeps the game's return address beside the saved sp at the top of the host stack,
 // and dm_bigstack_caller (hle.h) gives it back, so take-overs that log their call site (audio Start / Stop / Close) name the game's code on either path.
 // Register arguments are carried over, and the first two stack slots of the caller (a 9th and 10th integer argument, or the first two stack-passed floating-point or variadic ones), copied onto
-// the host stack below the saved sp and return address. Functions that take more on the stack cannot use it   // PEANUTS: the two stack slots
+// the host stack below the saved sp and return address. Functions that take more on the stack cannot use it   // the two stack slots
 // iOS does not allow generating executable code at run time, so the stubs are generated at compile time by the macro, not written at run time as DM_HLECOUNT does
 #include <pthread.h>
-#include <stdatomic.h>   // PEANUTS(upstream-candidate): g_bs_ready for dm_bigstack_guest_ctx
+#include <stdatomic.h>   // g_bs_ready for dm_bigstack_guest_ctx
 #include <stdint.h>
 #include <sys/mman.h>
 #include "dm.h"
@@ -21,9 +21,9 @@ int dm_guest_as_contains(uintptr_t a);   // hle_svc.c
 #define BS_GUARD 16384u
 static pthread_key_t g_bs_key;
 static pthread_once_t g_bs_once = PTHREAD_ONCE_INIT;
-static _Atomic int g_bs_ready;   // PEANUTS(upstream-candidate): set once g_bs_key is created
+static _Atomic int g_bs_ready;   // set once g_bs_key is created
 static void bs_free(void *top) { if (top) munmap((uint8_t *)top - BS_SIZE - BS_GUARD, BS_SIZE + BS_GUARD); }
-static void bs_init(void) { if (pthread_key_create(&g_bs_key, bs_free)) die("big stack pthread_key_create"); atomic_store(&g_bs_ready, 1); }   // PEANUTS(upstream-candidate)
+static void bs_init(void) { if (pthread_key_create(&g_bs_key, bs_free)) die("big stack pthread_key_create"); atomic_store(&g_bs_ready, 1); }
 
 // sp inside the guest address block -> the top of this thread's host stack (16-byte aligned); otherwise 0 (no switch)
 uintptr_t dm_bigstack_top(uintptr_t sp);
@@ -77,20 +77,20 @@ __asm__(
     "    ldr x10, [x9, #0x98]\n"
     "    mov sp, x17\n"
     "    stp x9, x10, [sp, #-16]!\n"
-    // PEANUTS(upstream-candidate) begin: save guest callee-saved x19..x28 on the host stack so a pause inside a native wait (GetThreadContext3) reports valid guest roots
+    // save guest callee-saved x19..x28 on the host stack so a pause inside a native wait (GetThreadContext3) reports valid guest roots
     "    stp x19, x20, [sp, #-16]!\n"
     "    stp x21, x22, [sp, #-16]!\n"
     "    stp x23, x24, [sp, #-16]!\n"
     "    stp x25, x26, [sp, #-16]!\n"
     "    stp x27, x28, [sp, #-16]!\n"
-    // PEANUTS(upstream-candidate) end
-    "    ldp x11, x12, [x9, #0xa0]\n"   // PEANUTS: the caller's first two stack slots (its sp before the entry's frame), below the saved sp / return address
+
+    "    ldp x11, x12, [x9, #0xa0]\n"   // the caller's first two stack slots (its sp before the entry's frame), below the saved sp / return address
     "    stp x11, x12, [sp, #-16]!\n"
     "    blr x16\n"
     ".globl " PLAT_ASM_SYM(dm_bigstack_ret) "\n"
     PLAT_ASM_HIDDEN " " PLAT_ASM_SYM(dm_bigstack_ret) "\n"
     PLAT_ASM_SYM(dm_bigstack_ret) ":\n"
-    "    ldr x9, [sp, #96]\n"   // PEANUTS(upstream-candidate): the saved guest frame, above the 2 copied arg slots and saved x19..x28
+    "    ldr x9, [sp, #96]\n"   // the saved guest frame, above the 2 copied arg slots and saved x19..x28
     "    mov sp, x9\n"
     "    ldp x29, x30, [sp, #0x90]\n"
     "    add sp, sp, #0xa0\n"
@@ -108,7 +108,7 @@ void *dm_bigstack_caller(void *ra) {
     return top ? top[-1] : ra;
 }
 
-// PEANUTS(upstream-candidate) begin: if cur_sp lies on this thread's switched host big stack, recover the guest sp, fp, lr and x19..x28 captured at entry (for GetThreadContext3 during a native wait)
+// if cur_sp lies on this thread's switched host big stack, recover the guest sp, fp, lr and x19..x28 captured at entry (for GetThreadContext3 during a native wait)
 int dm_bigstack_guest_ctx(uintptr_t cur_sp, uint64_t *sp_out, uint64_t *fp_out, uint64_t *lr_out, uint64_t x19_28[10]) {
     if (!atomic_load(&g_bs_ready)) return 0;
     const uint64_t *top = pthread_getspecific(g_bs_key);
@@ -126,4 +126,4 @@ int dm_bigstack_guest_ctx(uintptr_t cur_sp, uint64_t *sp_out, uint64_t *fp_out, 
     x19_28[8] = top[-12]; x19_28[9] = top[-11];
     return 1;
 }
-// PEANUTS(upstream-candidate) end
+

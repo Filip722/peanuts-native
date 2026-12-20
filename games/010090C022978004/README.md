@@ -1,4 +1,5 @@
 # Kingdom Hearts Birth by Sleep Final Mix (`010090C022978004`)
+<!-- games table row: build=1.0.0 (program 4) | sdk=20.5.24 | engine=not identified | graphics=Vulkan (its own SPIR-V) -->
 
 Program 4 of *Kingdom Hearts HD 1.5+2.5 ReMIX* (`010090C022978000`), base v0 (1.0.0). The member's `main.npdm` identifies `010090C022978004`. The collection menu is program 0 and has another `main` build. Kingdom Hearts Final Mix (`010090C022978001`) and Kingdom Hearts II Final Mix (`010090C022978003`) are programs 1 and 3 and have profiles of their own. The SDK modules of the three programs match (`sdk`, `subsdk0` and `subsdk1` have the same build IDs in all three).
 

@@ -3680,7 +3680,28 @@ LARGE_LOCK = None   # the pool's lock for such files; None in this process (InPr
 # PEANUTS: on-device split support (see file header): the direct parameter, before upstream's large_lock
 def _pool_init(common, trees, zdicts={}, direct=None, large_lock=None):
     global COMMON, TREES, ZDICTS, DIRECT, LARGE_LOCK
+    if isinstance(large_lock, str): large_lock = _file_lock(large_lock)   # PEANUTS: the pipe workers' lock is a file (pool)
     COMMON, TREES, ZDICTS, DIRECT, LARGE_LOCK = common, trees, zdicts, direct, large_lock
+
+class _FileLock:
+    """PEANUTS: LARGE_LOCK for the pipe workers (pool's PipePool branch), which share no multiprocessing lock: an exclusive flock on one file every worker opens
+    itself, so only one of them holds a file of LARGE_FILE bytes or more in memory at a time, as the PC's workers do"""
+    def __init__(self, path, fcntl): self.path, self.fcntl, self.fd = path, fcntl, None
+    def acquire(self):
+        if self.fd is None:
+            try: self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+            except OSError as e:   # the temporary folder emptied or gone: the file is still read, only without the lock (a lock is never a reason for an unreadable file)
+                print(f'[RED] split: the large-file lock {self.path} does not open ({e}): this worker reads its large files without it', flush=True)
+                self.fd = -1
+        if self.fd >= 0: self.fcntl.flock(self.fd, self.fcntl.LOCK_EX)
+    def release(self):
+        if self.fd is not None and self.fd >= 0: self.fcntl.flock(self.fd, self.fcntl.LOCK_UN)
+
+def _file_lock(path):
+    """PEANUTS: a _FileLock on path, or None where Python has no fcntl (the workers then read their large files at the same time, as before)"""
+    try: import fcntl
+    except ImportError: return None
+    return _FileLock(path, fcntl)
 
 def zs_dicts(romfs):
     """Tears of the Kingdom compresses its RomFS files with zstd dictionaries (the frame header names one, ID 1 for the shader packages). They ship as Pack/ZsDic.pack.zs:
@@ -3696,25 +3717,42 @@ def zs_dict_id(d):
     n, o = (0, 1, 2, 4)[fhd & 3], 6 - (fhd >> 5 & 1)   # dictionary ID size; it follows the window descriptor, which single-segment frames omit
     return int.from_bytes(d[o:o + n], 'little')
 
-def unzs_dict(d, did, where):
-    """zstd frames that name dictionary did, decompressed with it from ZDICTS"""
+def unzs_dict(d, did, where, limit=None):
+    """zstd frames that name dictionary did, decompressed with it from ZDICTS; with a limit, as zstd_bounded decodes"""
     zstd = zstd_mod()
     if did not in ZDICTS: red(f'{where}: a frame needs zstd dictionary {did}, which Pack/ZsDic.pack.zs does not have')
     if did not in _ZD: _ZD[did] = zstd.ZstdDict(ZDICTS[did])
+    if limit is not None: return zstd_bounded(d, limit, where, _ZD[did])
     return zstd.decompress(d, zstd_dict=_ZD[did])
 
-import shutil
-_ZSTD_CMD = shutil.which('zstd')
+def zstd_bounded(d, limit, where, zdict=None):
+    """PEANUTS: every zstd frame of d decoded (skippable frames too), as zstd.decompress does, but never more than limit bytes held: a stream that holds more is a
+    red line naming where, or, with where None, the first limit + 1 bytes returned for the caller to refuse. A frame that ends early raises ZstdError. A 32 KB file of
+    zeros may say 1 GiB; decoded whole it took that much memory first, on the phone too, where the app shares its memory with the game"""
+    zstd = zstd_mod(); out, size, view, pos = [], 0, memoryview(d), 0
+    while True:
+        dec = zstd.ZstdDecompressor(zstd_dict=zdict)
+        while not dec.eof:   # the input in ZSTD_STEP slices: a frame's unused_data is then at most one slice, not the rest of the file (64 frames copied it 64 times)
+            if dec.needs_input:
+                if pos >= len(view): raise zstd.ZstdError('Compressed data ended before the end-of-stream marker was reached')
+                data = view[pos:pos + ZSTD_STEP]; pos += len(data)
+            else: data = b''
+            chunk = dec.decompress(data, max_length=limit + 1 - size)
+            if chunk: out.append(chunk); size += len(chunk)
+            if size > limit:
+                if where is None: return b''.join(out)
+                red(f'{where}: zstd stream expands beyond its {limit:#x} byte budget')
+        pos -= len(dec.unused_data)   # the next frame starts where this one ended
+        if pos >= len(view): return b''.join(out)
+
+ZSTD_STEP = 4 << 20   # bytes of input zstd_bounded gives the decoder at a time
 
 def unzs(path):
-    """A zstd file decompressed: frames without a dictionary through the zstd command as before (fed the bytes: inside a RomFS image the path is not a file the command can open),
-    frames that name one with that dictionary from ZDICTS"""
-    d = open(path, 'rb').read()
-    did = zs_dict_id(d)
-    if not did:
-        if _ZSTD_CMD: return subprocess.run([_ZSTD_CMD, '-d', '-c', '-q'], input=d, capture_output=True, check=True).stdout
-        return zstd_mod().decompress(d)   # no zstd command (the phone, android/ONDEVICE.md): the module, the same bytes
-    return unzs_dict(d, did, path)
+    """A zstd file decompressed: frames without a dictionary, and frames that name one with that dictionary from ZDICTS. PEANUTS: at most max(GZIP_FLOOR, NEST times
+    the file's size) bytes, as ungzip (zstd_bounded); the zstd command it ran before held all a stream said"""
+    with open(path, 'rb') as f: d = f.read()
+    did, limit = zs_dict_id(d), max(GZIP_FLOOR, NEST * len(d))
+    return unzs_dict(d, did, path, limit) if did else zstd_bounded(d, limit, path)
 
 def frame_size(f):
     """The uncompressed size a zstd or LZ4 frame header records, None when it records none"""
@@ -3735,17 +3773,18 @@ def unsized(d, where):
     if frame_size(f) not in (None, n): return d
     did = zs_dict_id(f)
     try:
-        if f[:4] == LZ4_FRAME_MAGIC:
+        if f[:4] == LZ4_FRAME_MAGIC:   # PEANUTS: the prefix bounds what is held, one byte more shows a frame that holds more (unsized and chained, below)
             import lz4.frame
-            dec = lz4.frame.decompress(f)
+            lz = lz4.frame.LZ4FrameDecompressor(); dec = lz.decompress(f, max_length=n + 1)
+            if len(dec) <= n and not lz.eof: raise RuntimeError('the LZ4 frame ends early')
         elif did and did not in ZDICTS: dec = None
-        else: dec = unzs_dict(f, did, where) if did else zstd_mod().decompress(f)
+        else: dec = unzs_dict(f, did, None, n + 1) if did else zstd_bounded(f, n + 1, None)
     except (MemoryError, ImportError): raise   # PEANUTS (issue #120): not a property of the bytes; scan_file makes the file unreadable this once, which split_reuse.py never keeps
     except Exception as e: why = str(e) or type(e).__name__
     else:
         if dec is None: why = f'the frame needs zstd dictionary {did}, which Pack/ZsDic.pack.zs does not have'
         elif len(dec) == n: return dec
-        else: why = f'the size prefix says {n} bytes, the frame holds {len(dec)}'
+        else: why = f'the size prefix says {n} bytes, the frame holds {len(dec) if len(dec) <= n else "more"}'
     if (dec := chained(d)) is not None: return dec   # PEANUTS(upstream-candidate): Big Ant Studios' chunk chains (Tiebreak), tried only where HAL's reading fails, so other games read as before
     print(f'[RED] {where}: a size-prefixed frame that did not open ({why}): the file is read as it is', flush=True)   # a container that stays closed holds its shaders unread
     return d
@@ -3759,9 +3798,14 @@ def chained(d):
         n = struct.unpack_from('<I', d, o)[0] if o + 8 <= len(d) else 0
         if n < 8 or o + n > len(d) or not chunks and d[o + 4:o + 8] != ZSTD_MAGIC: return None
         chunks.append(d[o + 4:o + n]); o += n
-    try: return b''.join(zstd_mod().decompress(c) if c[:4] == ZSTD_MAGIC else c for c in chunks)
+    left, out = max(GZIP_FLOOR, NEST * len(d)), []   # PEANUTS: one budget for the whole chain, as unzs has for a file: a chain over it is not read
+    try:
+        for c in chunks:
+            out.append(zstd_bounded(c, left, None) if c[:4] == ZSTD_MAGIC else c); left -= len(out[-1])
+            if left < 0: return None
     except MemoryError: raise
     except Exception: return None
+    return b''.join(out)
 
 def ue_pak_footer(d):
     """Whether the blob ends in an Unreal pak footer (uepak.magic_back's places of the magic)"""
@@ -4825,17 +4869,28 @@ class InProcess:
 def pool(J, common, trees, zdicts, direct=None):
     """The scan's workers: J processes sharing one lock for the large files read whole (LARGE_LOCK), or this process when J is 1 (InProcess). DM_SPLIT_WORKER=<command>
     (the phone's split, PackService): the workers are processes of that command, which runs Python as `python3 -c` does, over pipes (split_pool.py: the phone's Python has
-    no python executable and no _multiprocessing, so those workers share no lock and read their large files as before); workers that do not come up leave the scan in this
-    process, with one line saying why"""
+    no python executable and no _multiprocessing, so those workers share a lock file instead, _FileLock, removed when the pool shuts down); workers that do not come up
+    leave the scan in this process, with one line saying why"""
     print(f"split: J={J}, workers {os.environ.get('DM_SPLIT_WORKER') or 'in this process'}", flush=True)
     if J > 1 and (cmd := os.environ.get('DM_SPLIT_WORKER')):
-        import shlex, split_pool
+        import shlex, split_pool, tempfile
+        lock = os.path.join(tempfile.gettempdir(), f'split-large-{os.getpid()}.lock')   # PEANUTS: LARGE_LOCK for the pipe workers (_pool_init makes it a _FileLock)
+        def unlock():
+            try: os.remove(lock)
+            except OSError: pass
         try:
             fd, sep, _ = os.environ.get('DM_NUP_FD', '').partition(':')   # a .nup read through a descriptor of this process (nup.py): the workers read it through the same one
-            return split_pool.PipePool(shlex.split(cmd), J, os.path.abspath(__file__), _pool_init, (common, trees, zdicts, direct), pass_fds=(int(fd),) if sep and fd.isdigit() else ())
+            ex = split_pool.PipePool(shlex.split(cmd), J, os.path.abspath(__file__), _pool_init, (common, trees, zdicts, direct, lock), pass_fds=(int(fd),) if sep and fd.isdigit() else ())
         except (OSError, RuntimeError, pickle.PickleError, ValueError) as e:
+            unlock()
             print(f'split: the pool workers did not start ({cmd}: {e}); the scan runs in this process (DM_SPLIT_WORKER)', flush=True)
             J = 1
+        else:
+            def shutdown(cancel=False, _shutdown=ex.shutdown):
+                try: _shutdown(cancel)
+                finally: unlock()
+            ex.shutdown = shutdown   # PipePool.__exit__ calls it
+            return ex
     if J <= 1: return InProcess(_pool_init, (common, trees, zdicts, direct))
     import multiprocessing
     return cf.ProcessPoolExecutor(J, initializer=_pool_init, initargs=(common, trees, zdicts, direct, multiprocessing.Lock()))

@@ -1,4 +1,4 @@
-// PEANUTS: hle_fontll.c's font engines used by one thread at a time, as a Horizon core keeps them, run on a Linux PC with real threads. hle_thread.c and hle_fontll.c
+// hle_fontll.c's font engines used by one thread at a time, as a Horizon core keeps them, run on a Linux PC with real threads. hle_thread.c and hle_fontll.c
 // are built as they are, as if for Android (as t_peanuts_stopworld.c does; the same stand-ins for what differs on a PC). A fake engine stands for the SDK's: SetFont
 // writes 0 to the engine's font and then the new one, as FSS_set_font does (TYPESET_clear, then TYPESET_init), and GetAdvance reads the font, works a while and reads
 // it again, as map_char and FSS_get_advance do (the reads that crashed in Tomodachi Life: Living the Dream). Its result is the font it measured with.
@@ -50,6 +50,7 @@ void crash_thread_init(void) {}
 void guest_thread_init(void) {}
 void guest_thread_set_id(uint64_t id) { (void)id; }
 void guest_gate_stack(int own_stack) { (void)own_stack; }
+void gate_obs_set(int id, void (*fn)(uint64_t *regs, int param)) { (void)id; (void)fn; }   // hle.c's observation gates (hle_thread.c guest_lock_attach registers one)
 uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 uint64_t guest_ns(void) { return now_ns(); }
 int dm_detclock_enabled(void) { return 0; }

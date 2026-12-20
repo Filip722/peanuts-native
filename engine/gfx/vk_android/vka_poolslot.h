@@ -1,4 +1,4 @@
-// What each slot of the pool tables holds (vka_tex.c "What each slot of the pool tables holds"): a slot is written only when the view it would get differs from the one it
+// What each slot of the pool tables holds (vka_tex_desc.c "What each slot of the pool tables holds"): a slot is written only when the view it would get differs from the one it
 // holds, judged by the view handle and its image's serial (a view handle may be reused once its image is gone; a serial never is). Pure C, no Vulkan: the unit test
 // engine/host/tests/t_android_poolslot.c checks it
 #pragma once

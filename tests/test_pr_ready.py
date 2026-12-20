@@ -1,6 +1,6 @@
 """scripts/pr_ready.py: the mechanical rules a pull request is sent back for, checked on made-up repositories (no game data)."""
+import hashlib
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -185,6 +185,52 @@ class PrReady(unittest.TestCase):
         self.assertNotIn('t_x.c', must)   # a test may quote what it rejects: a warning
         self.assertIn('t_x.c:1: an em dash in test', out)
 
+    def vendored_zerofg(self, text, row_text=None):
+        """third_party/zerofg/src/a.cc with text, and its manifest row with the SHA-256 of row_text (default: text)"""
+        digest = hashlib.sha256((text if row_text is None else row_text).encode()).hexdigest()
+        self.write('third_party/zerofg/src/a.cc', text)
+        self.write('third_party/zerofg/ZEROFG.sha256', f'# zerofg {"1" * 40} v1.3.0\n{digest}  src/a.cc\n')
+        self.write('third_party/zerofg/PEANUTS.md', '# ZeroFG\n')
+
+    def test_vendored_folder_matching_its_manifest(self):
+        # (a) a file of a named vendored folder whose blob matches its manifest row, with the manifest and PEANUTS.md: no must fix
+        self.vendored_zerofg('int a;\n')
+        self.commit('zerofg as released')
+        code, must, out = self.run_it()
+        self.assertNotIn('third_party/zerofg', must)
+
+    def test_vendored_folder_with_a_wrong_hash(self):
+        # (b) the same file changed after its row was written: must fix, naming the manifest
+        self.vendored_zerofg('int a; // patched\n', row_text='int a;\n')
+        self.commit('zerofg patched')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 1, out)
+        self.assertIn('third_party/zerofg/src/a.cc: its SHA-256 is not the one third_party/zerofg/ZEROFG.sha256 lists', must)
+        self.assertNotIn('ZEROFG.sha256:', must)
+        self.assertNotIn('PEANUTS.md', must)
+
+    def test_vendored_folder_file_not_in_its_manifest(self):
+        self.vendored_zerofg('int a;\n')
+        self.write('third_party/zerofg/src/extra.cc', 'int b;\n')
+        self.commit('zerofg with an extra file')
+        self.assertIn('third_party/zerofg/src/extra.cc: not in third_party/zerofg/ZEROFG.sha256', self.run_it()[1])
+
+    def test_unnamed_third_party_folder_stays_must_fix(self):
+        # (c) a folder not in VENDORED_FOLDERS: still must fix
+        self.write('third_party/newlib/x.c', 'int x;\n')
+        self.commit('a new library')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 1, out)
+        self.assertIn('third_party/newlib/x.c: nothing under third_party/', must)
+
+    def test_third_party_index_row_is_a_warning(self):
+        # (d) our own index of third_party/: a warning, not a must fix
+        self.write('third_party/README.md', '| `zerofg/` | ZeroFG | 1.3.0 |\n')
+        self.commit('an index row')
+        code, must, out = self.run_it()
+        self.assertNotIn('third_party/README.md', must)
+        self.assertIn('vendored: third_party/README.md: the third_party index changed', out)
+
     def test_vendored_library_keeps_its_upstream_text(self):
         # a library imported under third_party/ stays byte for byte as released, dashes in its comments too; our own code beside it does not
         self.write('third_party/lib/alignment.h', f'/* one byte {EM} for a variable */\n')
@@ -343,15 +389,15 @@ class PrReady(unittest.TestCase):
         code, must, out = self.run_it()
         self.assertEqual(code, 1, out)
         self.assertIn(f'{gid}/README.md: missing game note', must)
-        self.write(f'{gid}/README.md', '# Test\n\n## Status\n\nPlays on AYN Thor at 60 fps.\n\n## Open\n\n- Device checks are still to do.\n')
+        self.write(f'{gid}/README.md', '# Test\n<!-- games table row: sdk=9.3.0 | engine=Its own engine -->\n\n## Status\n\nPlays on AYN Thor at 60 fps.\n\n## Open\n\n- Device checks are still to do.\n')
         self.commit('contradictory note')
         code, must, out = self.run_it()
         self.assertEqual(code, 1, out)
         self.assertIn('Status says the game plays while Open still lists device checks', must)
-        self.write(f'{gid}/README.md', '# Test\n\n## Status\n\nPlays on AYN Thor with Turnip at 60 fps.\n\n## Open\n\n- Qualcomm system driver not tested.\n')
+        self.write(f'{gid}/README.md', '# Test\n<!-- games table row: sdk=9.3.0 | engine=Its own engine -->\n\n## Status\n\nPlays on AYN Thor with Turnip at 60 fps.\n\n## Open\n\n- Qualcomm system driver not tested.\n')
         self.commit('consistent note')
         self.assertEqual(self.run_it()[0], 0)
-        self.write(f'{gid}/README.md', '# Test\n\n## Status\n\nProvisional; not yet tested on a device.\n\n## Open\n\n- Not yet tested on a device.\n')
+        self.write(f'{gid}/README.md', '# Test\n<!-- games table row: sdk=9.3.0 | engine=Its own engine -->\n\n## Status\n\nProvisional; not yet tested on a device.\n\n## Open\n\n- Not yet tested on a device.\n')
         self.commit('provisional note')
         self.assertEqual(self.run_it()[0], 0)
 
@@ -665,12 +711,12 @@ class PrReady(unittest.TestCase):
         self.assertNotIn('split', self.run_it()[1])
 
     def new_game(self, gid='0100ACD0163D0000', **leave):
-        """every file a new game's pull request brings, each one left out when named (README, table, game, shader_files, smoke)"""
+        """every file a new game's pull request brings, each one left out when named (README, table: the note's games table row line, game,
+        shader_files, smoke). The games table itself is not in it: scripts/games_table.py writes it on dev"""
         d = f'games/{gid}'
-        if 'table' not in leave:
-            self.write('games/README.md', f'## Games\n\n| Game | Title ID |\n|---|---|\n| [Game]({gid}/README.md) | `{gid}` | 1.0.0 |\n')
         if 'README' not in leave:
-            self.write(f'{d}/README.md', '# Game\n\n## Status\n\nPlays on an AYN Thor (Android 13) with Turnip at 60 fps: 16.6 ms median.\n\n## Tested on\n\nAYN Thor.\n\n'
+            row = '' if 'table' in leave else '<!-- games table row: sdk=12.3.0 | engine=Its own engine -->\n'
+            self.write(f'{d}/README.md', '# Game\n' + row + '\n## Status\n\nPlays on an AYN Thor (Android 13) with Turnip at 60 fps: 16.6 ms median.\n\n## Tested on\n\nAYN Thor.\n\n'
                                          '## Builds\n\n1.0.0.\n\n## Open\n\n- The Qualcomm system driver was not run.\n')
         if 'game' not in leave:
             self.write(f'{d}/game.tsv', 'name\tGame\nbuild\tv0\t1.0.0\tmain=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\npackage\tv0\nshader_note\tNVN\n')
@@ -693,7 +739,7 @@ class PrReady(unittest.TestCase):
         code, must, out = self.run_it()
         self.assertEqual(code, 1, out)
         for want in ('game.tsv: no build row', 'game.tsv: no package row', 'game.tsv: no shader_note row', 'no shader_files.tsv, so a phone',
-                     'smoke.tsv: a new game needs its boot smoke route', 'README.md: no Status, Tested on, Builds', 'no row for 0100ACD0163D0000 in the games table',
+                     'smoke.tsv: a new game needs its boot smoke route', 'README.md: no Status, Tested on, Builds', 'README.md: no "<!-- games table row: sdk=<version> | engine=<engine> -->" line',
                      'fps_limit in game.tsv but no frame times in the note'):
             self.assertIn(want, must)
         self.git('reset', '-q', '--hard', 'base')
@@ -819,6 +865,55 @@ class PrReady(unittest.TestCase):
         self.commit('one guessed row changed')
         self.assertIn('game.tsv: mem_alias still under a "# guess" line', self.run_it()[2])
 
+    def test_games_table_is_left_to_its_script(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        import games_table
+        row = '| [Game](0100ACD0163D0000/README.md) | `0100ACD0163D0000` | 1.0.0 | 12.3.0 | Its own engine | NVN |\n'
+        table = lambda rows: (f'# Game profiles\n\n## Games\n\n{games_table.BEGIN}\n| Game | Title ID | Build | SDK | Engine | Graphics |\n'
+                              f'|---|---|---|---|---|---|\n{rows}\n{games_table.END}\n\n## Keys\n\nkeys\n')
+        self.write('games/README.md', table(''))
+        self.commit('the games table')
+        self.git('branch', '-f', 'base', 'HEAD')
+        self.new_game()
+        self.commit('a new game without its row')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 0, out)   # the note's games table row line is enough
+        self.write('games/README.md', table(row))
+        self.commit('its row by hand')
+        self.assertIn('owned: games/README.md: this pull request changes the games table, which scripts/games_table.py writes', self.run_it()[1])
+        self.git('reset', '-q', '--hard', 'HEAD~1')
+        self.write('games/README.md', table('').replace('keys\n', 'keys and a new key\n'))
+        self.commit('the hand-written part')
+        self.assertNotIn('changes the games table', self.run_it()[2])
+        self.git('reset', '-q', '--hard', 'HEAD~1')
+        generated = row.replace('| 1.0.0 |', '| 1.0.0 (base) |')
+        self.write('games/README.md', table(generated))
+        self.commit('its row as games_table.py writes it')   # a contributor who ran the script: sent back, as games_table.py --check-pr does
+        code, must, out = self.run_it()
+        self.assertEqual((code, must.count('this pull request changes the games table'), must.count('games_table.py --check-pr')), (1, 1, 0), out)   # once: owned, not docs too
+        self.assertIn('git checkout origin/dev -- games/README.md', must)
+        self.git('reset', '-q', '--hard', 'HEAD~1')
+        self.git('branch', '-f', 'base', 'HEAD')   # the game landed; dev's table lacks its row
+        self.write('games/README.md', table(generated))
+        self.commit('a maintainer\'s refresh')
+        self.assertEqual(self.run_it()[0], 0)
+        self.write('games/README.md', table(generated).replace('keys\n', 'keys and a new key\n'))
+        self.commit('a refresh and another edit')
+        self.assertIn('changes the games table', self.run_it()[1])
+
+    def test_a_new_note_names_its_sdk(self):
+        self.new_game()
+        note = 'games/0100ACD0163D0000/README.md'
+        self.write(note, (self.repo / note).read_text(encoding='utf-8').replace('sdk=12.3.0', 'sdk=?'))
+        self.commit('a new game without its SDK')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 1, out)
+        self.assertIn('README.md: sdk=? in its games table row line: a new game gives its SDK version', must)
+        self.git('branch', '-f', 'base', 'HEAD')   # an older note keeps it
+        self.write(note, (self.repo / note).read_text(encoding='utf-8') + '\nMore found.\n')
+        self.commit('the note grows')
+        self.assertEqual(self.run_it()[0], 0)
+
     def test_guessed_rows_of_a_new_profile(self):
         gid = '0100ACD0163D0000'
         self.new_game(gid)
@@ -883,6 +978,89 @@ class PrReady(unittest.TestCase):
         self.profile_at_base()
         self.git('rm', '-q', f'games/{gid}/pso_manifest.tsv')
         self.commit('a table taken out')
+        self.assertIn(f'games/{gid}/pso_manifest.tsv changes what its build kit carries', self.run_it()[1])
+
+    def test_a_swept_table_is_no_kit_change(self):
+        """scripts/tables.py sweep: the table leaves the folder and kits/tables/<title ID>.tsv names the same blob, so the kit carries the same bytes"""
+        gid = '0100ACD0163D0000'
+        self.write('app/gradle.properties', f'nxGames={gid}\n')
+        self.write(f'kits/games/{gid}.tsv', '# kit notes\tformat 1\nversion\t1.0.0\t2026-11-12\t0.1.0\nnew\tBuilds version 1.0.0.\tigawa6\n')
+        self.write(f'games/{gid}/pso_manifest.tsv', '# kind: evidence\n')
+        self.gradle()
+        self.profile_at_base()
+        blob = self.git('rev-parse', f'HEAD:games/{gid}/pso_manifest.tsv')
+        self.git('rm', '-q', f'games/{gid}/pso_manifest.tsv')
+        self.write(f'kits/tables/{gid}.tsv', f'# large tables\npso_manifest.tsv\t{blob}\t{len("# kind: evidence\n")}\n')
+        self.commit('swept')
+        self.assertNotIn('changes what its build kit carries', self.run_it()[1])
+        self.write(f'kits/tables/{gid}.tsv', f'# large tables\npso_manifest.tsv\t{"1" * 40}\t5\n')
+        self.commit('another blob')
+        self.assertIn(f'games/{gid}/pso_manifest.tsv changes what its build kit carries', self.run_it()[1])
+
+    def stored_at_base(self, gid):
+        """a release game at the base whose pso_manifest.tsv is kept out of its folder: kits/tables/<title ID>.tsv names its blob"""
+        self.write('app/gradle.properties', f'nxGames={gid}\n')
+        self.write(f'kits/games/{gid}.tsv', '# kit notes\tformat 1\nversion\t1.0.0\t2026-11-12\t0.1.0\nnew\tBuilds version 1.0.0.\tigawa6\n')
+        self.gradle()
+        text = '# kind: evidence\n'
+        blob = subprocess.run(['git', 'hash-object', '--stdin'], cwd=self.repo, input=text, capture_output=True, text=True, check=True).stdout.strip()
+        self.write(f'kits/tables/{gid}.tsv', f'# large tables\npso_manifest.tsv\t{blob}\t{len(text)}\nshader_map.tsv\t{"2" * 40}\t9\n')
+        self.profile_at_base()
+        return text, blob
+
+    def test_a_changed_table_row_is_a_kit_change(self):
+        """a pull request that changes only kits/tables: a row with another blob is another table, so the kit notes need a version"""
+        gid = '0100ACD0163D0000'
+        self.stored_at_base(gid)
+        self.write(f'kits/tables/{gid}.tsv', f'# large tables\npso_manifest.tsv\t{"1" * 40}\t5\nshader_map.tsv\t{"2" * 40}\t9\n')
+        self.commit('another blob')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 1, out)
+        self.assertIn(f'games/{gid}/pso_manifest.tsv changes what its build kit carries', must)
+        self.assertNotIn('disappears', must)
+        self.assertNotIn('shader_map.tsv', must.split('changes what')[0], 'the row that did not change is no change')
+
+    def test_a_removed_table_row_is_a_table_that_disappears(self):
+        """a row taken out with no file in the folder (a conflict resolved the wrong way): a kit change, and a must-fix of its own"""
+        gid = '0100ACD0163D0000'
+        self.stored_at_base(gid)
+        self.write(f'kits/tables/{gid}.tsv', f'# large tables\nshader_map.tsv\t{"2" * 40}\t9\n')
+        self.commit('a row lost')
+        must = self.run_it()[1]
+        self.assertIn(f'games/{gid}/pso_manifest.tsv changes what its build kit carries', must)
+        self.assertIn(f'kits/tables/{gid}.tsv: the row of pso_manifest.tsv is gone and games/{gid}/pso_manifest.tsv is not there: the table disappears', must)
+        self.git('rm', '-q', f'kits/tables/{gid}.tsv')
+        self.commit('every row lost')
+        must = self.run_it()[1]
+        self.assertIn('the row of pso_manifest.tsv is gone', must)
+        self.assertIn('the row of shader_map.tsv is gone', must)
+
+    def test_a_sweep_and_a_restore_are_no_kit_change(self):
+        gid = '0100ACD0163D0000'
+        text, blob = self.stored_at_base(gid)
+        # restore: the file back in the folder with the row's blob, the row gone
+        self.write(f'games/{gid}/pso_manifest.tsv', text)
+        self.write(f'kits/tables/{gid}.tsv', f'# large tables\nshader_map.tsv\t{"2" * 40}\t9\n')
+        self.commit('restored')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('changes what its build kit carries', out)
+        self.assertNotIn('engine change', out, 'a game\'s kits/tables rows are its own')
+        # and the sweep of it again, from that branch: the same blob named by the row, the file gone
+        self.git('branch', '-f', 'base')
+        self.git('rm', '-q', f'games/{gid}/pso_manifest.tsv')
+        self.write(f'kits/tables/{gid}.tsv', f'# large tables\npso_manifest.tsv\t{blob}\t{len(text)}\nshader_map.tsv\t{"2" * 40}\t9\n')
+        self.commit('swept')
+        code, must, out = self.run_it()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn('changes what its build kit carries', out)
+        # a contributor's own file over the row: a change when its bytes differ, none when they are the row's
+        self.git('branch', '-f', 'base')
+        self.write(f'games/{gid}/pso_manifest.tsv', text)
+        self.commit('the same bytes in the folder')
+        self.assertNotIn('changes what its build kit carries', self.run_it()[2])
+        self.write(f'games/{gid}/pso_manifest.tsv', text + 'S\t00000000000000aa\tvertex\n')
+        self.commit('a new row in the table')
         self.assertIn(f'games/{gid}/pso_manifest.tsv changes what its build kit carries', self.run_it()[1])
 
     def test_kit_rule_from_the_head(self):
@@ -994,17 +1172,12 @@ class PrReady(unittest.TestCase):
         self.commit('a header line changed')
         self.assertIn(f'split: engine change ({tested}) with the profile of {gid}', self.run_it()[1])
 
-    def test_route_keys_are_the_harness_keys(self):
+    def test_route_keys(self):
         sys.path.insert(0, str(SCRIPT.parent))
         import pr_ready
-        src = (REPO / 'scripts/regress.py').read_text(encoding='utf-8')
-        read_route = src.split('def read_route(', 1)[1].split('\ndef ', 1)[0]
-        mac = set(re.findall(r"'(\w+)':", read_route.split('}', 1)[0]))
-        self.assertEqual(mac, {k for k in pr_ready.ROUTE_KEYS if not k.startswith('android_')})
+        plain = {k for k in pr_ready.ROUTE_KEYS if not k.startswith('android_')}
         self.assertEqual({k for k in pr_ready.ROUTE_KEYS if k.startswith('android_')}, {f'android_{k}' for k in pr_ready.ANDROID_ROUTE})
-        self.assertLessEqual(set(pr_ready.ANDROID_ROUTE), mac)
-        self.assertIn("if k.startswith('android_'): continue", read_route)   # the Mac harness reads a route with phone rows as it read it before,
-        self.assertIn('return r if mac else None', read_route)              # and a phone-only route as no route (the game is skipped)
+        self.assertLessEqual(set(pr_ready.ANDROID_ROUTE), plain)
         for route in sorted((REPO / 'games').glob('*/smoke.tsv')):
             self.assertEqual(pr_ready.route_problems(route.read_text(encoding='utf-8')), [], route)
 

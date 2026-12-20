@@ -3,8 +3,8 @@ package dev.peanuts.ui;
 import android.content.Context;
 import android.util.Log;
 
-import dev.peanuts.Catalog;
-import dev.peanuts.Installer;
+import dev.peanuts.companion.Catalog;
+import dev.peanuts.companion.Installer;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -20,7 +20,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * The companion catalog and installer (dev.peanuts.Catalog, dev.peanuts.Installer) and the catalog's names (catalog.json) kept in
+ * The companion catalog and installer (dev.peanuts.companion.Catalog, dev.peanuts.companion.Installer) and the catalog's names (catalog.json) kept in
  * files/catalog-names.json for a day, so the library can name a title the probe gave no name for without the network.
  */
 final class CompanionPort {

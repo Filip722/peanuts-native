@@ -1,4 +1,4 @@
-// PEANUTS: the host side of the companion runtime (engine/peanuts/peanuts.c) on a Linux PC, with the runtime itself and the rest of the host replaced by stand-ins that
+// the host side of the companion runtime (engine/peanuts/peanuts.c) on a Linux PC, with the runtime itself and the rest of the host replaced by stand-ins that
 // record what they are asked. peanuts.c is built as it is, as if for Android. What is checked:
 //   1. the runtime is made on the tick thread, not on the thread that presents (making it stops the game's threads to patch main: from the presenting thread that stop
 //      waited for a thread that waited for the present);
@@ -7,7 +7,9 @@
 //   4. the page's presence: hidden until its window asks, shown while it asks, hidden when the launcher says so, and a hide that comes while the game is suspended is
 //      the runtime's state after the resume, with the next show taken up again (it stuck at hidden);
 //   5. the runtime reads the pad through the host each time it asks (no sample before the tick);
-//   6. a read of a range the read cache still holds but the game has unmapped fails instead of faulting, and the same address reads again once it is mapped again.
+//   6. a read of a range the read cache still holds but the game has unmapped fails instead of faulting, and the same address reads again once it is mapped again;
+//   7. a companion reaches only the game's memory: no pointer and no write into a heap page the game gave back (the read cache still lists it), pointers, reads and
+//      writes in the heap's open part, a module's image and the helper block, and nothing of the host's own memory (unless the game's Unreal heap is on the host).
 #define _GNU_SOURCE
 #include <signal.h>
 #include <sys/prctl.h>
@@ -16,7 +18,7 @@
 // the overlay graph (peanuts_frametime.c, peanuts_graph.c) has tests of its own (t_peanuts_frametime, t_peanuts_graph); built as if for Android those files want jni.h
 void pn_ft_note(void) {}
 void pn_graph_frame(void) {}
-void pn_as_frame(uint64_t now_ns, int fps) { (void)now_ns; (void)fps; }   // PEANUTS: the audio follower (peanuts_audiosync.c) has its own test, t_peanuts_audiosync
+void pn_as_frame(uint64_t now_ns, int fps) { (void)now_ns; (void)fps; }   // the audio follower (peanuts_audiosync.c) has its own test, t_peanuts_audiosync
 void pn_as_frame_ns(uint64_t now_ns, uint64_t dt_ns) { (void)now_ns; (void)dt_ns; }   // the same, for a game that steps by elapsed time
 uint8_t *dm_fps_state;   // loader.c's frame step state page: none here, so hle.h dm_fps_elapsed_step is 0
 
@@ -26,7 +28,14 @@ static struct PnRt g_fake_rt;
 static _Atomic int n_create, n_tick, n_present_calls, last_present = -1, n_lifecycle, tick_ms;
 static _Atomic uint64_t create_thread, min_gap_ns = UINT64_MAX, last_tick_end;
 static PnRtConfig g_cfg;
-PnRt *pn_rt_create(const PnRtConfig *c) { g_cfg = *c; atomic_store(&create_thread, (uint64_t)pthread_self()); atomic_fetch_add(&n_create, 1); return &g_fake_rt; }
+static char g_cfg_pkg[768];   // the package folder it was given (the host's string is on its stack)
+PnRt *pn_rt_create(const PnRtConfig *c) {
+    g_cfg = *c;
+    snprintf(g_cfg_pkg, sizeof g_cfg_pkg, "%s", c->package_dir ? c->package_dir : "");
+    atomic_store(&create_thread, (uint64_t)pthread_self());
+    atomic_fetch_add(&n_create, 1);
+    return &g_fake_rt;
+}
 void pn_rt_destroy(PnRt *rt) { (void)rt; }
 void pn_rt_tick(PnRt *rt) {
     (void)rt; uint64_t t = (uint64_t)mono_ns(), e = atomic_load(&last_tick_end);
@@ -47,6 +56,16 @@ size_t pn_rt_status(PnRt *rt, char *buf, size_t n) { (void)rt; return (size_t)sn
 // ---- the host (dm.h and friends) ----
 static module_t g_one_mod; module_t *g_mod = &g_one_mod; int g_nmod;
 static char g_pack[512];
+int dm_lang_index(void) { return 4; }   // hle_oe.c: the game is given German (DM_LANG=de)
+// The guest block (hle_svc.c) as the companion's memory gate asks after it: a block the test maps, whose first g_gb_open bytes are the heap's open part
+static uint8_t *g_gb; static size_t g_gb_len, g_gb_open;
+int dm_guest_as_contains(uintptr_t a) { return g_gb && a >= (uintptr_t)g_gb && a - (uintptr_t)g_gb < g_gb_len; }
+uint64_t dm_guest_unmapped(uintptr_t a, size_t n) {
+    uint64_t c = 0; if (!n) return 0;
+    for (uintptr_t p = a & ~(uintptr_t)0xFFF; p < a + n; p += 0x1000) c += dm_guest_as_contains(p) && p - (uintptr_t)g_gb >= g_gb_open;
+    return c;
+}
+static int g_ue_live; int dm_ue_heap_live(void) { return g_ue_live; }   // hle_uemalloc.c: the game's Unreal heap is on the host's malloc
 const char *dm_module_dir(void) { return g_pack; }
 const char *dm_main_dir(void) { return g_pack; }
 void dm_guest_heap_range(uint64_t *base, size_t *open_len) { *base = 0; *open_len = 0; }
@@ -83,8 +102,11 @@ static void *window(void *arg) { (void)arg; for (;;) { if (atomic_load(&g_poll))
 int main(int argc, char **argv) {
     const char *tmp = argc > 1 ? argv[1] : getenv("TMPDIR"); if (!tmp) tmp = "/tmp";
     char cmd[2048], root[400]; snprintf(root, sizeof root, "%s/t_peanuts_host.%d", tmp, (int)getpid());
-    snprintf(g_pack, sizeof g_pack, "%s/0100000000000001-work/android-pack", root);
-    snprintf(cmd, sizeof cmd, "mkdir -p '%s' '%s/0100000000000001-work/peanuts/Pkg/dualscreen' && printf '{\"title_id\": \"0100000000000001\"}' > '%s/0100000000000001-work/peanuts/Pkg/dualscreen/manifest.json'", g_pack, root, root);
+    // a code-mod build of the profile's title (<title>/mod-<hash>/pack), its companion beside the normal pack, and another title's package first in the same root
+    char tid[17]; snprintf(tid, sizeof tid, "%016" PRIX64, (uint64_t)DM_GAME_PROGRAM_ID);
+    snprintf(g_pack, sizeof g_pack, "%s/%s/mod-86c06ecc5c84/pack", root, tid);
+    snprintf(cmd, sizeof cmd, "mkdir -p '%s' '%s/%s/peanuts/Pkg/dualscreen' '%s/%s/peanuts/APkg/dualscreen' && printf '{\"title_id\": \"%s\"}' > '%s/%s/peanuts/Pkg/dualscreen/manifest.json'"
+             " && printf '{\"title_id\": \"0100000000000001\"}' > '%s/%s/peanuts/APkg/dualscreen/manifest.json'", g_pack, root, tid, root, tid, tid, root, tid, root, tid);
     if (system(cmd)) { printf("FAIL cannot make the scratch folders\n"); return 2; }
     setenv("HOME", root, 1); unsetenv("DM_ROMFS"); unsetenv("PN_COMPANION"); unsetenv("DM_AOC_DIR"); setenv("DM_TEMP", root, 1);
     struct sigaction sa = {.sa_sigaction = on_fault, .sa_flags = SA_SIGINFO}; sigemptyset(&sa.sa_mask); sigaction(SIGSEGV, &sa, NULL); sigaction(SIGBUS, &sa, NULL);
@@ -98,6 +120,8 @@ int main(int argc, char **argv) {
     for (int i = 0; i < 100 && !atomic_load(&n_create); i++) ms(10);
     check(atomic_load(&n_create) == 1 && atomic_load(&create_thread) != (uint64_t)pthread_self(), "the runtime is made once, on a thread that is not the presenting one");
     check(nxhost_peanuts_rt_state() == 1 && g_cfg.guest.stop && g_cfg.guest.stopped_in && g_cfg.pad.read && g_cfg.helper.sites_tsv, "with the host's stop, its look at the threads, its pad reader and the rewriter's site table handed to it");
+    check(g_cfg.title_id == (uint64_t)DM_GAME_PROGRAM_ID && strstr(g_cfg_pkg, "/peanuts/Pkg"), "a code-mod build: the running title's own package, not another title's beside it");
+    check(g_cfg.language == 4, "the companion is told the language the game is given (German)");
 
     // 2: no present at all from here on
     ms(100); int t0 = atomic_load(&n_tick); ms(1000); int per_s = atomic_load(&n_tick) - t0;
@@ -145,6 +169,7 @@ int main(int argc, char **argv) {
     int named = !prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, (unsigned long)g, len, (unsigned long)"nxnative guest");
     if (!named) printf("     (this kernel does not name anonymous memory: the cached path cannot be reached, the checks below are skipped)\n");
     else {
+        g_gb = g; g_gb_len = g_gb_open = len;
         memset(g, 0x5a, len); rt_ranges_refresh();
         uint32_t v = 0;
         check(rt_range_has((uint64_t)(uintptr_t)g + 0x100, 4) && rt_mem_read(NULL, (uint64_t)(uintptr_t)g + 0x100, &v, 4) == 1 && v == 0x5a5a5a5a, "a guest range is read from the cache");
@@ -161,6 +186,49 @@ int main(int argc, char **argv) {
         check(rt_mem_read(NULL, (uint64_t)(uintptr_t)g + 0x100, &v, 4) == 0 && atomic_load(&g_rd_faults) == 2, "made inaccessible under the cache: the same");
         v = 1; int after = rt_mem_read(NULL, (uint64_t)(uintptr_t)image + 8, &v, 4);
         check(after == 1 && v == 0, "the tick thread's reads go on afterwards (a second fault would not be blocked)");
+        munmap(g2, len);
+    }
+
+    // 7
+    if (named) {
+        size_t bl = 1 << 20; uint8_t *gb = mmap(NULL, bl, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, (unsigned long)gb, bl, (unsigned long)"nxnative guest");
+        g_gb = gb; g_gb_len = g_gb_open = bl;
+        memset(gb, 0x5a, bl); rt_ranges_refresh();
+        uint64_t hi = (uint64_t)(uintptr_t)gb + 0x80000, lo = (uint64_t)(uintptr_t)gb + 0x1000;
+        check(rt_mem_pointer(NULL, hi, 0x1000) == (uint8_t *)(uintptr_t)hi, "a mapped heap page: a pointer is handed out");
+        // hle_svc.c SetHeapSize smaller: the open size first, then guest_release's fresh inaccessible mapping. The read cache still lists the released half
+        g_gb_open = 0x80000;
+        void *r = mmap(gb + 0x80000, 0x80000, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+        prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, (unsigned long)r, 0x80000, (unsigned long)"nxnative guest");
+        check(rt_range_has(hi, 0x1000), "(the read cache still holds the released page)");
+        check(rt_mem_pointer(NULL, hi, 1) == NULL, "a page the game gave back: no pointer (a sweep's load through it was SIGSEGV)");
+        check(rt_mem_pointer(NULL, hi - 8, 16) == NULL, "nor for a span that ends in it");
+        uint32_t w = 0x11111111;
+        check(rt_mem_write(NULL, hi, &w, 4) == 0, "nor a write");
+        uint32_t v = 0;
+        check(rt_mem_pointer(NULL, lo, 0x1000) != NULL && rt_mem_read(NULL, lo, &v, 4) == 1 && v == 0x5a5a5a5a, "the heap's open part: a pointer and a read");
+        check(rt_mem_write(NULL, lo, &w, 4) == 1 && gb[0x1000] == 0x11, "and a write");
+        // a module's image and the package's helper block
+        v = 1;
+        check(rt_mem_pointer(NULL, (uint64_t)(uintptr_t)image + 16, 16) != NULL && rt_mem_read(NULL, (uint64_t)(uintptr_t)image + 16, &v, 4) == 1 && v == 0, "a module's image: a pointer and a read");
+        check(rt_mem_write(NULL, (uint64_t)(uintptr_t)image + 32, &w, 4) == 1 && image[32] == 0x11, "and a write");
+        uint64_t hb = rt_code_block(NULL, 0x4000);
+        if (!hb) printf("     (no helper block near the test's main: its checks are skipped)\n");
+        else check(rt_mem_pointer(NULL, hb + 0x100, 64) != NULL && rt_mem_write(NULL, hb + 0x200, &w, 4) == 1 && rt_mem_read(NULL, hb + 0x200, &v, 4) == 1 && v == w,
+                   "the helper block (the load plan's mailbox): a pointer, a write and a read");
+        // host memory that is not the game's: a package's absolute address or a followed pointer must not reach it
+        static uint8_t host_only[64] = {0x77};
+        uint64_t ho = (uint64_t)(uintptr_t)host_only;
+        v = 0; w = 0x22222222;
+        check(rt_mem_read(NULL, ho, &v, 4) == 0 && v == 0, "host memory outside the game's: a read is refused");
+        check(rt_mem_write(NULL, ho, &w, 4) == 0 && host_only[0] == 0x77, "a write is refused");
+        check(rt_mem_pointer(NULL, ho, 4) == NULL, "and no pointer");
+        g_ue_live = 1;   // a game whose Unreal heap is on the host's malloc: that memory stays readable and writable, never by pointer
+        check(rt_mem_read(NULL, ho, &v, 4) == 1 && v == 0x77 && rt_mem_write(NULL, ho, &w, 4) == 1 && host_only[0] == 0x22 && rt_mem_pointer(NULL, ho, 4) == NULL,
+              "with the Unreal heap on the host: host memory reads and writes, still no pointer");
+        g_ue_live = 0;
+        munmap(gb, bl); g_gb = NULL;
     }
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); if (system(cmd)) {}
     if (g_fail) printf("FAILED: %d\n", g_fail); else printf("all passed\n");

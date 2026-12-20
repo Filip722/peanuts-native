@@ -15,6 +15,8 @@ from pathlib import Path
 from unittest import mock
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / 'scripts'))
+import tables   # noqa: E402  the large tables of the games (scripts/tables.py): need() for a test that reads them
 sys.path.insert(0, str(REPO / 'packer'))
 _had = os.environ.get('DM_GAME'); os.environ['DM_GAME'] = '01007BB017812000'   # shader_split loads a profile at import; other tests expect no default game
 import shader_split as ss
@@ -108,7 +110,7 @@ class Resume(unittest.TestCase):
     def test_a_foreign_class_is_refused(self):   # a planted file (shared storage) must not run code: it is dropped, nothing is called
         os.makedirs(self.d); Path(self.d, 'digest').write_text('D')
         class Boom:
-            tmp: Path   # PEANUTS(upstream-candidate): the fixture supplies this path before serialization.
+            tmp: Path   # the fixture supplies this path before serialization.
             def __reduce__(self): return (os.system, ('echo planted > ' + str(self.tmp / 'ran'),))
         Boom.tmp = self.tmp
         Path(self.d, '0.pkl').write_bytes(pickle.dumps({0: Boom()}))
@@ -179,6 +181,7 @@ class Resume(unittest.TestCase):
         self.assertEqual(again, want)
 
     def test_whole_split_resumes_byte_identical(self):
+        tables.need('01007BB017812000')   # its run reads this game's profile tables (DM_GAME)
         rom = self.tmp / 'RomFS'; (rom / 'sub').mkdir(parents=True)
         for i in range(40): (rom / f'sub/f{i}.bin').write_bytes(b'no shaders %d' % i)
         main = self.tmp / 'main'; main.write_bytes(b'NSO0' + bytes(0xfc))   # an NSO header of three empty segments

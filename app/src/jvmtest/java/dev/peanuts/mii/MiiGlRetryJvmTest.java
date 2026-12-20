@@ -1,4 +1,4 @@
-// PEANUTS: when the Mii renderer tries again after a failed start (Settings › Users, Miis)
+// when the Mii renderer tries again after a failed start (Settings › Users, Miis)
 package dev.peanuts.mii;
 
 import java.io.File;

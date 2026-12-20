@@ -1,4 +1,4 @@
-// Sparse residency images: a large texture of a sparse virtual pool (hle_nvn.c) gets memory only behind the 64 KB tiles the game maps (peanuts-docs/reference/nvn-objects.md
+// Sparse residency images: a large texture of a sparse virtual pool (nvn_vpool.c) gets memory only behind the 64 KB tiles the game maps (peanuts-docs/reference/nvn-objects.md
 // "Sparse texture arrays made at their full size").
 // Before, such a texture was a dense image of every level with a mapped page: Mario Kart World 1.8.0's 8192x8192 x68 ASTC 8x8 arrays with a few mapped tiles in level 0 took
 // 1.45 GB each with 128 MiB mapped, and its 6 GB array was refused (-2), at 147 MB of free memory before the first frame.
@@ -13,7 +13,6 @@
 // bound before the copies that fill them and the draws that read them. A batch that fails keeps its binds (and the slots its unbinds free) for the next one. A slot unbound is reused only by a later batch; a tile block is freed once empty and the batch that emptied it has run. No aliasing (a slot is one tile of one image):
 // the phone has no sparseResidencyAliased.
 // DM_VK_SPARSE_RES=0: dense images as before (read once); options res_mb= and dense_mb= (vka_tex.c)
-#if defined(__ANDROID__)
 #include "vka.h"
 #include <stdlib.h>
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
@@ -336,4 +335,3 @@ void vks_stats(char *o, size_t n) {
     pthread_mutex_unlock(&g_ks);
 }
 uint64_t vks_bytes_nolock(void) { return g_bytes; }
-#endif

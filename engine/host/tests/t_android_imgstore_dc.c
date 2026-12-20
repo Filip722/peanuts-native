@@ -1,4 +1,4 @@
-// PEANUTS(upstream-candidate): image-store-only draws vs raster colour writes in an open Vulkan render pass (engine/gfx/vk_android/vka_imgstore.h; vka_draw.c rp_begin).
+// image-store-only draws vs raster colour writes in an open Vulkan render pass (engine/gfx/vk_android/vka_imgstore.h; vka_draw.c rp_begin).
 // A loaded colour attachment written only by shader imageStore must keep storeOp DONT_CARE so TBDR tile flush does not overwrite the imageStore writes.
 #include <stdio.h>
 #include "../../gfx/vk_android/vka_imgstore.h"

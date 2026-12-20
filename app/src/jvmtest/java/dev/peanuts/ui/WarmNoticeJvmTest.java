@@ -1,4 +1,4 @@
-// PEANUTS: WarmNotice on the JVM (packer/tests/test_android_warmnotice.py)
+// WarmNotice on the JVM (packer/tests/test_android_warmnotice.py)
 package dev.peanuts.ui;
 
 /**

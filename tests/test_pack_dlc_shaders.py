@@ -1,4 +1,4 @@
-"""PEANUTS(upstream-candidate): scripts/pack_android.py hands the add-ons' RomFS roots to the shader split for program 0 too, not only for a program n > 0
+"""scripts/pack_android.py hands the add-ons' RomFS roots to the shader split for program 0 too, not only for a program n > 0
 (Mario + Rabbids Sparks of Hope: DLC 5 to 7 keep 4,821 shaders in their own Snowdrop .sdfdata slices). pack_shaders runs with a made-up DLC root and the
 split's command line (shader_split.py's last argument, each add-on as <index>=<root>, joined by LIST_SEP: indexed_aoc, #2857) is checked; nothing is split and no shader_split.py runs."""
 import subprocess

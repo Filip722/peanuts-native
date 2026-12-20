@@ -30,6 +30,10 @@ and key means before touching one; the important `game.tsv` keys for this projec
   hand-written `shader_facts_manual.tsv`): upstream's shader translation inputs, not Peanuts', but a new title needs
   them before anything else works.
 
+The game's note, `games/<title ID>/README.md`, has the line `<!-- games table row: sdk=<SDK> | engine=<engine> -->` under its
+title. The games table in `games/README.md` is generated from it and from `game.tsv` (`scripts/games_table.py`): do not edit
+the table; a maintainer writes it after the landing.
+
 **Verifying a version**: build the title, boot it, and confirm the build ID the host reports (`module_t.build_id`,
 logged on boot) matches the `build` row you're targeting. If your own dump's build isn't in `game.tsv` at all, that's
 a real gap, not a bug to patch around: Dragon Quest III HD-2D Remake (dump v131072, profile only lists v262144) is
@@ -39,7 +43,7 @@ exists today); flagging this gap is more useful than quietly working around it.
 ## 3. Match or add a companion
 
 Companions are Eden Duo's package format: a `<TITLEID>-<Name>-<version>.dsmod.zip`, catalog entry
-`dev.peanuts.CatalogActivity` installs into `<title ID>-work/peanuts/<Name>/` beside the pack. If
+`dev.peanuts.companion.CatalogActivity` installs into `<title ID>-work/peanuts/<Name>/` beside the pack. If
 [eden-duo-companions](https://github.com/igawa6/eden-duo-companions) already has a companion for the title *and the
 pack build you're targeting* (check its manifest's `build_ids` against the `game.tsv` build row: don't assume a
 companion that exists for one build of a title covers all of them), nothing more is needed here beyond verifying it

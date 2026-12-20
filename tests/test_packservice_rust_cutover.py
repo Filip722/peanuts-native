@@ -202,7 +202,13 @@ public final class RustPackCutoverJvmTest {
         // 8. Profile-aware fast-skip for unsupported containers (#UE3@, .cmp#, .arc#, #SNVN@, .cpk@, .ttarch, .xnb, runtime, empty)
         Path repoRoot = Path.of(args[1]);
         Path batmanMap = repoRoot.resolve("games/0100E870163CA000/shader_map.tsv");
-        check(Files.isRegularFile(batmanMap), "missing Batman shader_map.tsv");
+        if (!Files.isRegularFile(batmanMap)) {
+            batmanMap = tmp.resolve("batman_ue3_shader_map.tsv");
+            Files.writeString(batmanMap,
+                    "package\tindex\tstage\tdm_ctl_sha16\tsource\n"
+                    + "ps_bmgame.bin\t0\tpixel\tf89398e0ee66a7e2\t/BmGame/CookedSwitch/Admin.xxx#UE3@242689\n",
+                    StandardCharsets.UTF_8);
+        }
         RustPackCutover.Decision batmanDec = RustPackCutover.decideSplit(
                 nupFile.toFile(), "nup", null, false, false, false, batmanMap.toFile());
         check(!batmanDec.eligible && batmanDec.reason.contains("#UE3@"),

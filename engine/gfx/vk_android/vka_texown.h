@@ -1,4 +1,4 @@
-// Which texture object owns a serial: the one nvnTextureInitialize ran on (vka_tex.c mtl_tex_init / mtl_tex_release), free of Vulkan so the Mac's unit test
+// Which texture object owns a serial: the one nvnTextureInitialize ran on (vka_tex.c gpb_tex_init / gpb_tex_release), free of Vulkan so the Mac's unit test
 // (engine/host/tests/t_android_texown.c) can check it.
 // NVNtexture is plain data, and engines copy it by value and finalize the copy while the original stays in use (Ocarina of Time every few frames, Breath of the Wild about
 // 100 a frame, found upstream: nxnative 6121fd75, peanuts-docs/reference/nvn-objects.md "Finalizing a copy of a texture object"). The copy carries the original's serial, and the
@@ -24,7 +24,7 @@ static inline int vto_release(nvn_hmap *m, uint64_t serial, const void *obj, vto
     return 1;
 }
 
-// PEANUTS: last_use (the texture's explicit use stamp) need not include a recorded transfer or memoized binding.
+// last_use (the texture's explicit use stamp) need not include a recorded transfer or memoized binding.
 // When retiring its image also cover every submission that has begun recording. A parked queue can resume an older fence.
 static inline uint64_t vto_retire_fence(uint64_t last_use, uint64_t recorded) { return last_use > recorded ? last_use : recorded; }
 #endif

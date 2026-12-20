@@ -186,7 +186,7 @@ public final class ModdedBuildTest {
         self.assertEqual(out, '')
 
     def test_rewrite_argv_for_a_mod_with_plugins_only(self):
-        # PEANUTS: its NROs are code the build rewrites (pack_android.py --mod-nro), in name order, the SD card's first
+        # its NROs are code the build rewrites (pack_android.py --mod-nro), in name order, the SD card's first
         out = self.run_cmd('rewrite_argv_nros')
         self.assertEqual(out, '1 ' + '|'.join(['--modules', 'main,subsdk0,sdk', '--mod-nro', 'Plug/sdcard/engage/mods/Plug/a.nro',
                                                 '--mod-nro', 'Plug/sdcard/engage/mods/Plug/b.nro', '--mod-nro', 'Plug/romfs/skyline/plugins/c.nro']))

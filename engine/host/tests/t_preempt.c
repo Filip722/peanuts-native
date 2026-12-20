@@ -342,7 +342,7 @@ static int service_request_start(int calls) {
     printf("%s: started worker with %d service requests: starter held to its end %d, worker saw the flag %d, flag afterwards %d\n", ok ? "PASS" : "FAIL", calls, held, seen, busy);
     return ok;
 }
-// PEANUTS begin: a long-lived worker on another core (like BotW's SaveMgrThread on core 1, prio 46) woken via SignalProcessWideKey + ArbitrateUnlock whose first
+// a long-lived worker on another core (like BotW's SaveMgrThread on core 1, prio 46) woken via SignalProcessWideKey + ArbitrateUnlock whose first
 // save-mount request waits for its waker to return to guest code + the remaining 200 us post-wake window, while non-save requests preserve wake_by without waiting,
 // stale wakes (>= 200 us), blocking sleeps, HLE event wakes, and thread-exit waits never stall (#299)
 static uint32_t wake_lk, wake_cv;
@@ -616,7 +616,7 @@ static int save_request_narrowed_cases(void) {
            ok ? "PASS" : "FAIL", (unsigned long long)(g_svc_ns / 1000), (unsigned long long)(g_stale_ns / 1000), samecore_ok, sleep_ok, svcleave_ok, (unsigned long long)(g_reenter_ns / 1000), !no_exit_wake, !no_hle_wake);
     return ok;
 }
-// PEANUTS end
+
 int main(int argc, char **argv) {
     (void)argv;
     alarm(10);
@@ -629,8 +629,8 @@ int main(int argc, char **argv) {
     ok &= native_join_handoff();
     ok &= service_request_start(0);
     for (int i = 0; i < 20; i++) ok &= service_request_start(1 + i % 2);
-    for (int i = 0; i < 20; i++) ok &= service_request_wake();   // PEANUTS
-    ok &= save_request_narrowed_cases();   // PEANUTS
+    for (int i = 0; i < 20; i++) ok &= service_request_wake();
+    ok &= save_request_narrowed_cases();
     if (argc == 1) for (int kind = 0; kind <= 3; kind++) ok &= handoff_scope(kind);   // with every runnable peer checked (core_preempt), the busy peer holds the signaller by design
     for (int kind = 0; kind <= 4; kind++) if (kind != 3) {
         ok &= delayed_wake(1000, kind, 0);

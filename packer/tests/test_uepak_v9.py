@@ -1,4 +1,4 @@
-"""PEANUTS: version 9 paks (UE 4.25, PakFile_Version_FrozenIndex: One Piece Odyssey), legacy and frozen index, with archive entries the pak compressed with LZ5.
+"""version 9 paks (UE 4.25, PakFile_Version_FrozenIndex: One Piece Odyssey), legacy and frozen index, with archive entries the pak compressed with LZ5.
 
 The pak's LZ5 blocks are stood in for by zlib streams, decoded by a stub decoder (a callable, and a worker script speaking DM_OODLE_SERVE's protocol for
 ue_ondevice.decode): the reader only hands the blocks to the game's decoder, so the codec itself is not under test here."""
@@ -207,7 +207,7 @@ class PakV9(unittest.TestCase):
                 p, _ = self.pak(kind, {'Kizok/Content/Movies/op.usm': (b'CRID' * 4000, 2)})
                 self.assertIsNone(uepak.inline_shaders(p))
 
-    # PEANUTS(upstream-candidate): UE4 v9 pak carrying GlobalShaderCache alongside IoStore export bundles (Demon Slayer 1.53).
+    # UE4 v9 pak carrying GlobalShaderCache alongside IoStore export bundles (Demon Slayer 1.53).
     def test_v9_global_shader_cache_with_iostore_containers(self):
         toc_magic = b'-==--==--==--==-'
         for kind in ('legacy', 'frozen'):

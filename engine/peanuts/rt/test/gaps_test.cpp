@@ -9,6 +9,8 @@
 //      instructions, and the mailbox epoch moves on at pause and at resume;
 //   4. the page hidden: no publish while hidden, one again when shown, and a finger down when the page went is released.
 // Usage: gaps_test <scratch dir>. Built by hand against libpeanuts_rt.a (the include paths of the library's own files).
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -21,8 +23,10 @@
 #include <vector>
 
 #include <sys/mman.h>
+#include <unistd.h>
 
 #include "core/core.h"
+#include "core/memory.h"
 #include "core/mods/mod_load_plan.h"
 #include "hid_core/hid_core.h"
 #include "hid_core/resources/npad/dsmod_pad_gate.h"
@@ -55,10 +59,12 @@ struct FakeGuest {
     int inside_answers{}; // stopped_in says 1 this many times, then 0
     int inside_calls{};
     u64 inside_lo{}, inside_hi{};
+    void (*on_stop)(){}; // runs at each stop that succeeds, before the stopped threads are looked at
     static int Stop(void* u, uint32_t) {
         auto& g = *static_cast<FakeGuest*>(u);
         ++g.stops;
         if (g.stop_answer) g.stopped = true;
+        if (g.stop_answer > 0 && g.on_stop) g.on_stop();
         return g.stop_answer;
     }
     static void Resume(void* u) {
@@ -138,6 +144,98 @@ void TestStop() {
     const bool through = system.RunWithGuestThreadsSuspended([&] { ++ran; });
     Check(!through && ran == 0, "Core::System::RunWithGuestThreadsSuspended goes through the host's stop (FAIL = the shim header still runs the function beside the game)");
     std::this_thread::sleep_for(std::chrono::milliseconds(230));
+    PnShim::SetGuest({});
+}
+
+// ---- 1b: writes inside a stop land whole or not at all ----------------------------------------
+// 256 bytes of guest memory at 0x1000; a write that reaches past them fails after storing what fits (a backend that fails half
+// way), and with `refuse_at` set any write touching that address fails before storing anything.
+struct UndoMemory {
+    std::array<u8, 256> bytes{};
+    u64 refuse_at{~u64{0}};
+    static bool Read(void* u, u64 addr, void* buf, std::size_t len) {
+        auto& m = *static_cast<UndoMemory*>(u);
+        if (addr < 0x1000 || addr - 0x1000 + len > m.bytes.size()) return false;
+        std::memcpy(buf, m.bytes.data() + (addr - 0x1000), len);
+        return true;
+    }
+    static bool Write(void* u, u64 addr, const void* buf, std::size_t len) {
+        auto& m = *static_cast<UndoMemory*>(u);
+        if (addr < 0x1000 || addr >= 0x1000 + m.bytes.size()) return false;
+        if (m.refuse_at >= addr && m.refuse_at < addr + len) return false;
+        const std::size_t fits = std::min<std::size_t>(len, 0x1000 + m.bytes.size() - addr);
+        std::memcpy(m.bytes.data() + (addr - 0x1000), buf, fits);
+        return fits == len;
+    }
+};
+
+void TestUndo() {
+    std::printf("-- writes inside a stop: all or nothing\n");
+    std::this_thread::sleep_for(std::chrono::milliseconds(230)); // past the back-off of a stop given up by an earlier test
+    FakeGuest guest;
+    PnShim::SetGuest(guest.Callbacks());
+    UndoMemory um;
+    for (std::size_t i = 0; i < um.bytes.size(); ++i) um.bytes[i] = static_cast<u8>(i);
+    const auto before = um.bytes;
+    Core::Memory::Memory memory{Core::Memory::Backend{&um, &UndoMemory::Read, &UndoMemory::Write, nullptr}};
+    const u8 block[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+
+    bool later_write = true;
+    bool ok = PnShim::RunWithGuestStopped([&] {
+        memory.Write32(0x1000, 0xAABBCCDD);
+        memory.WriteBlock(0x1010, block, sizeof(block));
+        memory.Write16(0x1004, 0x1234);
+        memory.Write64(0x10FC, ~u64{0}); // reaches past the memory: 4 bytes stored, then the failure
+        later_write = memory.WriteBlock(0x1020, block, sizeof(block));
+    });
+    Check(!ok && !later_write && um.bytes == before && guest.resumes == guest.stops,
+          "a write that fails half way: false, no later write made, every byte as it was (FAIL = a write batch lands in part)");
+
+    um.refuse_at = 0x1080;
+    ok = PnShim::RunWithGuestStopped([&] {
+        memory.Write8(0x1001, 0xEE);
+        memory.Write32(0x1080, 1); // refused by the backend
+    });
+    Check(!ok && um.bytes == before, "a write the backend refuses: false, the earlier write put back");
+
+    // The same byte written twice, then a failure: put back newest first, so the oldest value wins
+    ok = PnShim::RunWithGuestStopped([&] {
+        memory.Write8(0x1002, 0x11);
+        memory.Write8(0x1002, 0x22);
+        memory.Write32(0x1080, 1);
+    });
+    Check(!ok && um.bytes[2] == before[2], "a byte written twice is put back to its first value");
+
+    ok = PnShim::RunWithGuestStopped([&] {
+        PnShim::RunWithGuestStopped([&] { memory.Write8(0x1003, 0x33); }); // nested: joins the outer stop
+        memory.Write32(0x1080, 1);
+    });
+    Check(!ok && um.bytes == before, "a nested stop's writes are put back with the outer stop's");
+
+    bool threw = false;
+    try {
+        PnShim::RunWithGuestStopped([&] {
+            memory.Write8(0x1005, 0x55);
+            throw 1;
+        });
+    } catch (int) {
+        threw = true;
+    }
+    Check(threw && um.bytes == before, "a function that throws: its writes are put back");
+
+    um.refuse_at = ~u64{0};
+    ok = PnShim::RunWithGuestStopped([&] {
+        memory.Write32(0x1000, 0xAABBCCDD);
+        memory.WriteBlock(0x1010, block, sizeof(block));
+    });
+    u32 word{};
+    std::memcpy(&word, um.bytes.data(), 4);
+    Check(ok && word == 0xAABBCCDD && std::memcmp(um.bytes.data() + 0x10, block, 8) == 0, "every write succeeds: true, all of them made");
+
+    // Outside a stop nothing is logged or undone: a failed write is the caller's to see
+    const auto now = um.bytes;
+    Check(!memory.WriteBlock(0x10FC, block, sizeof(block)) && um.bytes[0xFC] == 1 && now[0xFC] != 1,
+          "outside a stop: a failed write is reported and not undone (as before)");
     PnShim::SetGuest({});
 }
 
@@ -267,7 +365,9 @@ u32 Word(u64 offset) {
 }
 
 /// A package whose load plan patches two instructions at main+0x100 with a call of the helper, and whose helper calls main+`calls`.
-std::string WritePlanPackage(const std::filesystem::path& dir, u64 calls) {
+/// With `second`, a second patch after it: one instruction at main+SecondAt (a return), written after the first.
+constexpr u64 SecondAt = 0x8000;
+std::string WritePlanPackage(const std::filesystem::path& dir, u64 calls, bool second = false) {
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir / "dualscreen" / "guest" / Build);
     std::ofstream(dir / "package.json") << R"({"format":1,"type":"dual-screen-mod","title_id":"01006BB00C6F0000","name":"gaps","version":"0.0.1","min_runtime":19})";
@@ -288,7 +388,11 @@ std::string WritePlanPackage(const std::filesystem::path& dir, u64 calls) {
       "layout": {"segments": [{"location": 0, "size": 65536}, {"location": 65536, "size": 65536}, {"location": 131072, "size": 65536}], "bss_size": 65536},
       "mailbox_size": 4096, "mailbox_epoch_offset": 8,
       "patches": [{"offset": 256, "expected": "1f2003d51f2003d5", "replacement": "000000941f2003d5",
-                   "relocations": [{"offset": 0, "target": "code", "kind": "aarch64_branch26", "addend": 0}]}],
+                   "relocations": [{"offset": 0, "target": "code", "kind": "aarch64_branch26", "addend": 0}]})"
+                                                                  << (second ? R"(,
+                  {"offset": )" + std::to_string(SecondAt) + R"(, "expected": "1f2003d5", "replacement": "c0035fd6"})"
+                                                                             : std::string{})
+                                                                  << R"(],
       "guest_code": {"bytes": "00000094c0035fd6",
                      "relocations": [{"offset": 0, "target": "main", "kind": "aarch64_branch26", "addend": )" << calls << R"(}]}})";
     return dir.string();
@@ -414,6 +518,29 @@ void TestPlan(const std::filesystem::path& scratch) {
         pn_rt_destroy(rt);
     }
     {
+        // The second patch's page cannot be made writable once the threads are stopped (unmapped under it): the first patch, already
+        // written then, gets main's own bytes back in the same stop, and nothing of the plan stays in main
+        ResetMain();
+        g_log.clear();
+        const std::string package = WritePlanPackage(scratch / "plan_half", 0x300, true);
+        FakeGuest guest;
+        guest.on_stop = [] {
+            static bool once;
+            if (!once) munmap(g_region + SecondAt, static_cast<size_t>(sysconf(_SC_PAGESIZE)));
+            once = true;
+        };
+        PnRtConfig c = PlanConfig(package, sites.c_str(), &guest);
+        PnRt* rt = pn_rt_create(&c);
+        Check(rt != nullptr && Word(0x100) == Nop && Word(0x104) == Nop && g_log.find("cannot be patched") != std::string::npos &&
+                  g_log.find("1 patch(es) written before it undone") != std::string::npos && g_log.find("load plan installed") == std::string::npos &&
+                  guest.stops == 1 && guest.resumes == 1,
+              "a plan that fails half way (its second patch's page cannot be made writable): the first patch is undone in the same stop, main "
+              "holds its own bytes, the package loads without its helper");
+        pn_rt_destroy(rt);
+        const size_t ps = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+        mmap(g_region + SecondAt, ps, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+    }
+    {
         ResetMain();
         g_log.clear();
         const std::string package = WritePlanPackage(scratch / "plan_site", 0x300);
@@ -509,6 +636,7 @@ int main(int argc, char** argv) {
         Check(rt != nullptr && (Word(0x100) & 0xFC000000) == 0x94000000, "on again: the same package loads and its plan is applied");
         pn_rt_destroy(rt);
     }
+    TestUndo();
     std::printf("gaps_test: %s (%d failure(s))\n", g_failures == 0 ? "OK" : "FAILED", g_failures);
     return g_failures == 0 ? 0 : 1;
 }

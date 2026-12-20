@@ -34,13 +34,13 @@ include line changed. Upstream sync: see "How to take the next Eden runtime".
 
 ## The lift today (R8, 2026-11-16)
 
-Counted by `test/check_pnrt_marks.py <v1.4.0 tree> --list` (97 files compared, 84 identical,
-13 edited, 57 hunks, every hunk marked):
+Counted by `test/check_pnrt_marks.py <v1.4.0 tree> --list` (2026-12-19: 97 files compared, 72 identical,
+25 edited, 130 hunks, every hunk marked; R8 had 84 identical, 13 edited, 57 hunks):
 
 | What | Files | Identical to v1.4.0 | Edited (PNRT hunks only) |
 |---|---|---|---|
-| `mods/` (lifted from `src/core/mods`) | 90 | 78 | 12 |
-| `shim/` and `third_party/astc` verbatim copies | 7 | 6 | 1 (`aux_routing.h`) |
+| `mods/` (lifted from `src/core/mods`) | 90 | 67 | 23 |
+| `shim/` and `third_party/astc` verbatim copies | 7 | 5 | 2 (`aux_routing.h`, `texture_readback.h`) |
 | `mods/pnrt_stubs.cpp` | 1 | this port's own, no counterpart | |
 
 The rule: **a lifted file is byte-identical to Eden Duo's file except inside hunks that carry a
@@ -94,31 +94,55 @@ is replaced by the replay's (`engine/gfx/vk_android/vka_readback.inc`, `shim/shi
 - Runtime 25: `@screen.mode` is always "physical" and the pane size is the size the host gave at
   `pn_rt_create` (see "Runtime 25 on this host").
 
-## Edited lifted files (R8 state; every hunk carries a `PNRT` marker)
+## Edited lifted files (2026-12-19; every hunk carries a `PNRT` marker)
 
-One line per hunk. "Hunk" is a hunk of `diff -U0` against the v1.4.0 file.
+One line per hunk. "Hunk" is a hunk of `diff -U0` against the v1.4.0 file. `mod_actions.cpp` (3), `mod_msbt.cpp` (6), `mod_package_io.h` (2) and `mod_ui_image.cpp` (3) are edited too: the table of limits below describes their hunks. Total: 130 hunks in 25 files (`check_pnrt_marks.py --list`).
 
 | File | Hunks | What each changes and why |
 |---|---|---|
-| `mods/mod_assets.cpp` | 6 | (1, 2) `#if !PNRT` around `SerialVfsFile` and `OpenPrivateRomFS`: Eden Duo's loader / PatchManager / NCA chain does not exist here. (3, 4) `sysfont:` opens the folder the host hands over (`System::SysfontRoot`) instead of the system NAND archive. (5, 6) `OpenGameRomFS` takes the host's RomFS root (`System::RomfsRoot`) |
+| `mods/mod_assets.cpp` | 8 | (1, 2) `#if !PNRT` around `SerialVfsFile` and `OpenPrivateRomFS`: Eden Duo's loader / PatchManager / NCA chain does not exist here. (3, 4) `sysfont:` opens the folder the host hands over (`System::SysfontRoot`) instead of the system NAND archive. (5, 6) `OpenGameRomFS` takes the host's RomFS root (`System::RomfsRoot`). (7) `DecodeDds` refuses a size over 16384 a side (the largest Switch texture; larger, `w * h * 4` could wrap) |
 | `mods/mod_load_plan.h` | 1 | Two read accessors, `Writes()` and `GuestCodeData()`, so `peanuts_helper.cpp` can apply a plan to a running process |
-| `mods/mod_manifest.cpp` | 1 | A manifest reload clears the map composite memo with the other map caches (`ReloadManifest`) |
-| `mods/mod_module.cpp` | 1 | The build check accepts the host's 8-byte build id as a prefix of a manifest's full id and the reverse |
+| `mods/mod_manifest.cpp` | 10 | A manifest reload clears the map composite memo with the other map caches (`ReloadManifest`) |
+| `mods/mod_module.cpp` | 2 | The build check accepts the host's 8-byte build id as a prefix of a manifest's full id and the reverse |
 | `mods/mod_module_services.cpp` | 3 | (1, 2) `ResolveTitleSaveDirectory` returns the save folder the host hands over (`System::SaveRoot`); the save-data service path stays under `#else`. (3) installing a module's map areas clears the map composite memo with the other geometry caches |
-| `mods/mod_romfs_sources.cpp` | 2 | (1, 2) `base:` is the host's RomFS without the mods' folders, `aoc:` is `PnShim::AocRoot` (the lowest index of `DM_AOC_DIR`, `shim/shim_services.cpp`); Eden Duo's bodies stay under `#else` |
-| `mods/mod_module_host.cpp` | 3 | (1) five headers for the log hunks. (2) integers a module publishes whose name ends in `_failures`, `_hidden`, `_supported`, `_request` or `_version` go to the log when they change (`DM_RT_VALUES=1`: all of them): nothing else shows them on this host. (3) the same for texts ending in `.diag`. `LockMapStateUnlessRaster` is Eden Duo's again (see "The tick rate and the map lock") |
+| `mods/mod_romfs_sources.cpp` | 3 | (1) `pnrt_services.h`. (2, 3) `base:` is the host's RomFS without the mods' folders, `aoc:` is `PnShim::AocRoot` (the lowest index of `DM_AOC_DIR`, `shim/shim_services.cpp`); Eden Duo's bodies stay under `#else` |
+| `mods/mod_module_host.cpp` | 5 | (1) five headers for the log hunks. (2) `module_asset_used` and `module_asset_bytes` are cleared under the module lock, as every other access to them is (the shutdown after a module's exception does not stop the redraw worker). (3) the log budget the next two share: 300 lines a run, 3000 with `DM_RT_VALUES=1`. (4) integers a module publishes whose name ends in `_failures`, `_hidden`, `_supported`, `_request` or `_version` go to the log when they change (`DM_RT_VALUES=1`: all of them): nothing else shows them on this host. (5) the same for texts ending in `.diag`, cut to 256 bytes. `LockMapStateUnlessRaster` is Eden Duo's again (see "The tick rate and the map lock") |
 | `mods/mod_texture_readback.cpp` | 1 | a `static_assert` that `EDEN_DSMOD_TEXTURE_DECODE_BLOCKS` (added to `dsmod_module_extensions.h`, one flag with its comment) is the shim header's `ReadbackDecodeBlocks` |
-| `mods/mod_redraw.cpp` | 2 | (1, 2) a publish that `LockMapStateUnlessRaster` refused for a busy map is counted for the snapshot log line, at `PublishUi`'s two lock sites. The fade step and the publish gate are Eden Duo's |
+| `mods/mod_redraw.cpp` | 8 | (1, 2) a publish that `LockMapStateUnlessRaster` refused for a busy map is counted for the snapshot log line, at `PublishUi`'s two lock sites. (3) Eden Duo 57a1365da2 (runtime 27), taken early: a dispatched redraw clears `canvas_page`, so a page transition never reuses a stale canvas as its "from" frame. The fade step and the publish gate are Eden Duo's |
+| `mods/mod_pages.cpp` | 2 | Eden Duo a58fadaa8a (runtime 27), taken early: a page transition reuses the canvas as its "from" frame only when the canvas has the target size. (1) its comment and the PNRT line, (2) the condition. Its other hunk (`ReloadManifest` forgets the canvas switch debounce) is not taken: here nothing calls `ReloadManifest` (the console is not lifted) |
+| `mods/dsmod_module_extensions.h` | 1 | `EDEN_DSMOD_TEXTURE_DECODE_BLOCKS`, the Peanuts readback flag, with its comment |
+| `mods/engine_mercury.cpp` | 8 | (1) a gzip stream stops at 64 MiB. (2) a DFvN in the last bytes is refused. (3) a block's data must lie past its start and inside the file. (4) GOB heights 1 to 32. (5) a texture over 16384 a side is refused. (6) the player hit move is reset with its node. (7) a negative `pos_offset` cannot wrap past the check |
+| `mods/engine_ichigo.cpp` | 5 | (1) the decompressor's reserve is bounded by its input. (2) a DFvN in the last bytes is refused. (3) a block's data must lie past its start and inside the file. (4) GOB heights 1 to 32. (5) a texture over 16384 a side is refused |
+| `mods/mod_nx_assets.cpp` | 11 | (1) `Fits(size, at, n)`, a bounds check without `at + n`. (2 to 8) the BNTX readers use it. (9) a glyph code range ending at 0xFFFFFFFF ends its loop. (10) glyph sheets: at most 4096 and 2^28 pixels |
+| `mods/mod_state.cpp` | 1 | `ApplyGuestStores`: when the game's threads cannot be stopped nothing is written and the action is refused (Eden Duo applies the stores anyway, safe only there) |
+| `shim/video_core/dsmod/texture_readback.h` | 6 | `ReadbackDecodeBlocks` (the flag above): (1) the constant, (2) a known flag, (3) only with RGBA8, (4, 5) `ReadbackFormatMatches` takes `decode_blocks` and then accepts BC1 to BC5, (6) `PickReadbackImage` passes the request's flag |
 | `mods/mod_runtime.cpp` | 4 | (1, 2, 3) the manifest's `gpu_composite` flag does not turn the composite path on (this host has no compositor; the page would show no map) and the log says which path runs. (4) the snapshot log line gains the module's gates and the map counters (`ui_frames`, `map_base_rasters`, `base_ms`, `map_composites`, `incremental`, `composite_ms`, `publish_skipped`, `fade_steps`, `pulse_memo_hits`) |
 | `mods/mod_runtime.h` | 4 | (1) `friend struct PnRtAccess` for the C API. (2, 3) `MaskUnvisited` takes an optional pixel rectangle. (4) the per-area memo of the last map composite (`MapCompositeMemo`) and the map counters |
 | `mods/map_overview.h` | 3 | (1) `<array>`. (2, 3) `CompositeMapOverview` takes an optional pixel rectangle and limits its pass to it |
-| `mods/mod_map.cpp` | 19 | The incremental map composite of 2026-11-14 (Metroid Dread's map on the CPU path: a whole rebuild per fade step took seconds on a handheld). (1) `<chrono>`. (2, 3, 4) `MaskUnvisited` works on the given rectangle only. (5) the pulse image is taken from the area's newest composite instead of being stamped again: the memo is looked up by the area's name and its `size_key` must equal the size asked for (until R8 the lookup used the name with the size, which is never a key, so it never hit). (6, 7) the base raster is timed and counted. (8, 9) the composite is timed; the copy of the pre-fog image moves into the non-incremental branch. (10) the incremental build: a reveal-only change copies the last composite and recomputes the pixel box of the cells that changed or are still fading. (11) `MaskUnvisited` is called with that box. (12, 13) breakable tiles and (14, 15) the magnet overlay are clipped to the box. (16, 17) the pulse image's key is kept for the memo. (18) the overview composite is limited to the box. (19) the finished composite is stored in the memo, counted and timed. `MapRasterStamp`'s fade term is Eden Duo's (a step every fourth tick) |
+| `mods/mod_map.cpp` | 20 | The incremental map composite of 2026-11-14 (Metroid Dread's map on the CPU path: a whole rebuild per fade step took seconds on a handheld). (1) `<chrono>`. (2, 3, 4) `MaskUnvisited` works on the given rectangle only. (5) the pulse image is taken from the area's newest composite instead of being stamped again: the memo is looked up by the area's name and its `size_key` must equal the size asked for (until R8 the lookup used the name with the size, which is never a key, so it never hit). (6, 7) the base raster is timed and counted. (8, 9) the composite is timed; the copy of the pre-fog image moves into the non-incremental branch. (10) the incremental build: a reveal-only change copies the last composite and recomputes the pixel box of the cells that changed or are still fading. (11) `MaskUnvisited` is called with that box. (12, 13) breakable tiles and (14, 15) the magnet overlay are clipped to the box. (16, 17) the pulse image's key is kept for the memo. (18) the overview composite is limited to the box. (19) the finished composite is stored in the memo, counted and timed. `MapRasterStamp`'s fade term is Eden Duo's (a step every fourth tick) |
 | `shim/video_core/dsmod/aux_routing.h` | 10 | Eden Duo's header with the `UiSink` hooks: (1) head comment, (2) the `UiSink` struct, (3) `SetUiSink`, `UiSerial` and the member, (4, 5) `PublishUi` keeps its tile diff's changed box (the whole page on a resize or with the diff off) in a variable declared before the branch, (6, 7, 9, 10) a forward to the host's callbacks at the end of `PublishUi` (only that changed box, through `publish_ui_partial` when the host has it), `PublishUiWith`, `PublishUiPartialRects` and `ClearUi`, (8) `PublishUiPartialRects` sets the accumulated dirty box aside for the length of the call, so the sink is handed the box of that publish (nothing consumes the accumulated box on this host, which made every partial publish cover the whole page) and `TakeUi` still gets the union |
 
 The 2026-11-14 map work was entered without marks on 29 of its hunks; R8 marked them. Two comment
 lines that work had reworded in `mod_map.cpp` ("FOG (cheap, per reveal/fade state) ..." and the
 trailing comment of the `MaskUnvisited` call) were put back to Eden Duo's words, since the fade is
 still drawn there.
+
+### Package limits (2026-12-19)
+
+A package is data from outside the app; these PNRT hunks cap what its numbers and files can make the runtime allocate or
+loop over (33 hunks, `test/limits_test.cpp` checks them; `check_pnrt_marks.py --list` gives the per-file counts). The same
+fixes, without the marks, are offered to Eden Duo. Every value of the 33 published packages stays under the caps.
+
+| File | Hunks added | What |
+|---|---|---|
+| `mods/mod_manifest.cpp` | 9 | the caps (`PnrtMax*`): rect coordinates and repeat offsets +-(1 << 20) in `ParseCoordinate` and the scroll region rect, canvas_w/h and canvas_alt 8192, widget repeat 65536, point and dynamic marker count 4096 |
+| `mods/mod_map.cpp` | 1 | `map:<area>@WxH` at most 8192 a side |
+| `mods/mod_ui_image.cpp` | 3 | `DrawImageRegion` under `#if PNRT`: its column table covers only the clip's columns (Eden Duo's function under `#else`); `DrawImageRegionRotated` clamps its box before the integer cast |
+| `mods/mod_redraw.cpp` | 5 | `RepeatTemplateUnionRect` adds in 64 bits |
+| `mods/mod_actions.cpp` | 3 | a counter press queue holds at most 255 presses (two loops); an indexed point name stays within the parsed count also with a `count_bind` |
+| `mods/mod_assets.cpp`, `mods/mod_nx_assets.cpp`, `mods/engine_mercury.cpp`, `mods/engine_ichigo.cpp` | 1, 1, 1, 0 (`engine_ichigo.cpp`'s joins its 16384 hunk) | a DDS, BNTX, bctex or XTX texture with less data than its header's blocks or texels is refused before the image is allocated |
+| `mods/mod_msbt.cpp` | 6 | duplicate label names dropped while collecting LBL1, each TXT2 entry decoded once, decoded text at most 4 x TXT2 + 4096 bytes |
+| `mods/mod_package_io.h`, `mods/mod_module.cpp` | 2, 1 | `ParsePackageJsonBytes`: more than 512 levels of JSON refused (nlohmann's parser callback counts them), used by `ReadPackageJson` and the module loader |
 
 ## The tick rate and the map lock (R8, 2026-11-16)
 
@@ -209,7 +233,9 @@ NEW = the release to take, and this one. Use exported or checked-out trees of th
 working tree that other work moves.
 
 1. Before anything: `python3 test/check_pnrt_marks.py <BASE tree>` must say OK, and build and run
-   `rt_test` (below) to keep its PNGs and status lines for comparison.
+   `rt_test` (below) to keep its PNGs and status lines for comparison. (Configured with
+   `-DPNRT_EDEN_TREE=<BASE tree>`, `ctest` runs the check as `pnrt_marks`; without it the test is not added, so CI,
+   which has no Eden Duo tree, skips it.)
 2. For every file under `mods/` with a counterpart in BASE's `src/core/mods`, and for the verbatim
    copies listed in `check_pnrt_marks.py` (`VERBATIM`):
    - identical to BASE's file: replace it with NEW's file, byte for byte;
@@ -228,7 +254,7 @@ working tree that other work moves.
    passes when `PNRT` is in one of its lines or in the line just above or below it. A hunk whose
    reason is unknown is marked "reason not recorded", never given an invented one.
 7. The number: `DualScreenRuntimeVersion` comes with `mod_runtime.h`. Set
-   `dev.peanuts.Installer.RUNTIME_VERSION` and `ExpectedRuntime` in `test/rt_test.cpp` to it;
+   `dev.peanuts.companion.Installer.RUNTIME_VERSION` and `ExpectedRuntime` in `test/rt_test.cpp` to it;
    `scripts/check-runtime-version.sh` compares the first two.
 8. For every change of the new runtime, decide: works from the lifted files alone, needs a value
    or a call from the host, or cannot exist here. A package must not be told of a mode this host
@@ -535,7 +561,7 @@ Lifted files touched: mod_romfs_sources.cpp (the `BuildBase` row above) and mod_
   `LayeredDir` (shim.cpp) of those folders over the game's RomFS, the first wins; a folder that is
   missing is skipped and names are matched exactly, as the game's own mount does (hle_fs.c).
   "base:" stays the game's RomFS alone.
-- **Module values in the log** (mod_module_host.cpp, PEANUTS hunks): integers whose name ends in
+- **Module values in the log** (mod_module_host.cpp, Peanuts' hunks): integers whose name ends in
   `_failures`, `_hidden`, `_supported`, `_request` or `_version` and texts whose name ends in `.diag`
   are logged when they change; `DM_RT_VALUES=1` logs every integer a module publishes (3000 lines
   at most).

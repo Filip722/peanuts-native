@@ -297,6 +297,10 @@ void ModRuntime::InitializeGameModule() {
     };
     module_host.begin_output = [](void*) {};
     module_host.end_output = [](void*) {};
+    // PNRT: the log hunks below (values and .diag texts) share one budget, 300 lines a run (3000 with DM_RT_VALUES=1), and one lock
+    static std::mutex pnrt_log_mu;
+    static int pnrt_log_lines = 0;
+    static const bool pnrt_log_all = [] { const char* e = std::getenv("DM_RT_VALUES"); return e && *e && *e != '0'; }();
     module_host.publish_i64 = [](void* p, const char* name, s64 value) {
         auto& rt = *static_cast<ModRuntime*>(p);
         if (rt.module_snapshot && ValidString(name, MaxName)) {
@@ -307,15 +311,13 @@ void ModRuntime::InitializeGameModule() {
         if (ValidString(name, MaxName)) {
             const std::string_view n{name};
             const auto ends = [&](std::string_view tail) { return n.size() >= tail.size() && n.substr(n.size() - tail.size()) == tail; };
-            static const bool all = [] { const char* e = std::getenv("DM_RT_VALUES"); return e && *e && *e != '0'; }(); // PNRT: DM_RT_VALUES=1: every value
+            const bool all = pnrt_log_all; // PNRT: DM_RT_VALUES=1: every value
             if (all || ends("_failures") || ends("_hidden") || ends("_supported") || ends("_request") || ends("_version")) {
-                static std::mutex mu;
                 static std::map<std::string, s64, std::less<>> last; // looked up by the view: no string made per publish
-                static int lines;
-                std::scoped_lock lk{mu};
+                std::scoped_lock lk{pnrt_log_mu};
                 const auto it = last.find(n);
-                if ((it == last.end() || it->second != value) && lines < (all ? 3000 : 300)) {
-                    ++lines;
+                if ((it == last.end() || it->second != value) && pnrt_log_lines < (all ? 3000 : 300)) {
+                    ++pnrt_log_lines;
                     if (it == last.end()) {
                         last.emplace(n, value);
                     } else {
@@ -337,19 +339,30 @@ void ModRuntime::InitializeGameModule() {
         if (!rt.module_snapshot || !ValidString(name, MaxName) || !ValidString(value, MaxText)) {
             return;
         }
-        // PNRT: a module's diagnostic texts (names ending in ".diag": why a reader is not ready) go to the log when they change; nothing shows them on this host
+        // PNRT: a module's diagnostic texts (names ending in ".diag": why a reader is not ready) go to the log when they change, cut to
+        // 256 bytes and within the budget the values share; nothing shows them on this host
         if (const size_t nl = std::strlen(name); nl > 5 && std::strcmp(name + nl - 5, ".diag") == 0) {
-            static std::mutex mu;
             static std::map<std::string, std::string, std::less<>> last; // looked up by the view: no string made per publish
-            std::scoped_lock lk{mu};
-            const std::string_view key{name, nl}, text{value};
+            std::scoped_lock lk{pnrt_log_mu};
+            std::string_view text{value};
+            if (text.size() > 256) {
+                size_t cut = 256;
+                while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80) {
+                    --cut; // not inside a UTF-8 sequence
+                }
+                text = text.substr(0, cut);
+            }
+            const std::string_view key{name, nl};
             const auto it = last.find(key);
-            if (it == last.end()) {
-                last.emplace(key, text);
-                LOG_INFO(Core, "DSMod module text {} = '{}'", name, value);
-            } else if (it->second != text) {
-                it->second = text;
-                LOG_INFO(Core, "DSMod module text {} = '{}'", name, value);
+            const int limit = pnrt_log_all ? 3000 : 300;
+            if ((it == last.end() || it->second != text) && pnrt_log_lines < limit) {
+                ++pnrt_log_lines;
+                if (it == last.end()) {
+                    last.emplace(key, text);
+                } else {
+                    it->second = text;
+                }
+                LOG_INFO(Core, "DSMod module text {} = '{}'", name, text);
             }
         }
         if (std::strcmp(name, "__map_state") == 0) {

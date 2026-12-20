@@ -1,4 +1,5 @@
 # Xenoblade Chronicles 2
+<!-- games table row: sdk=3.5.0 | engine=Monolith's engine -->
 
 Base title ID `0100E95004038000`, update 2.1.0 (`v983040`), SDK 3.5.0,
 Monolith's engine, NVN. Modules: `main`, `subsdk0` (NintendoSDK_movie), `sdk`.
@@ -22,10 +23,10 @@ the save was created with the isolated winding diagnostic and reloaded with
 the production path. The final fixed host also loads it and walks in Argentum.
 
 
-<!-- PEANUTS: #645, tapionallanaire -->
+<!-- #645, tapionallanaire -->
 ## Android (AYN Thor, Turnip v27.0.0-R1, 2026-11-25)
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 The profile works on Android as it is: no host or profile change was needed. Built
 with the app's own import from base, the 2.1.0 update (`v983040`) and seven DLC

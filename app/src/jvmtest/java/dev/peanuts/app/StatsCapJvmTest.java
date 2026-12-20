@@ -1,4 +1,4 @@
-// PEANUTS: new file (the stats page's frame rate cap for a game on the frame limit list whose cap applies at the next start)
+// new file (the stats page's frame rate cap for a game on the frame limit list whose cap applies at the next start)
 package dev.peanuts.app;
 
 /**
@@ -47,7 +47,7 @@ public final class StatsCapJvmTest {
         check(!FrameRateCaps.ownedBefore(plain) && !FrameRateCaps.ownedBefore(null), "a profile's own fps_limit stays its default");
         check(so2r.fpsMode(0) == 0 && so2r.fpsMode(FrameRateCaps.GAME_OWNED) == FrameRateCaps.GAME_OWNED, "Star Ocean: 60 and Game owned are its modes");
 
-        // PEANUTS: a profile fps_target default holds
+        // a profile fps_target default holds
         // a game with a profile fps_target starts at it unless the player set the main screen's cap (fps_target is column 41)
         Profile tgt = line("0100000000000004", "target 30", "", "", "", "", "");
         tgt.fpsTarget = 30;

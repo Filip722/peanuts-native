@@ -1,4 +1,5 @@
 # Hollow Knight: Silksong (`010013C00E930000`)
+<!-- games table row: sdk=20.5.8, 20.5.21 | engine=Unity 6000.0.50f1 / 6000.0.61f1 IL2CPP -->
 
 Update 1.0.30000 (v655360) over the base game, SDK 20.5.8. Unity 6000.0.50f1 IL2CPP with FMOD (one AudioOut) on NVN. Modules `main`, `subsdk0` (the SDK's movie library, whose `movie::Extractor` demuxes the 27 MP4 cinematics, H.264 and AAC; `Intro_Cinematic.mp4` after a new file) and `sdk`. Plays on the iPhone. On the Mac: the logos, the title, a new file, the intro poem, the opening cinematic with its sound, and Hornet under control in the first two rooms of Moss Grotto (bind, jump, attack), with music and sound, at 60 fps as on the Switch (30 while a cinematic plays, as the game asks); memory flat in play. The base game alone (1.0.27776: another `main`, the same `sdk` and movie module) packs from a derived profile with its own 2,244 shaders and plays the same opening on the Mac with no red line.
 
@@ -43,7 +44,7 @@ Update 1.0.30000 (v655360) over the base game, SDK 20.5.8. Unity 6000.0.50f1 IL2
 
 - From a fresh save, `DM_KEYS="f1600:A,f1900:A,f2200:A,f2500:A,f2800:A,f9400:A~1.5,f9700:LLeft~60,f9800:B~0.5*60/50,f9830:Y*60/50"` starts a new file in slot 1, plays the poem and the opening cinematic (control at about frame 9,200), binds, and walks left into the second room (its "B Jump" prompt), jumping and attacking as it goes.
 
-<!-- PEANUTS begin: Android -->
+<!-- Android -->
 ## Tested on Android
 
 The test app with this profile only (`-PnxGames=010013C00E930000`), the pack made on a Mac from the `.nup` of the base and the update; the build IDs are the `build` row's (`main` `fc9ea4cc…`, `subsdk0` `c89c804f…`, `sdk` `e01950c5…`). The rewrite cuts nothing in `main` or `subsdk0`; `sdk` gets the SDK-wide function-matched cuts. All 2,450 shaders translate, the geometry shader among them, and pass `spirv-val` (Vulkan 1.3); the library is 5.4 MB. Of what a readiness row could ask for, it needs shader draw parameters (all 1,189 vertex modules), the geometry shader feature (1 module) and storage image writes without format (1 module) (`tools/library_caps.py` on the v655360 Android library, 2,450 modules: 1,189 vertex, 1,193 pixel, 67 compute, 1 geometry); 8 modules use subgroup ballot, shuffle and vote, and none uses more than Vulkan's minimum shared memory.
@@ -60,15 +61,14 @@ Cinematics play at 30 fps, as the game asks, and the game at 60. Input was the O
 
 **Frame rate.** The game asks for 60 fps and held it on both devices and both drivers; the profile offers no cap. The game has no on-screen timer and the host has no game-speed line for it, so game speed is not measured (see Open).
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
-**Frame rate on an AYN Thor** (Turnip 27.0.0-R2, 120 Hz panel, 2026-11-30): the profile offers caps 30 to 120 (`present_interval display`, `fps_limit 60`, `fps_limit_max 120`, `fps_limit_min 30`). Each cap a new game from the poem to the Moss Grotto wake-up: 30 ran 29.9 fps (p50 33.4 ms), 60 ran 59.3 (16.9 ms), 120 ran 118.6 (8.4 ms); through the app, Game owned keeps the game's own interval, 60 fps here (the launcher passes `DM_PRESENT_INTERVAL=game`; checked through the app on Hollow Knight, not yet on this game; an earlier 118.5 fps reading came from a test override, not the app). Game speed: the time to the "ACT 1" card was the same at 30, 60 and 120 (123 to 124 s) and the scripted wake-up kept its timing, so the game keeps its speed; at 20 the opening cinematic took 33 % longer, so caps start at 30. <!-- PEANUTS -->
+**Frame rate on an AYN Thor** (Turnip 27.0.0-R2, 120 Hz panel, 2026-11-30): the profile offers caps 30 to 120 (`present_interval display`, `fps_limit 60`, `fps_limit_max 120`, `fps_limit_min 30`). Each cap a new game from the poem to the Moss Grotto wake-up: 30 ran 29.9 fps (p50 33.4 ms), 60 ran 59.3 (16.9 ms), 120 ran 118.6 (8.4 ms); through the app, Game owned keeps the game's own interval, 60 fps here (the launcher passes `DM_PRESENT_INTERVAL=game`; checked through the app on Hollow Knight, not yet on this game; an earlier 118.5 fps reading came from a test override, not the app). Game speed: the time to the "ACT 1" card was the same at 30, 60 and 120 (123 to 124 s) and the scripted wake-up kept its timing, so the game keeps its speed; at 20 the opening cinematic took 33 % longer, so caps start at 30.
 
 **Memory.** The peak footprint was 2.04 GB on the 7.5 GiB Flip 2 and 2.36 GB on the 11.0 GiB Odin 2 (Turnip; 1.46 GB on Qualcomm's driver).
 
 **Fast Prepare.** [`shader_files.tsv`](shader_files.tsv) names the 20 of 2,118 RomFS files that hold shaders. On a Mac, a full split of 1.0.30000 (with `DM_SPLIT_FILES`) took 10.7 s and a targeted one (`DM_SPLIT_TARGETED=1`) 1.9 s; both found the same 2,450 shaders and wrote the same `shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv` and `pso_pairs.tsv`, byte for byte, and the targeted split's tables are the profile's.
 
-<!-- PEANUTS end -->
 
 ## Found on this game
 
@@ -90,8 +90,8 @@ General host changes first needed here; each applies to every game:
 
 - The pad layout disagrees: the profile has no `pad_layout` (the default `simple`, 2D) and the notes say 2D, but README.md's touch-controls paragraph does not list this game among those that start in 2D.
 - Whether it reads touch in handheld mode has not been tried.
-- The one geometry shader does not build. <!-- PEANUTS --> On Android it translates and passes `spirv-val` (see Tested on Android).
-- <!-- PEANUTS --> **Android, not checked.** Game speed (the game shows no timer and the host has no speed line for it); a run killed by Android and resumed; the touchscreen and remapped controls; Qualcomm's own driver on the Flip 2; phones with less than 7.5 GiB `totalMem`; areas past the first bench bought; on 1.1.33182, the Qualcomm system driver, loading a 1.0.30000/1.0.30000b save, areas past Moss Grotto, and a live device rebuild of 1.0.30000/1.0.30000b against the union shader tables.
+- The one geometry shader does not build. On Android it translates and passes `spirv-val` (see Tested on Android).
+- **Android, not checked.** Game speed (the game shows no timer and the host has no speed line for it); a run killed by Android and resumed; the touchscreen and remapped controls; Qualcomm's own driver on the Flip 2; phones with less than 7.5 GiB `totalMem`; areas past the first bench bought; on 1.1.33182, the Qualcomm system driver, loading a 1.0.30000/1.0.30000b save, areas past Moss Grotto, and a live device rebuild of 1.0.30000/1.0.30000b against the union shader tables.
 
 ## Update 1.0.30000b
 

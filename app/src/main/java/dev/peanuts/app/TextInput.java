@@ -131,7 +131,7 @@ final class TextInput {
         d.setCanceledOnTouchOutside(false);
         d.setOnCancelListener(x -> finish(r, null));   // Back
         Runnable confirm = () -> { if (chars(field.getText()) >= min) finish(r, field.getText().toString()); };
-        // PEANUTS(upstream-candidate) begin: the A (the focused button, else confirm) and the B (cancel) of the controller that pressed, its own map over the game's Button mapping (InGamePanel.keys, as the in-game panel takes them), and each only on
+        // the A (the focused button, else confirm) and the B (cancel) of the controller that pressed, its own map over the game's Button mapping (InGamePanel.keys, as the in-game panel takes them), and each only on
         // the release of a press the box saw. PadFocus took Android's BUTTON_B as Back on its release: with the right-hand button mapped to the game's A (DM_PAD_MAP=BUTTON_B=A, the by-position
         // default) the press that selected a name field was let go over the box it had opened, which cancelled it at once (an accepted name was cancelled the same way); a confirm on that release
         // would have accepted an empty name. The press that opened the box is not seen by it, so its release does nothing
@@ -149,7 +149,7 @@ final class TextInput {
             }
             return true;
         });
-        // PEANUTS(upstream-candidate) end
+
         d.setOnShowListener(x -> {
             d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> confirm.run());
             d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(chars(field.getText()) >= min);

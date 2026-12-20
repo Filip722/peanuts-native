@@ -1,6 +1,7 @@
 # Devil May Cry 3 Special Edition (`01007B600D5BC000`)
+<!-- games table row: build=1.0.0, 1.0.1 | sdk=8.2.0 | engine=Capcom MT Framework, FMOD, NintendoSDK_movie | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: a Peanuts Native profile and note (Banana Native has none for this title). -->
+<!-- a Peanuts Native profile and note (Banana Native has none for this title). -->
 
 Base 1.0.0 (`v0`) and Update 1.0.1 (`v65536`), SDK `8.2.0`, NVN graphics, FMOD audio, and `NintendoSDK_movie` (`subsdk0`).
 

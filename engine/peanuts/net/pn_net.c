@@ -1,4 +1,4 @@
-// PEANUTS: online networking for Nextendo Network, on when PN_ONLINE=1 (pn_net.h, README.md in this folder). Served here: nifm (the network is up, the phone's address),
+// online networking for Nextendo Network, on when PN_ONLINE=1 (pn_net.h, README.md in this folder). Served here: nifm (the network is up, the phone's address),
 // BSD sockets on Android's, the resolver with Nextendo Network's redirect, nsd's server names, and pctl's communication with others (ssl, the account and friends: pn_ssl.c, pn_account.c, pn_friends.c).
 // Online play and local wireless over IP (DM_COOP, hle_coop.c) share the socket calls in one start: the co-op module keeps local play's sockets (below, coop_socket).
 //
@@ -61,12 +61,8 @@ int pn_online(void) {
     return x;
 }
 
-#if defined(__ANDROID__)
 extern const hle_force_ent __start_pnforce[] __attribute__((weak, visibility("hidden"))), __stop_pnforce[] __attribute__((weak, visibility("hidden")));
 static const hle_force_ent *pn_table(unsigned *n) { *n = __start_pnforce ? (unsigned)(__stop_pnforce - __start_pnforce) : 0; return __start_pnforce; }
-#else
-static const hle_force_ent *pn_table(unsigned *n) { *n = 0; return NULL; }
-#endif
 static uint32_t pn_hash(const char *s) { uint32_t h = 2166136261u; while (*s) h = (h ^ (uint8_t)*s++) * 16777619u; return h; }
 static const hle_force_ent *g_tab; static unsigned g_ntab, g_mask, *g_idx; static _Atomic uint8_t *g_hit;
 static pthread_once_t g_tab_once = PTHREAD_ONCE_INIT;

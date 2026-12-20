@@ -79,16 +79,16 @@ class Hooks(unittest.TestCase):
     def test_counts_only_while_the_game_runs(self):
         src = (JAVA / 'dev/peanuts/app/GameActivity.java').read_text(encoding='utf-8')
         tick = src.split('private void fpsTick() {', 1)[1].split('\n', 2)[1]
-        self.assertIn('dev.peanuts.launch.PlayTime.tick(this, titleId(), started && resumedNow && !stopped && !paused && prewarmCover == null);   // PEANUTS:', tick)
+        self.assertIn('dev.peanuts.launch.PlayTime.tick(this, titleId(), started && resumedNow && !stopped && !paused && prewarmCover == null);', tick)
         destroy = src.split('protected void onDestroy() {', 1)[1].split('super.onDestroy();', 1)[0]
-        self.assertIn('dev.peanuts.launch.PlayTime.flush(this);   // PEANUTS:', destroy)
+        self.assertIn('dev.peanuts.launch.PlayTime.flush(this);', destroy)
         own = (JAVA / 'dev/peanuts/launch/PlayTime.java').read_text(encoding='utf-8')
         self.assertIn('!dev.peanuts.build.ShaderCapture.active(a)', own)   # Build's preparation boot is no play
         self.assertIn('StandardCopyOption.ATOMIC_MOVE', own)               # Home reads it from another process
 
     def test_game_page_shows_it(self):
         main = (JAVA / 'dev/peanuts/app/MainActivity.java').read_text(encoding='utf-8')
-        self.assertRegex(main, r'dev\.peanuts\.launch\.PlayTime\.line\(this, g\.titleId\);.*"Played".*// PEANUTS:')
+        self.assertRegex(main, r'dev\.peanuts\.launch\.PlayTime\.line\(this, g\.titleId\);.*"Played"')
 
     def test_bottom_screen_card_shows_it_and_reads_it_again_at_resume(self):
         lib = (JAVA / 'dev/peanuts/ui/Library.java').read_text(encoding='utf-8')

@@ -33,7 +33,7 @@ import dev.peanuts.ui.PUi;
 import dev.peanuts.ui.Sheet;
 
 /**
- * A game's Mods &amp; Cheats (SPEC-mod-menu.md, Package B 6; David's canvas, page "Mod-Menü"): a page in place of the game's page (GameSettings.build's PEANUTS
+ * A game's Mods &amp; Cheats (SPEC-mod-menu.md, Package B 6; David's canvas, page "Mod-Menü"): a page in place of the game's page (GameSettings.build's
  * hook), opened from its row on the Game tab ({@link #entry}); Back returns to the game's page (SettingsPage.onBack's hook), L1 / R1 switch Cheats and Mods
  * (GameSettings.stepTab's hook). Its top (Back, the game, Cheats | Mods, Add) stays at the top while the rest scrolls under it ({@link #stick}).
  * <ul>
@@ -73,7 +73,7 @@ public final class CheatsPage {
 
     // ---- Hooks ----
 
-    /** The Game tab's row (GameSettings, PEANUTS hook in place of the Mods section): "Mods & Cheats" with what the game has, opening the page */
+    /** The Game tab's row (GameSettings, hook in place of the Mods section): "Mods & Cheats" with what the game has, opening the page */
     public static View entry(Activity a, String titleId, String name, String gameDir, String packDir, Runnable again) {
         Game g = new Game(titleId, name, gameDir, packDir);
         dev.peanuts.settings.ModsSection.due(a, titleId, name, gameDir, packDir);   // a build with mods that is due starts as when the Mods section showed here
@@ -89,7 +89,7 @@ public final class CheatsPage {
         return box;
     }
 
-    /** GameSettings.build's first line (PEANUTS hook): Mods & Cheats open for this game: its page is built into content instead, true */
+    /** GameSettings.build's first line (hook): Mods & Cheats open for this game: its page is built into content instead, true */
     public static boolean build(Activity a, LinearLayout content, String titleId, String name, String gameDir, String packDir, Runnable again, Runnable close) {
         if (inArea) return false;   // an area of the game's page (GamePage builds it)
         if (openFor == null || !openFor.titleId.equals(titleId) || a != owner) { openFor = null; return false; }
@@ -117,7 +117,7 @@ public final class CheatsPage {
         return true;
     }
 
-    /** GameSettings.stepTab (PEANUTS hook): L1 / R1 on the page switch Cheats and Mods; true when the page shows (the caller builds it again) */
+    /** GameSettings.stepTab (hook): L1 / R1 on the page switch Cheats and Mods; true when the page shows (the caller builds it again) */
     public static boolean stepTab(String titleId, int delta) {
         if (inArea) return false;   // the game's page in areas: L1 / R1 step its areas
         if (openFor == null || !openFor.titleId.equals(titleId)) return false;

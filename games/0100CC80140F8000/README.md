@@ -1,4 +1,5 @@
 # TRIANGLE STRATEGY (`0100CC80140F8000`)
+<!-- games table row: sdk=12.3.2 | engine=Unreal Engine 4.27 -->
 
 Update 1.1.1 (v262144) over the base game, SDK 12.3.2 (the same `sdk` and movie builds as OCTOPATH TRAVELER II). Square Enix / Artdink, Unreal Engine 4.27.0 (`SDK MW+EpicGames+UnrealEngine-4_27_0`): everything in one pak (`Newera/Content/Paks/Newera-Switch.pak`, 5.85 GB), NVN, PhysX, CRIWARE sound (a 6-channel AudioOut beside the audio renderer), the title's background movies through the SDK's movie module. Modules `main`, `subsdk0` (the movie module) and `sdk`. 60 fps (30 on the Switch) by the host's write of Unreal's present interval.
 
@@ -33,7 +34,7 @@ Status: brought up on the Mac on 2026-11-02: the update notice, the title and it
 
 - The update (1.23 GB) is a delta over the base RomFS, so the merged extraction holds the whole game. The two shader code archives are in the pak (`ShaderArchive-Global-SF_GLSL_SWITCH.ushaderbytecode`, 29 MB, and `ShaderArchive-Newera-SF_GLSL_SWITCH.ushaderbytecode`, 693 MB decoded), each shader LZ4-compressed, so `uepak.py` decodes them and no host run is needed.
 - Shaders: 25,887 unique (4,017 vertex, 21,108 pixel, 694 compute, 68 geometry). The game has no PC version in this repository, so the facts table holds only compute group sizes.
-- Prewarm list ([`pso_manifest.tsv`](pso_manifest.tsv), 2,439 lines): recorded on the Mac with prewarm off over the boot, the title and its movies, a new game, the prologue into the first battle, turns of that battle with attacks, and a load of its quicksave. From an empty save with it and `DM_PSO_PREPARE=1`, the route to that battle's opening dialogue built nothing on demand (an empty `pso_user.tsv`). The prewarm counts its 8 geometry variant lines (`_bg3`, `_bgv`) as not in the shader map, though their base shaders are there; OCTOPATH TRAVELER II's list has such lines too.
+- Prewarm list (`pso_manifest.tsv`, 2,439 lines): recorded on the Mac with prewarm off over the boot, the title and its movies, a new game, the prologue into the first battle, turns of that battle with attacks, and a load of its quicksave. From an empty save with it and `DM_PSO_PREPARE=1`, the route to that battle's opening dialogue built nothing on demand (an empty `pso_user.tsv`). The prewarm counts its 8 geometry variant lines (`_bg3`, `_bgv`) as not in the shader map, though their base shaders are there; OCTOPATH TRAVELER II's list has such lines too.
 
 ## Input
 
@@ -51,11 +52,11 @@ General changes first needed here; each applies to every game:
 - **The engine region's size set again after its store** (`packer/ue_region.py`, `patch_nso.py`): [Unreal's engine address region and its options](../../peanuts-docs/reference/memory.md#unreals-engine-address-region-and-its-options).
 - **Movies into BGRA8 client textures** (`hle_movie.c`, `md_out_tex`): [A BGRA8 client texture gets its movie with red and blue swapped](../../peanuts-docs/reference/movies.md#a-bgra8-client-texture-gets-its-movie-with-red-and-blue-swapped). The title's great hall had blue torches and a blue floor circle before it, warm ones after.
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Android
 
-PEANUTS: this profile is Banana Native's. Android adds two `game.tsv` keys (`fps_modes 20,30,60` and `recommend any pso_async=off`, both below; `push_desc_qcom_old off` until 0.1.11) and `shader_files.tsv`; no shader table or code changed. Packed on macOS from update 1.1.1 (v262144) over the base game. The PC builder refuses the game (its map has `/ue_shaders/` rows and it has no `pc_build.tsv`), but its two shader code archives are LZ4 only (1,540 + 24,964 entries, no Oodle): `uepak.py job` and `finish` decode them in under a second, and with `DM_UE_SHADERS` set to that folder the full split (32 s, every RomFS file including the 6.3 GB pak) and the targeted split (4 s) both give the profile's `shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv` and `pso_pairs.tsv` byte for byte (25,887 shaders). `shader_files.tsv` holds no RomFS file: every shader comes from the decoded archives. The pack has no `[RED]` line and every SPIR-V module passes `spirv-val`.
+this profile is Banana Native's. Android adds two `game.tsv` keys (`fps_modes 20,30,60` and `recommend any pso_async=off`, both below; `push_desc_qcom_old off` until 0.1.11) and `shader_files.tsv`; no shader table or code changed. Packed on macOS from update 1.1.1 (v262144) over the base game. The PC builder refuses the game (its map has `/ue_shaders/` rows and it has no `pc_build.tsv`), but its two shader code archives are LZ4 only (1,540 + 24,964 entries, no Oodle): `uepak.py job` and `finish` decode them in under a second, and with `DM_UE_SHADERS` set to that folder the full split (32 s, every RomFS file including the 6.3 GB pak) and the targeted split (4 s) both give the profile's `shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv` and `pso_pairs.tsv` byte for byte (25,887 shaders). `shader_files.tsv` holds no RomFS file: every shader comes from the decoded archives. The pack has no `[RED]` line and every SPIR-V module passes `spirv-val`.
 
 ### Tested on
 

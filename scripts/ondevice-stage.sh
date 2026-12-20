@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Linux equivalent of packer/android/build.sh (android/ONDEVICE.md): produces the same <work dir>/stage/ the Mac script makes, so the Peanuts Native APK can
+# Linux equivalent of packer/android/build.sh (app/README.md, "Build the APK"): produces the same <work dir>/stage/ the Mac script makes, so the Peanuts Native APK can
 # carry the real on-device Prepare engine (-PnxPackStage=<stage>, NX_PACK_STAGE) instead of -PnxPackEngine=fake.
 #
 # This is a thin wrapper, not a reimplementation: packer/android/build.sh and the scripts it calls (packer/dmsh_xlate_android/build.sh,
@@ -14,7 +14,7 @@
 #     lib/libpython3.14.so, libnxpack.so, libzbicdec.so, libdmsh_xlate.so, libSPIRV-Tools-shared.so   arm64-v8a jniLibs the APK packs
 #     python/lib/python3.14/            the Python home: stdlib + lib-dynload/, site-packages/capstone (+ lib/libcapstone.so), site-packages/lz4
 #     bin/dm_pack_cli                   adb shell test runner (not packed into the APK)
-#     python/bin/nxpack_worker          PEANUTS: shader_split.py's pool worker on the phone (engine/peanuts/pack_worker; goes into python.zip with the Python home)
+#     python/bin/nxpack_worker          shader_split.py's pool worker on the phone (engine/peanuts/pack_worker; goes into python.zip with the Python home)
 #
 # Usage: scripts/ondevice-stage.sh <work dir> [all|python|tools|zbic]   (default all; same WHAT values as packer/android/build.sh)
 #   ANDROID_NDK_HOME must already point at the NDK (e.g. ~/android-sdk/ndk/28.2.13676358). Put <work dir> outside the repo (downloads + build intermediates).
@@ -29,4 +29,4 @@ command -v zsh >/dev/null || { echo "[RED] zsh is required (upstream's build.sh 
 export MSBuildEnableWorkloadResolver=false   # this machine's dotnet SDK has broken workload manifests; see header comment
 
 zsh "$REPO/packer/android/build.sh" "$@"
-sh "$REPO/engine/peanuts/pack_worker/build.sh" "$1/stage" "$1/py/prefix/include/python3.14"   # PEANUTS hook: nxpack_worker into stage/python/bin (shader_split.py's pool workers on the phone)
+sh "$REPO/engine/peanuts/pack_worker/build.sh" "$1/stage" "$1/py/prefix/include/python3.14"   # hook: nxpack_worker into stage/python/bin (shader_split.py's pool workers on the phone)

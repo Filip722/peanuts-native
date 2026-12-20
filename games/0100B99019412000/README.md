@@ -1,4 +1,5 @@
 # Mario vs. Donkey Kong (`0100B99019412000`)
+<!-- games table row: build=1.0.1 (cartridge base) | sdk=15.3.0 | engine=Nintendo (sead / agl / gsys) -->
 
 Update 1.0.1 (v65536) over the cartridge base game (an .xci), SDK 15.3.0. Nintendo's sead / agl / gsys engine (`ainb` AI scripts, `bgyml` parameters) on NVN. Modules `main`, `subsdk0` (the SDK's movie library, NintendoSDK_movie 15.3.0: `movie::Extractor` and `movie::Decoder`) and `sdk`. Plays on the iPhone (IPA 1.6 GB); 60 fps.
 
@@ -81,4 +82,4 @@ General host changes first needed here; each applies to every game:
 - `game.tsv`'s header says the game plays on the Mac and does not mention the iPhone, where it plays.
 - Android: Qualcomm system driver run not checked yet.
 
-On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- PEANUTS: on the 0.2.0 release list -->
+On the release list from 0.2.0 (`release/release-titles.txt`, so in the default APK). <!-- on the 0.2.0 release list -->

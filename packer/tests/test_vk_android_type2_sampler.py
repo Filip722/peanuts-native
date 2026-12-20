@@ -1,4 +1,4 @@
-"""PEANUTS(upstream-candidate): handle type 2 (Ryujinx's SeparateSamplerId) on Vulkan. vk_android_build.py type2_sampler finds the uniform word that holds the sampler ID itself
+"""handle type 2 (Ryujinx's SeparateSamplerId) on Vulkan. vk_android_build.py type2_sampler finds the uniform word that holds the sampler ID itself
 (the texture word in the driver table c2, the sampler ID in bank (high 16 bits of slots) - 1, word (handle >> 14) & 0x3fff), sampler_half binds it as SAMP_UBO and the caller marks it
 DMSH_VK_BF_SAMP_RAW, which vka_bind.c samp_of takes as the ID itself instead of a handle's high 12 bits. No game files needed."""
 import re
@@ -11,7 +11,7 @@ HEADER = REPO / 'engine/gfx/nvn/dmsh_abi_vk.h'
 BIND = REPO / 'engine/gfx/vk_android/vka_bind.c'
 
 
-def functions():   # PEANUTS(upstream-candidate): type2_texture beside type2_sampler
+def functions():   # type2_texture beside type2_sampler
     """type2_sampler and type2_texture, from the script's source (vk_android_build.py refuses to be imported)"""
     import sys
     sys.path.insert(0, str(REPO / 'packer'))
@@ -41,7 +41,7 @@ class Type2Sampler(unittest.TestCase):
         self.assertIsNone(f('fp_t_cb131074_2000005A'))     # sampler bank 1: not a game uniform buffer
         self.assertIsNone(f('fp_i_cb720898_2000005A'))     # an image has no sampler
 
-    def test_texture_half(self):   # PEANUTS(upstream-candidate)
+    def test_texture_half(self):
         # Only the first word names the texture: the second is the sampler ID's word in c[10], whose byte offset 40 / 48 / 56 / 32 decode_tex took for
         # combined texture slots 1 / 2 / 3 / 0 of c2 (The Witcher 3 4.04d: 2,127 bindings in 1,148 shaders, among them its deferred light pass 7e064573d2f24090)
         t = functions()['type2_texture']

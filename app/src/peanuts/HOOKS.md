@@ -1,7 +1,6 @@
 # Peanuts rebrand — hooks to apply
 
-None of these are applied. Each is a single line, to be added by hand (tag it `// PEANUTS` /
-`<!-- PEANUTS -->` per PEANUTS.md's convention) at the exact site named. See `BRANDING.md` for why each is
+None of these are applied. Each is a single line, to be added by hand at the exact site named. See `BRANDING.md` for why each is
 needed and what it's visible as.
 
 ## 1. Wire the `src/peanuts/res` overlay (`android/app/build.gradle`)

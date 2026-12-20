@@ -1,4 +1,5 @@
 # Raging Loop (`010020400E1C2000`)
+<!-- games table row: sdk=7.3.2 | engine=Unity 2018.3.10f1 IL2CPP -->
 
 Base game 1.0.0 (v0), SDK 7.3.2. Unity 2018.3.10f1 IL2CPP with FMOD on NVN. Modules `main`, `subsdk0` (the movie module, which plays `StreamingAssets/Movies/*.mp4`, H.264 Main and AAC) and `sdk`; `sdk` and `subsdk0` are DRAGON QUEST XI S's builds ([01006C300E9F0000](../01006C300E9F0000/README.md)), so that build's cuts apply as they are. No host change was needed. Playable on an iPhone (see [Open](#open)). On the Mac: the publisher logo, the opening movie with its sound, the title, options, a new game through the tutorial and the prologue (the date card, the opening pictures, choices, the in-game menu, scenario chart and log), at 60 fps as on the Switch (the game asks for present interval 1), with saves; no red line at run time.
 

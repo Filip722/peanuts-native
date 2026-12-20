@@ -1,5 +1,5 @@
-// PEANUTS: the panel's refresh grid as the display reports it (VK_GOOGLE_display_timing, vka_present.c timing_poll), for two uses:
-//   - the host's pacing clocks tick in whole refreshes of the panel instead of a free-running 60.000 Hz (DM_VK_PACE_PANEL: the acquire pacer in hle_nvn.c, the frame
+// the panel's refresh grid as the display reports it (VK_GOOGLE_display_timing, vka_present.c timing_poll), for two uses:
+//   - the host's pacing clocks tick in whole refreshes of the panel instead of a free-running 60.000 Hz (DM_VK_PACE_PANEL: the acquire pacer in nvn_present.c, the frame
 //     limiter in hle_fpslock.c, the vi vsync event in hle_sdk16.c). An AYN Thor's panel refreshes every 16.71-16.72 ms (59.83 Hz): a game on the 60.000 Hz clock ran
 //     0.28 % faster than the panel, filled the present queue and waited about 24 ms in an acquire every few seconds
 //   - each game frame gets a desired present time on that grid, a whole number of refreshes after the one before (DM_VK_PRESENT_GRID). Before, a frame had a time only
@@ -28,7 +28,7 @@ typedef struct {
 
 static inline uint64_t vkpn_absdiff(uint64_t a, uint64_t b) { return a > b ? a - b : b - a; }
 static inline void vkpanel_reset(vkpanel *p, uint64_t t) { p->period = 0; p->last = p->t0 = t; p->n = p->blocks = p->bad = 0; }
-// PEANUTS: two readings of the driver's refresh period (vkGetRefreshCycleDurationGOOGLE) that belong to the same panel mode: within 3 % of the earlier one. On an AYN
+// two readings of the driver's refresh period (vkGetRefreshCycleDurationGOOGLE) that belong to the same panel mode: within 3 % of the earlier one. On an AYN
 // Thor at 120 Hz the driver's figure alternates between the mode's nominal 8.333 ms (120.00 Hz) and the panel's measured refresh, 1.35 % off on one unit (118.40 Hz) and
 // 1.66-1.76 % on another (117.92-118.02 Hz); other panels measured here run 1.0-1.5 % from a nominal 120 Hz (118.52, 118.76, 121.80 Hz). The nearest distinct modes are
 // 4 % or more apart (48 / 50 Hz; 60, 90, 120, 144 Hz). With the old 1 % each alternation was a mode change: a "display refresh" line, frame generation's chain of desired
@@ -38,7 +38,7 @@ static inline int vkpanel_same_mode(uint64_t was_ns, uint64_t now_ns) { return w
 // another starts over
 static inline void vkpanel_seed(vkpanel *p, uint64_t refresh_ns) {
     if (refresh_ns < VKPN_MIN_NS || refresh_ns > VKPN_MAX_NS) { if (p->seed) { p->seed = 0; vkpanel_reset(p, 0); } return; }
-    // PEANUTS: same mode and no estimate yet: take the newer reading as the seed (its grid until measured). A first reading of the nominal 8.333 ms on a panel that
+    // same mode and no estimate yet: take the newer reading as the seed (its grid until measured). A first reading of the nominal 8.333 ms on a panel that
     // runs 117.95 Hz is 1.7 % off: kept, a frame held four refreshes (30 fps at 120 Hz) lands 0.58 ms off a seed grid that allows ref/16 (0.52 ms), every reading was
     // off the grid and the estimate never formed; the measured reading of the alternation is its rescue. With an estimate the estimate is kept
     if (vkpanel_same_mode(p->seed, refresh_ns)) { if (!p->period) p->seed = refresh_ns; return; }
@@ -70,7 +70,7 @@ static inline int vkpanel_sample(vkpanel *p, uint64_t t) {
 }
 // A pacing period as whole refreshes of the panel: the nearest whole number of them when that is within 2 % of the period asked for (16.667 ms on a 59.83 Hz panel is
 // one refresh, 33.333 ms two, 16.667 ms on a 120 Hz panel two), else the period as it is (45 fps on a 60 Hz panel, 60 fps on a 90 Hz one). panel_ns 0 = not known
-// PEANUTS: Thor's nominal 120 Hz mode measures 118.52 Hz, a 1.25 % period difference. The old 1 % fit rejected it while the present grid accepted four refreshes
+// Thor's nominal 120 Hz mode measures 118.52 Hz, a 1.25 % period difference. The old 1 % fit rejected it while the present grid accepted four refreshes
 // for 30 fps, so the limiter/acquire/VI clocks drifted against presentation. Keep these clocks on the same measured grid; incompatible rates still fall back.
 static inline uint64_t vkpanel_fit(uint64_t period_ns, uint64_t panel_ns) {
     if (!panel_ns || !period_ns) return period_ns;
@@ -113,19 +113,19 @@ static inline uint32_t vkpanel_hold(uint64_t period_ns, uint64_t r) {
 // lateness is paid once, not carried. The time to hand to vkQueuePresentKHR is the target minus half a refresh (the system shows a frame at the first refresh not
 // before its desired time). Returns the target, 0 when the period is not a whole number of refreshes (the chain ends)
 typedef struct { uint64_t last; } vkgrid;
-// PEANUTS(upstream-candidate): Android reports the queue lead required by its compositor; a future API timestamp alone is not a reachable display target.
+// Android reports the queue lead required by its compositor; a future API timestamp alone is not a reachable display target.
 static inline uint64_t vkgrid_next_deadline(vkgrid *g, uint64_t anchor, uint64_t r, uint64_t period_ns, uint64_t now, uint64_t deadline_ns, int *late) {
     uint32_t hold = vkpanel_hold(period_ns, r);
     if (late) *late = 0;
     if (!hold || !anchor) { g->last = 0; return 0; }
-    uint64_t lead = deadline_ns > r / 2 ? deadline_ns : r / 2;   // PEANUTS: preserve the old fallback when display timing is unavailable
+    uint64_t lead = deadline_ns > r / 2 ? deadline_ns : r / 2;   // preserve the old fallback when display timing is unavailable
     uint64_t first = now + lead, t = g->last ? vkpanel_near(anchor, r, g->last + (uint64_t)hold * r) : 0;
     // (a target more than eight holds ahead cannot come from frames in the swapchain's queue: the clock or the grid moved, start again)
     if (t < first || t > first + 8ull * hold * r) { if (late) *late = g->last != 0; t = vkpanel_up(anchor, r, first); }
     g->last = t;
     return t;
 }
-// PEANUTS: callers without Android display metadata retain the previous fallback.
+// callers without Android display metadata retain the previous fallback.
 static inline uint64_t vkgrid_next(vkgrid *g, uint64_t anchor, uint64_t r, uint64_t period_ns, uint64_t now, int *late) {
     return vkgrid_next_deadline(g, anchor, r, period_ns, now, 0, late);
 }

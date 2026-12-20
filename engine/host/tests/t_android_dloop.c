@@ -1,4 +1,4 @@
-// PEANUTS: unit tests for vka_dloop_action (vka_dloop.h, DM_VK_DLOOP_KEEP) and vka_dfeed_split (DM_VK_DEPTH_FEEDBACK_SPLIT).
+// unit tests for vka_dloop_action (vka_dloop.h, DM_VK_DLOOP_KEEP) and vka_dfeed_split (DM_VK_DEPTH_FEEDBACK_SPLIT).
 #include "../../gfx/vk_android/vka_dloop.h"
 
 #include <assert.h>

@@ -110,7 +110,6 @@ class Wiring(unittest.TestCase):
         self.assertIn('lock = RoomBrowser.multicastLock(app, TAG);', src('RoomBeacon.java'))
         m = (APP / 'main/AndroidManifest.xml').read_text(encoding='utf-8')
         line = next(l for l in m.splitlines() if 'CHANGE_WIFI_MULTICAST_STATE' in l)
-        self.assertIn('<!-- PEANUTS:', line)
 
     def test_ctl_entry_and_log_tag(self):
         b = src('RoomBrowser.java')

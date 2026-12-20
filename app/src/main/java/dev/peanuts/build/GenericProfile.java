@@ -41,7 +41,7 @@ public final class GenericProfile {
 
         File override = packDir == null ? null : new File(packDir, "profile.bin");
         boolean kept = plays(c, titleId, packDir);
-        File[] kit = kept ? null : kitPlay(c, titleId, dir);   // PEANUTS: a game a build kit added (Kits.overlay), before its pack keeps the kit's: the APK has no play files of it
+        File[] kit = kept ? null : kitPlay(c, titleId, dir);   // a game a build kit added (Kits.overlay), before its pack keeps the kit's: the APK has no play files of it
         File profile;
         if (override != null && override.isFile()) {
             try (InputStream in = new FileInputStream(override)) {

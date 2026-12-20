@@ -1,5 +1,6 @@
-<!-- PEANUTS: Android profile and validation for Demon Slayer: The Hinokami Chronicles 2. -->
+<!-- Android profile and validation for Demon Slayer: The Hinokami Chronicles 2. -->
 # Demon Slayer -Kimetsu no Yaiba- The Hinokami Chronicles 2
+<!-- games table row: sdk=16.2.3 | engine=Unreal Engine 5.3.2 | comment=PEANUTS: Peanuts-only profile -->
 
 The base title ID is `0100AD80208A8000`. The Android profile targets update 1.80 (`v917504`), main build `dadf52c97d951fbcc95f1a7468a7fd3e`. The game uses Unreal Engine 5.3.2 with NVN and Nintendo SDK 16.2.3. It loads `main`, `subsdk0` (NintendoSDK movie), and `sdk`.
 
@@ -34,11 +35,10 @@ On Thor with Turnip R5, the rooftop tutorial ran at about 20 and 59–60 rendere
 - The launcher mounted all 12 add-ons, and the game displayed entitlement notices, including the Battle Attire pack. Later chapters, online modes and individual DLC characters were not played.
 - The PC translated all 128,449 shader keys. All 178,561 Vulkan modules passed SPIR-V validation.
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on 1.80 through 1 `aspect_plan` row that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->
 
-- <!-- PEANUTS --> The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [3 observed RomFS files](shader_files.tsv) out of 43 on 1.80. A full split took 29.6 s and the targeted one 21.5 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [3 observed RomFS files](shader_files.tsv) out of 43 on 1.80. A full split took 29.6 s and the targeted one 21.5 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.

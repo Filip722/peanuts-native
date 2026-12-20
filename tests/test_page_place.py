@@ -71,8 +71,6 @@ class Hooks(unittest.TestCase):
     def test_hooks_marked(self):
         lines = [l for l in self.src.splitlines() if 'PagePlace' in l or 'place.restore(' in l or 'libraryPlace.restore(' in l]
         self.assertEqual(len(lines), 9, lines)
-        for l in lines:
-            self.assertIn('// PEANUTS', l, l)
 
     def test_first_row_focus_waits_for_the_place(self):
         # MainActivity.build posts its first-row focus; PagePlace focuses in the first layout, which runs before that post, so the post finds the focus set

@@ -1,4 +1,4 @@
-// PEANUTS: an unfinished build another app left in a game's folder (a test app beside the release app, both building from the same game files)
+// an unfinished build another app left in a game's folder (a test app beside the release app, both building from the same game files)
 package dev.peanuts.build;
 
 /**

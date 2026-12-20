@@ -1,6 +1,7 @@
 # Crash Team Racing Nitro-Fueled (`0100F9F00C696000`)
+<!-- games table row: sdk=8.2.0 | engine=Vicarious Visions' Alchemy | comment=PEANUTS: Peanuts-only profile -->
 
-<!-- PEANUTS: a Peanuts Native profile and note (Banana Native has none for this title). -->
+<!-- a Peanuts Native profile and note (Banana Native has none for this title). -->
 
 Update 1.0.15 (v983040) on the base game. SDK 8.2.0. Vicarious Visions' Alchemy engine (build name Octane) with NVN graphics, Havok, FMOD and Bink 2. Modules `main`, `subsdk0` (the game's own GLSLC) and `sdk`.
 
@@ -23,7 +24,7 @@ The companion of eden-duo-companions (package `CrashTeamRacingNitroFueled`) is f
 | `mem_reserve 0x100000000`, `mem_alias 0x10000000`, `mem_stack 0x10000000`, `app_pool 0xCD500000`, `sys_resource 0x0` | `game.tsv` | the survey's guess (`games/profile_guess.py`): `main` sets a heap of at most the pool − 64 MB, and the NPDM declares no system resource. Not measured |
 | `mem_used 0x7000000` | `game.tsv` | the modules take 107 MB (`main` 84.4, `sdk` 13.0, `subsdk0` 9.2), more than the default 64 MB the heap request is checked against |
 | `modules main subsdk0 sdk` | `game.tsv` | `subsdk0` is GLSLC, which `main` calls at run time |
-| `capture_keys 8:A*45/3` | `game.tsv` | on an empty save the game opens on Language Select and waits for a button before it compiles its 2 run-time shaders; the build's capture boot starts on an empty save, so it presses A (issue #111). AYN Thor: nothing captured in 75 s without a press, both in 15 s with it <!-- PEANUTS --> |
+| `capture_keys 8:A*45/3` | `game.tsv` | on an empty save the game opens on Language Select and waits for a button before it compiles its 2 run-time shaders; the build's capture boot starts on an empty save, so it presses A (issue #111). AYN Thor: nothing captured in 75 s without a press, both in 15 s with it |
 
 No rewriter cut and no host rule of its own.
 
@@ -74,9 +75,8 @@ The companion of eden-duo-companions 1.0.0 loads its native module for this buil
 - The memory keys are not measured.
 - The frame limits not run (above), and physics or timers that may count frames at rates other than 30: none seen in two races.
 
-<!-- PEANUTS begin: picture shapes -->
+<!-- picture shapes -->
 ## Picture shapes (Android)
 
 **Untested.** Game settings › Display offers **Fill the screen** on 1.0.15 through 1 `aspect_plan` row that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the packed 1920x1080 sizes in code and the 16/9 float words, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
 
-<!-- PEANUTS end -->

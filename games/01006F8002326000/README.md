@@ -1,4 +1,5 @@
 # Animal Crossing: New Horizons (`01006F8002326000`)
+<!-- games table row: sdk=20.5.4 | engine=Nintendo EPD (sead / agl / gsys) -->
 
 Update 3.0.3 (v2228224) over the base game, with the Happy Home Paradise add-on mounted. SDK 20.5.4. Nintendo EPD's own engine (code name Park; sead / agl / gsys, NintendoWare G3d / Ui2d / Vfx2 / Atk / Font, Havok, Pia and NEX for local and online play) on NVN. Modules `main`, `subsdk0` (the SDK's movie library) and `sdk`. Plays on the iPhone; 30 fps, as on the Switch.
 
@@ -15,7 +16,7 @@ On the Mac: a new game through Tom Nook's counter (name entry on the game's own 
 | `pad_layout full` | `game.tsv` | the 3D layout: the D-pad holds the tool ring and the right stick turns the camera |
 | `shader_groups` `/Shader/` `/System/` `/Effect/` `/Model/` `/Layout/` `/Swkbd/` | `game.tsv` | see [Files and shaders](#files-and-shaders) |
 
-## 60 fps <!-- PEANUTS: the 60 fps choice, with tmouh's speed fix -->
+## 60 fps <!-- the 60 fps choice, with tmouh's speed fix -->
 
 Android's Frame rate cap offers **Game owned** (the game's own 30 fps, the game as it is, the default) and **60 fps**, which starts the game with
 ["ACNH 60 FPS + SpeedFix"](https://github.com/tmouh/acnh-60fps) v1.4.5 by **tmouh** (CC BY-NC 4.0, [speedfix60/NOTICE.md](speedfix60/NOTICE.md)): the game's
@@ -30,7 +31,7 @@ per-frame speeds halved and its frame counts doubled, so it plays at normal spee
   every file matched. The start passes that folder first in `DM_ROMFS_OVERLAY`.
 - **Mods**: a mod that ships one of those files (ACNH Combined's River Hopping ships `Pack/StaticParam.pack`) has its changes merged into the variant's copy at
   each start, except the values the variant changes too; before, the variant's copy hid the mod's whole file at 60 fps
-  ([A frame rate variant's game data hides a mod's copy of the same file](../../peanuts-docs/reference/packing.md#a-frame-rate-variants-game-data-hides-a-mods-copy-of-the-same-file-android)). <!-- PEANUTS: VariantMerge -->
+  ([A frame rate variant's game data hides a mod's copy of the same file](../../peanuts-docs/reference/packing.md#a-frame-rate-variants-game-data-hides-a-mods-copy-of-the-same-file-android)). <!-- VariantMerge -->
 - **Pacing**: one frame a display tick (`DM_PRESENT_INTERVAL=display`), which does what the mod's `sdk` patch does on the console (swap interval 2 to 1 inside NVN
   code the host replaces); that patch is not used.
 - Measured on an AYN Thor with the mod imported (before the built-in choice): 60 fps, 16.7 ms frames.
@@ -81,7 +82,7 @@ General host changes first needed here; each applies to every game:
 - **The game's own HIPC clients answered by host sessions** (`hle_sf.c`, `DM_SF_TRACE`), **device save data and shared transactions** (`mount_ex`), **`fs::Commit` with a mount list or a `CommitOption`**, and the adjustable user clock, region code and SDK 20 album and steady-clock calls: [Game-linked HIPC clients of system services](../../peanuts-docs/reference/services.md#game-linked-hipc-clients-of-system-services), [Device save data on the account save's directory](../../peanuts-docs/reference/services.md#device-save-data-on-the-account-saves-directory), [`fs::Commit` with a list of mounts](../../peanuts-docs/reference/services.md#fscommit-with-a-list-of-mounts), [Steady clock, clock snapshots and user clocks](../../peanuts-docs/reference/services.md#steady-clock-clock-snapshots-and-user-clocks), [Region code from the language](../../peanuts-docs/reference/services.md#region-code-from-the-language), [Album calls fail with no album](../../peanuts-docs/reference/services.md#album-calls-fail-with-no-album).
 - **16 output slots for video movie decoders** (`MD_NOUT_VIDEO` in `hle_movie.c`): [Video output slots: how far the extractor gets ahead](../../peanuts-docs/reference/movies.md#video-output-slots-how-far-the-extractor-gets-ahead).
 - **Functions with function constants specialized by the pipeline** (`fn_spec`): the HUD's `Compiled 2 shaders … Consider adopting MTL4Compiler` during play on the iPhone with Metal 4 pipelines on: [Functions with function constants specialized by the pipeline, not the library](../../peanuts-docs/reference/shaders.md#functions-with-function-constants-specialized-by-the-pipeline-not-the-library).
-- **A mod's copy of a frame rate variant's file merged into the variant's** (`VariantMerge`): ACNH Combined's River Hopping did nothing at 60 fps; [A frame rate variant's game data hides a mod's copy of the same file](../../peanuts-docs/reference/packing.md#a-frame-rate-variants-game-data-hides-a-mods-copy-of-the-same-file-android). <!-- PEANUTS -->
+- **A mod's copy of a frame rate variant's file merged into the variant's** (`VariantMerge`): ACNH Combined's River Hopping did nothing at 60 fps; [A frame rate variant's game data hides a mod's copy of the same file](../../peanuts-docs/reference/packing.md#a-frame-rate-variants-game-data-hides-a-mods-copy-of-the-same-file-android).
 - [The alpha test through a library of its own](../../peanuts-docs/reference/rendering.md#the-alpha-test-through-a-library-of-its-own): the island map's corruption (issue #73) improved with an alpha test in a downstream runtime (PR #430).
 
 ## Open
@@ -91,4 +92,4 @@ General host changes first needed here; each applies to every game:
 - A save on the Mac (the end of the first day) has not been reached.
 - The keyboard's 8 geometry shaders do not translate.
 
-- <!-- PEANUTS --> The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [502 observed RomFS files](shader_files.tsv) out of 103,400 on 3.0.3. A full split took 124.0 s and the targeted one 4.3 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.
+- The [targeted shader split](../../peanuts-docs/development/android/SHADERS.md#targeted-split) uses [502 observed RomFS files](shader_files.tsv) out of 103,400 on 3.0.3. A full split took 124.0 s and the targeted one 4.3 s on a PC; the targeted tables match the full scan's and the profile's byte for byte.

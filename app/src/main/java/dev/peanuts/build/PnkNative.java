@@ -242,4 +242,13 @@ public final class PnkNative {
     private static String unavailableJson() {
         return "{\"ok\":false,\"code\":\"native_unavailable\",\"error\":\"libpeanuts_pack.so is not loaded in this build\"}";
     }
+
+    /** One line for the game log naming the loaded Rust library, or [RED] when absent. */
+    public static String logLine() {
+        try {
+            return "rust: libpeanuts_pack.so " + version();
+        } catch (UnsatisfiedLinkError e) {
+            return "[RED] rust: " + e.getMessage();
+        }
+    }
 }

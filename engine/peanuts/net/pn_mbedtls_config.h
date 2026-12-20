@@ -1,4 +1,4 @@
-// PEANUTS: additions to Mbed TLS's default configuration (include/mbedtls/mbedtls_config.h) for engine/peanuts/net, read through MBEDTLS_USER_CONFIG_FILE.
+// additions to Mbed TLS's default configuration (include/mbedtls/mbedtls_config.h) for engine/peanuts/net, read through MBEDTLS_USER_CONFIG_FILE.
 // The CMake hook defines MBEDTLS_USER_CONFIG_FILE for the library's sources and for engine/peanuts/net's alike, so both see the same structure layouts.
 #pragma once
 

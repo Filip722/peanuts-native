@@ -1,10 +1,11 @@
 # Resident Evil 6 (`01002A000CD48000`)
+<!-- games table row: sdk=6.5.0 | engine=Capcom MT Framework | comment=PEANUTS(upstream-candidate) -->
 
-<!-- PEANUTS: Resident Evil 6 profile note -->
+<!-- Resident Evil 6 profile note -->
 
 ## Status
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 Update 2.0.0 reached gameplay on both Turnip and the system Qualcomm driver. The game controls frame pacing and the profile offers no frame rate cap overrides.
 

@@ -3,30 +3,30 @@
 <!-- PEANUTS: this folder is Peanuts Native's; upstream Banana Native has none of it. -->
 
 Some games keep their shaders in Oodle-compressed files (Pokémon Legends: Arceus's GFPAK archives, the Trinity packs of Pokémon Scarlet, Violet and Legends: Z-A,
-the shader libraries of some Unreal games). The Mac's NSP script decodes them with the game's own decoder. The PC builder has none, so it
-(`peanuts/scripts/peanuts_build.py`, [BUILDER.md](../../../peanuts/docs/BUILDER.md)) builds `unoodle` from this folder and gives it to the shader split as
+the shader libraries of some Unreal games). The PC builder has no decoder of its own for them, so it
+(`scripts/peanuts_build.py`, [BUILDER.md](../../peanuts-docs/development/BUILDER.md)) builds `unoodle` from this folder and gives it to the shader split as
 `DM_OODLE_OOZ`.
 
 The phone decoded them with the game's own decoder too, which runs from the rewritten modules, so the split waited there for the rewrite beside it (FINAL
 FANTASY RESONANCE on an AYN Thor: 264 s of its 291 s). Since 2026-11-28 the APK carries the same worker as a library, `libunoodle.so` (`build.sh <output>.so`,
-made by `android/ondevice/build.sh <work dir> zbic`), and the split decodes with it first: see [On the phone](#on-the-phone).
+made by `packer/android/build.sh <work dir> zbic`), and the split decodes with it first: see [On the phone](#on-the-phone).
 
 ## Licence: GPL-3.0-or-later, kept as a program of its own
 
-The repository's own files are MIT ([LICENSE](../../../LICENSE)). `kraken.cpp` is GPL-3.0-or-later by the notice in its header, so everything compiled with it is
+The repository's own files are MIT ([LICENSE](../../LICENSE)). `kraken.cpp` is GPL-3.0-or-later by the notice in its header, so everything compiled with it is
 too: `unoodle.cpp` and the patches say so, and the licence text is [COPYING](COPYING) in this folder.
 
 `unoodle` is a stand-alone executable. It is linked with `kraken.cpp` and the C library and with nothing else of this repository, and no MIT file includes or
-links any file of this folder. The MIT tools (`dm/gfx/tools/shader_split.py`, `dm/gfx/tools/uepak.py`, `ue_ondevice.py`) start it as a separate process and talk
+links any file of this folder. The MIT tools (`packer/shader_split.py`, `packer/uepak.py`, `ue_ondevice.py`) start it as a separate process and talk
 to it over a pipe, with the protocol they already used for the game's own decoder (`DM_OODLE_SERVE`). They stay MIT. Whoever passes a built `unoodle` on must offer
 its source under the GPL: this folder at the same commit.
 
 `libunoodle.so`, the phone's form, is the same code with `unoodle_main()` in place of `main()`. It is loaded only into a worker process the split starts for it
 (`nxpack_worker`, the APK's Python, under `/system/bin/linker64`), which talks to the split over the same pipe; nothing of the app links it. The APK is already a
-GPL-3.0-or-later work as a whole (its translator and the host's mesh emulation, [android/NOTICE.md](../../../android/NOTICE.md)), so carrying a GPL-3.0-or-later
+GPL-3.0-or-later work as a whole (its translator and the host's mesh emulation, [app/NOTICE.md](../../app/NOTICE.md)), so carrying a GPL-3.0-or-later
 library changes nothing for it; the APK's notice lists it, and its source is this folder at the APK's commit.
 
-Where it is listed: here, in [dm/third_party/README.md](../README.md), in the builder's guide and in [android/NOTICE.md](../../../android/NOTICE.md).
+Where it is listed: here, in [third_party/README.md](../README.md), in the builder's guide and in [app/NOTICE.md](../../app/NOTICE.md).
 
 ### The open question upstream
 
@@ -95,7 +95,7 @@ uses the worker on Linux and macOS and keeps its refusal on Windows.
 `PackService` sets `DM_OODLE_OOZ_LIB=libunoodle.so` when the APK has the library (`findLibrary("unoodle")`) and the worker program is there. `shader_split.py`'s
 `oodle()` (Trinity packs, GFPAK entries, Unreal Engine 3 chunks, legacy and IoStore paks read inline, New Pokémon Snap's DRPF) and `ue_ondevice.py`'s `decode()`
 (Unreal shader code archives) then start `DM_UE_HOST`'s command with a few lines of Python that load the library and call `unoodle_main()`
-(`dm/gfx/tools/ooz_split.py`): no file of the app's storage is executed, and the guard pages below end that worker, not the app. That decoder needs no rewritten
+(`packer/ooz_split.py`): no file of the app's storage is executed, and the guard pages below end that worker, not the app. That decoder needs no rewritten
 modules, so the split no longer waits for the rewrite beside it (`rewrite_wait.wait()` is called only where the game's own decoder starts).
 
 The rule of [Safety](#safety) holds on the phone in the split itself: ooz's output is written only when the split's tables are the profile's (`shader_split.py`
@@ -137,7 +137,7 @@ map and every record of the package hashed again.
 
 2026-11-17, arm64 macOS (Apple Silicon, Apple clang), the worker built with the three patches and `ooz_neon.h`, through the PC builder from FINAL FANTASY
 RESONANCE 1.0.1's `.nsp` files: the split's keys were all 73,496 of the profile's and no other (`ooz_split_checked`), and the pack played on an AYN Thor from
-a save in Chapter 1. Before that, `peanuts/tests/test_unoodle.py` compared every intrinsic of `ooz_neon.h` with SSE2's definition on 20,000 random registers.
+a save in Chapter 1. Before that, `tests/test_unoodle.py` compared every intrinsic of `ooz_neon.h` with SSE2's definition on 20,000 random registers.
 
 2026-11-28, x86-64 Linux, g++ 16.2 and the library form (`build.sh <output>.so`, run through `ooz_split.py`'s worker code), OCTOPATH TRAVELER 0 1.0.5 from its
 two `.nsp` files: the 10,596 Mermaid streams of a recorded Unreal job decode byte for byte to the game's own decoder's output, with the program and with the
@@ -151,7 +151,7 @@ byte, and every one of the 34,457 Vulkan modules valid. Not yet played from this
 
 2026-12-07, x86-64 Linux, g++ 13.3, `ooz-multiarrays.patch`: every Oodle chunk of Assassin's Creed II's 26 `.forge` archives (The Ezio Collection 1.0.0), decoded
 through the worker one by one. Without the patch 7 of the 400,979 chunks (5 entries of 3 forges, Leviathan, multi-arrays of more than 32 arrays) ended the worker
-with `*** stack smashing detected ***` or "the decoder left its buffers"; with it all 400,979 decode to their exact raw size. `peanuts/tests/test_unoodle.py`
+with `*** stack smashing detected ***` or "the decoder left its buffers"; with it all 400,979 decode to their exact raw size. `tests/test_unoodle.py`
 passes, and the arm64 library builds with NDK 28.2 clang (not run on a phone).
 
 ### Leviathan on arm64 macOS
@@ -165,12 +165,12 @@ passes, and the arm64 library builds with NDK 28.2 clang (not run on a phone).
 at `kraken.cpp:2956`-`2979` and `3248`; clang at `-O1` and above takes it as impossible. MSVC, which ooz was written for, wraps it. Fix: `build.sh` adds
 `-fno-strict-overflow` (gcc and clang: pointer and signed arithmetic wrap), no source change. With it: the 2,126 Leviathan streams as with `-O0`; FINAL FANTASY
 RESONANCE 1.0.1's 5,919 Mermaid streams byte for byte as the worker without it, its split again all 73,496 keys, and its library the same file as the
-pack on the AYN Thor; `peanuts/tests/test_unoodle.py` passes.
+pack on the AYN Thor; `tests/test_unoodle.py` passes.
 
 Not checked: Selkie streams as such; Leviathan on x86-64; any other game on arm64 (Arceus and Octopath Traveler 0 were checked on x86-64 only); clang beyond one job
 on x86-64; any other system. ooz issue #6 (a tANS-coded Mermaid chunk whose lookup table does not fit the scratch space) did not occur in these 16,515 type 10
 streams; it is a clean refusal when it does, and no fix for it is included.
 
-`peanuts/tests/test_unoodle.py` builds the worker and checks the protocol, three hand-written stream forms (ooz has no compressor) and the fail-closed paths
+`tests/test_unoodle.py` builds the worker and checks the protocol, three hand-written stream forms (ooz has no compressor) and the fail-closed paths
 (on arm64 also each intrinsic of `ooz_neon.h` against SSE2's definition, as those streams reach none of them),
 with no game data.

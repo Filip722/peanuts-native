@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 /**
- * PEANUTS (issue #120): the rewrite step's tool in a process of its own (RewriteBesidePlan: when, and the command), so the split and the shaders run beside it.
+ * issue #120: the rewrite step's tool in a process of its own (RewriteBesidePlan: when, and the command), so the split and the shaders run beside it.
  * Its output goes to the step's log as in the packer (PackService's Tail reads it from there); its environment is the packer's, with the tools' variables
  * (PackEngine.ENV) on top, as the native engine passes them to a run. A stop is SIGINT, as the packer's interrupt: pack_android.py then ends its own rewrite
  * worker and that worker's forks (pn_rewrite_worker); a process still there after STOP_WAIT is killed.

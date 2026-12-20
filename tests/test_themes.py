@@ -127,8 +127,6 @@ class BackgroundHooks(unittest.TestCase):
     def test_four_marked_lines(self):
         lines = [l for l in BACKGROUND.read_text(encoding='utf-8').splitlines() if 'dev.peanuts.ui.Backdrop.' in l]
         self.assertEqual(len(lines), 4, lines)
-        for l in lines:
-            self.assertIn('// PEANUTS', l)
         joined = '\n'.join(lines)
         for call in ('Backdrop.draw(this, canvas)', 'Backdrop.moves(this)', 'Backdrop.frameNs(this, MIN_FRAME_NS)', 'Backdrop.taps(this, x, y)'):
             self.assertIn(call, joined)
@@ -144,7 +142,6 @@ class AfterAChoice(unittest.TestCase):
         hook = [l for l in pad.splitlines() if 'FocusFrame.watch(' in l]
         self.assertEqual(len(hook), 1, hook)
         self.assertIn('dev.peanuts.ui.FocusFrame.watch(w.getDecorView(), (was, now) -> {', hook[0])
-        self.assertIn('// PEANUTS', hook[0])
         frame = (self.UI / 'FocusFrame.java').read_text(encoding='utf-8')
         self.assertRegex(frame, r'was = WATCHERS\.put\(decor, new java\.lang\.ref\.WeakReference<>\(l\)\);\s*'
                                 r'[^\n]*before = was == null \? null : was\.get\(\);\s*'
@@ -251,7 +248,7 @@ class GameArtAndPictures(unittest.TestCase):
         hook = [l for l in panel.splitlines() if 'GamePictures.ownCover' in l]
         self.assertEqual(len(hook), 1, hook)
         self.assertIn('m.icon != null && !dev.peanuts.ui.GamePictures.ownCover(a, id)', hook[0])
-        self.assertTrue(hook[0].rstrip().endswith('// PEANUTS: a cover the player chose stays (dev.peanuts.ui.GamePictures)'))
+        self.assertTrue(hook[0].rstrip().endswith('// a cover the player chose stays (dev.peanuts.ui.GamePictures)'))
         page = (self.UI / 'GamePage.java').read_text(encoding='utf-8')
         self.assertIn('icon != null && !chosen && cover.getDrawable() == null', page)
 

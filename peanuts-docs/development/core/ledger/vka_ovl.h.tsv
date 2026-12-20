@@ -1,3 +1,5 @@
 line	ref	note	disposition	proof	phase	function
-11	PEANUTS	PEANUTS: the middle of the top or bottom edge (the launcher's Top / Bottom center); bit 2 is the bottom, as for the corners	open			
-20	PEANUTS	PEANUTS: a centred block (VKO_TOP_CENTER, VKO_BOTTOM_CENTER)	open			vko_place
+11	note	the middle of the top or bottom edge (the launcher's Top / Bottom center); bit 2 is the bottom, as for the corners	open		intake	
+20	note	a centred block (VKO_TOP_CENTER, VKO_BOTTOM_CENTER)	open		intake	vko_place
+-	PEANUTS	PEANUTS: the middle of the top or bottom edge (the launcher's Top / Bottom center); bit 2 is the bottom, as for the corners	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		
+-	PEANUTS	PEANUTS: a centred block (VKO_TOP_CENTER, VKO_BOTTOM_CENTER)	obsolete	upstream #3464 stripped PEANUTS prefix; tracked open in this ledger		vko_place

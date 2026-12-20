@@ -1,4 +1,4 @@
-// PEANUTS: the Mii colours and the face's layout (Settings › Users, Miis)
+// the Mii colours and the face's layout (Settings › Users, Miis)
 package dev.peanuts.mii;
 
 /**

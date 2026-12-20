@@ -1,5 +1,6 @@
-<!-- PEANUTS: a new profile, made in Peanuts from the NSP script's provisional one and run on Android only -->
+<!-- a new profile, made in Peanuts from the NSP script's provisional one and run on Android only -->
 # Broforce (`010060A00B53C000`)
+<!-- games table row: sdk=5.4.0 | engine=Unity 2017.4.7f1 IL2CPP, FMOD | comment=PEANUTS: a Peanuts profile, run on Android only -->
 
 Update 1.1.3167 (v327680) over the base game, SDK 5.4.0, on NVN. A Unity 2017.4.7f1 game (Free Lives; published by Devolver Digital), IL2CPP, with FMOD for audio. Modules `main`, `subsdk0` (NintendoSDK_movie) and `sdk`. The profile is the NSP script's provisional one with `mem_used` set ([What it needs](#what-it-needs)). Only this update is registered in the profile; the update holds the whole RomFS.
 
@@ -39,7 +40,7 @@ Neither run has a `[RED]` line besides the Mac-only counters that are not on And
 
 **Fast Prepare.** [`shader_files.tsv`](shader_files.tsv) names the 15 of 35 RomFS files that hold shaders. On a Mac, a full split of 1.1.3167 (with `DM_SPLIT_FILES`) took 2.8 s and a targeted one (`DM_SPLIT_TARGETED=1`) 2.6 s; both found the same 764 shaders and wrote the same `shader_map.tsv`, `shader_facts.tsv`, `shader_pairs.tsv` and `pso_pairs.tsv`, byte for byte, and they are the profile's.
 
-On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- PEANUTS: on the 0.1.10 release list -->
+On the release list from 0.1.10 (`release/release-titles.txt`, so in the default APK), with no readiness row. <!-- on the 0.1.10 release list -->
 
 ## Open
 

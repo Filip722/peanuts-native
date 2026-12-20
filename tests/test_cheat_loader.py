@@ -52,11 +52,11 @@ class Jvm(unittest.TestCase):
 class Sources(unittest.TestCase):
     def test_every_game_takes_cheats(self):
         prefs = (LAUNCHER / 'Prefs.java').read_text(encoding='utf-8')
-        self.assertRegex(prefs, r'static boolean cheatsGame\(String titleId\) \{ return true; \}\s+// PEANUTS')
+        self.assertRegex(prefs, r'static boolean cheatsGame\(String titleId\) \{ return true; \}')
 
     def test_the_cheat_rows_read_the_sources(self):
         ui = (LAUNCHER / 'CheatsUi.java').read_text(encoding='utf-8')
-        self.assertRegex(ui, r'add\.accept\(CheatsBridge\.filesRow\(a, g, again\)\);\s+// PEANUTS')
+        self.assertRegex(ui, r'add\.accept\(CheatsBridge\.filesRow\(a, g, again\)\);')
         lib = (APP / 'main/java/dev/peanuts/ui/LibrarySettings.java').read_text(encoding='utf-8')
         self.assertIn('dev.peanuts.app.CheatsBridge.result(a, request, result, data)', lib, "the sheet's pickers come back through LibrarySettings.result")
         mc = (LAUNCHER / 'ModCheats.java').read_text(encoding='utf-8')
@@ -80,9 +80,9 @@ class Sources(unittest.TestCase):
     def test_the_panel_has_a_mods_tab(self):   # Part E
         panel = (LAUNCHER / 'SidePanel.java').read_text(encoding='utf-8')
         for call in ('ModsPanel.opening(', 'ModsPanel.build(', 'ModsPanel.padKey(', 'ModsPanel.shows()', 'ModsPanel.afterLayout('):
-            self.assertRegex(panel, re.escape(call) + r'.*// PEANUTS', f'SidePanel: the marked hook {call}')
-        self.assertRegex(panel, r'static String\[\] TAB_NAMES = .*// PEANUTS')
-        self.assertRegex(panel, r'static int TAB_PERF = 0, TAB_DISPLAY = 1, TAB_CONTROLS = 2, TAB_GENERAL = 3;\s+// PEANUTS')
+            self.assertIn(call, panel, f'SidePanel: the hook {call}')
+        self.assertRegex(panel, r'static String\[\] TAB_NAMES = ')
+        self.assertRegex(panel, r'static int TAB_PERF = 0, TAB_DISPLAY = 1, TAB_CONTROLS = 2, TAB_GENERAL = 3;')
         self.assertRegex(panel, r'if \(!ModsPanel\.shows\(\)\) cheatRows\(\);', "General keeps upstream's cheat switches only without the Mods tab")
         mp = (LAUNCHER / 'ModsPanel.java').read_text(encoding='utf-8')
         self.assertRegex(mp, r'if \(shows\) names\.add\(CHEATS\);\s+if \(mods\) names\.add\(MODS\);\s+'

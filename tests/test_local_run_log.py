@@ -10,12 +10,12 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 NXLAUNCH = ROOT / 'app/src/main/cpp/nxlaunch.c'
 HEADER = ROOT / 'engine/peanuts/peanuts_local.h'
-BEGIN = '// PEANUTS begin: a start line into the run log'
+BEGIN = '// a start line into the run log'
 
 
 def block(text):
     a = text.index(BEGIN)
-    return text[a:text.index('// PEANUTS end', a)]
+    return text[a:text.index('\n\n', a)]   # the block ends at its blank line
 
 
 class Wiring(unittest.TestCase):

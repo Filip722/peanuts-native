@@ -1,4 +1,4 @@
-// PEANUTS: the app's version as people see it (Home, About, the bottom screen, the update page): a hotfix's fourth number is left out
+// the app's version as people see it (Home, About, the bottom screen, the update page): a hotfix's fourth number is left out
 package dev.peanuts.update;
 
 import java.util.regex.Matcher;

@@ -1,4 +1,4 @@
-// PEANUTS: Share build log's pure half (BuildLog, BuildLogBundle) on the JVM; packer/tests/test_android_build_log.py compiles and runs it
+// Share build log's pure half (BuildLog, BuildLogBundle) on the JVM; packer/tests/test_android_build_log.py compiles and runs it
 package dev.peanuts.build;
 
 import java.io.File;
@@ -66,7 +66,7 @@ public final class BuildLogJvmTest {
         f.delete();
     }
 
-    /** PEANUTS: the build log's "holds" words from the importer's probe: kind, title ID, version, a DLC's name (braces in it included); nothing from nothing */
+    /** the build log's "holds" words from the importer's probe: kind, title ID, version, a DLC's name (braces in it included); nothing from nothing */
     private static void holds() {
         check(BuildLogBundle.holds(null) == null && BuildLogBundle.holds("[]") == null, "no probe, no words");
         String upd = "[{\"title_id\":\"010055d009f78800\",\"app_id\":\"010055d009f78000\",\"kind\":1,\"version\":327680,\"name\":\"Fire Emblem\",\"size\":1}]";
@@ -85,7 +85,7 @@ public final class BuildLogJvmTest {
             jobs(new File(root, "jobs"));
             zip(new File(root, "zip"));
             words();
-            holds();   // PEANUTS: the build log's probe words
+            holds();   // the build log's probe words
         } finally {
             deleteTree(root);
         }
