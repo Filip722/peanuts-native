@@ -1,0 +1,9 @@
+# AYN Thor, Turnip 27.0.0-R2, default 60 fps. Requires the Unreal allocator change in #1607.
+# Let the opening film run. Advance the conversation with Toad, walk up the lobby and turn right to the poster.
+# The first cold replay reached frame 3900 at about 155 s including shader preparation.
+android_save	new
+android_keys	f2860:A~0.16*8/68,f3490:LUp~2.85,f3690:LRight~2.85
+android_secs	205
+android_reach	3900@190
+android_window	175	15
+android_shots	65,143,163,190

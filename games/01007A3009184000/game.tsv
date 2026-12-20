@@ -1,0 +1,34 @@
+# Princess Peach: Showtime! 1.0.0, SDK 15.3.2.
+
+# ---- Identity ----
+title_id	01007A3009184000
+program_id	01007A3009184000
+
+# ---- App ----
+name	Princess Peach: Showtime!
+
+# ---- Versions ----
+build	v0	1.0.0	main=928efe2954f680557b8b3839481c97db	subsdk0=368f01d5cb42f06cd125dc739d036719	sdk=8618895246b420329b77746b960a66ab
+package	v0
+baseline	3
+shader_versions	v0
+
+# ---- Files ----
+# every module main imports from
+modules	main subsdk0 sdk
+romfs_marker	PJ037/Content/Paks/PJ037-Switch.pak
+
+# ---- Memory ----
+# Thor: the game used 0.01 GiB of the 128 MiB heap. Unreal uses a separate host heap.
+mem_reserve	0x1028000000
+# Thor: Unreal reserved 62 GiB starting 0.06 GiB into this 64 GiB region.
+mem_alias	0x1000000000
+# the NPDM declares 80 MB of system resource
+sys_resource	0x5000000
+# the NPDM declares a 39-bit address space: the Switch's 64 GB alias region, reserved without commit
+address_space	39
+
+# ---- Shader split ----
+# the decoded shader code archives: the engine's global shaders and the game's material shaders
+shader_groups	ShaderArchive-Global-=global ShaderArchive-=game
+shader_note	Princess Peach: Showtime shaders from PJ037 global and material shader archives.
