@@ -346,7 +346,8 @@ uint64_t pn_pso_twin_take(uint64_t m);
  * the vertex outputs and pixel inputs allow, the callbacks that make and destroy modules, and `fold` (bit 0
  * `DM_VK_ALPHA_FREEZE`: alpha-tested pipelines take pixel modules with the function folded in; bit 1
  * `DM_VK_SPEC_FOLD`: every stage takes its module with its specialization folded in; bit 2 `DM_VK_POS_INVARIANT`:
- * position outputs made `Invariant`, [`crate::pos_invariant`]). Relay and the fold stay off without both callbacks.
+ * position outputs made `Invariant`, [`crate::pos_invariant`]; bit 3 `CLIP_DIST_LOWER`: lower `ClipDistance[0]`
+ * when the device lacks `shaderClipDistance`). Relay, the fold, and `ClipDistance` lowering stay off without both callbacks.
  */
 void pn_pso_relay_init(int32_t relay,
                        uint32_t pfb_flags,
@@ -508,6 +509,19 @@ int32_t pn_pso_spec_freeze(const uint32_t *w,
  * `w` must be null or point to `nw` readable words.
  */
 int32_t pn_pso_subgroup_rows(const uint32_t *w, size_t nw);
+
+/**
+ * C ABI of [`vin_format`]: returns the numeric `VkFormat` value (`0` = `VK_FORMAT_UNDEFINED`).
+ *
+ * # Safety
+ * `changed`, `retype`, and `cvt` must each be null or point to a writable `i32`.
+ */
+uint32_t pn_pso_vin_format(int32_t fmt,
+                           int32_t want,
+                           bool vin_scaled_cvt,
+                           int32_t *changed,
+                           int32_t *retype,
+                           int32_t *cvt);
 
 /**
  * C ABI of [`vin_retype`]. Returns 1 with the rewritten module in `out` and its length in `*out_nw`; 0 when
