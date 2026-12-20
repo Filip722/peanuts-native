@@ -1437,6 +1437,49 @@ static uint64_t part_gran(void) {
     return (uint64_t)v;
 }
 static int can_place(uint64_t size) { return size && vka_ok() && placed_on() && (V.placed || V.fd_alias || vka_shadow_on()); }
+// Deferred pool materialization policy helpers (crates/rt-memory pool_policy.rs).
+static enum PnRamTier mem_ram_tier(void) {
+    static _Atomic int cached = -1;
+    int v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v >= 0) return (enum PnRamTier)v;
+    long long kb = 0;
+    FILE *mf = fopen("/proc/meminfo", "re");
+    char ml[128];
+    while (mf && fgets(ml, sizeof ml, mf))
+        if (sscanf(ml, "MemTotal: %lld kB", &kb) == 1) break;
+    if (mf) fclose(mf);
+    enum PnRamTier tier = pn_mem_pool_ram_tier(kb > 0 ? (uint64_t)(kb / 1024) : 0);
+    atomic_store_explicit(&cached, (int)tier, memory_order_relaxed);
+    return tier;
+}
+static enum PnMemChoice mem_strategy_kind(void) {
+    if (vka_shadow_on()) return PnMemChoice_ShadowBufferPool;
+    if (V.fd_alias) return V.fd_ahb ? PnMemChoice_AhbAlias : PnMemChoice_ExportedAlias;
+    return PnMemChoice_PlacedMap;
+}
+static struct PnPoolPolicyCfg mem_pool_policy_cfg(void) {
+    return (struct PnPoolPolicyCfg){
+        .strategy = mem_strategy_kind(),
+        .ram_tier = mem_ram_tier(),
+        .gmem_active = pn_mem_pool_gmem_active(),
+        .defer_ordinary = true,
+        .gate_tex_on_gmem = true,
+        .part_min_bytes = part_min(),
+        .part_gran_bytes = part_gran(),
+    };
+}
+void vka_mem_set_gmem_active(int active) {
+    if (active && pn_mem_pool_mark_gmem_active())
+        VLOG("pool policy: gmem_map became active; addressed texture-only pools may now materialize");
+    else if (!active)
+        pn_mem_pool_set_gmem_active(false);
+}
+int vka_mem_gmem_active(void) { return pn_mem_pool_gmem_active() ? 1 : 0; }
+int vka_mem_tex_pool_deferred(uint64_t size) {
+    struct PnPoolPolicyCfg pc = mem_pool_policy_cfg();
+    struct PnPoolPlan pp = pn_mem_pool_decide_init(PnPoolKind_TextureOnly, size, &pc);
+    return pp.stay_staging ? 1 : 0;
+}
 // Place [mem, mem+size) (page aligned out): its segments into *l (which may list some already: they take no second reference). Caller holds g_pl. *lg: the placed total
 // crossed a 256 MiB step since the last line (*tot). *mine: the bytes this call placed
 static int place_pool(uintptr_t mem, uint64_t size, seglist *l, int *lg, uint64_t *tot, uint64_t *mine_out) {
@@ -1462,7 +1505,12 @@ static void maps_start(void);
 void gpb_pool_add(const void *mem, uint64_t size) {
     vka_init(); swap_hooks(); maps_start();
     int placed = 0, lazy = 0, part = 0; uint64_t t0 = mono_ns(); seglist l = {0};
-    if (can_place(size)) { lazy = 1; part = vkp_by_parts(size, part_min(), part_gran()); }
+    if (can_place(size)) {
+        struct PnPoolPolicyCfg pc = mem_pool_policy_cfg();
+        struct PnPoolPlan pp = pn_mem_pool_decide_init(PnPoolKind_Ordinary, size, &pc);
+        lazy = !pp.should_materialize;
+        part = pp.use_parts && vkp_by_parts(size, part_min(), part_gran());
+    }
     else placed = vka_addr((uintptr_t)mem, size, NULL, NULL, NULL);   // the selftest's mapped allocation
     pthread_mutex_lock(&g_pmu);
     if (g_npool == g_poolcap) {

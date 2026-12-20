@@ -15,6 +15,10 @@
 #include "vka_zshare.h"
 #include "vka_imgfam.h"   // image families (vka_imem_bind_fam)
 #include <stdlib.h>
+#include <stdio.h>
+#if defined(PN_HAS_RT_MEMORY) && PN_HAS_RT_MEMORY
+#include "../../include/pn_memory.h"
+#endif
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
 #include "../../include/pn_engine_config.h"
 #define IMEM_LIVE_BOOL(field, def) ({ struct PnLiveControls *l_ = vka_rt_live(); l_ ? (atomic_load_explicit(&l_->field, memory_order_relaxed) ? 1 : 0) : (def); })
@@ -28,6 +32,25 @@
 typedef struct iblock { struct iblock *next; VkDeviceMemory dm; uint32_t type; vke_list free; } iblock;
 static iblock *g_blocks[VK_MAX_MEMORY_TYPES];
 static pthread_mutex_t g_imu = PTHREAD_MUTEX_INITIALIZER;
+// Low-memory (< 6 GiB) zero-slack policy: release empty 64 MiB blocks instead of parking one per memory type.
+static int imem_zero_slack(void) {
+#if defined(PN_HAS_RT_MEMORY) && PN_HAS_RT_MEMORY
+    static _Atomic int cached = -1;
+    int v = atomic_load_explicit(&cached, memory_order_relaxed);
+    if (v >= 0) return v;
+    long long kb = 0;
+    FILE *mf = fopen("/proc/meminfo", "re");
+    char ml[128];
+    while (mf && fgets(ml, sizeof ml, mf))
+        if (sscanf(ml, "MemTotal: %lld kB", &kb) == 1) break;
+    if (mf) fclose(mf);
+    int zs = pn_mem_pool_zero_slack(pn_mem_pool_ram_tier(kb > 0 ? (uint64_t)(kb / 1024) : 0)) ? 1 : 0;
+    atomic_store_explicit(&cached, zs, memory_order_relaxed);
+    return zs;
+#else
+    return 0;
+#endif
+}
 // Stats (under g_imu): blocks, images in blocks (count, units' bytes, the images' own sizes), dedicated allocations (count, bytes), blocks freed, block allocations that failed
 static struct { uint64_t blocks, runs, run_bytes, req_bytes, ded, ded_bytes, freed, fail; } S;
 
@@ -211,9 +234,9 @@ void vka_imem_free(vka_imem *m) {
     if (fr == -2) VRED_ONCE("image memory block: units %llu+%u given back twice or never given (left as they are)", (unsigned long long)(m->off / UNIT), m->units);
     else if (fr) { VRED_ONCE("image memory block: free extent list not grown, %u units lost to reuse until the block empties", m->units); b->free.used -= m->units; }   // still counted free: the block can be released
     if (fr != -2) { S.runs--; S.run_bytes -= m->units * UNIT; S.req_bytes -= m->size; }   // a bad free was never a run
-    if (vke_empty(&b->free)) {   // freed unless it is the memory type's only empty block
+    if (vke_empty(&b->free)) {   // freed unless it is the memory type's only empty block (or always in zero-slack mode)
         int empties = 0; for (iblock *x = g_blocks[b->type]; x; x = x->next) empties += vke_empty(&x->free);
-        if (empties > 1) {
+        if (empties > 1 || imem_zero_slack()) {
             for (iblock **p = &g_blocks[b->type]; *p; p = &(*p)->next) if (*p == b) { *p = b->next; break; }
             gone = b; S.blocks--; S.freed++;
         }
