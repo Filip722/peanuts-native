@@ -1610,16 +1610,7 @@ public final class PackService extends Service {
         return ShaderLibs.selection(new File(PackNative.repo(), "games/" + j.titleId()));
     }
 
-    /**
-     * null when the split found the shaders the app's profile lists (its shader_map.tsv byte for byte, as a Mac split of the same dump does), else what to do.
-     * vk_android_build.py builds the keys of the profile's map from the split's package: another map means a dump with other shaders (modified, or incomplete).
-     */
-    private static java.util.List<String> tableRows(byte[] b) {   // a table's rows without its comment lines
-        java.util.List<String> out = new java.util.ArrayList<>();
-        for (String l : new String(b, StandardCharsets.UTF_8).split("\n")) if (!l.startsWith("#")) out.add(l);
-        return out;
-    }
-
+    /** null when the split found the shaders the profile lists, else what to do. The library uses the profile's rows to read the split's package. */
     private String splitMatchesProfile(Job j, File split) {
         if (engine.simulated()) return null;
         File have = new File(split, "shader_map.tsv");
@@ -1638,7 +1629,7 @@ public final class PackService extends Service {
                 Log.i(TAG, "split: .pnk kit for " + j.titleId() + " declares no shader sets; skipping shader_map comparison");
                 return null;
             }
-            if (tableRows(Files.readAllBytes(want.toPath())).equals(tableRows(Files.readAllBytes(have.toPath())))) return null;   // without the comment lines (shader_split.py tables_data, upstream's since Banana Native v0.3.22; table_rows before: the header prose changed with the tool's wording on 2026-10-28, and 86 profiles carry the older prose)
+            if (ShaderLibs.sameMapRows(want, have)) return null;
             if (ShaderLibs.absentOptional(want.getParentFile(), have, j.version()) != null) return null;   // a registered build that lacks only the profile's optional shaders (the shaders step leaves them out); j.version(): or only what another listed version of the game has, checked before any message below
             if (dev.peanuts.build.RuntimeShaderMap.missingRuntime(want, have) != null) return null;   // boot-generated shaders are completed by Build, not missing DLC
         } catch (IOException | RuntimeException | UnsatisfiedLinkError e) {
