@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 davdxpx
 //! Specialization constants made plain constants in a module that reads a subgroup lane built-in
-//! (`vka_spv_spec_freeze` in `engine/gfx/vk_android/vka_spvpatch.c`).
+//! (formerly `vka_spv_spec_freeze` in `engine/gfx/vk_android/vka_spvpatch.c`).
 //!
 //! Qualcomm's Adreno 840 driver reads `SubgroupLocalInvocationId` as 0 in every invocation of a compute or mesh
 //! shader whose module has any specialization constant, and the subgroup masks derived from it as lane 0's. The
@@ -25,53 +25,11 @@ const BI_SUBGROUP_LT_MASK: u32 = 4420;
 /// The C rewrite keeps at most this many SpecId decorations and leaves a module with more alone.
 const MAX_SPEC: usize = 16;
 
-/// The instructions after the header as (start, word count); `None` at a zero or overlong count.
-fn instructions(w: &[u32]) -> Option<Vec<(usize, usize)>> {
-    let mut out = Vec::new();
-    let mut i = 5;
-    while i < w.len() {
-        let len = (w[i] >> 16) as usize;
-        if len == 0 || i + len > w.len() {
-            return None;
-        }
-        out.push((i, len));
-        i += len;
-    }
-    Some(out)
-}
-
 /// The module rewritten, or `None` when there is nothing to do: no lane built-in, no SpecId, a specialization
 /// constant composite or operation (not folded), more than 16 SpecIds, or words that are not a module. The words
 /// are walked as the C function walks them (no further validation), so both take and leave the same modules.
 pub fn spec_freeze(w: &[u32], spec_id: u32, value: u32) -> Option<Vec<u32>> {
-    if w.len() < 5 || w[0] != 0x0723_0203 {
-        return None;
-    }
-    let ins = instructions(w)?;
-    let mut specs: Vec<(u32, u32)> = Vec::new(); // (constant id, SpecId), in decoration order
-    let mut lane = false;
-    for &(i, len) in &ins {
-        let op = w[i] & 0xffff;
-        if op == OP_DECORATE && len >= 4 && w[i + 2] == DEC_SPEC_ID {
-            if specs.len() == MAX_SPEC {
-                return None;
-            }
-            specs.push((w[i + 1], w[i + 3]));
-        } else if op == OP_DECORATE
-            && len >= 4
-            && w[i + 2] == DEC_BUILTIN
-            && (w[i + 3] == BI_SUBGROUP_LOCAL_INVOCATION_ID
-                || (BI_SUBGROUP_EQ_MASK..=BI_SUBGROUP_LT_MASK).contains(&w[i + 3]))
-        {
-            lane = true;
-        } else if op == OP_SPEC_CONSTANT_COMPOSITE || op == OP_SPEC_CONSTANT_OP {
-            return None;
-        }
-    }
-    if !lane || specs.is_empty() {
-        return None;
-    }
-    Some(fold(w, &ins, &specs, &[(spec_id, value)]))
+    fold(w, &[(spec_id, value)], false, true)
 }
 
 /// The module with every specialization constant made a plain constant, SpecId `spec_id` taking `value` and the
@@ -89,33 +47,58 @@ pub fn spec_set(w: &[u32], spec_id: u32, value: u32) -> Option<Vec<u32>> {
 /// no SpecId (or, with `need_all`, lacks one of `values`), has a specialization constant composite or operation, more
 /// than 16 SpecIds, or the words are not a module.
 pub fn spec_fold(w: &[u32], values: &[(u32, u32)], need_all: bool) -> Option<Vec<u32>> {
+    fold(w, values, need_all, false)
+}
+
+fn fold(w: &[u32], values: &[(u32, u32)], need_all: bool, need_lane: bool) -> Option<Vec<u32>> {
     if w.len() < 5 || w[0] != 0x0723_0203 {
         return None;
     }
-    let ins = instructions(w)?;
-    let mut specs: Vec<(u32, u32)> = Vec::new();
-    for &(i, len) in &ins {
+    let mut ids = [(0, 0); MAX_SPEC];
+    let mut count = 0; // (constant id, SpecId), in decoration order
+    let mut lane = false;
+    let mut i = 5;
+    while i < w.len() {
+        let len = (w[i] >> 16) as usize;
+        if len == 0 || len > w.len() - i {
+            return None;
+        }
         let op = w[i] & 0xffff;
         if op == OP_DECORATE && len >= 4 && w[i + 2] == DEC_SPEC_ID {
-            if specs.len() == MAX_SPEC {
+            if count == MAX_SPEC {
                 return None;
             }
-            specs.push((w[i + 1], w[i + 3]));
+            ids[count] = (w[i + 1], w[i + 3]);
+            count += 1;
+        } else if op == OP_DECORATE
+            && len >= 4
+            && w[i + 2] == DEC_BUILTIN
+            && (w[i + 3] == BI_SUBGROUP_LOCAL_INVOCATION_ID
+                || (BI_SUBGROUP_EQ_MASK..=BI_SUBGROUP_LT_MASK).contains(&w[i + 3]))
+        {
+            lane = true;
         } else if op == OP_SPEC_CONSTANT_COMPOSITE || op == OP_SPEC_CONSTANT_OP {
             return None;
         }
+        i += len;
     }
+    if need_lane && !lane {
+        return None;
+    }
+    let specs = &ids[..count];
     let has = |id: u32| specs.iter().any(|&(_, sid)| sid == id);
     if specs.is_empty() || (need_all && !values.iter().all(|&(id, _)| has(id))) {
         return None;
     }
-    Some(fold(w, &ins, &specs, values))
-}
-
-fn fold(w: &[u32], ins: &[(usize, usize)], specs: &[(u32, u32)], values: &[(u32, u32)]) -> Vec<u32> {
-    let mut o = Vec::with_capacity(w.len());
+    // The first walk validated every word count. Only allocate for a real rewrite.
+    let mut o = Vec::new();
+    o.try_reserve_exact(w.len()).ok()?;
     o.extend_from_slice(&w[..5]);
-    for &(i, len) in ins {
+    let mut next = 5;
+    while next < w.len() {
+        let i = next;
+        let len = (w[i] >> 16) as usize;
+        next += len;
         let op = w[i] & 0xffff;
         if op == OP_DECORATE && len >= 4 && w[i + 2] == DEC_SPEC_ID {
             continue;
@@ -154,7 +137,7 @@ fn fold(w: &[u32], ins: &[(usize, usize)], specs: &[(u32, u32)], values: &[(u32,
         };
         o[at] = (w[i] & 0xffff_0000) | new_op;
     }
-    o
+    Some(o)
 }
 
 /// C ABI of [`spec_freeze`]. Writes the rewritten module into `out` (room for `out_cap` words; the result is never
