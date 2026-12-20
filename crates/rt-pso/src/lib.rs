@@ -3,6 +3,7 @@
 //! Pipeline-time SPIR-V rewrites for Vulkan replay. These do not affect the build-time shader chain.
 
 pub mod clip_dist;
+pub mod demote_kill;
 pub mod dual_src;
 pub mod facts;
 pub mod fout_comps;
@@ -22,6 +23,9 @@ pub use clip_dist::{
     PN_PSO_CLIP_CAP, PN_PSO_CLIP_STANDALONE, PN_PSO_CLIP_STRUCT_MEMBER, clip_dist_scan,
     lower_clip_dist_fragment, lower_clip_dist_vertex, pn_pso_clip_dist_fragment_alloc,
     pn_pso_clip_dist_scan, pn_pso_clip_dist_vertex_alloc,
+};
+pub use demote_kill::{
+    demote_early_kill, demote_early_kill_counted, pn_pso_demote_kill_alloc,
 };
 pub use dual_src::{dual_src, pn_pso_dual_src};
 pub use facts::{

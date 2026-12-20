@@ -67,11 +67,20 @@ const FOLD_ALL: i32 = 2;
 const POS_INVARIANT: i32 = 4;
 /// Not a fold: the init's bit 3 (value 8) to lower `ClipDistance[0]` when the device lacks `shaderClipDistance`.
 const CLIP_DIST_LOWER: i32 = 8;
+/// Not a fold: the init's bit 4 (value 16) to lower early `OpKill` to `OpDemoteToHelperInvocation` when the device
+/// enables `shaderDemoteToHelperInvocation`.
+pub const PN_PSO_INIT_DEMOTE_KILL: i32 = 16;
 static POS_INV: AtomicBool = AtomicBool::new(false);
+static DEMOTE_KILL: AtomicBool = AtomicBool::new(false);
 
 /// Whether modules take their position output `Invariant` (`DM_VK_POS_INVARIANT`, set by [`pn_pso_relay_init`]).
 pub fn pos_invariant_on() -> bool {
     POS_INV.load(Ordering::Relaxed)
+}
+
+/// Whether fragment modules lower early `OpKill` to `OpDemoteToHelperInvocation` (set by [`pn_pso_relay_init`]).
+pub fn demote_kill_on() -> bool {
+    DEMOTE_KILL.load(Ordering::Relaxed)
 }
 
 /// `VkSpecializationInfo` and `VkSpecializationMapEntry` (64-bit layout).
@@ -498,9 +507,11 @@ fn make_module(
     w: &[u32],
 ) -> Result<u64, String> {
     let mut out = 0u64;
-    // (the callback passes by the module hook: its position invariance is given here)
+    // (the callback passes by the module hook: its position invariance and early-kill lowering are given here)
     let inv = if pos_invariant_on() { crate::pos_invariant::pos_invariant_made(w) } else { None };
     let w = inv.as_deref().unwrap_or(w);
+    let dem = if demote_kill_on() { crate::demote_kill::demote_early_kill_made(w) } else { None };
+    let w = dem.as_deref().unwrap_or(w);
     // SAFETY: `w` is live for the call and `out` a writable u64, as the callback's contract.
     let r = unsafe { make(w.as_ptr(), w.len(), &mut out) };
     if r != 0 || out == 0 {
@@ -902,7 +913,9 @@ pub extern "C" fn pn_pso_twin_take(m: u64) -> u64 {
 /// `DM_VK_ALPHA_FREEZE`: alpha-tested pipelines take pixel modules with the function folded in; bit 1
 /// `DM_VK_SPEC_FOLD`: every stage takes its module with its specialization folded in; bit 2 `DM_VK_POS_INVARIANT`:
 /// position outputs made `Invariant`, [`crate::pos_invariant`]; bit 3 `CLIP_DIST_LOWER`: lower `ClipDistance[0]`
-/// when the device lacks `shaderClipDistance`). Relay, the fold, and `ClipDistance` lowering stay off without both callbacks.
+/// when the device lacks `shaderClipDistance`; bit 4 `PN_PSO_INIT_DEMOTE_KILL`: lower early `OpKill` to
+/// `OpDemoteToHelperInvocation` when the device enables `shaderDemoteToHelperInvocation`). Relay, the fold, and
+/// `ClipDistance` lowering stay off without both callbacks.
 #[unsafe(no_mangle)]
 pub extern "C" fn pn_pso_relay_init(
     relay: i32,
@@ -914,6 +927,7 @@ pub extern "C" fn pn_pso_relay_init(
     fold: i32,
 ) {
     POS_INV.store(fold & POS_INVARIANT != 0, Ordering::Relaxed);
+    DEMOTE_KILL.store(fold & PN_PSO_INIT_DEMOTE_KILL != 0, Ordering::Relaxed);
     let _ = catch_unwind(|| {
         let mut s = state();
         let has_cb = make.is_some() && drop.is_some();

@@ -45,6 +45,12 @@
 #define PN_PSO_PFB_EARLY 2
 
 /**
+ * Not a fold: the init's bit 4 (value 16) to lower early `OpKill` to `OpDemoteToHelperInvocation` when the device
+ * enables `shaderDemoteToHelperInvocation`.
+ */
+#define PN_PSO_INIT_DEMOTE_KILL 16
+
+/**
  * A pixel shader's facts for the pass planner.
  */
 typedef struct PnPsoFsFacts {
@@ -133,6 +139,15 @@ uint32_t *pn_pso_clip_dist_fragment_alloc(const uint32_t *w,
                                           size_t nw,
                                           uint32_t in_loc,
                                           size_t *out_nw);
+
+/**
+ * C ABI of [`demote_early_kill`]: returns a `malloc`'d buffer when rewritten (caller releases
+ * with `free`), or null when `has_demote` is false, the module is unchanged, or inputs are null.
+ *
+ * # Safety
+ * `w` must be null or point to `nw` readable words; `out_nw` must be null or writable.
+ */
+uint32_t *pn_pso_demote_kill_alloc(const uint32_t *w, size_t nw, bool has_demote, size_t *out_nw);
 
 /**
  * C ABI of [`dual_src`]. Writes the rewritten module into `out` (room for `out_cap` words: `nw + 4` is always
@@ -347,7 +362,9 @@ uint64_t pn_pso_twin_take(uint64_t m);
  * `DM_VK_ALPHA_FREEZE`: alpha-tested pipelines take pixel modules with the function folded in; bit 1
  * `DM_VK_SPEC_FOLD`: every stage takes its module with its specialization folded in; bit 2 `DM_VK_POS_INVARIANT`:
  * position outputs made `Invariant`, [`crate::pos_invariant`]; bit 3 `CLIP_DIST_LOWER`: lower `ClipDistance[0]`
- * when the device lacks `shaderClipDistance`). Relay, the fold, and `ClipDistance` lowering stay off without both callbacks.
+ * when the device lacks `shaderClipDistance`; bit 4 `PN_PSO_INIT_DEMOTE_KILL`: lower early `OpKill` to
+ * `OpDemoteToHelperInvocation` when the device enables `shaderDemoteToHelperInvocation`). Relay, the fold, and
+ * `ClipDistance` lowering stay off without both callbacks.
  */
 void pn_pso_relay_init(int32_t relay,
                        uint32_t pfb_flags,
