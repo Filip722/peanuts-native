@@ -1875,6 +1875,11 @@ static int drv_seg(const vka_dstate *d, int st, int bank, int pool, VkDescriptor
 // (kept while no segment comes or goes: vka_mem_gen, and DM_VK_DRV_MEMO)
 uint64_t vka_mem_gen(void);
 static int gmem_map(VkDescriptorBufferInfo *bi) {
+    static _Atomic int g_gmem_marked;
+    if (!atomic_load_explicit(&g_gmem_marked, memory_order_relaxed)) {
+        atomic_store_explicit(&g_gmem_marked, 1, memory_order_relaxed);
+        vka_mem_set_gmem_active(1);
+    }
     size_t n = (size_t)DMSH_GMEM_MAP_ENTRIES * DMSH_GMEM_MAP_ENTRY;
     vka_gmem_gen_t gen = vka_gmem_gen();   // PEANUTS: refresh on segment or virtual-pool map/unmap
     if (g_drv_memo && g_gm.valid && vka_gmem_gen_eq(g_gm.gen, gen)) { *bi = (VkDescriptorBufferInfo){g_gm.s.buf, g_gm.s.off, n}; return 1; }   // PEANUTS
