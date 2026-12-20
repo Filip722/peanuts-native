@@ -100,7 +100,7 @@ fn bounded_capacity_evicts_oldest_entries() {
     }
     assert_eq!(t.len(), 4);
     assert_eq!(t.evictions(), 6);
-    assert!(t.narrow_lookup(1 * 0x1000, 0, 0).is_none());
+    assert!(t.narrow_lookup(0x1000, 0, 0).is_none());
     assert!(t.narrow_lookup(6 * 0x1000, 0, 0).is_none());
     assert_eq!(t.narrow_lookup(7 * 0x1000, 0, 0).expect("kept").handle, 7);
     assert_eq!(t.narrow_lookup(10 * 0x1000, 0, 0).expect("kept").handle, 10);
