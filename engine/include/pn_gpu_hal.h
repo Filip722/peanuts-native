@@ -574,7 +574,8 @@ typedef struct PnBackendDefaults {
     /**
      * `DM_VK_PSO_MISS_BUDGET_MS`: frame time in ms a frame may spend making the pipelines that
      * background threads were to make (`DM_VK_PSO_ASYNC`) instead of skipping their draws.
-     * 0 on every backend until measured: their draws are skipped, as before.
+     * Defaults to `6` when `qcom_old && prewarm_threads == 0`, and `0` elsewhere; explicit
+     * `DM_VK_PSO_MISS_BUDGET_MS` overrides it (`0` disables it).
      */
     uint32_t pso_miss_frame_budget_ms;
     /**
@@ -696,9 +697,9 @@ typedef struct PnHalProfile {
     bool mem_lifetime;
     /**
      * The texture upload's helper threads also deswizzle and decode big BCn textures the GPU
-     * cannot sample. On for `MaliStock` (measured on the Mali-G57: Mario vs. Donkey Kong 44.3 to
-     * 47.5 fps, p99 frame time 61.9 to 50.3 ms, the replay corpus unchanged), off elsewhere (a GPU
-     * with BCn has none to decode); `DM_VK_UPLOAD_MT_BCN` overrides it.
+     * cannot sample. On whenever `bcn_fallback` is true (`effective_bcn_mask != 0x7F`, covering
+     * MaliStock, PowerVR, Xclipse, or any driver without full native BCn support), off when all
+     * BCn formats are native; `DM_VK_UPLOAD_MT_BCN` overrides it.
      */
     bool upload_mt_bcn;
 } PnHalProfile;

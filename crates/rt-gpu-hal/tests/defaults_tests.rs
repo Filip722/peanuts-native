@@ -57,7 +57,7 @@ fn today(driver_id: i32, driver_version: u32, _adreno_740: bool) -> PnBackendDef
         present_gate_wait_ms: if t { 30 } else { 0 }, // vka_present.c
         zshare_big_color: t,                      // vka_tex.c vkz_max
         fsr3_wave: t,                             // vka_fsr3.c
-        pso_miss_frame_budget_ms: 0, // vka_draw.c: skipped while made in the background
+        pso_miss_frame_budget_ms: if old { 6 } else { 0 }, // vka_draw.c: 6 ms on old Qualcomm stock with prewarm off
         classic_rp: false,           // vka_draw.c vka_classic_rp: dynamic rendering unless set
         robust_buffer_access: false, // vka_dev.c: robustBufferAccess off
     }
@@ -304,4 +304,28 @@ fn driver_profile_notes() {
             .contains("crashed in libvulkan_panfrost.so on a Mali-G57")
     );
     assert_eq!(note(3), None);
+}
+
+#[test]
+fn pso_miss_frame_budget_ms_defaults_only_for_old_qcom_stock() {
+    let cases = [
+        (VK_DRIVER_ID_QUALCOMM_PROPRIETARY, QCOM_512_676, 0, 6),
+        (VK_DRIVER_ID_QUALCOMM_PROPRIETARY, QCOM_512_762, 0, 6),
+        (VK_DRIVER_ID_QUALCOMM_PROPRIETARY, QCOM_512_800, 4, 0),
+        (VK_DRIVER_ID_QUALCOMM_PROPRIETARY, QCOM_615_0, 4, 0),
+        (VK_DRIVER_ID_MESA_TURNIP, 0x0680_2063, 4, 0),
+        (VK_DRIVER_ID_ARM_PROPRIETARY, 0x0a00_0000, 4, 0),
+        (VK_DRIVER_ID_MESA_PANVK, 0x0686_3063, 4, 0),
+        (VK_DRIVER_ID_IMAGINATION_PROPRIETARY, 0, 4, 0),
+        (VK_DRIVER_ID_SAMSUNG_PROPRIETARY, 0, 4, 0),
+        (0, QCOM_512_676, 4, 0),
+    ];
+    for (driver_id, driver_version, expected_prewarm, expected_budget) in cases {
+        let d = hal(driver_id, 0, driver_version, false);
+        assert_eq!(d.prewarm_threads, expected_prewarm, "drv={driver_id} ver={driver_version:#x}");
+        assert_eq!(
+            d.pso_miss_frame_budget_ms, expected_budget,
+            "drv={driver_id} ver={driver_version:#x}"
+        );
+    }
 }

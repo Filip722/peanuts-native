@@ -100,7 +100,8 @@ pub struct PnBackendDefaults {
     // Pipelines not made yet (vka_draw.c)
     /// `DM_VK_PSO_MISS_BUDGET_MS`: frame time in ms a frame may spend making the pipelines that
     /// background threads were to make (`DM_VK_PSO_ASYNC`) instead of skipping their draws.
-    /// 0 on every backend until measured: their draws are skipped, as before.
+    /// Defaults to `6` when `qcom_old && prewarm_threads == 0`, and `0` elsewhere; explicit
+    /// `DM_VK_PSO_MISS_BUDGET_MS` overrides it (`0` disables it).
     pub pso_miss_frame_budget_ms: u32,
     // Render passes and device features (vka_draw.c, vka_dev.c)
     /// `DM_VK_CLASSIC_RP`: the game's passes as `VkRenderPass` objects instead of dynamic
@@ -138,6 +139,8 @@ pub fn backend_defaults(input: &PnBackendDefaultsInput) -> PnBackendDefaults {
     let qcom = backend == PnGpuBackend::QualcommStock;
     let mali_stock = backend == PnGpuBackend::MaliStock;
     let old = qcom_driver_before_512_800(input.driver_id, input.driver_version);
+    let prewarm_threads = if old { 0 } else { 4 };
+    let pso_miss_frame_budget_ms = if old && prewarm_threads == 0 { 6 } else { 0 };
     PnBackendDefaults {
         version: PN_BACKEND_DEFAULTS_VERSION,
         qcom_old: old,
@@ -148,7 +151,7 @@ pub fn backend_defaults(input: &PnBackendDefaultsInput) -> PnBackendDefaults {
         gs_fill: qcom,
         quad_shfl: turnip,
         img_decl: !qcom,
-        prewarm_threads: if old { 0 } else { 4 },
+        prewarm_threads,
         prewarm_startup: !old,
         push_desc_profile_off: old,
         depth_only_blend: old,
@@ -171,7 +174,7 @@ pub fn backend_defaults(input: &PnBackendDefaultsInput) -> PnBackendDefaults {
         present_gate_wait_ms: if turnip { 30 } else { 0 },
         zshare_big_color: turnip,
         fsr3_wave: turnip,
-        pso_miss_frame_budget_ms: 0,
+        pso_miss_frame_budget_ms,
         classic_rp: false,
         robust_buffer_access: false,
     }

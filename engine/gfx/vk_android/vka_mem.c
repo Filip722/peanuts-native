@@ -1188,7 +1188,7 @@ static uint64_t gpu_addr_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDevic
 // The window is one sparse buffer over the range (sparse binding and residency), whose granules are bound, in virtual order, to the memory the segments already hold: no copy, and
 // the GPU's writes to it are the game's (the same bytes as the segment buffers). Binds go through vka_sparse.c's queue (before the next submission, which every later one waits
 // for); the pieces are looked up again when the table of segments or the virtual pool's maps change (vka_gmem_gen). A gap with nothing mapped stays unbound and reads 0.
-// DM_VK_VWIN=0 turns it off (then a storage buffer is cut at its first run, as before); where none can be made, DM_VK_VMIRROR=1 copies the pieces into a mirror (vwin.rs)
+// DM_VK_VWIN=0 turns it off (then a storage buffer is cut at its first run, as before); where none can be made, DM_VK_VMIRROR (tri-state: -1 auto when !V.sparse_buf, 0 off, 1 on) copies the pieces into a mirror (vwin.rs)
 static pthread_mutex_t g_vwmu = PTHREAD_MUTEX_INITIALIZER;   // the window table's calls, and the buffers they name
 static uint64_t vw_up(uint64_t n) { return (n + PN_MEM_VW_GRAN - 1) & ~(uint64_t)(PN_MEM_VW_GRAN - 1); }
 // The pieces of physical memory (each inside one segment) behind [lo, hi), by virtual address, to the window table (vwin.rs merges them and checks them against the granule)
@@ -1259,7 +1259,7 @@ static int vw_copy(int w, const PnVwInfo *wi) {
 // [addr, addr + len) of a virtual pool as one range of a window's buffer (*buf at *off), len bytes of it; 0: not possible (the caller keeps what vka_gpu_addr_run gave)
 uint64_t vka_vwin_run(uint64_t addr, uint64_t len, VkBuffer *buf, VkDeviceSize *off) {
     static int sparse = -1; if (sparse < 0) sparse = V.sparse_buf && MEM_CFG_BOOL(mem.vwin, 1) && vks_timeline();
-    int mirror = MEM_LIVE_BOOL(vmirror, 0) && __builtin_thread_pointer() == atomic_load_explicit(&g_rlc_tp, memory_order_relaxed);   // (copies go into the replay thread's batch)
+    int mirror = pn_mem_switch_on(MEM_LIVE_I32(vmirror, -1), !V.sparse_buf) && __builtin_thread_pointer() == atomic_load_explicit(&g_rlc_tp, memory_order_relaxed);   // (copies go into the replay thread's batch)
     if ((!sparse && !mirror) || !len || vka_hung()) return 0;
     uint64_t r = 0; PnVwInfo wi;   // (a window starts at addr itself, not at its granule: crates/rt-memory vwin.rs)
     pthread_mutex_lock(&g_vwmu);

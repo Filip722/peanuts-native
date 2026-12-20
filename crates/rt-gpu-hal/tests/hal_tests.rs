@@ -1009,10 +1009,86 @@ fn early_memory_switches_are_off_by_default_except_mem_lifetime_and_mali_stock_d
             );
             assert_eq!(
                 p.upload_mt_bcn,
-                p.backend == PnGpuBackend::MaliStock,
+                p.bcn_fallback,
                 "{:?} force_shadow={force_shadow}",
                 p.backend
             );
+        }
+    }
+}
+
+#[test]
+fn upload_mt_bcn_tracks_bcn_fallback_across_backends_and_masks() {
+    use rt_gpu_hal::PN_BCN_MASK_ALL;
+    let backends = [
+        (VK_DRIVER_ID_ARM_PROPRIETARY, VK_VENDOR_ARM, PnGpuBackend::MaliStock),
+        (VK_DRIVER_ID_MESA_PANVK, VK_VENDOR_ARM, PnGpuBackend::MaliPanVk),
+        (VK_DRIVER_ID_QUALCOMM_PROPRIETARY, VK_VENDOR_QUALCOMM, PnGpuBackend::QualcommStock),
+        (VK_DRIVER_ID_MESA_TURNIP, VK_VENDOR_QUALCOMM, PnGpuBackend::TurnipAdreno),
+        (VK_DRIVER_ID_IMAGINATION_PROPRIETARY, VK_VENDOR_IMG, PnGpuBackend::PowerVr),
+        (VK_DRIVER_ID_SAMSUNG_PROPRIETARY, VK_VENDOR_SAMSUNG, PnGpuBackend::XclipseRadv),
+        (0, 0, PnGpuBackend::GenericFallback),
+    ];
+    for (driver_id, vendor_id, expected_backend) in backends {
+        for has_sparse in [false, true] {
+            // Unprobed full native BCn -> upload_mt_bcn false
+            let native = evaluate_hal(&PnHalProbeInput {
+                driver_id,
+                vendor_id,
+                has_bcn_native: true,
+                bcn_mask_probed: false,
+                force_bcn_fallback: false,
+                has_sparse_binding: has_sparse,
+                ..Default::default()
+            });
+            assert_eq!(native.backend, expected_backend);
+            assert!(!native.bcn_fallback);
+            assert!(!native.upload_mt_bcn);
+            assert_eq!(native.quirks & PN_QUIRK_NO_SPARSE_BINDING != 0, !has_sparse);
+
+            // Unprobed no native BCn -> upload_mt_bcn true
+            let sw = evaluate_hal(&PnHalProbeInput {
+                driver_id,
+                vendor_id,
+                has_bcn_native: false,
+                bcn_mask_probed: false,
+                force_bcn_fallback: false,
+                has_sparse_binding: has_sparse,
+                ..Default::default()
+            });
+            assert!(sw.bcn_fallback);
+            assert!(sw.upload_mt_bcn);
+
+            // Forced BCn fallback overrides native BCn -> upload_mt_bcn true
+            let forced = evaluate_hal(&PnHalProbeInput {
+                driver_id,
+                vendor_id,
+                has_bcn_native: true,
+                bcn_mask_probed: true,
+                bcn_native_mask: PN_BCN_MASK_ALL,
+                force_bcn_fallback: true,
+                has_sparse_binding: has_sparse,
+                ..Default::default()
+            });
+            assert!(forced.bcn_fallback);
+            assert!(forced.upload_mt_bcn);
+
+            // Probed mask variations: only 0x7F disables upload_mt_bcn
+            for mask in [0x00u8, 0x01, 0x0F, 0x3F, 0x7E, PN_BCN_MASK_ALL] {
+                let p = evaluate_hal(&PnHalProbeInput {
+                    driver_id,
+                    vendor_id,
+                    bcn_mask_probed: true,
+                    bcn_native_mask: mask,
+                    force_bcn_fallback: false,
+                    has_sparse_binding: has_sparse,
+                    ..Default::default()
+                });
+                let expect_fb = mask != PN_BCN_MASK_ALL;
+                assert_eq!(p.bcn_native_mask, mask);
+                assert_eq!(p.bcn_fallback, expect_fb, "{expected_backend:?} mask={mask:#x}");
+                assert_eq!(p.upload_mt_bcn, expect_fb, "{expected_backend:?} mask={mask:#x}");
+            }
         }
     }
 }

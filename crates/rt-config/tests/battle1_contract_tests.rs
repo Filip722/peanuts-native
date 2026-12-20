@@ -1479,7 +1479,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert!(!live.gar_memo.load(Ordering::Acquire));
     assert!(live.rg_shadow.load(Ordering::Acquire));
     assert!(live.mem_shadow.load(Ordering::Acquire));
-    assert!(live.vmirror.load(Ordering::Acquire));
+    assert_eq!(live.vmirror.load(Ordering::Acquire), 1);
     assert_eq!(live.mem_lifetime.load(Ordering::Acquire), 1);
     assert_eq!(live.upload_mt_bcn.load(Ordering::Acquire), 1);
     assert_eq!(live.depth_off_op.load(Ordering::Acquire), 0);
@@ -1523,7 +1523,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert!(live.gar_memo.load(Ordering::Acquire));
     assert!(!live.rg_shadow.load(Ordering::Acquire));
     assert!(!live.mem_shadow.load(Ordering::Acquire));
-    assert!(!live.vmirror.load(Ordering::Acquire));
+    assert_eq!(live.vmirror.load(Ordering::Acquire), -1);
     assert_eq!(live.mem_lifetime.load(Ordering::Acquire), -1);
     assert_eq!(live.upload_mt_bcn.load(Ordering::Acquire), -1);
     assert_eq!(live.depth_off_op.load(Ordering::Acquire), -1);
@@ -1550,6 +1550,48 @@ fn live_controls_full_matrix_round_trip_and_clear() {
         pn_live_controls_apply_kv(&raw mut ffi_live, k_unknown.as_ptr(), v_on.as_ptr())
     });
     assert_eq!(unsafe { pn_live_controls_generation(&raw const ffi_live) }, 2);
+}
+
+#[test]
+fn auto_adapt_tristate_and_budget_env_overrides() {
+    let live = PnLiveControls::new();
+    // Defaults: tri-state switches start at -1 (auto / HAL default)
+    assert_eq!(live.vmirror.load(Ordering::Acquire), -1);
+    assert_eq!(live.upload_mt_bcn.load(Ordering::Acquire), -1);
+    assert_eq!(live.pso_miss_budget_ms.load(Ordering::Acquire), -1);
+
+    // Explicit disable overrides stay distinct from -1
+    assert!(live.apply_kv("DM_VK_VMIRROR", Some("0")));
+    assert_eq!(live.vmirror.load(Ordering::Acquire), 0);
+    assert!(live.apply_kv("DM_VK_VMIRROR", Some("false")));
+    assert_eq!(live.vmirror.load(Ordering::Acquire), 0);
+    assert!(live.apply_kv("DM_VK_UPLOAD_MT_BCN", Some("0")));
+    assert_eq!(live.upload_mt_bcn.load(Ordering::Acquire), 0);
+    assert!(live.apply_kv("DM_VK_PSO_MISS_BUDGET_MS", Some("0")));
+    assert_eq!(live.pso_miss_budget_ms.load(Ordering::Acquire), 0);
+
+    // Explicit enable overrides
+    assert!(live.apply_kv("DM_VK_VMIRROR", Some("1")));
+    assert_eq!(live.vmirror.load(Ordering::Acquire), 1);
+    assert!(live.apply_kv("DM_VK_VMIRROR", Some("true")));
+    assert_eq!(live.vmirror.load(Ordering::Acquire), 1);
+    assert!(live.apply_kv("DM_VK_UPLOAD_MT_BCN", Some("1")));
+    assert_eq!(live.upload_mt_bcn.load(Ordering::Acquire), 1);
+    assert!(live.apply_kv("DM_VK_PSO_MISS_BUDGET_MS", Some("6")));
+    assert_eq!(live.pso_miss_budget_ms.load(Ordering::Acquire), 6);
+
+    // Explicit -1 and unset restore auto mode
+    assert!(live.apply_kv("DM_VK_VMIRROR", Some("-1")));
+    assert_eq!(live.vmirror.load(Ordering::Acquire), -1);
+    assert!(live.apply_kv("DM_VK_VMIRROR", Some("1")));
+    assert!(live.apply_kv("DM_VK_VMIRROR", None));
+    assert_eq!(live.vmirror.load(Ordering::Acquire), -1);
+    assert!(live.apply_kv("DM_VK_UPLOAD_MT_BCN", None));
+    assert_eq!(live.upload_mt_bcn.load(Ordering::Acquire), -1);
+    assert!(live.apply_kv("DM_VK_PSO_MISS_BUDGET_MS", None));
+    assert_eq!(live.pso_miss_budget_ms.load(Ordering::Acquire), -1);
+    assert!(live.apply_kv("DM_VK_PSO_MISS_BUDGET_MS", Some("-5")));
+    assert_eq!(live.pso_miss_budget_ms.load(Ordering::Acquire), -1);
 }
 
 #[test]
