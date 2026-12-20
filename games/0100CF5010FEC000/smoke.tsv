@@ -1,0 +1,8 @@
+# Android, AYN Thor, Turnip 27.0.0-R2. Open the book, start a new game, skip the prologue and follow the white path.
+# The fresh-save replay reached the first round stone platform by 105 s with warm pipelines. Allow for cold startup.
+android_save	new
+android_keys	f840:ZL+ZR~0.48,f1270:A,f1630:X~4.8,f1960:L0.55/1~4.0,f2090:L1/0.64~7.2,f2320:LUp~5.5
+android_secs	160
+android_reach	2500@145
+android_window	130	15
+android_shots	98,118,145
