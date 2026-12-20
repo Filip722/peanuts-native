@@ -11,6 +11,7 @@ use std::sync::{Mutex, RwLock};
 
 use crate::guest::{self, Found, GuestMap, PnHoles, PnMemRange, ReleasePlan, Segment};
 use crate::lifetime::{Lifetimes, PnResHandle, ReleaseError};
+use crate::pool_policy::{self, PnPoolKind, PnPoolPlan, PnPoolPolicyCfg, PnPoolState, PnRamTier};
 use crate::shadow::{MemShadow, PnMemShadowStats};
 use crate::strategy::{self, PnMemChoice, PnMemProbe};
 use crate::texlimit::{self, PnEvictCand, PnPruneKept, PnTexLimitCfg, PnTexLimitIn, PsiState};
@@ -1314,4 +1315,95 @@ pub unsafe extern "C" fn pn_mem_vw_copy(k: u32, out: *mut PnVwCopy) -> bool {
         *o = c;
     }
     c.is_some()
+}
+
+// ---------- deferred pool materialization and gmem_active policy (pool_policy.rs) ----------
+
+/// Classifies total device RAM in MiB into a [`PnRamTier`]. Unknown (`0`) returns `Mid`.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_pool_ram_tier(mem_total_mb: u64) -> PnRamTier {
+    pool_policy::classify_ram_tier(mem_total_mb)
+}
+
+/// Returns true when the RAM tier requires zero-slack allocations (`LowMem`, `< 6 GiB`).
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_pool_zero_slack(tier: PnRamTier) -> bool {
+    pool_policy::zero_slack(tier)
+}
+
+/// Aligns `requested` to `align` using zero-slack sizing under `LowMem` (saturating arithmetic).
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_pool_alloc_size(requested: u64, align: u64, tier: PnRamTier) -> u64 {
+    pool_policy::allocation_size_with_slack(requested, align, tier)
+}
+
+/// Returns whether any shader has bound `gmem_map` in this session.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_pool_gmem_active() -> bool {
+    pool_policy::gmem_active()
+}
+
+/// Sets the process-global `gmem_active` latch and returns the previous value.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_pool_set_gmem_active(active: bool) -> bool {
+    pool_policy::set_gmem_active(active)
+}
+
+/// Marks `gmem_active` true; returns true only on the first `false -> true` transition.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_pool_mark_gmem_active() -> bool {
+    pool_policy::mark_gmem_active()
+}
+
+/// Decides pool handling at initialization time. A null `cfg` returns a safe deferred plan.
+///
+/// # Safety
+/// `cfg` is null or a valid pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_pool_decide_init(
+    kind: PnPoolKind,
+    size: u64,
+    cfg: *const PnPoolPolicyCfg,
+) -> PnPoolPlan {
+    // SAFETY: the caller passes null or a valid pointer.
+    let Some(c) = (unsafe { cfg.as_ref() }) else {
+        return PnPoolPlan::default();
+    };
+    guard(PnPoolPlan::default(), || {
+        pool_policy::decide_init(kind, size, c)
+    })
+}
+
+/// Decides pool handling at GPU lookup/residency time. A null `cfg` returns a safe deferred plan.
+///
+/// # Safety
+/// `cfg` is null or a valid pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_pool_decide_lookup(
+    kind: PnPoolKind,
+    state: PnPoolState,
+    size: u64,
+    is_gmem_bind: bool,
+    is_tex_upload_only: bool,
+    cfg: *const PnPoolPolicyCfg,
+) -> PnPoolPlan {
+    // SAFETY: the caller passes null or a valid pointer.
+    let Some(c) = (unsafe { cfg.as_ref() }) else {
+        return PnPoolPlan::default();
+    };
+    guard(PnPoolPlan::default(), || {
+        pool_policy::decide_lookup(kind, state, size, is_gmem_bind, is_tex_upload_only, c)
+    })
+}
+
+/// Returns true when a pool in `state` can begin finalization immediately without waiting.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_pool_can_finalize(state: PnPoolState) -> bool {
+    pool_policy::can_finalize_now(state)
+}
+
+/// Returns the state transition when finalization is requested for a pool in `state`.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_pool_on_finalize(state: PnPoolState) -> PnPoolState {
+    pool_policy::next_on_finalize(state)
 }

@@ -53,6 +53,16 @@ static inline __attribute__((unused)) bool pn_mem_switch_on(int32_t live, int ha
 #define PN_MEM_GS_HOLE 2
 
 /**
+ * Devices below 6 GiB of total RAM use the low-memory zero-slack tier.
+ */
+#define LOW_MEM_CEIL_MB (6 * 1024)
+
+/**
+ * Devices at or above 10 GiB of total RAM use the high-memory tier.
+ */
+#define HIGH_MEM_FLOOR_MB (10 * 1024)
+
+/**
  * No view: its levels or layers are outside the image.
  */
 #define PN_MEM_SH_SHAPE_RANGE 0
@@ -135,6 +145,84 @@ typedef enum PnMemChoice {
     PnMemChoice_ShadowBufferPool = 2,
     PnMemChoice_AhbAlias = 3,
 } PnMemChoice;
+
+/**
+ * Device RAM tier used to tune allocation slack and deferral strictness.
+ */
+typedef enum PnRamTier {
+    /**
+     * Under 6 GiB total RAM: zero-slack sizing and strict deferral.
+     */
+    PnRamTier_LowMem = 0,
+    /**
+     * 6 GiB to under 10 GiB total RAM (also the safe fallback when RAM total is unknown).
+     */
+    PnRamTier_Mid = 1,
+    /**
+     * 10 GiB or more total RAM.
+     */
+    PnRamTier_High = 2,
+} PnRamTier;
+
+/**
+ * Lifecycle state of a pool under deferred materialization.
+ */
+typedef enum PnPoolState {
+    /**
+     * Registered as guest anonymous memory; no GPU backing allocated yet.
+     */
+    PnPoolState_Deferred = 0,
+    /**
+     * Kept on temporary staging uploads while `gmem_active` is false.
+     */
+    PnPoolState_StagingOnly = 1,
+    /**
+     * Currently transitioning to GPU-resident memory on a worker or caller thread.
+     */
+    PnPoolState_Materializing = 2,
+    /**
+     * Backed by placed, exported, AHardwareBuffer, or shadow Vulkan memory.
+     */
+    PnPoolState_Resident = 3,
+    /**
+     * Finalization requested; waiting for in-flight materialization or GPU work.
+     */
+    PnPoolState_Finalizing = 4,
+    /**
+     * Finalized and released; must never be materialized again.
+     */
+    PnPoolState_Finalized = 5,
+} PnPoolState;
+
+/**
+ * Guest NVN memory pool category relevant to materialization policy.
+ */
+typedef enum PnPoolKind {
+    /**
+     * General buffer or mixed CPU/GPU pool.
+     */
+    PnPoolKind_Ordinary = 0,
+    /**
+     * Pool holding only texture storage (no buffers bound directly to shaders).
+     */
+    PnPoolKind_TextureOnly = 1,
+    /**
+     * Shader code pool (`NVN_MEMORY_POOL_FLAGS_SHADER_CODE`).
+     */
+    PnPoolKind_ShaderCode = 2,
+    /**
+     * Physical backing pool for NVN virtual pools (`GPU_NO_ACCESS`).
+     */
+    PnPoolKind_Physical = 3,
+    /**
+     * Virtual address range pool.
+     */
+    PnPoolKind_Virtual = 4,
+    /**
+     * Short-lived upload or replay scratch pool.
+     */
+    PnPoolKind_Scratch = 5,
+} PnPoolKind;
 
 /**
  * The holes: ranges sorted by start, disjoint and not touching (two that touch or overlap are
@@ -354,6 +442,70 @@ typedef struct PnVwCopy {
     uint64_t dst_off;
     uint64_t size;
 } PnVwCopy;
+
+/**
+ * Decision returned by [`decide_init`] and [`decide_lookup`].
+ */
+typedef struct PnPoolPlan {
+    /**
+     * True when the caller should allocate/map GPU backing now.
+     */
+    bool should_materialize;
+    /**
+     * True when allocations should omit spare slack headroom (`LowMem`).
+     */
+    bool zero_slack;
+    /**
+     * True when texture uploads should stay on temporary staging buffers.
+     */
+    bool stay_staging;
+    /**
+     * True when the pool should be materialized in granules rather than as one block.
+     */
+    bool use_parts;
+    /**
+     * Granule size in bytes when `use_parts` is true.
+     */
+    uint64_t part_gran_bytes;
+    /**
+     * State the pool should transition to.
+     */
+    enum PnPoolState next_state;
+} PnPoolPlan;
+
+/**
+ * Policy configuration supplied by the host runtime.
+ */
+typedef struct PnPoolPolicyCfg {
+    /**
+     * Active guest memory strategy chosen by [`crate::strategy::choose`].
+     */
+    enum PnMemChoice strategy;
+    /**
+     * Device RAM tier from [`classify_ram_tier`].
+     */
+    enum PnRamTier ram_tier;
+    /**
+     * Whether any shader in this session has bound `gmem_map` (raw global memory).
+     */
+    bool gmem_active;
+    /**
+     * Defer ordinary pool backing until first GPU lookup/residency.
+     */
+    bool defer_ordinary;
+    /**
+     * Keep addressed texture-only pools on staging upload while `gmem_active` is false.
+     */
+    bool gate_tex_on_gmem;
+    /**
+     * Minimum pool size in bytes before placing by parts (0 disables part placement).
+     */
+    uint64_t part_min_bytes;
+    /**
+     * Granule size in bytes for part placement.
+     */
+    uint64_t part_gran_bytes;
+} PnPoolPolicyCfg;
 
 #ifdef __cplusplus
 extern "C" {
@@ -967,6 +1119,69 @@ void pn_mem_vw_copied(int32_t w, uint64_t batch);
  * `out` is null or valid.
  */
 bool pn_mem_vw_copy(uint32_t k, struct PnVwCopy *out);
+
+/**
+ * Classifies total device RAM in MiB into a [`PnRamTier`]. Unknown (`0`) returns `Mid`.
+ */
+enum PnRamTier pn_mem_pool_ram_tier(uint64_t mem_total_mb);
+
+/**
+ * Returns true when the RAM tier requires zero-slack allocations (`LowMem`, `< 6 GiB`).
+ */
+bool pn_mem_pool_zero_slack(enum PnRamTier tier);
+
+/**
+ * Aligns `requested` to `align` using zero-slack sizing under `LowMem` (saturating arithmetic).
+ */
+uint64_t pn_mem_pool_alloc_size(uint64_t requested, uint64_t align, enum PnRamTier tier);
+
+/**
+ * Returns whether any shader has bound `gmem_map` in this session.
+ */
+bool pn_mem_pool_gmem_active(void);
+
+/**
+ * Sets the process-global `gmem_active` latch and returns the previous value.
+ */
+bool pn_mem_pool_set_gmem_active(bool active);
+
+/**
+ * Marks `gmem_active` true; returns true only on the first `false -> true` transition.
+ */
+bool pn_mem_pool_mark_gmem_active(void);
+
+/**
+ * Decides pool handling at initialization time. A null `cfg` returns a safe deferred plan.
+ *
+ * # Safety
+ * `cfg` is null or a valid pointer.
+ */
+struct PnPoolPlan pn_mem_pool_decide_init(enum PnPoolKind kind,
+                                          uint64_t size,
+                                          const struct PnPoolPolicyCfg *cfg);
+
+/**
+ * Decides pool handling at GPU lookup/residency time. A null `cfg` returns a safe deferred plan.
+ *
+ * # Safety
+ * `cfg` is null or a valid pointer.
+ */
+struct PnPoolPlan pn_mem_pool_decide_lookup(enum PnPoolKind kind,
+                                            enum PnPoolState state,
+                                            uint64_t size,
+                                            bool is_gmem_bind,
+                                            bool is_tex_upload_only,
+                                            const struct PnPoolPolicyCfg *cfg);
+
+/**
+ * Returns true when a pool in `state` can begin finalization immediately without waiting.
+ */
+bool pn_mem_pool_can_finalize(enum PnPoolState state);
+
+/**
+ * Returns the state transition when finalization is requested for a pool in `state`.
+ */
+enum PnPoolState pn_mem_pool_on_finalize(enum PnPoolState state);
 
 #ifdef __cplusplus
 }  // extern "C"
