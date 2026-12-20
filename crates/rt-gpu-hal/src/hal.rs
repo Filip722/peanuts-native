@@ -479,7 +479,7 @@ pub fn evaluate_hal(input: &PnHalProbeInput) -> PnHalProfile {
         dirty_chunk: false,
         gw_rows: false,
         ahb_alias: backend == PnGpuBackend::MaliStock,
-        mem_lifetime: backend == PnGpuBackend::MaliStock,
+        mem_lifetime: true,
         upload_mt_bcn: backend == PnGpuBackend::MaliStock,
     }
 }

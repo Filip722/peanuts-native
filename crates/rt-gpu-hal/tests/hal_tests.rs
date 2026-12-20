@@ -973,7 +973,7 @@ fn reserved_quirks_are_never_set() {
 }
 
 #[test]
-fn early_memory_switches_are_off_by_default_except_ahb_alias_mem_lifetime_and_upload_mt_bcn_on_mali_stock() {
+fn early_memory_switches_are_off_by_default_except_mem_lifetime_and_mali_stock_defaults() {
     let drivers = [
         (VK_DRIVER_ID_MESA_TURNIP, VK_VENDOR_QUALCOMM, true),
         (VK_DRIVER_ID_QUALCOMM_PROPRIETARY, VK_VENDOR_QUALCOMM, false),
@@ -1002,9 +1002,8 @@ fn early_memory_switches_are_off_by_default_except_ahb_alias_mem_lifetime_and_up
                 "{:?} force_shadow={force_shadow}",
                 p.backend
             );
-            assert_eq!(
+            assert!(
                 p.mem_lifetime,
-                p.backend == PnGpuBackend::MaliStock,
                 "{:?} force_shadow={force_shadow}",
                 p.backend
             );
