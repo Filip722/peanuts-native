@@ -73,22 +73,9 @@ static void read_ram_info_mb(uint32_t *total_mb, uint32_t *avail_mb) {
     if (total_mb) *total_mb = 0u;
     if (avail_mb) *avail_mb = 0u;
 #if defined(__ANDROID__)
-    FILE *f = fopen("/proc/meminfo", "r");
-    if (!f) return;
-    char line[256];
-    int got_tot = 0, got_av = 0;
-    while (fgets(line, sizeof line, f)) {
-        unsigned long kb = 0;
-        if (!got_tot && total_mb && sscanf(line, "MemTotal: %lu kB", &kb) == 1 && kb > 0ul) {
-            *total_mb = (uint32_t)((kb + 512ul) / 1024ul);
-            got_tot = 1;
-        } else if (!got_av && avail_mb && sscanf(line, "MemAvailable: %lu kB", &kb) == 1 && kb > 0ul) {
-            *avail_mb = (uint32_t)((kb + 512ul) / 1024ul);
-            got_av = 1;
-        }
-        if ((!total_mb || got_tot) && (!avail_mb || got_av)) break;
-    }
-    fclose(f);
+    PnMemorySample m = pn_hal_memory_sample(false);
+    if (total_mb) *total_mb = (uint32_t)((m.total + 524288) >> 20);
+    if (avail_mb) *avail_mb = (uint32_t)((m.available + 524288) >> 20);
 #endif
 }
 

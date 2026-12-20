@@ -34,14 +34,97 @@ static LIVE: Mutex<Live> = Mutex::new(Live {
 pub fn parse_psi(text: &str) -> (u32, u32) {
     let avg10 = |kind: &str| {
         text.lines()
-            .find(|l| l.starts_with(kind))
-            .and_then(|l| l.split_whitespace().find_map(|f| f.strip_prefix("avg10=")))
-            .and_then(|v| v.parse::<f64>().ok())
-            .map_or(PN_PSI_UNKNOWN, |v| {
-                (v * 100.0).round().clamp(0.0, (PN_PSI_UNKNOWN - 1) as f64) as u32
+            .filter_map(|l| l.strip_prefix(kind))
+            .find_map(|line| {
+                let raw = line
+                    .split_whitespace()
+                    .find_map(|f| f.strip_prefix("avg10="))?;
+                if !raw.as_bytes().first()?.is_ascii_digit() {
+                    return None;
+                }
+                let v = raw.parse::<f64>().ok()?;
+                (0.0..=100.0)
+                    .contains(&v)
+                    .then(|| (v * 100.).round() as u32)
             })
+            .unwrap_or(PN_PSI_UNKNOWN)
     };
     (avg10("some "), avg10("full "))
+}
+
+fn read_psi() -> (u32, u32) {
+    std::fs::read_to_string("/proc/pressure/memory")
+        .map_or((PN_PSI_UNKNOWN, PN_PSI_UNKNOWN), |t| parse_psi(&t))
+}
+
+/// RAM in bytes (zero when unknown), PSI in percent (-1 when unavailable).
+#[repr(C)]
+pub struct PnMemorySample {
+    pub total: u64,
+    pub available: u64,
+    pub some: f64,
+    pub full: f64,
+}
+
+fn memory_sample(text: &str, psi: (u32, u32)) -> PnMemorySample {
+    let bytes = |key: &str| {
+        text.lines()
+            .find_map(|line| {
+                let mut fields = line.strip_prefix(key)?.split_whitespace();
+                let kb = fields.next()?.parse::<u64>().ok()?;
+                if fields.next()? != "kB" {
+                    return None;
+                }
+                kb.checked_mul(1024)
+            })
+            .unwrap_or(0)
+    };
+    let percent = |v| {
+        if v == PN_PSI_UNKNOWN {
+            -1.0
+        } else {
+            f64::from(v) / 100.0
+        }
+    };
+    PnMemorySample {
+        total: bytes("MemTotal:"),
+        available: bytes("MemAvailable:"),
+        some: percent(psi.0),
+        full: percent(psi.1),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_hal_memory_sample(pressure: bool) -> PnMemorySample {
+    let text = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    let psi = if pressure {
+        read_psi()
+    } else {
+        (PN_PSI_UNKNOWN, PN_PSI_UNKNOWN)
+    };
+    memory_sample(&text, psi)
+}
+
+#[test]
+fn kernel_memory_units() {
+    for invalid in ["NaN", "-1", "inf", "101", "1e400"] {
+        let line = format!("some avg10={invalid}");
+        assert_eq!(parse_psi(&line).0, PN_PSI_UNKNOWN);
+        assert_eq!(parse_psi(&format!("{line}\nsome avg10=2.50")).0, 250);
+    }
+    let m = memory_sample(
+        "MemAvailable: 1025 kB\nMemTotal: 4096 kB\n",
+        parse_psi("some avg10=1.25 total=100"),
+    );
+    assert_eq!(
+        (m.total, m.available, m.some, m.full),
+        (4194304, 1049600, 1.25, -1.0)
+    );
+    let m = memory_sample(
+        "MemTotal: 18446744073709551615 kB\nMemAvailable: 5 MB",
+        parse_psi(""),
+    );
+    assert_eq!((m.total, m.available, m.some, m.full), (0, 0, -1.0, -1.0));
 }
 
 /// The major fault count (field 12) of a `/proc/<pid>/stat` line.
@@ -82,8 +165,7 @@ pub unsafe extern "C" fn pn_hal_live_step(
     base_flow_pct: u32,
     out: *mut PnAdaptiveAdvice,
 ) -> bool {
-    let (some, full) = std::fs::read_to_string("/proc/pressure/memory")
-        .map_or((PN_PSI_UNKNOWN, PN_PSI_UNKNOWN), |t| parse_psi(&t));
+    let (some, full) = read_psi();
     let majflt = if some == PN_PSI_UNKNOWN && full == PN_PSI_UNKNOWN {
         std::fs::read_to_string("/proc/self/stat")
             .ok()

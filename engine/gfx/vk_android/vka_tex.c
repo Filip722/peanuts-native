@@ -2351,19 +2351,12 @@ static void img_evict_locked(vka_img *im) {
 static uint64_t g_img_lim, g_lim_frame, g_prune_dry, g_img_ws;   // g_img_ws: the working set at the last limit update (PnTexLimitIn ws_bytes)
 static struct { bool pressed; } g_psi;   // the pressure policy across updates (pn_mem_tl_psi_update: hysteresis, so a spike does not flap the limit)
 static _Atomic int g_psi_pub;   // g_psi.pressed as of the last limit update, for readers without g_tmu (vka_tex_join_mem)
-static uint64_t meminfo_kb(const char *buf, const char *key) { const char *p = strstr(buf, key); return p ? strtoull(p + strlen(key), NULL, 10) : 0; }
-// /proc/pressure/memory: the share of the last 10 s that some (full: every) task stalled on memory, in percent (-1 = not known). Android's lmkd decides by these, not by MemAvailable
-static void psi_read(double *some, double *full) {   // either may be NULL
-    if (some) *some = -1;
-    if (full) *full = -1;
-    int fd = open("/proc/pressure/memory", O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return;
-    char b[256]; ssize_t n = read(fd, b, sizeof b - 1); close(fd);
-    if (n <= 0) return;
-    b[n] = 0;
-    double sv = pn_mem_tl_psi_field(b, "some avg10="), fv = pn_mem_tl_psi_field(b, "full avg10=");
-    if (some && sv >= 0.0) *some = sv;
-    if (full && fv >= 0.0) *full = fv;
+static double img_memory(PnTexLimitIn *in, bool psi) {
+    PnMemorySample m = pn_hal_memory_sample(psi);
+    in->mem_total = m.total;
+    in->mem_avail = m.available;
+    in->psi_some10 = m.some;
+    return m.full;
 }
 // The bytes of the images used in the last PN_MEM_TL_WS_FRAMES frames: what the scene is drawing with, which evicting only makes it upload them again (texlimit::pressure_limit)
 static uint64_t img_ws_bytes(uint64_t cur_frame) {   // caller holds g_tmu
@@ -2377,14 +2370,13 @@ static uint64_t img_ws_bytes(uint64_t cur_frame) {   // caller holds g_tmu
 }
 // The `image cache pressure` line (DM_VK_MEMLOG img=<seconds>, 0 = off): the numbers the eviction policy decides on, and what it has cost so far. The `ctl stats` line prints the same
 // state on demand, so a run needs this only to see it over time
-static void img_diag(const PnTexLimitIn *in, uint64_t lim, uint64_t imgs, const PnTexLimitCfg *c, int pressed) {   // caller holds g_tmu
+static void img_diag(const PnTexLimitIn *in, uint64_t lim, uint64_t imgs, const PnTexLimitCfg *c, int pressed, double full) {   // caller holds g_tmu
     double secs = TEX_DBG_ON(TEX_DBG_BIT_MEMLOG_IMG) ? (double)TEX_LIVE_F32(memlog_img_s_bits, 0.0f) : 0.0;
     if (secs <= 0) return;
     static uint64_t next; static uint64_t last_n, last_b, last_en, last_eb;
     uint64_t now = now_ns();
     if (now < next) return;
     next = now + (uint64_t)(secs * 1e9);
-    double full = -1; if (c->psi) { double some = in->psi_some10; psi_read(&some, &full); }
     VLOG("image cache pressure: limit %.0f MiB, images %.0f MiB (working set %.0f MiB in %d frames), MemAvailable %.0f MiB of %.0f MiB (reserve %.0f), PSI some avg10 %.1f %% / full %.1f %%; %s; since the last line made %llu images (%.0f MiB), evicted %llu (%.0f MiB); GPU-written: evicted %llu (%.0f MiB) since start, drawn once and kept at the last pressed prune %d (%.0f MiB)",
          lim / 1048576.0, imgs / 1048576.0, in->ws_bytes / 1048576.0, PN_MEM_TL_WS_FRAMES, in->mem_avail / 1048576.0, in->mem_total / 1048576.0, pn_mem_tl_reserve(in->mem_total, c, pressed) / 1048576.0,
          in->psi_some10 < 0 ? 0 : in->psi_some10, full < 0 ? 0 : full, !c->psi ? "pressure term off (DM_VK_IMG_PSI=0)" : pressed ? "under memory pressure: an eighth of RAM reserved, what is not the working set given back from the shrink mark" : "no memory pressure: the RAM rule",
@@ -2396,10 +2388,7 @@ void vka_tex_cache_stats(char *b, size_t n) {   // the `ctl stats` line's textur
     PnTexLimitCfg c = img_cfg();
     pthread_mutex_lock(&g_tmu);
     PnTexLimitIn in = {.img_bytes = g_img_bytes + vka_imem_zbytes(), .ws_bytes = g_img_ws};
-    int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
-    if (fd >= 0) { char buf[2048]; ssize_t r = read(fd, buf, sizeof buf - 1); close(fd);
-                   if (r > 0) { buf[r] = 0; in.mem_total = meminfo_kb(buf, "MemTotal:") << 10; in.mem_avail = meminfo_kb(buf, "MemAvailable:") << 10; } }
-    double full = -1; if (c.psi) psi_read(&in.psi_some10, &full);
+    double full = img_memory(&in, c.psi);
     int pressed = g_psi.pressed;
     snprintf(b, n, "texture cache: limit %.0f MiB, images %.0f MiB in %d (working set %.0f MiB), MemAvailable %.0f of %.0f MiB (reserve %.0f, %s), PSI some avg10 %.1f %% / full %.1f %% (%s); made %llu images (%.0f MiB), evicted %llu (%.0f MiB); GPU-written evicted %llu (%.0f MiB), drawn once kept %d (%.0f MiB)",
              g_img_lim / 1048576.0, in.img_bytes / 1048576.0, g_nlive, g_img_ws / 1048576.0, in.mem_avail / 1048576.0, in.mem_total / 1048576.0,
@@ -2415,13 +2404,12 @@ void vka_tex_cache_stats(char *b, size_t n) {   // the `ctl stats` line's textur
 // has no pressure term here either). Any thread, without g_tmu; reads /proc, so the caller keeps the answer a while (join_cap: 500 ms)
 void vka_tex_join_mem(uint64_t *avail, uint64_t *reserve, int *pressed) {
     PnTexLimitCfg c = img_cfg();
-    uint64_t total = 0, av = 0;
-    int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
-    if (fd >= 0) { char buf[2048]; ssize_t n = read(fd, buf, sizeof buf - 1); close(fd);
-                   if (n > 0) { buf[n] = 0; total = meminfo_kb(buf, "MemTotal:") << 10; av = meminfo_kb(buf, "MemAvailable:") << 10; } }
-    double some = -1; if (c.psi) psi_read(&some, NULL);
+    PnMemorySample m = pn_hal_memory_sample(c.psi);
+    double some = m.some;
     int p = c.psi && ((some >= 0 && some >= c.hold) || atomic_load_explicit(&g_psi_pub, memory_order_relaxed));
-    *avail = av; *reserve = pn_mem_tl_reserve(total, &c, p); *pressed = p;
+    *avail = m.available;
+    *reserve = pn_mem_tl_reserve(m.total, &c, p);
+    *pressed = p;
 }
 static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
     PnTexLimitCfg cfg = img_cfg();
@@ -2432,12 +2420,9 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
     g_lim_frame = cur_frame;
     uint64_t imgs = g_img_bytes + vka_imem_zbytes();
     PnTexLimitIn in = {.img_bytes = imgs, .psi_some10 = -1, .trim_level = pn_hal_live_cache_trim()};   // (the HAL's memory advice: crates/rt-memory trim.rs)
+    double full = -1;
     if (env <= 0) {
-        int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
-        if (fd >= 0) { char buf[2048]; ssize_t n = read(fd, buf, sizeof buf - 1); close(fd);
-                       if (n > 0) { buf[n] = 0; in.mem_total = meminfo_kb(buf, "MemTotal:") << 10; in.mem_avail = meminfo_kb(buf, "MemAvailable:") << 10; } }
-        // Memory pressure (texlimit::pressure_limit): /proc/pressure/memory, read before the limit so the reserve rule and the pressure term decide on the same state
-        if (cfg.psi) psi_read(&in.psi_some10, NULL);
+        full = img_memory(&in, cfg.psi);
         uint32_t heap = V.local_type < V.memp.memoryTypeCount ? V.memp.memoryTypes[V.local_type].heapIndex : 0;
         if (heap < V.memp.memoryHeapCount) in.heap_size = V.memp.memoryHeaps[heap].size;
         static PFN_vkGetPhysicalDeviceMemoryProperties2 gmp2;
@@ -2472,7 +2457,7 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
                   in.heap_size / 1048576.0, in.heap_budget / 1048576.0, in.heap_usage / 1048576.0, V.mem_budget ? "" : " (no VK_EXT_memory_budget)",
                   in.hal_cap_bytes / 1048576.0, in.trim_level);
     }
-    img_diag(&in, lim, imgs, &cfg, pressed);
+    img_diag(&in, lim, imgs, &cfg, pressed, full);
 }
 typedef struct { vka_img *im; uint64_t last; int gpu; } prune_ent;
 static void img_dead_sweep_locked(uint64_t cur_frame);   // PEANUTS: dead GPU-written images (below mtl_tex_release)

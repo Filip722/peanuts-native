@@ -703,6 +703,16 @@ typedef struct PnHalProfile {
     bool upload_mt_bcn;
 } PnHalProfile;
 
+/**
+ * RAM in bytes (zero when unknown), PSI in percent (-1 when unavailable).
+ */
+typedef struct PnMemorySample {
+    uint64_t total;
+    uint64_t available;
+    double some;
+    double full;
+} PnMemorySample;
+
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
@@ -1039,6 +1049,8 @@ uint32_t pn_hal_tex_cache_cap_mb(PnDeviceTier device_tier,
                                  uint32_t tex_cache_budget_mb,
                                  uint32_t mem_avail_mb,
                                  bool pressed);
+
+struct PnMemorySample pn_hal_memory_sample(bool pressure);
 
 /**
  * The next HAL start begins with a fresh controller (the device's flow default may differ).
