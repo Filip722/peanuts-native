@@ -1392,7 +1392,7 @@ public final class PackService extends Service {
         // -PnxGenericHost=true ships one libnxhost.so for every title, not libnxhost_<title ID>.so; the worker process
         // (DM_UE_HOST) goes through the same host_preload() that loads the profile, so it needs DM_PROFILE_PATH/DM_PROFILE_SEED too, inherited from this process' env
         PackEngine.setenv("DM_UE_HOST_LIB", BuildConfig.NX_GENERIC_HOST ? "libnxhost.so" : "libnxhost_" + j.titleId() + ".so");
-        for (String kv : dev.peanuts.build.GenericProfile.envLines(this, j.titleId())) {
+        for (String kv : dev.peanuts.build.GenericProfile.envLines(this, j.titleId(), pack)) {
             int eq = kv.indexOf('='); PackEngine.setenv(kv.substring(0, eq), kv.substring(eq + 1));
         }
         PackEngine.setenv("DM_UE_MODULES", pack.getPath());
@@ -1865,7 +1865,19 @@ public final class PackService extends Service {
         File have = new File(split, "shader_map.tsv");
         try {
             File want = new File(PackNative.repo(), "games/" + j.titleId() + "/shader_map.tsv");
-            if (!want.isFile() && dev.peanuts.build.PnkStore.installedMeta(this, j.titleId()) != null) return null;
+            if (!want.isFile() && dev.peanuts.build.PnkStore.installedMeta(this, j.titleId()) != null) {
+                File kitShaders = new File(dev.peanuts.build.PnkStore.kitDir(this, j.titleId()), "shaders");
+                File[] sets = kitShaders.listFiles(File::isDirectory);
+                if (sets != null && sets.length > 0) {
+                    String why = "installed .pnk kit for " + j.titleId() + " declares shader sets but placed no shader_map.tsv";
+                    failure = new PrepareText.Failure(
+                            "The installed build kit for " + j.name() + " is missing its shader map. Reinstall or update the kit, then tap Retry.",
+                            why, PrepareText.FIX_RETRY);
+                    return why;
+                }
+                Log.i(TAG, "split: .pnk kit for " + j.titleId() + " declares no shader sets; skipping shader_map comparison");
+                return null;
+            }
             if (tableRows(Files.readAllBytes(want.toPath())).equals(tableRows(Files.readAllBytes(have.toPath())))) return null;   // PEANUTS: without the comment lines (shader_split.py tables_data, upstream's since Banana Native v0.3.22; table_rows before: the header prose changed with the tool's wording on 2026-10-28, and 86 profiles carry the older prose)
             if (ShaderLibs.absentOptional(want.getParentFile(), have, j.version()) != null) return null;   // a registered build that lacks only the profile's optional shaders (the shaders step leaves them out); PEANUTS: j.version(): or only what another listed version of the game has, checked before any message below
             if (dev.peanuts.build.RuntimeShaderMap.missingRuntime(want, have) != null) return null;   // PEANUTS: boot-generated shaders are completed by Build, not missing DLC
