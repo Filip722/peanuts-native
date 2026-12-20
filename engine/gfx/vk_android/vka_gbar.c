@@ -21,6 +21,7 @@
 #endif
 
 static _Atomic(VkCommandBuffer) g_tcb;   // the replay's command buffer being recorded (vka_gbar_cb); the state below is the replay thread's
+static _Atomic int g_clear_only;         // one-shot flag: the next pass begin on g_tcb is clear-only (PN_RG_GBAR_C_CLEAR_ONLY)
 static PnRgGbar G;           // the rule's state for the command buffer being recorded
 static PnRgGbarStats GS0;   // its counters at the last statistics line
 
@@ -36,7 +37,12 @@ static void rec(VkCommandBuffer cb) {   // the barrier the rule chose (gbar.rs: 
 }
 static inline void pre(VkCommandBuffer cb, int kind) {
     if (!cb || cb != atomic_load_explicit(&g_tcb, memory_order_relaxed)) return;
-    if (kind == PN_RG_GBAR_C_BEGIN && vka_rg_quiet()) kind = PN_RG_GBAR_C_BEGIN_QUIET;   // (the plan, asked on the replay's thread only)
+    if (kind == PN_RG_GBAR_C_BEGIN) {
+        if (atomic_exchange_explicit(&g_clear_only, 0, memory_order_relaxed))
+            kind = PN_RG_GBAR_C_CLEAR_ONLY;
+        else if (vka_rg_quiet())
+            kind = PN_RG_GBAR_C_BEGIN_QUIET;   // (the plan, asked on the replay's thread only)
+    }
     uint32_t b = pn_rg_gbar_cmd(&G, (uint32_t)kind, NULL);
     if (b)
         rec(cb);
@@ -79,7 +85,16 @@ void vka_gbar_install(void) {   // vka_dev.c, after vka_enc_install
     GB_FNS(GB_HOOK)
 }
 // The replay's command buffer: a submission's first, or the next part's (vka_exec.c). What came before it is not known until its first full barrier
-void vka_gbar_cb(VkCommandBuffer cb) { pn_rg_gbar_reset(&G); atomic_store_explicit(&g_tcb, cb, memory_order_relaxed); }
+void vka_gbar_cb(VkCommandBuffer cb) {
+    atomic_store_explicit(&g_clear_only, 0, memory_order_relaxed);
+    pn_rg_gbar_reset(&G);
+    atomic_store_explicit(&g_tcb, cb, memory_order_relaxed);
+}
+// Mark the next vkCmdBeginRendering / vkCmdBeginRenderPass on the replay's command buffer as clear-only (one-shot).
+// Callers must only mark passes with no draws and no shader stages reading prior pending writes (gbar.rs Cmd::ClearOnly).
+void vka_gbar_clear_only(int on) {
+    atomic_store_explicit(&g_clear_only, on ? 1 : 0, memory_order_relaxed);
+}
 // Before the command buffer ends (a part of the submission goes to the queue): what is pending or owed, recorded (a barrier in one part covers the parts after it)
 void vka_gbar_settle(VkCommandBuffer cb) { pre(cb, PN_RG_GBAR_C_WORK); }
 // A game barrier outside a draw pass (vka_exec.c OP_BARRIER): 1 = taken, 0 = the caller records the full barrier
