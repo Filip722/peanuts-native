@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 davdxpx
-//! Whether a module declares a capability (`vka_spv_has_cap` in `engine/gfx/vk_android/vka_spvpatch.c`): the
+//! Whether a module declares a capability (formerly `vka_spv_has_cap` in `engine/gfx/vk_android/vka_spvpatch.c`): the
 //! `OpCapability` instructions right after the header, read until the first other or malformed instruction. Like the C
 //! function it does not check the magic number.
 

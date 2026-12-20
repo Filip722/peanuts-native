@@ -190,18 +190,6 @@ enum { DecBuiltIn = 11, BISubgroupSize = 36, BISubgroupLocalInvocationId = 41, B
 static int bi_kind(uint32_t b) {   // 1 = value 0 (id, lt, gt), 2 = value 1 (size, eq, le, ge), 0 = not a subgroup built-in
     switch (b) { case BISubgroupLocalInvocationId: case BILt: case BIGt: return 1; case BISubgroupSize: case BIEq: case BILe: case BIGe: return 2; default: return 0; }
 }
-int vka_spv_subgroup_rows(const uint32_t *w, size_t nw) {
-    enum { BINumSubgroups = 38, BISubgroupId = 40 };
-    if (nw < 5 || w[0] != 0x07230203) return 0;
-    for (size_t i = 5; i < nw;) {
-        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
-        if (!len || i + len > nw) return 0;
-        if (op == OpDecorate && len >= 4 && w[i + 2] == DecBuiltIn && (w[i + 3] == BINumSubgroups || w[i + 3] == BISubgroupId)) return 1;
-        if (op == OpFunction) return 0;   // decorations come before the functions
-        i += len;
-    }
-    return 0;
-}
 uint32_t *vka_spv_subgroup_single(const uint32_t *w, size_t nw, size_t *out_nw, int *changed, char *err, size_t errn) {
 #define FAIL(...) do { snprintf(err, errn, __VA_ARGS__); goto fail; } while (0)
     enum { CapOp = 17, CapGroupNonUniform = 61, CapGroupNonUniformQuad = 68, SGSubgroupMaxSize = 37, SGSubgroupId = 40 };   // PEANUTS
@@ -576,41 +564,6 @@ fail:
     free(cls); free(loc); free(ty); free(o.w);
     return NULL;
 #undef FAIL
-}
-
-// vka_spv_spec_freeze: Qualcomm's Adreno 840 driver (Vulkan 1.4, driver 2150932524) reads SubgroupLocalInvocationId as 0 in every invocation of a compute or mesh shader
-// whose module has a specialization constant (any SpecId, used or not, with or without VkSpecializationInfo), and the subgroup masks derived from it (Eq/Ge/Gt/Le/Lt) as
-// those of lane 0; the subgroup operations themselves (shuffle, ballot, scans) still use the real lanes, and pixel shaders are not affected. Such a module with its
-// specialization constants made plain constants reads its lanes right: SpecId spec_id takes value (a bool one: nonzero is true), the others keep their defaults, and the SpecId
-// decorations are dropped. A malloc'd copy (*out_nw words); NULL when the module reads no lane built-in or has no SpecId (nothing to do), or has a specialization constant
-// composite or operation (not folded here)
-uint32_t *vka_spv_spec_freeze(const uint32_t *w, size_t nw, uint32_t spec_id, uint32_t value, size_t *out_nw) {
-    if (nw < 5 || w[0] != 0x07230203) return NULL;
-    enum { MAXSPEC = 16 }; uint32_t sid[MAXSPEC], sval[MAXSPEC]; int ns = 0, lane = 0;
-    for (size_t i = 5; i < nw;) {
-        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
-        if (!len || i + len > nw) return NULL;
-        if (op == OpDecorate && len >= 4 && w[i + 2] == DecSpecId) { if (ns == MAXSPEC) return NULL; sid[ns] = w[i + 1]; sval[ns++] = w[i + 3]; }
-        else if (op == OpDecorate && len >= 4 && w[i + 2] == DecBuiltIn && (w[i + 3] == BISubgroupLocalInvocationId || (w[i + 3] >= BIEq && w[i + 3] <= BILt))) lane = 1;
-        else if (op == OpSpecConstantComposite || op == OpSpecConstantOp) return NULL;
-        i += len;
-    }
-    if (!lane || !ns) return NULL;
-    uint32_t *o = malloc(nw * 4); if (!o) return NULL;
-    size_t n = 0; memcpy(o, w, 5 * 4); n = 5;
-    for (size_t i = 5; i < nw;) {
-        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
-        if (op == OpDecorate && len >= 4 && w[i + 2] == DecSpecId) { i += len; continue; }
-        memcpy(o + n, w + i, len * 4);
-        if ((op == OpSpecConstantTrue || op == OpSpecConstantFalse || op == OpSpecConstant) && len >= 3) {
-            int k = 0; while (k < ns && sid[k] != w[i + 2]) k++;
-            int mine = k < ns && sval[k] == spec_id;
-            if (op == OpSpecConstant) { o[n] = len << 16 | OpConstant; if (mine && len == 4) o[n + 3] = value; }
-            else o[n] = len << 16 | (mine ? (value ? OpConstantTrue : OpConstantFalse) : op == OpSpecConstantTrue ? OpConstantTrue : OpConstantFalse);
-        }
-        n += len; i += len;
-    }
-    *out_nw = n; return o;
 }
 
 // vka_spv_img_retype: shader images and textures the translator types as float, bound to textures of an integer format. On Maxwell / Ampere a formatted surface access
@@ -1362,56 +1315,6 @@ fail:
     smod_close(&G); free(decl.w); free(posblk); free(o.w);
     return NULL;
 #undef FAIL
-}
-
-// A pixel shader's colour outputs by location: the components it can write (bit c of comp[loc], loc < 8), for the colour write mask (vka_draw.c). A whole-variable store
-// writes all of the variable's components, a chain with a constant index its component, any other use of the variable (a chain with a variable index, a copy, a call) all
-// of them; a component the variable does not have (a vec3 output at an RGBA target) is never written. 0 = done; -1 when the module is not read (outputs split by Component
-// decorations, not SPIR-V): the caller then masks nothing more than before
-int vka_spv_fout_comps(const uint32_t *w, size_t nw, uint8_t comp[8]) {
-    enum { DecComponent = 31 };
-    memset(comp, 0, 8);
-    if (nw < 5 || w[0] != 0x07230203) return -1;
-    uint32_t bound = w[3];
-    uint32_t *loc = calloc(bound, 4), *ty = calloc(bound, 4), *ptee = calloc(bound, 4), *cval = calloc(bound, 4); uint8_t *isc = calloc(bound, 1), *var = calloc(bound, 1);
-    int rc = -1;
-    if (!loc || !ty || !ptee || !cval || !isc || !var) goto out;
-    for (uint32_t i = 0; i < bound; i++) loc[i] = ~0u;
-    uint32_t t_f32 = 0, ncomp_of[8] = {0}, var_of[8] = {0};
-    for (size_t i = 5; i < nw;) {
-        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
-        if (!len || i + len > nw) goto out;
-        if (op == OpDecorate && len >= 4 && w[i + 1] < bound) { if (w[i + 2] == DecLocation) loc[w[i + 1]] = w[i + 3]; else if (w[i + 2] == DecComponent) goto out; }
-        else if (op == OpTypeFloat && len >= 3 && w[i + 2] == 32 && w[i + 1] < bound) { t_f32 = w[i + 1]; ty[t_f32] = 1; }
-        else if (op == OpTypeInt && len >= 4 && w[i + 2] == 32 && w[i + 1] < bound) ty[w[i + 1]] = 1;   // (an integer output: its components count the same)
-        else if (op == OpTypeVector && len >= 4 && w[i + 2] < bound && ty[w[i + 2]] && w[i + 1] < bound) ty[w[i + 1]] = w[i + 3];
-        else if (op == OpTypePointer && len >= 4 && w[i + 2] == SCOutput && w[i + 1] < bound) ptee[w[i + 1]] = w[i + 3];
-        else if (op == OpConstant && len >= 4 && w[i + 2] < bound) { isc[w[i + 2]] = 1; cval[w[i + 2]] = w[i + 3]; }
-        else if (op == OpVariable && len >= 4 && w[i + 3] == SCOutput && w[i + 1] < bound && w[i + 2] < bound) {
-            uint32_t id = w[i + 2], l = loc[id], pt = ptee[w[i + 1]], n = pt < bound ? ty[pt] : 0;
-            if (l < 8 && n >= 1 && n <= 4) { var[id] = 1; var_of[l] = id; ncomp_of[l] = n; if (len > 4) comp[l] = (uint8_t)((1u << n) - 1); }   // (an initializer writes them all)
-        }
-        i += len;
-    }
-    (void)t_f32;
-    for (size_t i = 5; i < nw;) {
-        uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
-        if (op != OpVariable && op != OpDecorate && op != OpName && op != OpEntryPoint && op != OpLoad && op != OpConstant && op > 17) {   // (not the literals of debug, mode and constant instructions)
-            int chain = (op == OpAccessChain || op == OpInBoundsAccessChain) && len >= 5;
-            for (uint32_t k = 1; k < len; k++) {
-                uint32_t id = w[i + k]; if (id >= bound || !var[id] || loc[id] >= 8) continue;   // (a Location decorated after the variable: not counted)
-                uint32_t l = loc[id], all = (1u << ncomp_of[l]) - 1;
-                if (chain && k == 3) { uint32_t x = w[i + 4]; comp[l] |= (uint8_t)(x < bound && isc[x] && cval[x] < ncomp_of[l] ? 1u << cval[x] : all); }
-                else comp[l] |= (uint8_t)all;
-            }
-        }
-        i += len;
-    }
-    (void)var_of;
-    rc = 0;
-out:
-    free(loc); free(ty); free(ptee); free(cval); free(isc); free(var);
-    return rc;
 }
 
 // vka_spv_pool_fb: texture-use feedback for the texture pool. A shader whose texture handle the translator could not trace to a slot reads the NVN texture pool, the
@@ -2508,15 +2411,6 @@ static int spv_walk(const char *k, const uint32_t *in, size_t len, size_t *j, ui
     }
     return 1;
 }
-int vka_spv_has_cap(const uint32_t *w, size_t nw, uint32_t cap) {
-    for (size_t i = 5; i < nw;) {
-        uint32_t len = w[i] >> 16;
-        if (!len || len > nw - i || (w[i] & 0xffff) != 17) return 0;   // 17: OpCapability
-        if (len == 2 && w[i + 1] == cap) return 1;
-        i += len;
-    }
-    return 0;
-}
 int vka_spv_ids(const uint32_t *in, size_t len, uint32_t *pos, size_t *npos, size_t *res, size_t *rtype) {
     *npos = 0; *res = *rtype = 0;
     if (!len) return 0;
@@ -2602,77 +2496,3 @@ done:
     return o.w;   // NULL when the module declares no Int64
 }
 // PEANUTS end
-
-// Synthesize a runtime dual-source fragment module from base SPIR-V when MOD_DUAL is absent:
-// rewrite the unique SCOutput variable at Location 1 (with no DecIndex) to Location 0, Index 1.
-uint32_t *vka_spv_dual_src(const uint32_t *w, size_t nw, size_t *out_nw, char *err, size_t errn) {
-#define FAIL_DS(...) do { if (err && errn) snprintf(err, errn, __VA_ARGS__); goto fail_ds; } while (0)
-    uint32_t *loc = NULL; uint8_t *has_idx = NULL, *idx_val = NULL; vec_t o = {0};
-    if (!w || nw < 5 || w[0] != 0x07230203) { if (err && errn) snprintf(err, errn, "not SPIR-V"); return NULL; }
-    uint32_t bound = w[3];
-    if (!bound) { if (err && errn) snprintf(err, errn, "empty id bound"); return NULL; }
-    if (!(loc = malloc((size_t)bound * sizeof *loc)) ||
-        !(has_idx = calloc(bound, 1)) ||
-        !(idx_val = calloc(bound, 1))) {
-        free(loc); free(has_idx); free(idx_val);
-        if (err && errn) snprintf(err, errn, "out of memory");
-        return NULL;
-    }
-    for (uint32_t i = 0; i < bound; i++) loc[i] = ~0u;
-    size_t first_fn = nw;
-    for (size_t i = 5; i < nw;) {
-        uint32_t op = w[i] & 0xffffu, len = w[i] >> 16;
-        if (!len || i + len > nw) FAIL_DS("bad instruction at word %zu", i);
-        if (op == OpDecorate && len == 4 && w[i + 1] < bound) {
-            if (w[i + 2] == DecLocation) loc[w[i + 1]] = w[i + 3];
-            else if (w[i + 2] == DecIndex) {
-                has_idx[w[i + 1]] = 1;
-                idx_val[w[i + 1]] = w[i + 3] ? 1u : 0u;
-            }
-        } else if (op == OpFunction && first_fn == nw) {
-            first_fn = i;
-        }
-        i += len;
-    }
-    uint32_t out0_id = 0, out1_id = 0;
-    int n_out1 = 0, any_idx1 = 0;
-    for (size_t i = 5; i < first_fn;) {
-        uint32_t op = w[i] & 0xffffu, len = w[i] >> 16;
-        if (op == OpVariable && len >= 4 && w[i + 3] == SCOutput && w[i + 2] < bound) {
-            uint32_t id = w[i + 2];
-            if (has_idx[id] && idx_val[id]) any_idx1 = 1;
-            if (loc[id] == 0u && !has_idx[id]) out0_id = id;
-            else if (loc[id] == 1u) { out1_id = id; n_out1++; }
-        }
-        i += len;
-    }
-    if (any_idx1) FAIL_DS("already has Index 1 output");
-    if (!out0_id) FAIL_DS("no Location 0 output");
-    if (!out1_id || n_out1 != 1) FAIL_DS("requires unique Location 1 output (found %d)", n_out1);
-    if (has_idx[out1_id]) FAIL_DS("Location 1 output already has Index decoration");
-
-    if (!put_n(&o, w, 5)) FAIL_DS("out of memory");
-    int rewritten = 0;
-    for (size_t i = 5; i < nw;) {
-        uint32_t op = w[i] & 0xffffu, len = w[i] >> 16;
-        const uint32_t *in = w + i;
-        if (!rewritten && i < first_fn && op == OpDecorate && len == 4 &&
-            in[1] == out1_id && in[2] == DecLocation && in[3] == 1u) {
-            uint32_t d_loc[4] = {4u << 16 | OpDecorate, out1_id, DecLocation, 0u};
-            uint32_t d_idx[4] = {4u << 16 | OpDecorate, out1_id, DecIndex, 1u};
-            if (!put_n(&o, d_loc, 4) || !put_n(&o, d_idx, 4)) FAIL_DS("out of memory");
-            rewritten = 1;
-        } else {
-            if (!put_n(&o, in, len)) FAIL_DS("out of memory");
-        }
-        i += len;
-    }
-    if (!rewritten) FAIL_DS("Location 1 decoration not rewritten");
-    if (out_nw) *out_nw = o.n;
-    free(loc); free(has_idx); free(idx_val);
-    return o.w;
-fail_ds:
-    free(loc); free(has_idx); free(idx_val); free(o.w);
-    return NULL;
-#undef FAIL_DS
-}

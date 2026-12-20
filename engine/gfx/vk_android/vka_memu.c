@@ -12,7 +12,7 @@
 #include "vka_memu.h"
 #include "vka_memu_abi.h"
 #include "vka_memu_helpers_spv.h"
-#include "vka_spvpatch.h"
+#include "../../include/pn_pso.h"
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
 #include "../../include/pn_engine_config.h"
 #define MEMU_LIVE_U32(field, def) \
@@ -76,7 +76,7 @@ vka_shader *vka_memu_cs_of(vka_shader *s, int gl) {
     if (have) return have;
     char err[256] = ""; size_t nb = 0, fn = 0, on = 0;
     uint32_t *w = vka_shader_memu_words(s, &nb, err, sizeof err);
-    uint32_t *fz = w ? vka_spv_spec_freeze(w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)gl, &fn) : NULL;   // (folded: Qualcomm's lanes read 0 in a compute module with a specialization constant)
+    uint32_t *fz = w ? pn_pso_spec_freeze_alloc(w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)gl, &fn) : NULL;   // (folded: Qualcomm's lanes read 0 in a compute module with a specialization constant)
     uint32_t *o = w ? vka_memu_cs(fz ? fz : w, fz ? fn : nb / 4, &on, err, sizeof err) : NULL;
     VkShaderModule mod = o ? make_module(o, on) : VK_NULL_HANDLE;
     free(w); free(fz); free(o);

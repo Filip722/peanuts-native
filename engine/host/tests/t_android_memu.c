@@ -7,7 +7,7 @@
 #include "../../gfx/vk_android/vka_memu_spv.h"
 #include "../../gfx/vk_android/vka_memu_abi.h"
 #include "../../gfx/vk_android/vka_memu_order.h"
-#include "../../gfx/vk_android/vka_spvpatch.h"
+#include "../../include/pn_pso.h"
 #include "../../gfx/vk_android/vka_shlib.h"
 #include "memu/memu_fixtures.h"
 #include <stdio.h>
@@ -41,7 +41,7 @@ static void dump(const char *tag, const char *kind, const uint32_t *w, size_t n)
     FILE *f = fopen(p, "wb"); if (f) { fwrite(w, 4, n, f); fclose(f); }
 }
 static int convert(const uint32_t *w, size_t nw, int gl, const char *tag, vka_memu_layout *L) {
-    char err[256]; size_t fn = 0; uint32_t *fz = vka_spv_spec_freeze(w, nw, 0, (uint32_t)gl, &fn);
+    char err[256]; size_t fn = 0; uint32_t *fz = pn_pso_spec_freeze_alloc(w, nw, 0, (uint32_t)gl, &fn);
     const uint32_t *src = fz ? fz : w; size_t sn = fz ? fn : nw;
     if (!vka_memu_layout_of(src, sn, L, err, sizeof err)) { printf("  %s: layout refused: %s\n", tag, err); free(fz); return 0; }
     size_t on = 0; uint32_t *o = vka_memu_cs(src, sn, &on, err, sizeof err);

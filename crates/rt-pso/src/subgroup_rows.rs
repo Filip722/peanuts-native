@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 davdxpx
-//! Whether a module reads the subgroup's row of its workgroup (`vka_spv_subgroup_rows` in
+//! Whether a module reads the subgroup's row of its workgroup (formerly `vka_spv_subgroup_rows` in
 //! `engine/gfx/vk_android/vka_spvpatch.c`): a `BuiltIn NumSubgroups` or `BuiltIn SubgroupId` decoration before the first
 //! function. Walked as the C function walks it.
 

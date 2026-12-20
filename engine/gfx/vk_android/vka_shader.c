@@ -493,7 +493,7 @@ static void single_lane(uint64_t key, int stage, uint32_t **w, size_t *nb) {
     if (forced) VLOG("shader %016llx: subgroup operations as one-invocation subgroups (profile subgroup_one_lane / DM_VK_ONE_LANE)", (unsigned long long)key);
     // A module that addresses whole subgroups (SubgroupId, NumSubgroups: the shuffle-through-memory modules' rows) is wrong as one-invocation subgroups, which leave those
     // built-ins as the device has them: used as built, with a red line (cs_variant keeps one-lane compute shaders off those modules)
-    if (one_lane_base() && pn_pso_sh_subgroup_rows(vka_spv_subgroup_rows, *w, *nb / 4, SHADER_CFG_GET(spv_rt, 0))) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("shader %016llx: subgroup operations not rewritten as one-invocation subgroups: it addresses whole subgroups (SubgroupId / NumSubgroups); used as built", (unsigned long long)key); return; }
+    if (one_lane_base() && pn_pso_subgroup_rows(*w, *nb / 4)) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("shader %016llx: subgroup operations not rewritten as one-invocation subgroups: it addresses whole subgroups (SubgroupId / NumSubgroups); used as built", (unsigned long long)key); return; }
     // A task or mesh workgroup uses its subgroup operations across the workgroup (output counts, compaction): one-lane subgroups give it wrong results. The Adreno 840's
     // driver has them in both stages at its fixed 64 (subgroupSupportedStages 0xf0), so this is a device the library was not made for
     if (stage >= DMSH_VK_STAGE_TS) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("%s shader %016llx: its subgroup operations run as one lane (the device's subgroups in this stage do not fit the library): its output is likely wrong", stage == DMSH_VK_STAGE_TS ? "task" : "mesh", (unsigned long long)key); }
@@ -778,7 +778,7 @@ static VkShaderModule spv_module(const vka_shlib *L, const dmsh_vk_entry *e, con
     if (variant == VKA_MOD_TERRAIN_NORMAL && !terrain_normal_centroid(&w, &nb)) { // PEANUTS (PR #164)
         free(w); *why = "terrain normal centroid variant could not be made"; return VK_NULL_HANDLE;
     }
-    if (pn_pso_sh_fs_scan(vka_spv_fout_comps, w, nb / 4, fcomp, key, e->stage == DMSH_VK_STAGE_FS && variant == DMSH_VK_MOD_BASE, SHADER_CFG_GET(spv_rt, 0))) memset(fcomp, 0xf, 8);   // a pixel shader's output components (the colour write mask: vka_draw.c)
+    if (pn_pso_fs_scan(w, nb / 4, fcomp, key, e->stage == DMSH_VK_STAGE_FS && variant == DMSH_VK_MOD_BASE)) memset(fcomp, 0xf, 8);   // a pixel shader's output components (the colour write mask: vka_draw.c)
     prep_words(e, key, &w, &nb);
     VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = nb, .pCode = w};
     VkShaderModule mod = VK_NULL_HANDLE; VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod);
@@ -848,7 +848,7 @@ VkShaderModule vka_shader_module(vka_shader *s, int variant) {
         uint32_t *w = bm ? lib_words(s->lib, s->e, bm, &nb, err, sizeof err) : NULL;
         if (w) prep_words(s->e, s->key, &w, &nb);
         size_t on = 0;
-        uint32_t *o = w ? pn_pso_sh_dual_src(vka_spv_dual_src, w, nb / 4, &on, err, sizeof err, SHADER_CFG_GET(spv_rt, 0)) : NULL;
+        uint32_t *o = w ? pn_pso_dual_src_alloc(w, nb / 4, &on, err, sizeof err) : NULL;
         free(w);
         VkShaderModule mod = VK_NULL_HANDLE;
         if (o) {
@@ -921,7 +921,7 @@ VkShaderModule vka_shader_gs_module(vka_shader *s) {
     return mod;
 }
 // A task or mesh shader's base module with its specialization constants made plain constants, the GL depth one (DMSH_VK_SPEC_GL_DEPTH) set to gl, when it reads a subgroup
-// lane built-in (vka_spv_spec_freeze: Qualcomm's driver reads the lane as 0 in a compute or mesh module with any specialization constant, and the translated mesh code takes
+// lane built-in (pn_pso_spec_freeze_alloc: Qualcomm's driver reads the lane as 0 in a compute or mesh module with any specialization constant, and the translated mesh code takes
 // its vertex and primitive slots from the lane). Made once per value; VK_NULL_HANDLE: the module needs none, its pipelines take the base module and VkSpecializationInfo
 // Right lanes once made the plane stores of the translator's mesh code (a chain of per-component stores into the output
 // arrays at a lane-derived vertex) run Qualcomm's compiler out of memory; the translator now stores them into a workgroup copy written to the outputs once (peanuts-docs/reference/shaders.md,
@@ -934,7 +934,7 @@ VkShaderModule vka_shader_spec_module(vka_shader *s, int gl) {
     const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
     size_t nb = 0; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, sizeof err) : NULL;
     if (w) prep_words(s->e, s->key, &w, &nb);
-    size_t on = 0; uint32_t *o = w ? pn_pso_sh_spec_freeze(vka_spv_spec_freeze, w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)gl, &on, SHADER_CFG_GET(spv_rt, 0)) : NULL;
+    size_t on = 0; uint32_t *o = w ? pn_pso_spec_freeze_alloc(w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)gl, &on) : NULL;
     free(w);
     if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
              VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); free(o);
@@ -1105,7 +1105,7 @@ VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *key) {
         if (w) {
             prep_words(s->e, s->key, &w, &nb);
             size_t dn = 0;
-            uint32_t *dw = pn_pso_sh_dual_src(vka_spv_dual_src, w, nb / 4, &dn, err, sizeof err, SHADER_CFG_GET(spv_rt, 0));
+            uint32_t *dw = pn_pso_dual_src_alloc(w, nb / 4, &dn, err, sizeof err);
             free(w); w = dw; nb = dn * 4;
         }
     } else {
@@ -1115,7 +1115,7 @@ VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *key) {
     size_t on = 0; uint32_t *o;
     if (w && (k.vin_u | k.vin_s)) { o = pn_pso_sh_vin_retype(vka_spv_vin_retype, w, nb / 4, k.vin_u, k.vin_s, &on, err, sizeof err, SHADER_CFG_GET(spv_rt, 0)); free(w); w = o; nb = on * 4; }
     if (w && (k.fout_u | k.fout_s)) { o = vka_spv_fout_retype(w, nb / 4, k.fout_u, k.fout_s, &on, err, sizeof err); free(w); w = o; nb = on * 4; }
-    if (w && k.frz >= 0) { o = pn_pso_sh_spec_freeze(vka_spv_spec_freeze, w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)k.frz, &on, SHADER_CFG_GET(spv_rt, 0)); if (o) { free(w); w = o; nb = on * 4; } }
+    if (w && k.frz >= 0) { o = pn_pso_spec_freeze_alloc(w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)k.frz, &on); if (o) { free(w); w = o; nb = on * 4; } }
     o = w ? vka_spv_img_retype(w, nb / 4, (uint32_t)vka_shader_tex_range(s) * DMSH_VK_STAGE_BINDINGS, k.tex_u, k.tex_s, &on, err, sizeof err) : NULL;
     if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
              VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); if (r) { snprintf(err, sizeof err, "vkCreateShaderModule %d", r); mod = VK_NULL_HANDLE; } }
@@ -1161,7 +1161,7 @@ static void rs_scan(vka_shader *s, const vka_shlib *L, const dmsh_vk_entry *e, c
 // multiViewport feature, which vka_dev.c enables only where the device has it (Mali's stock driver does not): there the shader is refused like any other it cannot run
 static int gs_multi_vp(const vka_shlib *L, const dmsh_vk_module *m) {
     size_t nb = 0; char err[96]; uint32_t *w = vka_shlib_spirv(L, m, &nb, err, sizeof err);
-    int r = w && pn_pso_sh_has_cap(vka_spv_has_cap, w, nb / 4, 57, SHADER_CFG_GET(spv_rt, 0));   // 57: MultiViewport
+    int r = w && pn_pso_has_cap(w, nb / 4, 57);   // 57: MultiViewport
     free(w);
     return r;
 }

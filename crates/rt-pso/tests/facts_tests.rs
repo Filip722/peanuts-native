@@ -170,38 +170,18 @@ fn cache_by_key_reads_other_words_again_and_unknown_stays_unknown() {
 
 #[test]
 fn fs_scan_notes_the_facts_and_reads_components_only_with_a_buffer() {
-    unsafe extern "C" fn c_comps(_w: *const u32, _nw: usize, comp: *mut u8) -> std::ffi::c_int {
-        // SAFETY: the caller's 8-byte buffer.
-        unsafe { *comp = 3 };
-        0
-    }
     let kill = module(&[ins(252, &[])]);
     let mut f = PnPsoFsFacts::default();
-    let mut comp = [0u8; 8];
+    let mut comp = [255u8; 8];
     // SAFETY: valid module words, a null or 8-byte component buffer, an output struct.
     unsafe {
-        let none = rt_pso::pn_pso_sh_fs_scan(
-            c_comps,
-            kill.as_ptr(),
-            kill.len(),
-            std::ptr::null_mut(),
-            0x77,
-            true,
-            0,
-        );
+        let none =
+            rt_pso::pn_pso_fs_scan(kill.as_ptr(), kill.len(), std::ptr::null_mut(), 0x77, true);
         assert_eq!(none, 0, "no buffer: no components read");
         assert!(pn_pso_facts_get(0x77, &mut f) && f.discard, "noted");
         assert!(!pn_pso_facts_get(0x78, &mut f));
-        let r = rt_pso::pn_pso_sh_fs_scan(
-            c_comps,
-            kill.as_ptr(),
-            kill.len(),
-            comp.as_mut_ptr(),
-            0x78,
-            false,
-            0,
-        );
-        assert_eq!((r, comp[0]), (0, 3), "mode 0: the C function's answer");
+        let r = rt_pso::pn_pso_fs_scan(kill.as_ptr(), kill.len(), comp.as_mut_ptr(), 0x78, false);
+        assert_eq!((r, comp[0]), (0, 0), "no colour stores");
         assert!(!pn_pso_facts_get(0x78, &mut f), "not noted without note");
     }
 }

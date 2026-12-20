@@ -17,16 +17,7 @@ unsafe extern "C" {
     fn malloc(size: usize) -> *mut c_void;
 }
 
-const NAMES: [&str; 8] = [
-    "spec_freeze",
-    "dual_src",
-    "fout_comps",
-    "precise_depth",
-    "vin_retype",
-    "subgroup_rows",
-    "has_cap",
-    "pool_fb",
-];
+const NAMES: [&str; 3] = ["precise_depth", "vin_retype", "pool_fb"];
 static COMPARED: [AtomicU64; NAMES.len()] = [const { AtomicU64::new(0) }; NAMES.len()];
 static DIFFER: [AtomicU64; NAMES.len()] = [const { AtomicU64::new(0) }; NAMES.len()];
 static USED_RUST: AtomicU64 = AtomicU64::new(0);
@@ -142,8 +133,6 @@ unsafe fn input<'a>(w: *const u32, nw: usize) -> &'a [u32] {
     unsafe { c_words(w, nw) }
 }
 
-pub type PnPsoSpecFreezeFn =
-    unsafe extern "C" fn(*const u32, usize, u32, u32, *mut usize) -> *mut u32;
 pub type PnPsoPoolFbFn = unsafe extern "C" fn(
     *const u32,
     usize,
@@ -159,104 +148,9 @@ pub type PnPsoPoolFbFn = unsafe extern "C" fn(
     *mut c_char,
     usize,
 ) -> *mut u32;
-pub type PnPsoDualSrcFn =
-    unsafe extern "C" fn(*const u32, usize, *mut usize, *mut c_char, usize) -> *mut u32;
-pub type PnPsoFoutCompsFn = unsafe extern "C" fn(*const u32, usize, *mut u8) -> c_int;
 pub type PnPsoPreciseDepthFn = unsafe extern "C" fn(*const u32, usize, *mut usize) -> *mut u32;
-pub type PnPsoHasCapFn = unsafe extern "C" fn(*const u32, usize, u32) -> c_int;
-pub type PnPsoSubgroupRowsFn = unsafe extern "C" fn(*const u32, usize) -> c_int;
 pub type PnPsoVinRetypeFn =
     unsafe extern "C" fn(*const u32, usize, u32, u32, *mut usize, *mut c_char, usize) -> *mut u32;
-
-/// `vka_spv_spec_freeze` (`c`) in `mode` 0, 1 or 2.
-///
-/// # Safety
-/// The arguments are those of `vka_spv_spec_freeze`; `c` must be that function.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pn_pso_sh_spec_freeze(
-    c: PnPsoSpecFreezeFn,
-    w: *const u32,
-    nw: usize,
-    spec_id: u32,
-    value: u32,
-    out_nw: *mut usize,
-    mode: c_int,
-) -> *mut u32 {
-    if mode == 2 {
-        // SAFETY: per contract.
-        let r = std::panic::catch_unwind(|| {
-            crate::spec_freeze(unsafe { input(w, nw) }, spec_id, value)
-        });
-        // SAFETY: `out_nw` per contract.
-        return match r {
-            Ok(Some(o)) => unsafe { to_c(&o, out_nw) },
-            _ => core::ptr::null_mut(),
-        };
-    }
-    // SAFETY: the C function with its own arguments.
-    let o = unsafe { c(w, nw, spec_id, value, out_nw) };
-    if mode == 1 {
-        // SAFETY: per contract; the C result has `*out_nw` words when not null.
-        let (module, cw) = unsafe { (input(w, nw), c_result(o, out_nw)) };
-        let same = std::panic::catch_unwind(|| crate::spec_freeze(module, spec_id, value))
-            .is_ok_and(|r| match r {
-                Some(r) => !o.is_null() && r == cw,
-                None => o.is_null(),
-            });
-        count(0, same);
-    }
-    o
-}
-
-/// `vka_spv_dual_src` (`c`) in `mode` 0, 1 or 2.
-///
-/// # Safety
-/// The arguments are those of `vka_spv_dual_src`; `c` must be that function.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pn_pso_sh_dual_src(
-    c: PnPsoDualSrcFn,
-    w: *const u32,
-    nw: usize,
-    out_nw: *mut usize,
-    err: *mut c_char,
-    errn: usize,
-    mode: c_int,
-) -> *mut u32 {
-    if mode == 2 {
-        // SAFETY: per contract.
-        let r = std::panic::catch_unwind(|| crate::dual_src(unsafe { input(w, nw) }));
-        // SAFETY: `out_nw`, `err` per contract.
-        return match r {
-            Ok(Ok(o)) => unsafe { to_c(&o, out_nw) },
-            Ok(Err(why)) => {
-                unsafe { put_text(err, errn, &why) };
-                core::ptr::null_mut()
-            }
-            Err(_) => {
-                unsafe { put_text(err, errn, "rt-pso panicked") };
-                core::ptr::null_mut()
-            }
-        };
-    }
-    // SAFETY: the C function with its own arguments.
-    let o = unsafe { c(w, nw, out_nw, err, errn) };
-    if mode == 1 {
-        // SAFETY: per contract.
-        let (module, cw, ce) = unsafe {
-            (
-                input(w, nw),
-                c_result(o, out_nw),
-                if o.is_null() { c_text(err, errn) } else { b"" },
-            )
-        };
-        let same = std::panic::catch_unwind(|| crate::dual_src(module)).is_ok_and(|r| match r {
-            Ok(r) => !o.is_null() && r == cw,
-            Err(why) => o.is_null() && same_text(&why, ce, errn),
-        });
-        count(1, same);
-    }
-    o
-}
 
 /// `vka_spv_pool_fb` (`c`) in `mode` 0, 1 or 2: the texture pool's read feedback (`crate::pool_fb`). `mode` comes
 /// second here (the others take it last) so the C call keeps its line's statements where they were. With
@@ -294,7 +188,23 @@ pub unsafe extern "C" fn pn_pso_sh_pfb(
     let (w, nw) = inv.as_ref().map_or((w, nw), |v| (v.as_ptr(), v.len()));
     // SAFETY: per contract, `w` now possibly the invariant words, live until the end.
     let o = unsafe {
-        sh_pfb(c, mode, w, nw, set, tex_binding, fb_set, fb_binding, flags, alpha_spec, out_nw, sites, early, err, errn)
+        sh_pfb(
+            c,
+            mode,
+            w,
+            nw,
+            set,
+            tex_binding,
+            fb_set,
+            fb_binding,
+            flags,
+            alpha_spec,
+            out_nw,
+            sites,
+            early,
+            err,
+            errn,
+        )
     };
     match &inv {
         Some(v) if o.is_null() => {
@@ -424,69 +334,12 @@ unsafe fn sh_pfb(
             Ok(None) => o.is_null() && ct.is_empty(),
             Err(why) => o.is_null() && !ct.is_empty() && same_text(&why, ct, errn),
         });
-        count(7, same);
+        count(2, same);
     }
     o
 }
 
 /// A pixel shader module's scans in one call: its output components into `fcomp` (when not null), as
-/// [`pn_pso_sh_fout_comps`] with `c` = `vka_spv_fout_comps` in `mode` 0, 1 or 2, and, when `note`, its facts for the
-/// pass planner under `key` ([`crate::pn_pso_facts_note`]). Returns what the output components call returns (0
-/// without `fcomp`).
-///
-/// # Safety
-/// As [`pn_pso_sh_fout_comps`]; `fcomp` may be null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pn_pso_sh_fs_scan(
-    c: PnPsoFoutCompsFn,
-    w: *const u32,
-    nw: usize,
-    fcomp: *mut u8,
-    key: u64,
-    note: bool,
-    mode: c_int,
-) -> c_int {
-    if note {
-        // SAFETY: per contract.
-        unsafe { crate::pn_pso_facts_note(key, w, nw) };
-    }
-    if fcomp.is_null() {
-        return 0;
-    }
-    // SAFETY: per contract.
-    unsafe { pn_pso_sh_fout_comps(c, w, nw, fcomp, mode) }
-}
-
-/// `vka_spv_fout_comps` (`c`) in `mode` 0, 1 or 2.
-///
-/// # Safety
-/// The arguments are those of `vka_spv_fout_comps`; `c` must be that function.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pn_pso_sh_fout_comps(
-    c: PnPsoFoutCompsFn,
-    w: *const u32,
-    nw: usize,
-    comp: *mut u8,
-    mode: c_int,
-) -> c_int {
-    if mode == 2 {
-        // SAFETY: per contract.
-        return unsafe { crate::pn_pso_fout_comps(w, nw, comp) };
-    }
-    // SAFETY: the C function with its own arguments.
-    let r = unsafe { c(w, nw, comp) };
-    if mode == 1 {
-        // SAFETY: per contract; `comp` holds 8 bytes.
-        let (module, cm) = unsafe { (input(w, nw), core::slice::from_raw_parts(comp, 8)) };
-        let same = std::panic::catch_unwind(|| crate::fout_comps(module)).is_ok_and(|m| match m {
-            Some(m) => r == 0 && m[..] == cm[..],
-            None => r != 0, // (on -1 the caller takes the full mask)
-        });
-        count(2, same);
-    }
-    r
-}
-
 /// `vka_spv_precise_depth` (`c`) in `mode` 0, 1 or 2.
 ///
 /// # Safety
@@ -518,7 +371,7 @@ pub unsafe extern "C" fn pn_pso_sh_precise_depth(
                 Some(r) => !o.is_null() && r == cw,
                 None => o.is_null(),
             });
-        count(3, same);
+        count(0, same);
     }
     o
 }
@@ -575,64 +428,9 @@ pub unsafe extern "C" fn pn_pso_sh_vin_retype(
                     Err(why) => o.is_null() && same_text(&why, ce, errn),
                 }
             });
-        count(4, same);
+        count(1, same);
     }
     o
-}
-
-/// `vka_spv_subgroup_rows` (`c`) in `mode` 0, 1 or 2.
-///
-/// # Safety
-/// The arguments are those of `vka_spv_subgroup_rows`; `c` must be that function.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pn_pso_sh_subgroup_rows(
-    c: PnPsoSubgroupRowsFn,
-    w: *const u32,
-    nw: usize,
-    mode: c_int,
-) -> c_int {
-    if mode == 2 {
-        // SAFETY: per contract.
-        return unsafe { crate::pn_pso_subgroup_rows(w, nw) };
-    }
-    // SAFETY: the C function with its own arguments.
-    let r = unsafe { c(w, nw) };
-    if mode == 1 {
-        // SAFETY: per contract.
-        let module = unsafe { input(w, nw) };
-        let same = std::panic::catch_unwind(|| crate::subgroup_rows(module))
-            .is_ok_and(|x| i32::from(x) == r);
-        count(5, same);
-    }
-    r
-}
-
-/// `vka_spv_has_cap` (`c`) in `mode` 0, 1 or 2.
-///
-/// # Safety
-/// The arguments are those of `vka_spv_has_cap`; `c` must be that function.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn pn_pso_sh_has_cap(
-    c: PnPsoHasCapFn,
-    w: *const u32,
-    nw: usize,
-    cap: u32,
-    mode: c_int,
-) -> c_int {
-    if mode == 2 {
-        // SAFETY: per contract.
-        return unsafe { crate::pn_pso_has_cap(w, nw, cap) };
-    }
-    // SAFETY: the C function with its own arguments.
-    let r = unsafe { c(w, nw, cap) };
-    if mode == 1 {
-        // SAFETY: per contract.
-        let module = unsafe { input(w, nw) };
-        let same = std::panic::catch_unwind(|| crate::has_cap(module, cap))
-            .is_ok_and(|x| i32::from(x) == r);
-        count(6, same);
-    }
-    r
 }
 
 /// The shadow's counts as one line for the replay's pipeline summary, into `out` (`n` bytes, NUL-terminated, cut to
@@ -682,4 +480,81 @@ pub unsafe extern "C" fn pn_pso_shadow_line(out: *mut c_char, n: usize) -> usize
     } else {
         s.len().min(n.saturating_sub(1))
     }
+}
+
+/// Returns a module owned by the caller (release with free), or null.
+/// # Safety
+/// w must contain nw readable words. Non-null outputs must be writable for their stated sizes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_pso_spec_freeze_alloc(
+    w: *const u32,
+    nw: usize,
+    spec_id: u32,
+    value: u32,
+    out_nw: *mut usize,
+) -> *mut u32 {
+    // SAFETY: per contract.
+    let r =
+        std::panic::catch_unwind(|| crate::spec_freeze(unsafe { input(w, nw) }, spec_id, value));
+    // SAFETY: `out_nw` per contract.
+    match r {
+        Ok(Some(o)) => unsafe { copy_c(&o, out_nw) },
+        _ => core::ptr::null_mut(),
+    }
+}
+
+/// Returns a module owned by the caller (release with free), or null.
+/// # Safety
+/// w must contain nw readable words. Non-null outputs must be writable for their stated sizes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_pso_dual_src_alloc(
+    w: *const u32,
+    nw: usize,
+    out_nw: *mut usize,
+    err: *mut c_char,
+    errn: usize,
+) -> *mut u32 {
+    // SAFETY: per contract.
+    let r = std::panic::catch_unwind(|| crate::dual_src(unsafe { input(w, nw) }));
+    // SAFETY: `out_nw`, `err` per contract.
+    match r {
+        Ok(Ok(o)) => {
+            // SAFETY: the caller provides writable length and error buffers.
+            let result = unsafe { copy_c(&o, out_nw) };
+            if result.is_null() {
+                unsafe { put_text(err, errn, "out of memory") };
+            }
+            result
+        }
+        Ok(Err(why)) => {
+            unsafe { put_text(err, errn, &why) };
+            core::ptr::null_mut()
+        }
+        Err(_) => {
+            unsafe { put_text(err, errn, "rt-pso panicked") };
+            core::ptr::null_mut()
+        }
+    }
+}
+
+/// Record fragment facts even when no component mask was requested.
+/// # Safety
+/// w must contain nw readable words and fcomp must be null or writable for eight bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_pso_fs_scan(
+    w: *const u32,
+    nw: usize,
+    fcomp: *mut u8,
+    key: u64,
+    note: bool,
+) -> c_int {
+    if note {
+        // SAFETY: per contract.
+        unsafe { crate::pn_pso_facts_note(key, w, nw) };
+    }
+    if fcomp.is_null() {
+        return 0;
+    }
+    // SAFETY: per contract.
+    unsafe { crate::pn_pso_fout_comps(w, nw, fcomp) }
 }

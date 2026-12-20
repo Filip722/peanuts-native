@@ -4,13 +4,13 @@
 // that writes memory> puts its writes under a per-primitive claim (vka_spv_gs_claim, after the one-invocation subgroup rewrite) and validates it. A small culling
 // geometry shader gets a degenerate primitive where a run emits nothing (vka_spv_gs_fill)
 #include "../../gfx/vk_android/vka_spvpatch.h"
+#include "../../include/pn_pso.h"
 #include "../../gfx/vk_android/vka_selftest_spv.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
 // A triangle geometry shader that emits its triangle only when the first vertex's x is above 0, else nothing (assembled with spirv-as, valid for Vulkan 1.0),
 // and the same with its emits on stream 0 (GeometryStreams), which vka_spv_gs_fill leaves alone
 static const uint32_t GS_CULL[217] = {
@@ -549,13 +549,13 @@ int main(void) {
         err[0] = 0;
         CHECK(!vka_spv_vin_retype(bad_vs, sizeof bad_vs / 4, 1, 0, &on, err, sizeof err) && err[0], "unexpected OpCopyObject use of retyped id 3 is still refused");
     }
-    {   // vka_spv_subgroup_rows: a module decorating BuiltIn SubgroupId (40) or NumSubgroups (38) addresses whole subgroups; SubgroupLocalInvocationId (41) alone does not
+    {   // pn_pso_subgroup_rows: a module decorating BuiltIn SubgroupId (40) or NumSubgroups (38) addresses whole subgroups; SubgroupLocalInvocationId (41) alone does not
         uint32_t m[] = {0x07230203, 0x00010300, 0, 8, 0, 2u << 16 | 17, 1, 4u << 16 | 71, 5, 11, 41, 4u << 16 | 71, 6, 11, 40};   // OpCapability Shader; OpDecorate %5/%6 BuiltIn
-        CHECK(vka_spv_subgroup_rows(m, sizeof m / 4), "SubgroupId found");
-        m[14] = 38; CHECK(vka_spv_subgroup_rows(m, sizeof m / 4), "NumSubgroups found");
-        m[14] = 36; CHECK(!vka_spv_subgroup_rows(m, sizeof m / 4), "SubgroupSize and SubgroupLocalInvocationId only: not found");
-        CHECK(!vka_spv_subgroup_rows(SPV_TRI_VERT, n), "the selftest vertex shader: not found");
-        m[14] = 40; m[11] = 0; CHECK(!vka_spv_subgroup_rows(m, sizeof m / 4), "a zero-length instruction before the decoration: not found");
+        CHECK(pn_pso_subgroup_rows(m, sizeof m / 4), "SubgroupId found");
+        m[14] = 38; CHECK(pn_pso_subgroup_rows(m, sizeof m / 4), "NumSubgroups found");
+        m[14] = 36; CHECK(!pn_pso_subgroup_rows(m, sizeof m / 4), "SubgroupSize and SubgroupLocalInvocationId only: not found");
+        CHECK(!pn_pso_subgroup_rows(SPV_TRI_VERT, n), "the selftest vertex shader: not found");
+        m[14] = 40; m[11] = 0; CHECK(!pn_pso_subgroup_rows(m, sizeof m / 4), "a zero-length instruction before the decoration: not found");
     }
     {   // A float colour output into an integer target (vka_spv_fout_retype): the selftest's fragment shader, its vec4 output at location 0 as uvec4 / ivec4
         size_t fn = sizeof SPV_TRI_FRAG / 4;
@@ -571,9 +571,9 @@ int main(void) {
         CHECK(!vka_spv_fout_retype(SPV_TRI_FRAG, fn, 2, 0, &on, err, sizeof err), "a location the module does not write is refused");
         CHECK(!vka_spv_fout_retype(SPV_TRI_FRAG, fn, 1, 1, &on, err, sizeof err), "a location both uint and int is refused");
     }
-    {   // The components a pixel shader's colour outputs write (vka_spv_fout_comps): the selftest's whole vec4 store, and a module that stores only z and w of location 0
+    {   // The components a pixel shader's colour outputs write (pn_pso_fout_comps): the selftest's whole vec4 store, and a module that stores only z and w of location 0
         uint8_t m[8]; size_t fn = sizeof SPV_TRI_FRAG / 4;
-        CHECK(!vka_spv_fout_comps(SPV_TRI_FRAG, fn, m) && m[0] == 0xf && !m[1], "selftest fragment: location 0 all four components (%x %x)", m[0], m[1]);
+        CHECK(!pn_pso_fout_comps(SPV_TRI_FRAG, fn, m) && m[0] == 0xf && !m[1], "selftest fragment: location 0 all four components (%x %x)", m[0], m[1]);
         // ids: 1 float, 2 vec4, 3 ptr Output vec4, 4 ptr Output float, 5 int, 6 const 2, 7 const 3, 8 the output, 9 / 10 chains, 11 const 1.0, 12 void, 13 fn type, 14 fn, 15 label
         static const uint32_t zw[] = {0x07230203, 0x00010000, 0, 16, 0,
             4u << 16 | 71, 8, 30, 0,                    // OpDecorate %8 Location 0
@@ -588,7 +588,7 @@ int main(void) {
             5u << 16 | 65, 4, 9, 8, 6, 3u << 16 | 62, 9, 11,    // z
             5u << 16 | 65, 4, 10, 8, 7, 3u << 16 | 62, 10, 11,  // w
             1u << 16 | 253, 1u << 16 | 56};
-        CHECK(!vka_spv_fout_comps(zw, sizeof zw / 4, m) && m[0] == 0xc, "stores into z and w only: mask %x", m[0]);
+        CHECK(!pn_pso_fout_comps(zw, sizeof zw / 4, m) && m[0] == 0xc, "stores into z and w only: mask %x", m[0]);
     }
     {   // A geometry shader writing only gl_Position between the selftest's vertex and pixel shaders (vka_spv_gs_link): the pixel input at location 0 added, copied
         size_t gn = sizeof SPV_PASS_GEOM / 4, vn = sizeof SPV_TRI_VERT / 4, fn = sizeof SPV_TRI_FRAG / 4; uint32_t cp = 0, nl = 0;
@@ -1233,7 +1233,7 @@ int main(void) {
             printf("t_android_spvpatch: %d modules with Int64 in %s: %d rewritten (%d conversions), %d refused, %d invalid\n", with, idir, done, conv, refused, bad);
         }
     }
-    // Runtime dual-source synthesis (vka_spv_dual_src): Location 1 output becomes Location 0, Index 1
+    // Runtime dual-source synthesis (pn_pso_dual_src_alloc): Location 1 output becomes Location 0, Index 1
     {
         static const uint32_t FS_TWO_OUT[] = {
             0x07230203u, 0x00010000u, 0x00080001u, 11u, 0u,
@@ -1257,8 +1257,8 @@ int main(void) {
         };
         char err[128] = "";
         size_t on = 0;
-        uint32_t *o = vka_spv_dual_src(FS_TWO_OUT, sizeof FS_TWO_OUT / 4, &on, err, sizeof err);
-        CHECK(o != NULL && on == sizeof FS_TWO_OUT / 4 + 4, "vka_spv_dual_src rewrote Location 1 (%s)", err);
+        uint32_t *o = pn_pso_dual_src_alloc(FS_TWO_OUT, sizeof FS_TWO_OUT / 4, &on, err, sizeof err);
+        CHECK(o != NULL && on == sizeof FS_TWO_OUT / 4 + 4, "pn_pso_dual_src_alloc rewrote Location 1 (%s)", err);
         if (o) {
             int loc0_out9 = 0, idx1_out9 = 0;
             for (size_t i = 5; i < on;) {
@@ -1269,28 +1269,28 @@ int main(void) {
             }
             CHECK(loc0_out9 == 1 && idx1_out9 == 1, "out1 decorated with Location 0 + Index 1 (%d/%d)", loc0_out9, idx1_out9);
             if (val) CHECK(validate(o, on, "dual_src"), "dual_src SPIR-V valid");
-            uint32_t *o2 = vka_spv_dual_src(o, on, &on, err, sizeof err);
+            uint32_t *o2 = pn_pso_dual_src_alloc(o, on, &on, err, sizeof err);
             CHECK(o2 == NULL && err[0] != 0, "already dual-source module refused (%s)", err);
             free(o2);
             free(o);
         }
-        uint32_t *ref = vka_spv_dual_src(SPV_TRI_FRAG, sizeof SPV_TRI_FRAG / 4, &on, err, sizeof err);
+        uint32_t *ref = pn_pso_dual_src_alloc(SPV_TRI_FRAG, sizeof SPV_TRI_FRAG / 4, &on, err, sizeof err);
         CHECK(ref == NULL && err[0] != 0, "single-output module refused (%s)", err);
         free(ref);
     }
-    {   // vka_spv_has_cap: the selftest geometry shader declares Geometry, not MultiViewport; with MultiViewport added after its header it does
+    {   // pn_pso_has_cap: the selftest geometry shader declares Geometry, not MultiViewport; with MultiViewport added after its header it does
         size_t gn = sizeof SPV_PASS_GEOM / 4;
-        CHECK(vka_spv_has_cap(SPV_PASS_GEOM, gn, 2), "Geometry capability found");
-        CHECK(!vka_spv_has_cap(SPV_PASS_GEOM, gn, 57), "no MultiViewport in the selftest geometry shader");
+        CHECK(pn_pso_has_cap(SPV_PASS_GEOM, gn, 2), "Geometry capability found");
+        CHECK(!pn_pso_has_cap(SPV_PASS_GEOM, gn, 57), "no MultiViewport in the selftest geometry shader");
         uint32_t *mv = malloc((gn + 2) * 4);
         memcpy(mv, SPV_PASS_GEOM, 5 * 4); mv[5] = 2u << 16 | 17u; mv[6] = 57; memcpy(mv + 7, SPV_PASS_GEOM + 5, (gn - 5) * 4);
-        CHECK(vka_spv_has_cap(mv, gn + 2, 57), "MultiViewport found when declared");
-        CHECK(!vka_spv_has_cap(mv, 6, 57), "a capability cut off by the module's end is not read");
-        CHECK(!vka_spv_has_cap(mv, 5, 57), "a header-only module declares nothing");
+        CHECK(pn_pso_has_cap(mv, gn + 2, 57), "MultiViewport found when declared");
+        CHECK(!pn_pso_has_cap(mv, 6, 57), "a capability cut off by the module's end is not read");
+        CHECK(!pn_pso_has_cap(mv, 5, 57), "a header-only module declares nothing");
         mv[5] = 1u << 16 | 0u;   // OpNop before it: the capability section has ended, 57 is not read
-        CHECK(!vka_spv_has_cap(mv, gn + 2, 57), "a capability after another instruction is not read");
+        CHECK(!pn_pso_has_cap(mv, gn + 2, 57), "a capability after another instruction is not read");
         mv[5] = 0;   // a zero word count ends the scan
-        CHECK(!vka_spv_has_cap(mv, gn + 2, 57), "a zero-length instruction ends the scan");
+        CHECK(!pn_pso_has_cap(mv, gn + 2, 57), "a zero-length instruction ends the scan");
         free(mv);
     }
     // PEANUTS end
