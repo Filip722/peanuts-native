@@ -230,3 +230,27 @@ fn dump_root_directory_labels_exefs_main_and_romfs_zstd_sarc() {
         .iter()
         .all(|r| r.source == "/Shader/foo.sarc.zs/Shader/Foo.bnsh#BNSH@0x0#var0"));
 }
+
+#[test]
+fn scan_respects_declared_extent_and_sarc_entry_limit() {
+    let bnsh = synth_bnsh_pair(17);
+    let scan = |bytes: &[u8], size: usize, limit: usize| {
+        let mut out = ShaderCollector::new(SplitConfig::default());
+        shader_split::scan_reader(
+            Cursor::new(bytes),
+            size as u64,
+            "test",
+            "test",
+            &mut out,
+            limit,
+        )?;
+        Ok::<_, shader_split::error::SplitError>(out.unique_count())
+    };
+    let mut data = vec![0; 32];
+    data.extend(&bnsh);
+    assert_eq!(scan(&data, 32, 32).unwrap(), 0);
+    assert!(scan(&data[..20], 32, 32).is_err());
+    let sarc = build_sarc(&[("a", &bnsh)]);
+    assert_eq!(scan(&sarc, sarc.len(), bnsh.len()).unwrap(), 2);
+    assert!(scan(&sarc, sarc.len(), bnsh.len() - 1).is_err());
+}

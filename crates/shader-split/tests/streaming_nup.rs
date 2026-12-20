@@ -398,7 +398,8 @@ fn encode_zstd_raw_frame(payload: &[u8]) -> Vec<u8> {
 fn nup_zstd_entry_decompresses_and_extracts_shaders() {
     let vs_code = build_nvn_gfx_code(ShaderStage::Vs, 0, &[0x9999_0001]);
     let vs_ctl = build_nvn_ctl(vs_code.len() as u32, None, 0, 610);
-    let dksh = build_glslc_single(&vs_ctl, &vs_code);
+    let mut dksh = build_glslc_single(&vs_ctl, &vs_code);
+    dksh.resize(256 * 1024 + 17, 0); // Several input fills and Zstd blocks.
     let zstd_dksh = encode_zstd_raw_frame(&dksh);
 
     let mut nup_img = build_nup(&[NupBuildPackage {
@@ -430,7 +431,7 @@ fn nup_zstd_entry_decompresses_and_extracts_shaders() {
     let mut nup = NupReader::open(Cursor::new(&nup_img)).unwrap();
     let pkg = nup.select_package("base").unwrap().clone();
     let mut collector = ShaderCollector::new(SplitConfig::default());
-    scan_nup_subtree(&mut nup, &pkg, NupSubtree::Romfs, &mut collector, SMALL_MAX_BLOB).unwrap();
+    scan_nup_subtree(&mut nup, &pkg, NupSubtree::Romfs, &mut collector, zstd_dksh.len()).unwrap();
     assert_eq!(collector.unique_count(), 1);
     let shader = collector.unique_shaders().values().next().unwrap();
     assert!(shader.source.starts_with("/Shader/Compressed.dksh#GLSLC@"));

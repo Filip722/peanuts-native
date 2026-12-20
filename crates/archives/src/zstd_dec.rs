@@ -98,7 +98,15 @@ pub fn decompress_slice_with_limit(
     src: &[u8],
     max_bytes: usize,
 ) -> Result<Vec<u8>, ArchiveError> {
-    if src.is_empty() {
+    decompress_reader_with_limit(src, max_bytes)
+}
+
+/// Decode one or more frames without retaining the compressed extent.
+pub fn decompress_reader_with_limit(
+    mut reader: impl std::io::BufRead,
+    max_bytes: usize,
+) -> Result<Vec<u8>, ArchiveError> {
+    if reader.fill_buf()?.is_empty() {
         return Err(ArchiveError::TruncatedHeader {
             format: "Zstd",
             expected: 4,
@@ -112,15 +120,17 @@ pub fn decompress_slice_with_limit(
     let mut chunk = vec![0u8; chunk_cap.min(max_bytes.max(1))];
     let mut out = Vec::new();
 
-    let mut in_buf = ZstdInBuffer {
-        src: src.as_ptr().cast::<c_void>(),
-        size: src.len(),
-        pos: 0,
-    };
-
-    let mut last_ret: usize;
+    let mut last_ret = 1;
     loop {
-        let prev_in = in_buf.pos;
+        let src = reader.fill_buf()?;
+        if src.is_empty() && last_ret == 0 {
+            break;
+        }
+        let mut in_buf = ZstdInBuffer {
+            src: src.as_ptr().cast::<c_void>(),
+            size: src.len(),
+            pos: 0,
+        };
         let remaining = max_bytes.saturating_sub(out.len());
         let mut probe = [0u8; 1];
         let (dst_ptr, dst_cap) = if remaining > 0 {
@@ -158,22 +168,13 @@ pub fn decompress_slice_with_limit(
             out.extend_from_slice(&chunk[..out_buf.pos]);
         }
 
-        if in_buf.pos == src.len() {
-            if last_ret == 0 {
-                break;
-            }
-            if out_buf.pos == 0 && in_buf.pos == prev_in {
-                return Err(ArchiveError::CorruptData {
-                    format: "Zstd",
-                    detail: "truncated Zstd frame".to_string(),
-                });
-            }
-        } else if out_buf.pos == 0 && in_buf.pos == prev_in && last_ret != 0 {
+        if in_buf.pos == 0 && out_buf.pos == 0 {
             return Err(ArchiveError::CorruptData {
                 format: "Zstd",
-                detail: "Zstd decoder made no progress".to_string(),
+                detail: if src.is_empty() { "truncated Zstd frame" } else { "Zstd decoder made no progress" }.into(),
             });
         }
+        reader.consume(in_buf.pos);
     }
 
     Ok(out)
@@ -226,6 +227,16 @@ mod tests {
             left -= len;
         }
         out
+    }
+
+    #[test]
+    fn fragmented_frames() {
+        let mut data = encode_zstd_raw_frame(b"first");
+        data.extend(encode_zstd_raw_frame(b"second"));
+        let run = |bytes: &[u8], limit| decompress_reader_with_limit(std::io::BufReader::with_capacity(2, bytes), limit);
+        assert_eq!(run(&data,11).unwrap(), b"firstsecond");
+        assert!(run(&data,10).is_err());
+        assert!(run(&data[..data.len()-1],11).is_err());
     }
 
     #[test]

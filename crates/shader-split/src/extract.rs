@@ -1583,6 +1583,21 @@ fn scan_blob_with_limit(
     scan_blob_inner(d, label, out, 0, &mut budgets, max_blob_bytes)
 }
 
+fn scan_sarc<R: Read + Seek>(
+    reader: R,
+    label: &str,
+    limit: usize,
+    mut visit: impl FnMut(&[u8], &str) -> Result<(), SplitError>,
+) -> Result<(), SplitError> {
+    let mut sarc = SarcReader::open(reader)?;
+    for i in 0..sarc.entries().len() {
+        let entry = sarc.entries()[i].clone();
+        let bytes = sarc.open_entry(&entry)?.read_to_vec_bounded(limit)?;
+        visit(&bytes, &format!("{label}/{}", entry.name))?;
+    }
+    Ok(())
+}
+
 fn scan_blob_inner(
     d: &[u8],
     label: &str,
@@ -1713,20 +1728,9 @@ fn scan_blob_inner(
         return zip::scan(Cursor::new(data), data.len() as u64, label, out, cur_depth, left, max_blob_bytes);
     }
     if data.starts_with(b"SARC") {
-        let mut sarc = SarcReader::open(Cursor::new(data))?;
-        let entries = sarc.entries().to_vec();
-        for entry in entries {
-            let member_bytes = sarc.open_entry(&entry)?.read_to_vec_bounded(max_blob_bytes)?;
-            scan_blob_inner(
-                &member_bytes,
-                &format!("{label}/{}", entry.name),
-                out,
-                cur_depth + 1,
-                left,
-                max_blob_bytes,
-            )?;
-        }
-        return Ok(());
+        return scan_sarc(Cursor::new(data),label,max_blob_bytes, |bytes, name| {
+            scan_blob_inner(bytes,name,out,cur_depth+1,left,max_blob_bytes)
+        });
     }
 
     if data.starts_with(&UNITYFS_MAGIC) {
@@ -1806,41 +1810,43 @@ fn is_known_non_shader_media_ext(rel: &str) -> bool {
     EXTS.iter().any(|ext| lower.ends_with(ext))
 }
 
-fn read_prefix<R: Read>(
-    reader: &mut R,
-    buf: &mut [u8],
-    max_bytes: u64,
-) -> Result<usize, SplitError> {
-    let want = (max_bytes.min(buf.len() as u64)) as usize;
-    let mut got = 0usize;
-    while got < want {
-        let n = reader.read(&mut buf[got..want])?;
-        if n == 0 {
-            break;
-        }
-        got += n;
-    }
-    Ok(got)
-}
-
 /// Scans a seekable stream (`File`, `RomFS` entry, `PFS0` entry, `NUP` file node, or an entry another
 /// reader opens, such as a direct NSP's RomFS), streaming containers (`UnityFS`, UE `.pak`,
 /// `.ushaderbytecode` v2, `SARC`) before enforcing `max_blob_bytes` on monolithic files.
 pub fn scan_reader<R: Read + Seek>(
-    mut reader: R,
+    reader: R,
     total_size: u64,
     rel: &str,
     label: &str,
     out: &mut ShaderCollector,
     max_blob_bytes: usize,
 ) -> Result<(), SplitError> {
+    let reader = archives::bounded::BoundedReader::new(reader, 0, total_size)?;
+    scan_stream(reader, total_size, rel, label, out, max_blob_bytes, |mut r, prefix| {
+        r.seek(SeekFrom::Start(prefix.len() as u64))?;
+        let mut bytes = vec![0; total_size as usize];
+        bytes[..prefix.len()].copy_from_slice(prefix);
+        r.read_exact(&mut bytes[prefix.len()..])?;
+        Ok(bytes)
+    })
+}
+
+// Probe seekable containers before materializing a blob. A decoded NUP already owns it.
+fn scan_stream<R: Read + Seek>(
+    mut reader: R,
+    total_size: u64,
+    rel: &str,
+    label: &str,
+    out: &mut ShaderCollector,
+    max_blob_bytes: usize,
+    into_bytes: impl FnOnce(R, &[u8]) -> Result<Vec<u8>, SplitError>,
+) -> Result<(), SplitError> {
     if total_size == 0 {
         return Ok(());
     }
-
-    reader.seek(SeekFrom::Start(0))?;
     let mut head = [0u8; 16];
-    let head_len = read_prefix(&mut reader, &mut head, total_size)?;
+    let head_len = total_size.min(head.len() as u64) as usize;
+    reader.read_exact(&mut head[..head_len])?;
 
     if head_len >= 4 && &head[..4] == b"PK\x03\x04" {
         let budget = usize::try_from(total_size).unwrap_or(usize::MAX).saturating_mul(NEST_DEPTH_LIMIT);
@@ -1878,13 +1884,9 @@ pub fn scan_reader<R: Read + Seek>(
 
     if head_len >= 4 && head[0..4] == *b"SARC" {
         reader.seek(SeekFrom::Start(0))?;
-        let mut sarc = SarcReader::open(reader)?;
-        let entries = sarc.entries().to_vec();
-        for entry in entries {
-            let member = sarc.open_entry(&entry)?.read_to_vec_bounded(max_blob_bytes)?;
-            scan_blob_with_limit(&member, &format!("{label}/{}", entry.name), out, max_blob_bytes)?;
-        }
-        return Ok(());
+        return scan_sarc(reader, label, max_blob_bytes, |bytes, name| {
+            scan_blob_with_limit(bytes,name,out,max_blob_bytes)
+        });
     }
 
     if total_size > max_blob_bytes as u64 {
@@ -1897,10 +1899,7 @@ pub fn scan_reader<R: Read + Seek>(
         ));
     }
 
-    reader.seek(SeekFrom::Start(head_len as u64))?;
-    let mut buf = Vec::with_capacity(total_size as usize);
-    buf.extend_from_slice(&head[..head_len]);
-    reader.read_to_end(&mut buf)?;
+    let buf = into_bytes(reader, &head[..head_len])?;
     if head_len >= 4 && head[0..4] == ZSTD_MAGIC {
         // Decompress Zstd within `max_blob_bytes` and drop the compressed buffer before scanning.
         let decoded = zstd_decompress_with_limit(&buf, max_blob_bytes)?;
@@ -2163,13 +2162,12 @@ pub fn scan_nup_subtree_prefixed<R: Read + Seek>(
                         ),
                     ));
                 }
-                let mut compressed = Vec::with_capacity(f.extent_stored as usize);
-                {
-                    let mut bounded = nup.open_file_stored_extent(&f)?;
-                    bounded.read_to_end(&mut compressed)?;
+                let extent = nup.open_file_stored_extent(&f)?;
+                let mut input = std::io::BufReader::with_capacity(64 * 1024, extent);
+                let decoded = archives::zstd_dec::decompress_reader_with_limit(&mut input, f.size as usize)?;
+                if input.get_ref().position() != f.extent_stored {
+                    return Err(bad(&rel, "truncated compressed extent"));
                 }
-                let decoded = zstd_decompress_with_limit(&compressed, max_blob_bytes)?;
-                drop(compressed);
                 if decoded.len() as u64 != f.size {
                     return Err(bad(
                         &rel,
@@ -2180,13 +2178,14 @@ pub fn scan_nup_subtree_prefixed<R: Read + Seek>(
                         ),
                     ));
                 }
-                scan_reader(
-                    Cursor::new(&decoded),
-                    decoded.len() as u64,
+                scan_stream(
+                    Cursor::new(decoded),
+                    f.size,
                     &rel,
                     &label,
                     out,
                     max_blob_bytes,
+                    |cursor, _| Ok(cursor.into_inner()),
                 )?;
             }
         }
