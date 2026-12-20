@@ -36,12 +36,7 @@ pub extern "C" fn pn_rg_dloop_action(
 /// Decide whether a draw sampling the open pass's depth/stencil attachment after the pass wrote it
 /// must end the pass first (`DM_VK_DEPTH_FEEDBACK_SPLIT`).
 #[unsafe(no_mangle)]
-pub extern "C" fn pn_rg_dfeed_split(
-    ds: bool,
-    dwrote: bool,
-    act: PnRgDreadAct,
-    on: bool,
-) -> bool {
+pub extern "C" fn pn_rg_dfeed_split(ds: bool, dwrote: bool, act: PnRgDreadAct, on: bool) -> bool {
     on && ds && dwrote && act != PnRgDreadAct::Keep
 }
 
@@ -90,12 +85,7 @@ pub extern "C" fn pn_rg_expanded_count(expand: i32, count: u32) -> u32 {
 
 /// Check whether an open render pass can keep its colour storeOps across a draw (`vka_imgstore.h`).
 #[unsafe(no_mangle)]
-pub extern "C" fn pn_rg_keeps_color_store(
-    c_load: u8,
-    c_dc: u8,
-    rmask: u8,
-    img_mask: u8,
-) -> bool {
+pub extern "C" fn pn_rg_keeps_color_store(c_load: u8, c_dc: u8, rmask: u8, img_mask: u8) -> bool {
     (c_dc & rmask) == 0 && (c_load & !c_dc & img_mask & !rmask) == 0
 }
 
@@ -234,10 +224,7 @@ mod tests {
         assert_eq!(pn_rg_expanded_count(1, 3), 0);
         assert_eq!(pn_rg_expanded_count(1, 9), 12);
         let last_quad = (u32::MAX / 6) * 4;
-        assert_eq!(
-            pn_rg_expanded_count(1, last_quad + 3),
-            (u32::MAX / 6) * 6
-        );
+        assert_eq!(pn_rg_expanded_count(1, last_quad + 3), (u32::MAX / 6) * 6);
         assert_eq!(pn_rg_expanded_count(1, last_quad + 4), 0);
         assert_eq!(pn_rg_expanded_count(2, 0), 0);
         assert_eq!(pn_rg_expanded_count(2, 4), 5);

@@ -2309,13 +2309,7 @@ mod tests {
                 if rt.depth != 0 {
                     r.depth = Some(AttId {
                         serial,
-                        view: att_identity(
-                            rt.depth,
-                            serial,
-                            rt.has_dview != 0,
-                            &rt.dview,
-                            self.0,
-                        ),
+                        view: att_identity(rt.depth, serial, rt.has_dview != 0, &rt.dview, self.0),
                         width: W,
                         height: H,
                         layers: 1,

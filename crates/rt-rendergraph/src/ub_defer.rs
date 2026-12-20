@@ -396,8 +396,9 @@ pub unsafe extern "C" fn pn_rg_ub_defer(
         let hi = lo.saturating_add(q.e[i].n);
         if lo <= dst && end <= hi {
             // SAFETY: `q.e[i].data` holds `q.e[i].n` initialized bytes and `data` holds `n_usize`.
-            let cur_slice =
-                unsafe { std::slice::from_raw_parts(q.e[i].data.add((dst - lo) as usize), n_usize) };
+            let cur_slice = unsafe {
+                std::slice::from_raw_parts(q.e[i].data.add((dst - lo) as usize), n_usize)
+            };
             let new_slice = unsafe { std::slice::from_raw_parts(data, n_usize) };
             if cur_slice == new_slice {
                 return true;
@@ -433,7 +434,11 @@ pub unsafe extern "C" fn pn_rg_ub_defer(
         q.e[idx].dst = new_lo;
         // SAFETY: destination and source ranges are valid and non-overlapping.
         unsafe {
-            std::ptr::copy_nonoverlapping(data, q.e[idx].data.add((dst - new_lo) as usize), n_usize);
+            std::ptr::copy_nonoverlapping(
+                data,
+                q.e[idx].data.add((dst - new_lo) as usize),
+                n_usize,
+            );
         }
         q.e[idx].n = need;
         if new_lo < q.lo {
@@ -608,9 +613,7 @@ mod tests {
         assert_eq!(q.0.n, 2);
 
         // Disjoint-from-E1 write matching E0 is skipped.
-        assert!(unsafe {
-            pn_rg_ub_defer(q.as_mut_ptr(), BASE + 12, 6, e0[2..].as_ptr(), &mut ch)
-        });
+        assert!(unsafe { pn_rg_ub_defer(q.as_mut_ptr(), BASE + 12, 6, e0[2..].as_ptr(), &mut ch) });
         assert!(!ch);
         assert_eq!(q.0.n, 2);
 
@@ -619,13 +622,7 @@ mod tests {
         assert!(ch);
         apply_ref(&mut ref_buf, BASE, BASE + 20, &e2);
         assert_eq!(
-            (
-                q.0.n,
-                q.0.e[0].dst,
-                q.0.e[0].n,
-                q.0.e[1].dst,
-                q.0.e[1].n
-            ),
+            (q.0.n, q.0.e[0].dst, q.0.e[0].n, q.0.e[1].dst, q.0.e[1].n),
             (2, BASE + 10, 20, BASE + 20, 50)
         );
         check_matches(&q, &ref_buf, BASE);
@@ -649,9 +646,7 @@ mod tests {
         assert!(!unsafe { pn_rg_ub_overlaps(q.as_ptr(), BASE + 5, 5) });
         assert!(unsafe { pn_rg_ub_overlaps(q.as_ptr(), BASE + 5, 6) });
         assert!(!unsafe { pn_rg_ub_overlaps(q.as_ptr(), BASE + 70, 10) });
-        assert!(unsafe {
-            pn_rg_ub_overlaps(q.as_ptr(), BASE + 69, u64::MAX - (BASE + 69) + 1)
-        });
+        assert!(unsafe { pn_rg_ub_overlaps(q.as_ptr(), BASE + 69, u64::MAX - (BASE + 69) + 1) });
 
         // Queue capacity limit.
         unsafe { pn_rg_ub_reset(q.as_mut_ptr()) };
@@ -859,7 +854,13 @@ mod tests {
             assert_eq!(pn_rg_ub_memo_put(std::ptr::null_mut(), 0, 4, 0), -1);
             assert_eq!(pn_rg_ub_memo_prev(std::ptr::null(), 0, 4, 0), -1);
             assert!(!pn_rg_ub_overlaps(std::ptr::null(), 0, 4));
-            assert!(!pn_rg_ub_defer(std::ptr::null_mut(), 100, 1, &byte, &mut ch));
+            assert!(!pn_rg_ub_defer(
+                std::ptr::null_mut(),
+                100,
+                1,
+                &byte,
+                &mut ch
+            ));
             assert!(!ch);
         }
 
@@ -873,22 +874,46 @@ mod tests {
         // Invalid defer calls: null data, n == 0, dst + n overflow, null changed output.
         unsafe {
             ch = true;
-            assert!(!pn_rg_ub_defer(q.as_mut_ptr(), 100, 4, std::ptr::null(), &mut ch));
+            assert!(!pn_rg_ub_defer(
+                q.as_mut_ptr(),
+                100,
+                4,
+                std::ptr::null(),
+                &mut ch
+            ));
             assert!(!ch);
             ch = true;
             assert!(!pn_rg_ub_defer(q.as_mut_ptr(), 100, 0, &byte, &mut ch));
             assert!(!ch);
             ch = true;
-            assert!(!pn_rg_ub_defer(q.as_mut_ptr(), u64::MAX - 3, 8, &byte, &mut ch));
+            assert!(!pn_rg_ub_defer(
+                q.as_mut_ptr(),
+                u64::MAX - 3,
+                8,
+                &byte,
+                &mut ch
+            ));
             assert!(!ch);
-            assert!(pn_rg_ub_defer(q.as_mut_ptr(), 100, 1, &byte, std::ptr::null_mut()));
+            assert!(pn_rg_ub_defer(
+                q.as_mut_ptr(),
+                100,
+                1,
+                &byte,
+                std::ptr::null_mut()
+            ));
         }
 
         // pn_rg_ub_apply: null out, size == 0, disjoint, partial overlaps at start/end.
         let patch = [1u8, 2, 3, 4, 5, 6, 7, 8];
         unsafe {
             pn_rg_ub_reset(q.as_mut_ptr());
-            assert!(pn_rg_ub_defer(q.as_mut_ptr(), 104, 8, patch.as_ptr(), &mut ch));
+            assert!(pn_rg_ub_defer(
+                q.as_mut_ptr(),
+                104,
+                8,
+                patch.as_ptr(),
+                &mut ch
+            ));
             pn_rg_ub_apply(q.as_ptr(), 100, std::ptr::null_mut(), 16);
             out.fill(0xA5);
             pn_rg_ub_apply(q.as_ptr(), 100, out.as_mut_ptr(), 0);
