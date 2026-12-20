@@ -10,6 +10,7 @@ name	LEGO Bricktales
 # ---- Versions ----
 build	v720896	1.8.73	main=870ccc38281b6a4c188b32b762668ad7	subsdk0=220d36873cbb6d5dc39a9a37127ea80d	sdk=a5cb2175cad2ca2afdd4c13577dbd079
 package	v720896
+baseline	3
 shader_versions	v720896
 
 # ---- Files ----
