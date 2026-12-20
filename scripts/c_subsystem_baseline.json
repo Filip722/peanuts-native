@@ -152,8 +152,8 @@
       "exception": "upstream/dev intake ba5eb6f58a"
     },
     "engine/gfx/vk_android/vka.h": {
-      "ceiling": 935,
-      "exception": "PR #65 DrawTexture and UBO rounding via Rust"
+      "ceiling": 936,
+      "exception": "PR #65 DrawTexture/UBO rounding; V.demote flag for rt-pso demote_kill"
     },
     "engine/gfx/vk_android/vka_abi_compat.h": 49,
     "engine/gfx/vk_android/vka_acqwait.h": 18,
@@ -176,8 +176,8 @@
     "engine/gfx/vk_android/vka_cubeview.h": 21,
     "engine/gfx/vk_android/vka_depthcopy_spv.h": 60,
     "engine/gfx/vk_android/vka_dev.c": {
-      "ceiling": 2067,
-      "exception": "record shaderClipDistance feature flag for rt-pso clip_dist lowering"
+      "ceiling": 2068,
+      "exception": "record shaderClipDistance and dev_v13 shaderDemoteToHelperInvocation flags"
     },
     "engine/gfx/vk_android/vka_dgate.h": 28,
     "engine/gfx/vk_android/vka_dgates.h": 9,
@@ -215,7 +215,10 @@
       "ceiling": 103,
       "exception": "upstream/dev intake ba5eb6f58a"
     },
-    "engine/gfx/vk_android/vka_fileback.h": 170,
+    "engine/gfx/vk_android/vka_fileback.h": {
+      "ceiling": 177,
+      "exception": "statvfs free-bytes helper for sparse .bss file-backing guard"
+    },
     "engine/gfx/vk_android/vka_fmtlist.h": 42,
     "engine/gfx/vk_android/vka_fpenv.h": 52,
     "engine/gfx/vk_android/vka_fps.c": 61,
@@ -224,7 +227,10 @@
       "exception": "upstream/dev intake ba5eb6f58a"
     },
     "engine/gfx/vk_android/vka_fsr3.c": 428,
-    "engine/gfx/vk_android/vka_gbar.c": 102,
+    "engine/gfx/vk_android/vka_gbar.c": {
+      "ceiling": 117,
+      "exception": "thin clear-only pass flag hook for rt-rendergraph gbar"
+    },
     "engine/gfx/vk_android/vka_gkey.h": 20,
     "engine/gfx/vk_android/vka_gl.c": 608,
     "engine/gfx/vk_android/vka_glattr.h": 66,
@@ -245,14 +251,17 @@
     "engine/gfx/vk_android/vka_hal.h": 256,
     "engine/gfx/vk_android/vka_imgdecl.h": 74,
     "engine/gfx/vk_android/vka_imgfam.h": 126,
-    "engine/gfx/vk_android/vka_imgmem.c": 240,
+    "engine/gfx/vk_android/vka_imgmem.c": {
+      "ceiling": 263,
+      "exception": "zero-slack image allocation hook for LowMem tier"
+    },
     "engine/gfx/vk_android/vka_linger.h": 13,
     "engine/gfx/vk_android/vka_livemap.h": 63,
     "engine/gfx/vk_android/vka_mapbudget.h": 153,
     "engine/gfx/vk_android/vka_mclear_spv.h": 44,
     "engine/gfx/vk_android/vka_mem.c": {
-      "ceiling": 2529,
-      "exception": "upstream/dev intake ba5eb6f58a"
+      "ceiling": 2605,
+      "exception": "upstream/dev intake ba5eb6f58a; deferred pool policy and Tier-1 buffer bounds hooks"
     },
     "engine/gfx/vk_android/vka_memu.c": 220,
     "engine/gfx/vk_android/vka_memu.h": 34,
@@ -292,8 +301,8 @@
     "engine/gfx/vk_android/vka_present_sgsr.h": 844,
     "engine/gfx/vk_android/vka_presentpin.h": 9,
     "engine/gfx/vk_android/vka_pso.c": {
-      "ceiling": 3018,
-      "exception": "upstream/dev intake ba5eb6f58a; W5 .parts 1024 MiB cap matching pl_slurp"
+      "ceiling": 3054,
+      "exception": "upstream/dev intake ba5eb6f58a; W5 1024 MiB cap; PSO cache hash+len dedup and tight-RAM prewarm guard"
     },
     "engine/gfx/vk_android/vka_psogate.h": 73,
     "engine/gfx/vk_android/vka_psoguard.h": 13,
@@ -324,8 +333,8 @@
     },
     "engine/gfx/vk_android/vka_selftest_spv.h": 444,
     "engine/gfx/vk_android/vka_shader.c": {
-      "ceiling": 1442,
-      "exception": "upstream/dev intake ba5eb6f58a"
+      "ceiling": 1466,
+      "exception": "upstream/dev intake ba5eb6f58a; pass V.demote capability flag to rt-pso"
     },
     "engine/gfx/vk_android/vka_shadow.c": 923,
     "engine/gfx/vk_android/vka_shlib.c": 142,
@@ -342,7 +351,10 @@
     "engine/gfx/vk_android/vka_t2tpath.h": 39,
     "engine/gfx/vk_android/vka_tbuf.c": 214,
     "engine/gfx/vk_android/vka_tbuf.h": 156,
-    "engine/gfx/vk_android/vka_tex.c": 5914,
+    "engine/gfx/vk_android/vka_tex.c": {
+      "ceiling": 5931,
+      "exception": "RGB9E5 mixed-view VK_EXT_image_compression_control guard"
+    },
     "engine/gfx/vk_android/vka_texcontent.h": 30,
     "engine/gfx/vk_android/vka_texfollow.h": 109,
     "engine/gfx/vk_android/vka_texown.h": 30,
@@ -472,7 +484,10 @@
       "ceiling": 268,
       "exception": "upstream/dev intake ba5eb6f58a"
     },
-    "engine/host/loader.c": 1128,
+    "engine/host/loader.c": {
+      "ceiling": 1131,
+      "exception": "weak plat_bss_fileback hook for pure .bss ranges"
+    },
     "engine/host/main.c": 182,
     "engine/host/map_limit.h": 44,
     "engine/host/motion_fusion.h": 142,
@@ -491,7 +506,10 @@
       "platform_exception": "x86_64 desktop replay (testlab level 2): no Bionic TLS slot and no ARM64 signal context",
       "exception": "upstream/dev intake ba5eb6f58a"
     },
-    "engine/host/plat/plat_android.c": 990,
+    "engine/host/plat/plat_android.c": {
+      "ceiling": 1059,
+      "exception": "unlinked flash O_TMPFILE sparse .bss backing with TMPFS skip and checked recovery mmap"
+    },
     "engine/host/plat/plat_guestmap.h": 8,
     "engine/host/plat/plat_thread_name.h": 14,
     "engine/host/probe.c": {
