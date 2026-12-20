@@ -42,6 +42,7 @@ public final class GenericProfile {
         File override = packDir == null ? null : new File(packDir, "profile.bin");
         boolean kept = plays(c, titleId, packDir);
         File[] kit = kept ? null : kitPlay(c, titleId, dir);   // a game a build kit added (Kits.overlay), before its pack keeps the kit's: the APK has no play files of it
+        boolean pnkInstalled = PnkStore.installedMeta(c, titleId) != null;
         File profile;
         if (override != null && override.isFile()) {
             try (InputStream in = new FileInputStream(override)) {
@@ -52,7 +53,11 @@ public final class GenericProfile {
         } else if (kit != null) {
             profile = kit[0];
         } else {
-            profile = asset(c, new File(dir, titleId + ".profile.bin"), installed, true);
+            profile = asset(c, new File(dir, titleId + ".profile.bin"), installed, !pnkInstalled);
+        }
+        if (profile == null) {
+            // Brand-new .pnk-only game before --own-profile writes the host profile.bin; skip DM_PROFILE_PATH cleanly.
+            return Collections.emptyList();
         }
         File seed = kept ? Kits.kept(packDir, Kits.SEED) : kit != null ? kit[1] : asset(c, new File(dir, titleId + ".seed"), installed, false);
         // The game's programs (vertex and pixel shader pairs): their shader parts are compiled before the game starts (vka_pso.c pp_prepare).

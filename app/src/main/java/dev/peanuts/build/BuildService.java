@@ -1252,12 +1252,17 @@ public final class BuildService extends Service {
     /** A remote APK carries no shader tables: the game's build kit comes first (Kits), so a missing one stops the build in seconds, before anything is imported */
     private void stepKit(BuildRequest r) throws IOException {
         if (!Kits.remote()) return;
-        progress("import", percent.hold(SystemClock.elapsedRealtime()), "Getting the build kit");
-        try {
-            Kits.fetch(this, r.titleId, name, (done, total) -> progress("import", percent.hold(SystemClock.elapsedRealtime()), "Getting the build kit, " + BuildLogBundle.size(done) + " of " + BuildLogBundle.size(total)), this::log);
-        } catch (IOException e) {   // an installed .pnk kit is the game's build kit when the releases have none (PnkStore.placeForPack, in the packer)
-            if (PnkStore.installedMeta(this, r.titleId) == null) throw e;
-            log("build kit: none downloaded (" + e.getMessage() + "): the installed .pnk kit of " + r.titleId + " builds the game");
+        boolean hasPnk = PnkStore.installedMeta(this, r.titleId) != null;
+        if (hasPnk && !Kits.manifest(this).containsKey(r.titleId)) {
+            log("build kit: " + r.titleId + " is not in the remote manifest; the installed .pnk kit builds the game");
+        } else {
+            progress("import", percent.hold(SystemClock.elapsedRealtime()), "Getting the build kit");
+            try {
+                Kits.fetch(this, r.titleId, name, (done, total) -> progress("import", percent.hold(SystemClock.elapsedRealtime()), "Getting the build kit, " + BuildLogBundle.size(done) + " of " + BuildLogBundle.size(total)), this::log);
+            } catch (IOException e) {   // an installed .pnk kit is the game's build kit when the releases have none (PnkStore.placeForPack, in the packer)
+                if (!hasPnk) throw e;
+                log("build kit: none downloaded (" + e.getMessage() + "): the installed .pnk kit of " + r.titleId + " builds the game");
+            }
         }
         // the kits of the game's other programs (Kits.programs), now, while downloads are allowed: program n's build runs after this one in the packer's
         // process, which asks no one. One that cannot be had now is logged; that program's build gets it then, or says why it cannot

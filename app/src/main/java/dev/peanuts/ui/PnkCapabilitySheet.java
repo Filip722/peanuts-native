@@ -11,10 +11,12 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.Map;
 
 import dev.peanuts.app.R;
 import dev.peanuts.build.PnkImporter;
+import dev.peanuts.build.PnkStore;
 
 /**
  * Capability and trust sheet shown before installing a `.pnk` v1 kit.
@@ -25,7 +27,7 @@ public final class PnkCapabilitySheet {
     private PnkCapabilitySheet() {}
 
     public interface Callback {
-        void onInstalled(PnkImporter.InstallResult result);
+        void onInstalled(PnkStore.InstalledKit result);
         void onFailed(String code, String message);
         default void onCancelled() {}
     }
@@ -107,7 +109,7 @@ public final class PnkCapabilitySheet {
                 TextView nameView = PUi.text(activity, capabilityLabel(entry.getKey()), 14, R.color.pn_text, 600);
                 TextView stateView = PUi.text(
                         activity,
-                        capabilityStateLabel(entry.getValue()),
+                        capabilityStateLabel(entry.getKey(), entry.getValue()),
                         13,
                         capabilityStateColor(entry.getValue()),
                         600);
@@ -129,7 +131,7 @@ public final class PnkCapabilitySheet {
             body.group(Sheet.heading(activity, "Install impact"));
             body.under(PUi.body(activity, impactSummary(diff)));
             if (diff.installedVersion != null) {
-                body.note("Installed version " + diff.installedVersion + " updating to " + diff.candidateVersion + ".");
+                body.note(PnkStore.versionLine(diff.installedVersion, diff.candidateVersion));
             }
         }
 
@@ -215,9 +217,12 @@ public final class PnkCapabilitySheet {
                 if (tier2Switch != null) tier2Switch.setEnabled(false);
 
                 boolean allowTier2 = tier2Confirmed[0];
+                File pnkRoot = destDir != null && destDir.getParentFile() != null
+                        ? destDir.getParentFile()
+                        : PnkStore.dir(activity.getApplicationContext());
                 new Thread(() -> {
                     try {
-                        PnkImporter.InstallResult res = importer.installKit(probe, pnkFile, destDir, allowTier2);
+                        PnkStore.InstalledKit res = PnkStore.install(importer, probe, pnkFile, pnkRoot, allowTier2);
                         activity.runOnUiThread(() -> {
                             boolean alive = !activity.isFinishing() && !activity.isDestroyed();
                             if (alive && dialog.isShowing()) {
@@ -233,6 +238,24 @@ public final class PnkCapabilitySheet {
                                 Feel.refused(activity);
                             }
                             if (callback != null) callback.onFailed(e.code, e.getMessage());
+                        });
+                    } catch (IOException e) {
+                        activity.runOnUiThread(() -> {
+                            boolean alive = !activity.isFinishing() && !activity.isDestroyed();
+                            if (alive) {
+                                if (dialog.isShowing()) dialog.dismiss();
+                                Feel.refused(activity);
+                            }
+                            if (callback != null) callback.onFailed("io", e.getMessage());
+                        });
+                    } catch (RuntimeException e) {
+                        activity.runOnUiThread(() -> {
+                            boolean alive = !activity.isFinishing() && !activity.isDestroyed();
+                            if (alive) {
+                                if (dialog.isShowing()) dialog.dismiss();
+                                Feel.refused(activity);
+                            }
+                            if (callback != null) callback.onFailed("native_error", e.getMessage());
                         });
                     }
                 }, "pnk-install").start();
@@ -338,11 +361,11 @@ public final class PnkCapabilitySheet {
             case NONE:
                 return "No changes detected.";
             case META_ONLY:
-                return "Metadata update only. Applies right away with no rebuild.";
+                return "Metadata update only. Rebuild the game to apply the updated kit.";
             case PLAY_ONLY:
-                return "Settings and play profile update only. Applies on next launch with no rebuild.";
+                return "Settings and play profile update. Rebuild the game to apply the updated kit.";
             case REBUILD_CONTENT:
-                return "Updates content recipes. Shaders and game code stay unchanged.";
+                return "Updates content recipes. Shaders and game code stay unchanged. Rebuild the game to apply the updated kit.";
             case REBUILD_SHADERS:
                 return "Updates shaders. Game code stays unchanged.";
             case REBUILD_CODE:
@@ -375,14 +398,25 @@ public final class PnkCapabilitySheet {
         }
     }
 
-    private static String capabilityStateLabel(PnkImporter.CapabilityState state) {
+    private static String capabilityStateLabel(String key, PnkImporter.CapabilityState state) {
+        if (!"runtime_tuning".equals(key)) {
+            switch (state) {
+                case AUTO_ALLOWED:
+                case NOTICE_REQUIRED:
+                    return "Declared, ignored by this app";
+                case OPT_IN_OFF_BY_DEFAULT:
+                    return "Off, ignored by this app";
+                default:
+                    return "Not requested";
+            }
+        }
         switch (state) {
             case AUTO_ALLOWED:
-                return "Allowed automatically";
+                return "Used automatically";
             case NOTICE_REQUIRED:
-                return "Notice required";
+                return "Used with notice";
             case OPT_IN_OFF_BY_DEFAULT:
-                return "Off by default";
+                return "Needs confirmation";
             default:
                 return "Not requested";
         }

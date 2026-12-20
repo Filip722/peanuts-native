@@ -10,6 +10,7 @@ public final class NxApp extends Application {
         PickedNup.install(this);
         dev.peanuts.ui.AppScreens.install(this);   // PEANUTS: the app's pages in other processes keep the second display's page (dev.peanuts.ui.AppScreens)
         dev.peanuts.build.Kits.attach(this);   // PEANUTS: build kits: every process reads a fix release's game index (Kits.index), the packer's version check too
+        dev.peanuts.build.PnkTrust.ensure(this);   // load bundled root_keys.toml and trust lists in every process (:pack included)
         Profile.setKitBridge(new Profile.KitBridge() {
             @Override public String index(String table, boolean unsignedToo) { return dev.peanuts.build.Kits.index(table, unsignedToo); }
             @Override public String notAdded(String titleId) { return dev.peanuts.build.Kits.notAdded(titleId); }

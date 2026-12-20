@@ -265,6 +265,31 @@ public final class KitImportUi {
             PnkTrust.ensure(app);   // the official root key and its lists, before the first kit is verified
             PnkImporter importer = new PnkImporter();
             PnkImporter.ProbeResult probe = importer.probeKit(staged);
+            String codeProblem;
+            try {
+                codeProblem = Kits.pnkCodeProblem(app, staged, probe.titleId, probe.tier.level);
+            } catch (IOException e) {
+                codeProblem = e.getMessage() != null && !e.getMessage().isEmpty()
+                        ? e.getMessage() : "could not check this kit against the app's game files";
+            }
+            if (codeProblem != null) {
+                PnkStore.deleteQuietly(staged);
+                String why = codeProblem.endsWith(".") ? codeProblem : codeProblem + ".";
+                android.util.Log.w("peanuts", "pnk code check refused " + probe.titleId + ": " + why);
+                a.runOnUiThread(() -> {
+                    if (a.isFinishing() || a.isDestroyed()) {
+                        finishOnce.run();
+                        return;
+                    }
+                    Feel.refused(a);
+                    new Sheet(a).setTitle("Kit file not used")
+                            .setMessage("This kit was not used because " + why)
+                            .setPositiveButton("OK", null)
+                            .setOnDismissListener(d -> finishOnce.run())
+                            .show();
+                });
+                return;
+            }
             if (expectedTitleId != null && !expectedTitleId.isEmpty()
                     && !expectedTitleId.equalsIgnoreCase(probe.titleId)) {
                 PnkStore.deleteQuietly(staged);
@@ -306,15 +331,9 @@ public final class KitImportUi {
                     return;
                 }
                 PnkCapabilitySheet.show(a, importer, staged, destDir, probe, finalDiff, new PnkCapabilitySheet.Callback() {
-                    @Override public void onInstalled(PnkImporter.InstallResult res) {
+                    @Override public void onInstalled(PnkStore.InstalledKit res) {
                         new Thread(() -> {
-                            try {
-                                PnkStore.recordInstall(app, probe, res);
-                            } catch (IOException e) {
-                                android.util.Log.w("peanuts", "PnkStore.recordInstall failed: " + e);
-                            } finally {
-                                PnkStore.deleteQuietly(staged);
-                            }
+                            PnkStore.deleteQuietly(staged);
                             Upstream.reloadProfiles();
                             String kitControls;
                             try {
@@ -349,7 +368,7 @@ public final class KitImportUi {
                             finishOnce.run();
                             return;
                         }
-                        String msg = userErrorMessage(code != null ? code : "native_error", null);
+                        String msg = userErrorMessage(code != null ? code : "native_error", message, null);
                         new Sheet(a).setTitle("Kit file not used")
                                 .setMessage(msg)
                                 .setPositiveButton("OK", null)
@@ -366,7 +385,7 @@ public final class KitImportUi {
         } catch (PnkImporter.PnkException e) {
             PnkStore.deleteQuietly(staged);
             android.util.Log.w("peanuts", "pnk probe failed [" + e.code + "]: " + e.getMessage());
-            String msg = userErrorMessage(e.code, e);
+            String msg = userErrorMessage(e.code, e.getMessage(), e);
             a.runOnUiThread(() -> {
                 if (a.isFinishing() || a.isDestroyed()) {
                     finishOnce.run();
@@ -399,6 +418,22 @@ public final class KitImportUi {
     }
 
     private static String userErrorMessage(String code, Throwable error) {
+        return userErrorMessage(code, null, error);
+    }
+
+    private static String userErrorMessage(String code, String detail, Throwable error) {
+        String base = baseErrorMessage(code, error);
+        if (detail != null) {
+            String trimmed = detail.trim();
+            if (!trimmed.isEmpty() && !trimmed.equals(base)) {
+                trimmed = trimmed.replace('!', '.').replace('\u2014', '-').replace('\u2013', '-');
+                return base + "\n\nDetails: " + trimmed;
+            }
+        }
+        return base;
+    }
+
+    private static String baseErrorMessage(String code, Throwable error) {
         if (code != null) {
             switch (code) {
                 case "native_unavailable":
