@@ -1,0 +1,25 @@
+# Core Feature Engineering Docs
+
+This directory collects focused engineering deep dives for runtime, rendering, memory, shader, and driver-resilience features built inside Peanuts Native's Rust core (`crates/`) and thin Vulkan bridges (`engine/gfx/vk_android/`). Every feature doc is authored by `davdxpx`, records exact source symbols and measured device numbers where proven, and clearly marks unverified device behavior with `"should"`.
+
+## Feature index
+
+| Feature Doc | Subsystem | Summary | Verification Status |
+|---|---|---|---|
+| [rgb9e5-compression-guard.md](rgb9e5-compression-guard.md) | `rt-texture`, `vka_tex.c` | Disables lossless UBWC/AFBC compression for mixed `R32_UINT` storage and `VK_FORMAT_E5B9G9R9_UFLOAT_PACK32` views via `VK_EXT_image_compression_control` | Host unit tests + `cbindgen` parity passed; device capture pending |
+| [tbdr-depth-stencil-dont-care.md](tbdr-depth-stencil-dont-care.md) | `rt-rendergraph` | `PN_RG_RULES_DEFAULT = 12160` (`0x2f80` = `B1\|B2\|B3\|L7\|B3_EARLY\|B3_BUFFERS`) eliminating unwritten depth/stencil tile writeback | Verified on RG406V (`+8.3%` fps, `-22.7%` stored), Thor Turnip (`-23.0%` SMO, `-35.8%` MK8D, `-0.36 W`), Thor Qcom stock (`-22.8%`, `p95 19.38 -> 18.74 ms`) |
+| [clip-distance-lowering.md](clip-distance-lowering.md) | `rt-pso`, `vka_shader.c` | Capability-gated (`!V.clip_dist` bit 3) `ClipDistance[0]` lowering for standalone and trailing `gl_PerVertex` outputs with joint VS/FS location selection and Khronos `spirv.h` `DEC_INVARIANT=18` / `DEC_STREAM=29` | Host tests + `spirv-val.exe` passed; Mali Demon Slayer 2 `SIGSEGV` should be fixed pending device run |
+| [rt-serial-pass-keep.md](rt-serial-pass-keep.md) | `rt-rendergraph`, `vka_draw.c` | Opt-in ABI `1.9` `PN_RG_RULE_RT_SERIAL_KEEP` (`1 << 14`) with 1-bit domain tag and `MAGIC('T','E','X',0)` guard, plus retirement of 11 C/H files (`-713 C-LOC`) | Verified on RG406V SMBW (`29.07 fps`), Thor Turnip SMO (`59.77`) / MK8D (`59.81`), Thor Qcom stock SMO (`59.81 fps`) |
+| [mali-ahb-alias-and-lifetime.md](mali-ahb-alias-and-lifetime.md) | `rt-memory`, `rt-gpu-hal` | `ExportedAlias` over `AHardwareBuffer` with `ShadowBufferPool` fallback and generational `mem_lifetime = true` across all GPU backends | Verified on RG406V (`9/9`, `-50%` replay CPU, `-35 MiB` RSS; `0` lifetime diffs under `48 MiB` cap); `r49p1` re-run pending |
+| [poco-g720-resilience-guards.md](poco-g720-resilience-guards.md) | `rt-gpu-hal`, `vka_pso.c` | `pso_single_slot: turnip \|\| mali_stock`, shared `PL_MAX_BYTES = 1024 MiB` cap with unlink-on-load, and honest `prep_guard` exit wording | Host tests + NDK syntax check passed; Poco X7 Pro `r49p1` re-run pending; `4 MiB` SSBO mirror tracked as follow-up |
+
+## Conventions for feature docs
+
+- **Proven vs unproven claims:** Cite real measured numbers verbatim when verified on hardware, and use `"should"` for any fix that has not yet been re-run on affected silicon.
+- **No external fork attribution:** Credit Peanuts Native implementations cleanly to `davdxpx`; global upstream notices live in `app/NOTICE.md`.
+- **Style hygiene:** Follow `peanuts-docs/STYLE.md` (LF endings only, zero em/en dashes, zero bullet symbols, valid relative links checked by `packer/tests/test_docs.py` and `scripts/docs_style.py`).
+
+## Back to handbook
+
+- [Core Architecture Handbook](../README.md)
+- [Multi-GPU Validation Ledger](../validation/README.md)

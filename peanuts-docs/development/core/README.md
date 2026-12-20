@@ -319,6 +319,8 @@ Checked on Windows (`cargo test --manifest-path crates/Cargo.toml --release --of
 
 Related kit specifications live in [pnk-kits.md](../pnk-kits.md) and [BUILD-KITS.md](../BUILD-KITS.md).
 
+- Feature engineering deep dives: [features/README.md](features/README.md) (compression guards, TBDR render-graph rules, capability-gated shader lowering, serial pass-keep, AHB aliasing, generational view lifetimes, and driver resilience guards).
+
 ## CI guardrails and local verification summary
 
 Architectural boundaries are enforced continuously across eleven GitHub Actions workflows (`.github/workflows/policy.yml`, `rust-core.yml`, `conformance-apk.yml`, `docs.yml`, `game-lane.yml`, `protected-files.yml`, `peanuts.yml`, `catalog.yml`, `fuzz.yml`, `lint-python.yml`, `release-preview.yml`) and can be verified locally before pushing with one unified entry point:
