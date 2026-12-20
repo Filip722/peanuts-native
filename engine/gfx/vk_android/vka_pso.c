@@ -2085,7 +2085,10 @@ static void *pl_slurp(const char *path, size_t *n) {
     fclose(f);
     return d;
 }
-// Seed depth mode (majority of graphics keys' gl_depth; 1 = near = 0), -1 if absent.
+// The shader parts' cache, the profile's pairs and the learned programs, read once (pc_open_once, after the pipelines' cache)
+// the depth mode the profile's seed was made in (its graphics keys' gl_depth, the majority; 1 = near = 0), -1 without a seed or graphics keys. Before a first
+// start's stamp says it, the parts were prepared for near = -w and pf_main threw them away when the game set near = 0: 18 of the 24 seeds of 2026-11-21 are near = 0
+// (Hyrule Warriors: Age of Calamity: 3,441 programs prepared in 77 s for nothing, 1,182 compiled again in the session), Super Mario Odyssey's is near = -w
 // a list's graphics keys counted by gl_depth (zero: near = 0 keys, gl: near = -w keys); a list that does not read adds nothing
 static void prep_depth_count(const uint8_t *d, size_t len, long *zero, long *gl) {
     size_t o = 0; uint32_t n = 0;
@@ -2099,7 +2102,8 @@ static int prep_depth_seed(void) {
     prep_depth_count(dm_vk_prewarm_seed, dm_vk_prewarm_seed_len, &zero, &gl);
     return zero + gl ? zero > gl : -1;
 }
-// Same from this device's prewarm list (<cache>.keys or DM_VK_PREWARM_FILE), -1 if absent.
+// the same from this device's prewarm list (<cache>.keys of earlier runs, or the file DM_VK_PREWARM_FILE names: a seed tried without a reinstall), -1 without
+// one or graphics keys. Yoshi's Crafted World run with its seed from DM_VK_PREWARM_FILE (2026-11-22) still prepared for near = -w: only the compiled-in seed was read
 static int prep_depth_list(void) {
     if (!g_pw_path[0]) return -1;
     FILE *f = fopen(g_pw_path, "rb"); if (!f) return -1;
@@ -2109,7 +2113,10 @@ static int prep_depth_list(void) {
     free(d); fclose(f);
     return zero + gl ? zero > gl : -1;
 }
-// Pixel-input cover pairs (vka_ppcover.h) are prepared by default; DM_VK_PSO_PREP_COVER=0 omits them.
+// the pixel-input cover pairs (vka_ppcover.h) are prepared by default: their vertex shaders' parts are reused by the real programs' background builds. Hyrule
+// Warriors: Age of Calamity unseeded on the AYN Thor (2026-12-06): with them 22 misses, 681 draws skipped, longest wait 91 ms, ~7 ms a background build; without
+// them 115 misses, 42,240 draws skipped, longest wait 6.0 s, ~150 ms a build. Yoshi's Crafted World (seeded) lost nothing without them but gained 29 s of start.
+// DM_VK_PSO_PREP_COVER=0 leaves them out
 static void pcl_open(void) {
     if (!V.gpl) return;
     if (g_pc_path[0]) snprintf(g_pcl_path, sizeof g_pcl_path, "%s.parts", g_pc_path);
@@ -2125,7 +2132,9 @@ static void pcl_open(void) {
     // and the profile's program list (DM_PROFILE_PROGRAMS: games/<id>/vk_programs.bin, PNTPGRP3 16-byte header + 144-byte records or legacy 64-byte records): the
     // programs the game sets that its files do not pair, and the states its draws asked for; after the pairs, as one list
     size_t qn = 0; uint8_t *qd = prep_full() ? pl_slurp(pso_str(PSO_STR_PROFILE_PROGRAMS), &qn) : NULL; size_t nq = plearn_parse(qd, qn, NULL, 0, NULL);
-    // PEANUTS: real-play manifest programs (DM_PROFILE_MANIFEST), appended to share the pairs stamp hash.
+    // PEANUTS: and the programs the profile's pso_manifest.tsv recorded in real play (DM_PROFILE_MANIFEST, made by the launcher from its R rows: dev.peanuts.build.ProfileManifest,
+    // the same 64-byte records with their samples and alpha to coverage): the real pixel shaders where the pairs hold only a cover. 12,465 programs over 55 profiles,
+    // 7,510 of them in no pair table (2026-12-06). Appended to the program list, so they share its hash in the stamp
     size_t mn = 0; uint8_t *md = prep_full() ? pl_slurp(pso_str(PSO_STR_PROFILE_MANIFEST), &mn) : NULL; size_t nm = mn / sizeof(prec);
     size_t ncps = 0, all_pairs = pn / 16; g_npairs = pd ? (PSO_CFG_GET(pso_prep_cover, true) ? all_pairs : vkpc_drop_cover(pd, all_pairs, &ncps)) : 0;   // PEANUTS: the pixel-input cover pairs left out
     if (nm) VLOG("shader parts: %zu programs of the profile's real-play manifest (DM_PROFILE_MANIFEST) added to the preparing step", nm);   // PEANUTS
@@ -2161,7 +2170,11 @@ static void pcl_open(void) {
     char sp[1200]; snprintf(sp, sizeof sp, "%s.done", g_pcl_path);
     size_t sn = 0; pstamp *st = g_pcl_path[0] ? pl_slurp(sp, &sn) : NULL;
     uint32_t pdone = 0, ldone = 0;
-    // On stamp/library mismatch keep cache up to DM_VK_PSO_PARTS_KEEP_MB (default 640; capped to 192 unset) so it stays below PL_MAX_BYTES (1024 MiB).
+    // a cache of another library or list, or one whose stamp is gone, is kept (it was started empty): the driver keys the parts by their shaders' bytes and state,
+    // so the lists are walked again and the parts of unchanged shaders are found in it instead of compiled (a fraction of a millisecond each against 10-22 ms); only
+    // what changed compiles. Every app update changes the library and often the lists (6 shader chain changes and 101 pair table commits from 2026-11-12 to 11-30),
+    // and each one prepared every program again: Tears of the Kingdom's 20,016 in 303 s. Over DM_VK_PSO_PARTS_KEEP_MB (default 640; 0 = never kept) it starts empty,
+    // so stale parts cannot pile up toward the 1024 MiB read limit (pl_slurp)
     size_t keep_max = (size_t)PSO_CFG_GET(pso_parts_keep_mb, 640u) << 20; int kept = 0;
     const char *keep_env = pn_env_get("DM_VK_PSO_PARTS_KEEP_MB");
     if ((!keep_env || !*keep_env) && keep_max > (192u << 20)) keep_max = (192u << 20);
@@ -2195,7 +2208,8 @@ static void pcl_open(void) {
     if (!n) { atomic_store(&g_pairs_done, 0); atomic_store(&g_learn_done, 0); }
     g_pcl_bytes = g_pcl ? n : 0;
     free(data);
-    // In-game parts delta (<parts>.delta), merged into main cache; on failure re-prepare those learned programs.
+    // the parts the last runs compiled while the game ran (<parts>.delta, pcl_save): merged into the main cache, which pcl_fold saves before the game. A delta that
+    // does not read or merge: the learned programs it held count as not prepared (the stamp's learn_main), so this start prepares them again
     if (g_pcl_path[0]) snprintf(g_pcd_path, sizeof g_pcd_path, "%s.delta", g_pcl_path);
     size_t dn = 0; void *dd = g_pcl ? pl_slurp(g_pcd_path, &dn) : NULL; int dok = 0;
     if (dd && dn > 32 && vk.vkMergePipelineCaches && vk.vkDestroyPipelineCache) {
@@ -2239,7 +2253,9 @@ static void pcl_save(int force) {
     if ((!g_pcl && !(atomic_load(&g_pcl_ig) && g_pcl_dt)) || !g_pcl_path[0]) return;
     uint64_t made = atomic_load(&g_pcl_made);
     if (made == g_pcl_saved) return;
-    // In-game saves write small <parts>.delta (1 min); full main cache saves wait 10 min unless forced.
+    // (the copy holds the driver's cache for its 250 MB: a fetch on the frame path waited 78 ms for one. Not every minute: when the background thread has caught
+    // up with the game's programs (pf_main), at a forced save, else every ten minutes)
+    // once the game runs, only the in-game cache is copied and written (<parts>.delta, small): no ten-minute floor then, a minute
     int ig = atomic_load(&g_pcl_ig) && g_pcl_dt && g_pcd_path[0];
     if (!force && t - g_pcl_save_ns < (ig ? 60000000000ull : 600000000000ull)) return;
     g_pcl_save_ns = t;

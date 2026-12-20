@@ -10,6 +10,7 @@
 #include "vka_hal.h"
 #include "../../include/pn_rt_env.h"
 #include "../../include/pn_rendergraph.h"   // PN_RG_END_* (why a pass ended) and PN_RG_FB_* (vka_rp_end_why)
+#include "../../include/pn_pso.h"           // pn_pso_vin_format
 #if defined(PN_HAS_RT_CONFIG) && PN_HAS_RT_CONFIG
 #include "../../include/pn_engine_config.h"
 #define DRAW_DBG(mask) (__builtin_expect((vka_rt_debug_flags() & (uint64_t)(mask)) != 0, 0))
@@ -1278,47 +1279,9 @@ int vka_rp_clear(const p_set_rt *rt, int has_rt, const vka_dstate *d, const vka_
 }
 
 // ---------- Formats and fixed-function mappings ----------
-// NVN vertex formats 0x01-0x30: four rows (1-4 components) of {UNORM8, SNORM8, UINT8, SINT8, FLOAT16, UNORM16, SNORM16, UINT16, SINT16, FLOAT32, UINT32, SINT32}
-#define VF(n, s) VK_FORMAT_##n##_##s
-static const VkFormat VROW[4][12] = {
-    {VF(R8, UNORM), VF(R8, SNORM), VF(R8, UINT), VF(R8, SINT), VF(R16, SFLOAT), VF(R16, UNORM), VF(R16, SNORM), VF(R16, UINT), VF(R16, SINT), VF(R32, SFLOAT), VF(R32, UINT), VF(R32, SINT)},
-    {VF(R8G8, UNORM), VF(R8G8, SNORM), VF(R8G8, UINT), VF(R8G8, SINT), VF(R16G16, SFLOAT), VF(R16G16, UNORM), VF(R16G16, SNORM), VF(R16G16, UINT), VF(R16G16, SINT), VF(R32G32, SFLOAT), VF(R32G32, UINT), VF(R32G32, SINT)},
-    {VF(R8G8B8, UNORM), VF(R8G8B8, SNORM), VF(R8G8B8, UINT), VF(R8G8B8, SINT), VF(R16G16B16, SFLOAT), VF(R16G16B16, UNORM), VF(R16G16B16, SNORM), VF(R16G16B16, UINT), VF(R16G16B16, SINT), VF(R32G32B32, SFLOAT), VF(R32G32B32, UINT), VF(R32G32B32, SINT)},
-    {VF(R8G8B8A8, UNORM), VF(R8G8B8A8, SNORM), VF(R8G8B8A8, UINT), VF(R8G8B8A8, SINT), VF(R16G16B16A16, SFLOAT), VF(R16G16B16A16, UNORM), VF(R16G16B16A16, SNORM), VF(R16G16B16A16, UINT), VF(R16G16B16A16, SINT), VF(R32G32B32A32, SFLOAT), VF(R32G32B32A32, UINT), VF(R32G32B32A32, SINT)},
-};
-static const VkFormat VSCALED[4][2][2] = {   // [components][8 / 16 bits][unsigned / signed]
-    {{VF(R8, USCALED), VF(R8, SSCALED)}, {VF(R16, USCALED), VF(R16, SSCALED)}}, {{VF(R8G8, USCALED), VF(R8G8, SSCALED)}, {VF(R16G16, USCALED), VF(R16G16, SSCALED)}},
-    {{VF(R8G8B8, USCALED), VF(R8G8B8, SSCALED)}, {VF(R16G16B16, USCALED), VF(R16G16B16, SSCALED)}}, {{VF(R8G8B8A8, USCALED), VF(R8G8B8A8, SSCALED)}, {VF(R16G16B16A16, USCALED), VF(R16G16B16A16, SSCALED)}}};
-#undef VF
-// The Vulkan format for NVN vertex format f whose shader input has class want (DMSH_VK_TYPE_*): the format's own when its class matches, else the same layout in that class
-// (Vulkan wants the classes equal). An integer format into a float input keeps its own format and *retype says the input's class must change (DMSH_VK_TYPE_SINT / UINT):
-// Maxwell's fetch puts the integer's bits in the register the shader bit-casts, so the vertex module is rewritten to declare that input as an integer vector (vka_spvpatch.c).
-// VK_FORMAT_UNDEFINED = not mapped
-// PEANUTS: *cvt = 1 for an integer read as float that V.vin_scaled_cvt fetches as its integer format (*retype its class): the vertex module converts it (VKA_VIN_CVT)
+// Vulkan format lookup for NVN vertex formats lives in crates/rt-pso/src/vin_format.rs (pn_pso_vin_format).
 static VkFormat vin_format(int f, int want, int *changed, int *retype, int *cvt) {
-    *changed = 0; *retype = 0; *cvt = 0;
-    int n = 0, col = -1;   // row (components) and column of VROW, or a scaled / packed format
-    if (f >= 0x01 && f <= 0x30) { n = (f - 1) / 12 + 1; col = (f - 1) % 12; }
-    else if (f >= 0x51 && f <= 0x68) {   // integers read as floats (nvn_mtl.m vconv_i2f): USCALED / SSCALED, none for 32 bits
-        int i = (f - 0x51) >> 1, sg = (f - 0x51) & 1, bits = 8 << (i % 3); n = i / 3 + 1;
-        col = bits == 8 ? 2 + sg : bits == 16 ? 7 + sg : 10 + sg;   // PEANUTS: (moved up for the conversion below)
-        if (bits < 32 && want == DMSH_VK_TYPE_FLOAT && V.vin_scaled_cvt && retype) { *retype = sg ? DMSH_VK_TYPE_SINT : DMSH_VK_TYPE_UINT; *cvt = 1; return VROW[n - 1][col]; }   // PEANUTS
-        if (bits < 32 && want == DMSH_VK_TYPE_FLOAT) return VSCALED[n - 1][bits == 16][sg];
-        *changed = want == DMSH_VK_TYPE_FLOAT;
-        if (want == DMSH_VK_TYPE_FLOAT) return VROW[n - 1][col];
-    } else {
-        VkFormat p = f == 0x3D ? VK_FORMAT_A2B10G10R10_UNORM_PACK32 : f == 0x69 ? VK_FORMAT_A2B10G10R10_SNORM_PACK32 : f == 0x3F ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 : f == 0x9A ? VK_FORMAT_B8G8R8A8_UNORM : VK_FORMAT_UNDEFINED;
-        if (p && want != DMSH_VK_TYPE_FLOAT) { *changed = 1; return want == DMSH_VK_TYPE_UINT ? VK_FORMAT_R32_UINT : VK_FORMAT_R32_SINT; }
-        return p;
-    }
-    static const int8_t cls[12] = {0, 0, 2, 1, 0, 0, 0, 2, 1, 0, 2, 1};   // DMSH_VK_TYPE_* of each column
-    if (cls[col] == want) return VROW[n - 1][col];
-    if (want == DMSH_VK_TYPE_FLOAT && retype) { *retype = cls[col]; return VROW[n - 1][col]; }
-    *changed = 1;
-    int bits = col < 4 ? 8 : col < 9 ? 16 : 32, sg = col == 1 || col == 3 || col == 6 || col == 8 || col == 11;
-    if (want == DMSH_VK_TYPE_FLOAT) return bits < 32 ? VSCALED[n - 1][bits == 16][sg] : VROW[n - 1][9];
-    int base = bits == 8 ? 2 : bits == 16 ? 7 : 10;   // the integer of the same width, in the class asked
-    return VROW[n - 1][base + (want == DMSH_VK_TYPE_SINT)];
+    return (VkFormat)pn_pso_vin_format(f, want, V.vin_scaled_cvt != 0, changed, retype, cvt);
 }
 static VkBlendFactor bfac(int f) {
     switch (f) {

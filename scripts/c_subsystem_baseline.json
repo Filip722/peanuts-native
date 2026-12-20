@@ -184,7 +184,7 @@
     "engine/gfx/vk_android/vka_dlss.c": 258,
     "engine/gfx/vk_android/vka_dlss_fsr.h": 1448,
     "engine/gfx/vk_android/vka_draw.c": {
-      "ceiling": 4891,
+      "ceiling": 4854,
       "exception": "upstream/dev intake ba5eb6f58a",
       "platform_lines": 12,
       "platform_exception": "x86_64 desktop replay (testlab level 2): cntvct() and tick_us() without the ARM64 counter"
@@ -292,8 +292,8 @@
     "engine/gfx/vk_android/vka_present_sgsr.h": 844,
     "engine/gfx/vk_android/vka_presentpin.h": 9,
     "engine/gfx/vk_android/vka_pso.c": {
-      "ceiling": 3002,
-      "exception": "upstream/dev intake ba5eb6f58a"
+      "ceiling": 3018,
+      "exception": "upstream/dev intake ba5eb6f58a; W5 .parts 1024 MiB cap matching pl_slurp"
     },
     "engine/gfx/vk_android/vka_psogate.h": 73,
     "engine/gfx/vk_android/vka_psoguard.h": 13,
