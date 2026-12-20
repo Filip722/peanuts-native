@@ -5,7 +5,7 @@
 
 Android Prepare completes for 1.0.0. Entering the lobby needs the Unreal allocator change in #1607. On dev 60484245 without it, both launches stopped before the intro in GameThread (main+0x5788b70 and main+0x57899bc). The reads were 0x28 and 0x40 past 64 KiB boundaries.
 
-With #1607, a warm launch and a launch from an empty pipeline cache reached the Sparkle Theater. After the opening movie, Peach could walk from Toad to the poster on the right. The launcher defaults to 60 fps. Three seconds of movement from the right wall reached the same stair edge at 30 and 60 fps.
+With #1607 and #3564 (including storage texel buffers), a launch with an empty pipeline cache reached the Sparkle Theater. After the opening movie, Peach could walk from Toad to the poster on the right. The launcher defaults to 60 fps. Three seconds of movement from the right wall reached the same stair edge at 30 and 60 fps.
 
 The lobby samples below are complete 300-frame host windows after the cap change. Each row gives the window with the slowest frame at that setting. The host changed Unreal's rhi.SyncInterval.
 
@@ -35,6 +35,6 @@ The full and targeted splits took 24.336 s and 21.314 s with independent decodin
 
 ## Open
 
-The first launch with #1607 reused shader parts from the failed boots. Turnip lost the device at submission 453 on the opening curtains. The subsequent warm launch and a full cold launch passed that point. The cause of the device loss remains open.
+The profile needs both shared changes. With only #1607, Turnip can lose the device at the opening curtains. The game writes indirect dispatch counts to a storage texel buffer. On frame 145 the renderer skipped that write and issued two indirect dispatches from the same buffer (see #3564).
 
 The quick menu offers 40 and 45 fps, but neither selection changed the previous 30 or 60 fps rate in the lobby. The host kept the previous sync interval (see #3085). The 15 fps walk stopped short of the stair edge. An independent game clock, later stages, other versions and the system driver remain unchecked.
