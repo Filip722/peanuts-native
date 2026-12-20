@@ -428,6 +428,40 @@ impl Default for PnPsoConfig {
     }
 }
 
+impl PnPsoConfig {
+    /// Devices strictly below this total RAM (MiB) receive bounded startup prewarm defaults.
+    const TIGHT_RAM_MB: u64 = 6144;
+    /// Default startup prewarm cap on tight-RAM devices (`< 6 GiB`).
+    const LOW_MEM_PREWARM_CAP: u32 = 4096;
+
+    /// Returns the effective startup prewarm cap for `total_ram_mb`, tightening to
+    /// `4096` on `< 6 GiB` devices unless `explicit` is set.
+    #[inline]
+    pub fn effective_prewarm_max(&self, total_ram_mb: u64, explicit: bool) -> u32 {
+        if !explicit && total_ram_mb > 0 && total_ram_mb < Self::TIGHT_RAM_MB {
+            self.prewarm_max.min(Self::LOW_MEM_PREWARM_CAP)
+        } else {
+            self.prewarm_max
+        }
+    }
+
+    /// Returns the effective background prefetch mode for `total_ram_mb`, forcing `0` on
+    /// `< 6 GiB` devices unless `explicit` is set.
+    #[inline]
+    pub fn effective_prefetch_mode(
+        &self,
+        default_mode: i32,
+        total_ram_mb: u64,
+        explicit: bool,
+    ) -> i32 {
+        if !explicit && total_ram_mb > 0 && total_ram_mb < Self::TIGHT_RAM_MB {
+            0
+        } else {
+            default_mode
+        }
+    }
+}
+
 /// Startup draw/dispatch replay and diagnostic key-table configuration (`vka_draw.c`).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

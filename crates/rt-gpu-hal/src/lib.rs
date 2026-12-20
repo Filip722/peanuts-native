@@ -42,7 +42,10 @@ pub use caps_off::{
     PN_CAP_OFF_LOGIC_OP, PN_CAP_OFF_NULL_DESC,
 };
 pub use budget::{pn_budget_hang, pn_budget_note, pn_budget_tiles};
-pub use prep_guard::{pn_prep_gone, pn_prep_gone_any, pn_prep_open, pn_prep_skip, pn_prep_slot, pn_prep_threads};
+pub use prep_guard::{
+    pn_prep_gone, pn_prep_gone_any, pn_prep_open, pn_prep_skip, pn_prep_slot, pn_prep_threads,
+    prewarm_cap_for_ram, prewarm_prefetch_mode_for_ram, prewarm_should_stop,
+};
 pub use device_facts::{
     pn_hal_dev_exts, pn_hal_list_complete, pn_hal_queue_family, PnHalDevExts, PN_HAL_NO_QUEUE,
 };

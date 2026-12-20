@@ -11,6 +11,7 @@ pub mod has_cap;
 pub mod pool_fb;
 pub mod pos_invariant;
 pub mod precise_depth;
+pub mod pso_cache;
 pub mod relay_cache;
 pub mod replay;
 pub mod spec_freeze;
@@ -41,6 +42,15 @@ pub use pool_fb::{
 };
 pub use pos_invariant::{PnPsoCsmFn, pn_pso_pos_csm, pos_invariant};
 pub use precise_depth::{pn_pso_precise_depth, precise_depth};
+pub use pso_cache::{
+    FNV1A_64_OFFSET, FNV1A_64_PRIME, PN_PSO_PREWARM_CAP_DEFAULT, PN_PSO_PREWARM_CAP_LOW_MEM,
+    PN_PSO_PREWARM_MIN_AVAIL_PCT, PN_PSO_PREWARM_TIGHT_RAM_MB, blob_hash,
+    mark_post_prewarm_save_due, pn_pso_cache_blob_hash, pn_pso_cache_mark_post_prewarm_save,
+    pn_pso_cache_should_save, pn_pso_cache_take_post_prewarm_save, pn_pso_prewarm_cap_for_ram,
+    pn_pso_prewarm_prefetch_mode_for_ram, pn_pso_prewarm_should_stop, prewarm_cap_for_ram,
+    prewarm_prefetch_mode_for_ram, prewarm_should_stop, should_save_blob,
+    take_post_prewarm_save_due,
+};
 pub use relay_cache::{
     PnPsoDropModuleFn, PnPsoMakeModuleFn, PnPsoModuleInfo, PnPsoStageInfo, pn_pso_relay_forget,
     pn_pso_relay_init, pn_pso_relay_line, pn_pso_relay_note, pn_pso_stages_pick, pn_pso_twin_add,

@@ -297,9 +297,52 @@ fn ended_line(added: usize, total: usize) -> String {
     )
 }
 
+/// Default maximum pipelines prewarmed on startup.
+#[cfg(test)]
+pub(crate) const PN_PREWARM_CAP_DEFAULT: u32 = 8192;
+/// Bounded maximum pipelines prewarmed on tight-RAM devices (`< 6 GiB`).
+pub(crate) const PN_PREWARM_CAP_LOW_MEM: u32 = 4096;
+/// Devices strictly below this total RAM (MiB) are treated as tight-RAM for startup prewarm.
+pub(crate) const PN_PREWARM_TIGHT_RAM_MB: u64 = 6144;
+/// Minimum `MemAvailable` percentage of total RAM required to continue startup prewarm.
+pub(crate) const PN_PREWARM_MIN_AVAIL_PCT: u64 = 25;
+
+/// Bounds the startup prewarm cap on tight-RAM devices (`< 6 GiB`) unless explicitly overridden.
+pub fn prewarm_cap_for_ram(configured: u32, explicit: bool, total_ram_mb: u64) -> u32 {
+    if !explicit && total_ram_mb > 0 && total_ram_mb < PN_PREWARM_TIGHT_RAM_MB {
+        configured.min(PN_PREWARM_CAP_LOW_MEM)
+    } else {
+        configured
+    }
+}
+
+/// Disables background pipeline prefetch (`0`) on tight-RAM devices (`< 6 GiB`) unless overridden.
+pub fn prewarm_prefetch_mode_for_ram(configured: i32, explicit: bool, total_ram_mb: u64) -> i32 {
+    if !explicit && total_ram_mb > 0 && total_ram_mb < PN_PREWARM_TIGHT_RAM_MB {
+        0
+    } else {
+        configured
+    }
+}
+
+/// Returns `true` when startup prewarm should stop because `MemAvailable` dropped below either
+/// `min_avail_mb` or 25% of `total_ram_mb`. Unknown readings (`avail_mb == 0`) never trigger a stop.
+pub fn prewarm_should_stop(avail_mb: u64, total_ram_mb: u64, min_avail_mb: u64) -> bool {
+    if avail_mb == 0 {
+        return false;
+    }
+    if min_avail_mb > 0 && avail_mb < min_avail_mb {
+        return true;
+    }
+    total_ram_mb > 0 && avail_mb.saturating_mul(100) < total_ram_mb.saturating_mul(PN_PREWARM_MIN_AVAIL_PCT)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::ended_line;
+    use super::{
+        PN_PREWARM_CAP_DEFAULT, PN_PREWARM_CAP_LOW_MEM, PN_PREWARM_TIGHT_RAM_MB, ended_line,
+        prewarm_cap_for_ram, prewarm_prefetch_mode_for_ram, prewarm_should_stop,
+    };
 
     #[test]
     fn ended_line_does_not_claim_out_of_memory() {
@@ -307,5 +350,41 @@ mod tests {
         assert!(msg.contains("ended inside 1 program(s)"));
         assert!(msg.contains("low memory or driver crash?"));
         assert!(!msg.to_ascii_lowercase().contains("out of memory"));
+    }
+
+    #[test]
+    fn prewarm_cap_bounds_tight_ram_unless_explicit() {
+        assert_eq!(prewarm_cap_for_ram(PN_PREWARM_CAP_DEFAULT, false, 4096), PN_PREWARM_CAP_LOW_MEM);
+        assert_eq!(prewarm_cap_for_ram(PN_PREWARM_CAP_DEFAULT, false, PN_PREWARM_TIGHT_RAM_MB - 1), PN_PREWARM_CAP_LOW_MEM);
+        assert_eq!(prewarm_cap_for_ram(2048, false, 4096), 2048);
+        assert_eq!(prewarm_cap_for_ram(PN_PREWARM_CAP_DEFAULT, false, PN_PREWARM_TIGHT_RAM_MB), PN_PREWARM_CAP_DEFAULT);
+        assert_eq!(prewarm_cap_for_ram(PN_PREWARM_CAP_DEFAULT, false, 8192), PN_PREWARM_CAP_DEFAULT);
+        assert_eq!(prewarm_cap_for_ram(PN_PREWARM_CAP_DEFAULT, false, 12288), PN_PREWARM_CAP_DEFAULT);
+        assert_eq!(prewarm_cap_for_ram(PN_PREWARM_CAP_DEFAULT, false, 0), PN_PREWARM_CAP_DEFAULT);
+        assert_eq!(prewarm_cap_for_ram(PN_PREWARM_CAP_DEFAULT, true, 4096), PN_PREWARM_CAP_DEFAULT);
+    }
+
+    #[test]
+    fn prewarm_prefetch_mode_disables_on_tight_ram_unless_explicit() {
+        assert_eq!(prewarm_prefetch_mode_for_ram(1, false, 4096), 0);
+        assert_eq!(prewarm_prefetch_mode_for_ram(2, false, 5120), 0);
+        assert_eq!(prewarm_prefetch_mode_for_ram(1, false, 6144), 1);
+        assert_eq!(prewarm_prefetch_mode_for_ram(1, false, 8192), 1);
+        assert_eq!(prewarm_prefetch_mode_for_ram(1, false, 12288), 1);
+        assert_eq!(prewarm_prefetch_mode_for_ram(1, true, 4096), 1);
+        assert_eq!(prewarm_prefetch_mode_for_ram(1, false, 0), 1);
+    }
+
+    #[test]
+    fn prewarm_stop_checks_25pct_and_floor() {
+        assert!(!prewarm_should_stop(0, 6000, 1024));
+        assert!(prewarm_should_stop(1499, 6000, 0));
+        assert!(!prewarm_should_stop(1500, 6000, 0));
+        assert!(prewarm_should_stop(999, 4000, 1024));
+        assert!(prewarm_should_stop(1000, 4000, 1024));
+        assert!(!prewarm_should_stop(1024, 4000, 1024));
+        assert!(prewarm_should_stop(2047, 8192, 0));
+        assert!(!prewarm_should_stop(2048, 8192, 0));
+        assert!(!prewarm_should_stop(3072, 12288, 0));
     }
 }
