@@ -706,7 +706,7 @@ pub struct PnShaderConfig {
     pub fout_comps: bool,
     /// `DM_VK_GS_CLAIM`: wrap geometry shader memory writes in per-primitive claim (default `true`).
     pub gs_claim: bool,
-    /// `DM_VK_SPV_RT`: the replay's SPIR-V rewrites (`crates/rt-pso`): `0` = C (default), `1` = C, with the Rust
+    /// `DM_VK_SPV_RT`: vertex input conversion, precise depth and pool feedback: `0` = C (default), `1` = C, with the Rust
     /// twin made too and compared (shadow), `2` = Rust.
     pub spv_rt: i32,
     /// `DM_VK_POOL_RELAY`: on a device without vertex-pipeline stores, a vertex module's texture pool reads are passed

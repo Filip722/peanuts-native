@@ -2663,7 +2663,7 @@ typedef struct PnShaderConfig {
      */
     bool gs_claim;
     /**
-     * `DM_VK_SPV_RT`: the replay's SPIR-V rewrites (`crates/rt-pso`): `0` = C (default), `1` = C, with the Rust
+     * `DM_VK_SPV_RT`: vertex input conversion, precise depth and pool feedback: `0` = C (default), `1` = C, with the Rust
      * twin made too and compared (shadow), `2` = Rust.
      */
     int32_t spv_rt;
