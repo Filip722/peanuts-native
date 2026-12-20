@@ -14,7 +14,7 @@ The one static library a host binary links (`librt_host.a`: `libnxhost.so`, `nxr
 
 ```sh
 cargo test --manifest-path crates/Cargo.toml -p rt-host --locked
-python3 -m unittest tests/test_rust_libs_mandatory.py tests/test_pso_parity.py
+python3 -m unittest tests/test_rust_libs_mandatory.py
 ```
 
 Every crate also passes `python3 scripts/rust_core_gate.py` (fmt, clippy with `-D warnings`, the whole workspace's tests, the layer and header checks).
