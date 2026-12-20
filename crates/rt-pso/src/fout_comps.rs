@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 davdxpx
-//! The components a pixel shader's colour outputs can write, by location (`vka_spv_fout_comps` in
+//! The components a pixel shader's colour outputs can write, by location (formerly `vka_spv_fout_comps` in
 //! `engine/gfx/vk_android/vka_spvpatch.c`), for the colour write mask. A whole-variable store writes all of the
 //! variable's components, a chain with a constant index its component, any other use of the variable (a chain with
 //! a variable index, a copy, a call) all of them; a component the variable does not have is never written. A module
@@ -22,13 +22,7 @@ const DEC_LOCATION: u32 = 30;
 const DEC_COMPONENT: u32 = 31;
 const SC_OUTPUT: u32 = 3;
 
-/// A zeroed table of `n` entries, or `None` when it cannot be had (C: a failed `calloc`).
-fn table<T: Clone + Default>(n: usize) -> Option<Vec<T>> {
-    let mut v = Vec::new();
-    v.try_reserve_exact(n).ok()?;
-    v.resize(n, T::default());
-    Some(v)
-}
+use crate::words::table;
 
 /// Bit c of `comp[loc]` (loc < 8): component c of the output at that location can be written. `None` when the
 /// module is not read: not SPIR-V, a malformed instruction, a Component decoration, or tables that cannot be had.

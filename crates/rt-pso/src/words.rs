@@ -3,6 +3,14 @@
 //! Word-level facts about SPIR-V instructions that several rewrites share (`spv_op_literal` and
 //! `spv_switch_words` in `engine/gfx/vk_android/vka_spvpatch.c`).
 
+/// A zeroed table of `n` entries, or `None` when it cannot be had (C: a failed `calloc`).
+pub(crate) fn table<T: Clone + Default>(n: usize) -> Option<Vec<T>> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(n).ok()?;
+    v.resize(n, T::default());
+    Some(v)
+}
+
 const OP_UNDEF: u32 = 1;
 const OP_LINE: u32 = 8;
 const OP_EXT_INST: u32 = 12;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 davdxpx
 //! A dual-source fragment module made from a base module when the library has no dual-source one
-//! (`vka_spv_dual_src` in `engine/gfx/vk_android/vka_spvpatch.c`): the one Output variable at Location 1, with no
+//! (formerly `vka_spv_dual_src` in `engine/gfx/vk_android/vka_spvpatch.c`): the one Output variable at Location 1, with no
 //! Index decoration, moves to Location 0, Index 1. The words are walked as the C function walks them, so a module
 //! is refused with the same text.
 
@@ -22,9 +22,10 @@ pub fn dual_src(w: &[u32]) -> Result<Vec<u32>, String> {
     if bound == 0 {
         return Err("empty id bound".into());
     }
-    let mut loc = vec![u32::MAX; bound];
-    let mut has_idx = vec![false; bound];
-    let mut idx_one = vec![false; bound];
+    let mut loc = crate::words::table(bound).ok_or("out of memory")?;
+    loc.fill(u32::MAX);
+    let mut has_idx = crate::words::table(bound).ok_or("out of memory")?;
+    let mut idx_one = crate::words::table(bound).ok_or("out of memory")?;
     let mut first_fn = nw;
     let mut i = 5;
     while i < nw {
@@ -76,7 +77,8 @@ pub fn dual_src(w: &[u32]) -> Result<Vec<u32>, String> {
         return Err("Location 1 output already has Index decoration".into());
     }
     let out1 = out1 as u32;
-    let mut o = Vec::with_capacity(nw + 4);
+    let mut o = Vec::new();
+    o.try_reserve_exact(nw + 4).map_err(|_| "out of memory")?;
     o.extend_from_slice(&w[..5]);
     let mut rewritten = false;
     let mut i = 5;

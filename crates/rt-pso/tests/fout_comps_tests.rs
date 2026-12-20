@@ -132,3 +132,40 @@ fn c_abi_fills_or_zeroes() {
         -1
     );
 }
+
+#[test]
+fn conservative_masks_and_independent_locations() {
+    let mut init = module(&[], false, false);
+    let var = init.iter().position(|&op| op == (4 << 16) | 59).unwrap();
+    init[var] = (5 << 16) | 59;
+    init.insert(var + 4, 25);
+    assert_eq!(fout_comps(&init).unwrap()[0], 0xf);
+    assert_eq!(fout_comps(&module(&[15], false, false)).unwrap()[0], 0xf);
+
+    let mut short = module(&[7], false, false);
+    let vec_ty = short.iter().position(|&op| op == (4 << 16) | 23).unwrap();
+    short[vec_ty + 3] = 3;
+    assert_eq!(fout_comps(&short).unwrap()[0], 7);
+
+    let mut two = module(&[6], false, false);
+    two.splice(
+        var..var,
+        [
+            (4 << 16) | 23,
+            16,
+            1,
+            2,
+            (4 << 16) | 32,
+            17,
+            3,
+            16,
+            (4 << 16) | 59,
+            17,
+            18,
+            3,
+        ],
+    );
+    two.splice(5..5, [(4 << 16) | 71, 18, 30, 1]);
+    two.splice(two.len() - 2..two.len() - 2, [(3 << 16) | 62, 18, 25]);
+    assert_eq!(fout_comps(&two).unwrap()[..2], [4, 3]);
+}
