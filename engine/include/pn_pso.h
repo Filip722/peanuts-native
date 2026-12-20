@@ -85,30 +85,6 @@ typedef struct PnPsoStageInfo {
     const void *p_spec;
 } PnPsoStageInfo;
 
-typedef uint32_t *(*PnPsoPoolFbFn)(const uint32_t*,
-                                   size_t,
-                                   uint32_t,
-                                   uint32_t,
-                                   uint32_t,
-                                   uint32_t,
-                                   uint32_t,
-                                   uint32_t,
-                                   size_t*,
-                                   int*,
-                                   int*,
-                                   char*,
-                                   size_t);
-
-typedef uint32_t *(*PnPsoPreciseDepthFn)(const uint32_t*, size_t, size_t*);
-
-typedef uint32_t *(*PnPsoVinRetypeFn)(const uint32_t*,
-                                      size_t,
-                                      uint32_t,
-                                      uint32_t,
-                                      size_t*,
-                                      char*,
-                                      size_t);
-
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
@@ -390,72 +366,6 @@ size_t pn_pso_relay_line(char *out,
                          size_t n);
 
 /**
- * `vka_spv_pool_fb` (`c`) in `mode` 0, 1 or 2: the texture pool's read feedback (`crate::pool_fb`). `mode` comes
- * second here (the others take it last) so the C call keeps its line's statements where they were. With
- * `DM_VK_POS_INVARIANT` (the init's bit 2, value 4, [`crate::pn_pso_relay_init`]) a module with a position output
- * is first given [`crate::pos_invariant`]: the pool feedback rewrites those words, and when it leaves them (no pool
- * reads, or refused: `err` keeps why, logged here for the first 8 as the C logs a refusal) they are returned as
- * they are, with no sites and no early tests.
- *
- * # Safety
- * The arguments are those of `vka_spv_pool_fb`; `c` must be that function. `sites` and `early` may be null.
- */
-uint32_t *pn_pso_sh_pfb(PnPsoPoolFbFn c,
-                        int mode,
-                        const uint32_t *w,
-                        size_t nw,
-                        uint32_t set,
-                        uint32_t tex_binding,
-                        uint32_t fb_set,
-                        uint32_t fb_binding,
-                        uint32_t flags,
-                        uint32_t alpha_spec,
-                        size_t *out_nw,
-                        int *sites,
-                        int *early,
-                        char *err,
-                        size_t errn);
-
-/**
- * A pixel shader module's scans in one call: its output components into `fcomp` (when not null), as
- * `vka_spv_precise_depth` (`c`) in `mode` 0, 1 or 2.
- *
- * # Safety
- * The arguments are those of `vka_spv_precise_depth`; `c` must be that function.
- */
-uint32_t *pn_pso_sh_precise_depth(PnPsoPreciseDepthFn c,
-                                  const uint32_t *w,
-                                  size_t nw,
-                                  size_t *out_nw,
-                                  int mode);
-
-/**
- * `vka_spv_vin_retype` (`c`) in `mode` 0, 1 or 2.
- *
- * # Safety
- * The arguments are those of `vka_spv_vin_retype`; `c` must be that function.
- */
-uint32_t *pn_pso_sh_vin_retype(PnPsoVinRetypeFn c,
-                               const uint32_t *w,
-                               size_t nw,
-                               uint32_t umask,
-                               uint32_t smask,
-                               size_t *out_nw,
-                               char *err,
-                               size_t errn,
-                               int mode);
-
-/**
- * The shadow's counts as one line for the replay's pipeline summary, into `out` (`n` bytes, NUL-terminated, cut to
- * fit); an empty string when nothing was compared or made in Rust. Returns the length written.
- *
- * # Safety
- * `out` must be null or point to `n` writable bytes.
- */
-size_t pn_pso_shadow_line(char *out,
-                          size_t n);
-
-/**
  * Returns a module owned by the caller (release with free), or null.
  * # Safety
  * w must contain nw readable words. Non-null outputs must be writable for their stated sizes.
@@ -483,6 +393,52 @@ uint32_t *pn_pso_dual_src_alloc(const uint32_t *w,
  * w must contain nw readable words and fcomp must be null or writable for eight bytes.
  */
 int pn_pso_fs_scan(const uint32_t *w, size_t nw, uint8_t *fcomp, uint64_t key, bool note);
+
+/**
+ * Texture pool feedback. With
+ * `DM_VK_POS_INVARIANT` (the init's bit 2, value 4, [`crate::pn_pso_relay_init`]) a module with a position output
+ * is first given [`crate::pos_invariant`]: the pool feedback rewrites those words, and when it leaves them (no pool
+ * reads, or refused: `err` keeps why, logged here for the first 8 as the C logs a refusal) they are returned as
+ * they are, with no sites and no early tests.
+ * Returns a module owned by the caller (release with free), or null.
+ * # Safety
+ * module must contain word_count readable words. Non-null outputs must be writable for their stated lengths.
+ */
+uint32_t *pn_pso_pool_fb_alloc(const uint32_t *module,
+                               size_t word_count,
+                               uint32_t set,
+                               uint32_t tex_binding,
+                               uint32_t fb_set,
+                               uint32_t fb_binding,
+                               uint32_t flags,
+                               uint32_t alpha_spec,
+                               size_t *output_count,
+                               int *sites,
+                               int *early,
+                               char *err,
+                               size_t errn);
+
+/**
+ * Returns a module owned by the caller (release with free), or null.
+ * # Safety
+ * module must contain word_count readable words. Non-null outputs must be writable for their stated lengths.
+ */
+uint32_t *pn_pso_precise_depth_alloc(const uint32_t *module,
+                                     size_t word_count,
+                                     size_t *output_count);
+
+/**
+ * Returns a module owned by the caller (release with free), or null.
+ * # Safety
+ * w must contain nw readable words. Non-null outputs must be writable for their stated lengths.
+ */
+uint32_t *pn_pso_vin_retype_alloc(const uint32_t *w,
+                                  size_t nw,
+                                  uint32_t umask,
+                                  uint32_t smask,
+                                  size_t *out_nw,
+                                  char *err,
+                                  size_t errn);
 
 /**
  * C ABI of [`spec_freeze`]. Writes the rewritten module into `out` (room for `out_cap` words; the result is never

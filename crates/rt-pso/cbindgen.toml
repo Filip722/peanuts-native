@@ -10,4 +10,4 @@ style = "both"
 usize_is_size_t = true
 
 [export]
-exclude = ["malloc"]   # libc's, declared for the shadow's results; C has it from <stdlib.h>
+exclude = ["malloc"]   # libc's, declared for the replay's results; C has it from <stdlib.h>

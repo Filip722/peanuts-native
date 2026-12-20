@@ -263,7 +263,7 @@ int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out) {
     return 1;
 }
 
-// ---------- Texture pool reads: every module made reports the pool IDs it reads (vka_spv_pool_fb; vka_tex_desc.c "Texture pool reads") ----------
+// ---------- Texture pool reads: every module made reports the pool IDs it reads (pn_pso_pool_fb_alloc; vka_tex.c "Texture pool reads") ----------
 // The hook sits over vkCreateShaderModule, so every module of the library and every variant made from it at pipeline time (vertex inputs, outputs, textures retyped,
 // instanced, geometry claim and link, folded constants) carries the code; the replay's own modules read no pool and pass unchanged. A pixel module given
 // EarlyFragmentTests (its stores would otherwise move its depth test after shading) gets a twin without them for the pipelines whose tests must stay late: alpha to
@@ -275,7 +275,7 @@ static VkResult VKAPI_CALL csm_pfb(VkDevice d, const VkShaderModuleCreateInfo *c
     unsigned fl = vka_tex_pfb_flags();
     if (!fl || !ci || !ci->pCode || ci->codeSize < 20) return pn_pso_relay_note(pn_pso_pos_csm((PnPsoCsmFn)g_csm_next, d, ci, a, m), ci, m, "");
     size_t on = 0; int sites = 0, kind = 0; char err[200] = "";
-    uint32_t *o = pn_pso_sh_pfb(vka_spv_pool_fb, SHADER_CFG_GET(spv_rt, 0), ci->pCode, ci->codeSize / 4, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, VKA_POOL_FB_SET, VKA_POOL_FB_BINDING, fl, DMSH_VK_SPEC_ALPHA_FUNC, &on, &sites, &kind, err, sizeof err);
+    uint32_t *o = pn_pso_pool_fb_alloc(ci->pCode, ci->codeSize / 4, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, VKA_POOL_FB_SET, VKA_POOL_FB_BINDING, fl, DMSH_VK_SPEC_ALPHA_FUNC, &on, &sites, &kind, err, sizeof err);
     if (!o) {
         if (err[0]) { uint64_t n = atomic_fetch_add(&g_pfb_blind, 1); if (n < 8) VRED("texture pool reads: a module's pool reads report nothing (%s): a texture it alone reads through the pool is not made", err); }
         return pn_pso_relay_note(g_csm_next(d, ci, a, m), ci, m, err);
@@ -287,7 +287,7 @@ static VkResult VKAPI_CALL csm_pfb(VkDevice d, const VkShaderModuleCreateInfo *c
     uint64_t nm = atomic_fetch_add(&g_pfb_mods, 1) + 1; atomic_fetch_add(&g_pfb_sites, (uint64_t)sites);
     if (kind) {   // the twin without EarlyFragmentTests
         atomic_fetch_add(&g_pfb_early, 1);
-        size_t ln = 0; int ls = 0, lk = 0; uint32_t *l = pn_pso_sh_pfb(vka_spv_pool_fb, SHADER_CFG_GET(spv_rt, 0), ci->pCode, ci->codeSize / 4, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, VKA_POOL_FB_SET, VKA_POOL_FB_BINDING, fl & ~(unsigned)VKA_PFB_EARLY,
+        size_t ln = 0; int ls = 0, lk = 0; uint32_t *l = pn_pso_pool_fb_alloc(ci->pCode, ci->codeSize / 4, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, VKA_POOL_FB_SET, VKA_POOL_FB_BINDING, fl & ~(unsigned)VKA_PFB_EARLY,
                                                             DMSH_VK_SPEC_ALPHA_FUNC, &ln, &ls, &lk, err, sizeof err);
         VkShaderModule lm = VK_NULL_HANDLE;
         if (l) { c2.codeSize = ln * 4; c2.pCode = l; if (g_csm_next(d, &c2, a, &lm)) lm = VK_NULL_HANDLE; free(l); }
@@ -295,7 +295,7 @@ static VkResult VKAPI_CALL csm_pfb(VkDevice d, const VkShaderModuleCreateInfo *c
         if (!l) {   // no twin: the module without the mode serves every pipeline (late tests: correct, slower)
             pn_pso_relay_forget((uint64_t)*m);
             g_dsm_next(d, *m, a); *m = VK_NULL_HANDLE;
-            uint32_t *w2 = pn_pso_sh_pfb(vka_spv_pool_fb, SHADER_CFG_GET(spv_rt, 0), ci->pCode, ci->codeSize / 4, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, VKA_POOL_FB_SET, VKA_POOL_FB_BINDING, fl & ~(unsigned)VKA_PFB_EARLY, DMSH_VK_SPEC_ALPHA_FUNC, &ln, &ls, &lk, err, sizeof err);
+            uint32_t *w2 = pn_pso_pool_fb_alloc(ci->pCode, ci->codeSize / 4, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, VKA_POOL_FB_SET, VKA_POOL_FB_BINDING, fl & ~(unsigned)VKA_PFB_EARLY, DMSH_VK_SPEC_ALPHA_FUNC, &ln, &ls, &lk, err, sizeof err);
             if (!w2) return pn_pso_relay_note(g_csm_next(d, ci, a, m), ci, m, "");
             c2.codeSize = ln * 4; c2.pCode = w2; r = pn_pso_relay_note(g_csm_next(d, &c2, a, m), ci, m, ""); free(w2);
         }
@@ -530,7 +530,7 @@ static void quad_shfl(uint64_t key, int stage, uint32_t **w, size_t *nb) {
 static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_t *nb) {
     if (e->stage == DMSH_VK_STAGE_FS) {   // apply depth precision to existing packs and every derived pixel module.
         size_t count = 0;
-        uint32_t *precise = pn_pso_sh_precise_depth(vka_spv_precise_depth, *w, *nb / sizeof **w, &count, SHADER_CFG_GET(spv_rt, 0));
+        uint32_t *precise = pn_pso_precise_depth_alloc(*w, *nb / sizeof **w, &count);
         if (precise) { free(*w); *w = precise; *nb = count * sizeof **w; }
     }
     if (e->flags & DMSH_VK_F_SUBGROUP) single_lane(key, e->stage, w, nb);
@@ -1002,7 +1002,7 @@ VkShaderModule vka_shader_vin_module(vka_shader *s, uint32_t umask, uint32_t sma
     const dmsh_vk_module *m = vka_shlib_module(s->lib, s->e, DMSH_VK_MOD_BASE);
     size_t nb = 0; uint32_t *w = m ? lib_words(s->lib, s->e, m, &nb, err, sizeof err) : NULL;
     if (w) prep_words(s->e, s->key, &w, &nb);
-    size_t on = 0; uint32_t *o = w ? pn_pso_sh_vin_retype(vka_spv_vin_retype, w, nb / 4, umask, smask, &on, err, sizeof err, SHADER_CFG_GET(spv_rt, 0)) : NULL;
+    size_t on = 0; uint32_t *o = w ? pn_pso_vin_retype_alloc(w, nb / 4, umask, smask, &on, err, sizeof err) : NULL;
     if (o) { VkShaderModuleCreateInfo ci = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = on * 4, .pCode = o};
              VkResult r = vk.vkCreateShaderModule(V.dev, &ci, NULL, &mod); if (r) { snprintf(err, sizeof err, "vkCreateShaderModule %d", r); mod = VK_NULL_HANDLE; } else own = 1; }
     free(w); free(o);
@@ -1125,7 +1125,7 @@ VkShaderModule vka_shader_tex_module(vka_shader *s, const vka_texmod_key *key) {
         if (w) prep_words(s->e, s->key, &w, &nb);
     }
     size_t on = 0; uint32_t *o;
-    if (w && (k.vin_u | k.vin_s)) { o = pn_pso_sh_vin_retype(vka_spv_vin_retype, w, nb / 4, k.vin_u, k.vin_s, &on, err, sizeof err, SHADER_CFG_GET(spv_rt, 0)); free(w); w = o; nb = on * 4; }
+    if (w && (k.vin_u | k.vin_s)) { o = pn_pso_vin_retype_alloc(w, nb / 4, k.vin_u, k.vin_s, &on, err, sizeof err); free(w); w = o; nb = on * 4; }
     if (w && (k.fout_u | k.fout_s)) { o = vka_spv_fout_retype(w, nb / 4, k.fout_u, k.fout_s, &on, err, sizeof err); free(w); w = o; nb = on * 4; }
     if (w && k.frz >= 0) { o = pn_pso_spec_freeze_alloc(w, nb / 4, DMSH_VK_SPEC_GL_DEPTH, (uint32_t)k.frz, &on); if (o) { free(w); w = o; nb = on * 4; } }
     o = w ? vka_spv_img_retype(w, nb / 4, (uint32_t)vka_shader_tex_range(s) * DMSH_VK_STAGE_BINDINGS, k.tex_u, k.tex_s, &on, err, sizeof err) : NULL;

@@ -809,9 +809,9 @@ fn summary_text() -> String {
     l
 }
 
-/// The relay's counts for the replay's pipeline summary line (pn_pso_shadow_line): "; texture pool relay: ...",
+/// The relay's counts for the replay's pipeline summary line (pn_pso_relay_line): "; texture pool relay: ...",
 /// or nothing when nothing was kept.
-pub(crate) fn relay_summary() -> String {
+fn relay_summary() -> String {
     let t = catch_unwind(summary_text).unwrap_or_default();
     if t.is_empty() { t } else { format!("; {t}") }
 }
@@ -826,7 +826,7 @@ pub unsafe extern "C" fn pn_pso_relay_line(out: *mut c_char, n: usize) -> usize 
     if out.is_null() || n == 0 {
         return 0;
     }
-    let line = catch_unwind(summary_text).unwrap_or_default();
+    let line = relay_summary();
     let k = line.len().min(n - 1);
     // SAFETY: `out` has room for `n` > `k` bytes.
     unsafe {

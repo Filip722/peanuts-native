@@ -183,7 +183,7 @@
     "engine/gfx/vk_android/vka_dlss.c": 258,
     "engine/gfx/vk_android/vka_dlss_fsr.h": 1448,
     "engine/gfx/vk_android/vka_draw.c": {
-      "ceiling": 4906,
+      "ceiling": 4894,
       "exception": "upstream/dev intake ba5eb6f58a",
       "platform_lines": 12,
       "platform_exception": "x86_64 desktop replay (testlab level 2): cntvct() and tick_us() without the ARM64 counter"
@@ -192,7 +192,7 @@
     "engine/gfx/vk_android/vka_driver.c": 120,
     "engine/gfx/vk_android/vka_dynsrc.h": 346,
     "engine/gfx/vk_android/vka_enc.c": {
-      "ceiling": 594,
+      "ceiling": 583,
       "exception": "upstream/dev intake ba5eb6f58a",
       "platform_lines": 11,
       "platform_exception": "x86_64 desktop replay (testlab level 2): wait_change() without WFE, enc_cnt() and the counter frequency without the ARM64 counter"
@@ -232,7 +232,7 @@
     "engine/gfx/vk_android/vka_gml.h": 32,
     "engine/gfx/vk_android/vka_gprof.c": 207,
     "engine/gfx/vk_android/vka_guest.c": {
-      "ceiling": 838,
+      "ceiling": 833,
       "platform_lines": 5,
       "platform_exception": "x86_64 desktop replay (testlab level 2): GUEST_BIGSTACK without an ARM64 guest",
       "exception": "upstream/dev intake ba5eb6f58a"
@@ -335,11 +335,8 @@
     "engine/gfx/vk_android/vka_sparse.c": 337,
     "engine/gfx/vk_android/vka_sparse_plain.h": 32,
     "engine/gfx/vk_android/vka_spv_operands.h": 112,
-    "engine/gfx/vk_android/vka_spvpatch.c": {
-      "ceiling": 2500,
-      "exception": "upstream/dev intake ba5eb6f58a"
-    },
-    "engine/gfx/vk_android/vka_spvpatch.h": 100,
+    "engine/gfx/vk_android/vka_spvpatch.c": 2091,
+    "engine/gfx/vk_android/vka_spvpatch.h": 93,
     "engine/gfx/vk_android/vka_t2tpath.h": 39,
     "engine/gfx/vk_android/vka_tbuf.c": 214,
     "engine/gfx/vk_android/vka_tbuf.h": 156,
@@ -488,7 +485,7 @@
     "engine/host/plat/front_android.c": 33,
     "engine/host/plat/movie_avc_android.c": 316,
     "engine/host/plat/plat.h": {
-      "ceiling": 205,
+      "ceiling": 184,
       "platform_lines": 21,
       "platform_exception": "x86_64 desktop replay (testlab level 2): no Bionic TLS slot and no ARM64 signal context",
       "exception": "upstream/dev intake ba5eb6f58a"
