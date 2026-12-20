@@ -219,7 +219,11 @@ fn zero_slack_alignment_and_overflow_safety() {
     assert_eq!(allocation_size_with_slack(10, 3, PnRamTier::High), 12);
     assert_eq!(
         allocation_size_with_slack(u64::MAX, 4096, PnRamTier::LowMem),
-        u64::MAX & !4095
+        u64::MAX
+    );
+    assert_eq!(
+        allocation_size_with_slack(u64::MAX - 10, 4096, PnRamTier::Mid),
+        u64::MAX
     );
 }
 

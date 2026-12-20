@@ -1709,7 +1709,7 @@ static void pool_need(const void *addr, uint64_t len, const char *why, int join)
     if (!atomic_load_explicit(&g_nlazy, memory_order_relaxed)) return;
     uintptr_t a = (uintptr_t)addr, e = a + (len ? len : 1);
     if (e < a) e = UINTPTR_MAX;
-    if (!len || len == UINT64_MAX || e - a > (1ull << 20)) {
+    if (len == UINT64_MAX || e - a > (1ull << 20)) {
         struct PnBoundHit bh;
         if (pn_mem_bounds_narrow((uint64_t)a, len, 0, &bh) && bh.lo <= (uint64_t)a && bh.hi > (uint64_t)a && (uintptr_t)bh.hi < e)
             e = (uintptr_t)bh.hi;   // strict leaf lock: narrow unknown or oversized ranges without widening

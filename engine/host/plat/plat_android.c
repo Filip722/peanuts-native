@@ -19,6 +19,7 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/vfs.h>
 #include <sys/syscall.h>
 #if defined(PN_HAS_RT_MEMORY) && PN_HAS_RT_MEMORY
 #include "../../include/pn_memory.h"
@@ -126,6 +127,14 @@ int plat_bss_fileback(void *addr, size_t len) {
     if (!addr || !len || (((uintptr_t)addr | len) & (PN_MEM_BSS_PAGE - 1))) return 0;
     const char *dir = pn_env_get("TMPDIR");
     if (!dir || !*dir) return 0;
+#ifndef TMPFS_MAGIC
+#define TMPFS_MAGIC 0x01021994
+#endif
+#ifndef RAMFS_MAGIC
+#define RAMFS_MAGIC 0x858458f6
+#endif
+    struct statfs sfs;
+    if (statfs(dir, &sfs) || sfs.f_type == TMPFS_MAGIC || sfs.f_type == RAMFS_MAGIC) return 0;
     struct statvfs sv;
     uint64_t free_bytes = statvfs(dir, &sv) ? 0 : (uint64_t)sv.f_bavail * (uint64_t)sv.f_frsize;
     long long kb = 0;
@@ -153,8 +162,14 @@ int plat_bss_fileback(void *addr, size_t len) {
     void *moved = mremap(tmp, len, len, MREMAP_MAYMOVE | MREMAP_FIXED, addr);
     if (moved == MAP_FAILED) {
         int e = errno;
-        if (msync(addr, len, MS_ASYNC) && errno == ENOMEM)
-            mmap(addr, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+        if (msync(addr, len, MS_ASYNC) && errno == ENOMEM) {
+            if (mmap(addr, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) != addr) {
+                int e2 = errno;
+                munmap(tmp, len);
+                close(fd);
+                die("module .bss file-backing: mremap failed (errno %d) and anonymous recovery failed (errno %d)", e, e2);
+            }
+        }
         munmap(tmp, len);
         close(fd);
         LOG("module .bss file-backing: mremap failed (errno %d); kept anonymous mapping", e);

@@ -161,7 +161,7 @@ pub fn allocation_size_with_slack(requested: u64, align: u64, ram_tier: PnRamTie
     let aligned = {
         let mask = align.saturating_sub(1);
         if align.is_power_of_two() {
-            requested.saturating_add(mask) & !mask
+            requested.checked_add(mask).map_or(u64::MAX, |v| v & !mask)
         } else {
             let rem = requested % align;
             if rem == 0 {
