@@ -21,12 +21,15 @@
 //!   promoting chunked big pools.
 //! - [`bss_fileback`]: sparse module `.bss` unlinked flash file-backing guard and aged alias
 //!   hole-punch sweep tracker.
+//! - [`gmem_radix`]: 3-level (`9+9+9`) radix page table for 39-bit `gmem_map` guest-to-BDA
+//!   translation with sink fallback.
 //! - [`ffi`]: the C ABI (`engine/include/pn_memory.h`), called per resource lifetime event, per
 //!   prune and once at device setup.
 
 pub mod bounds;
 pub mod bss_fileback;
 pub mod ffi;
+pub mod gmem_radix;
 pub mod guest;
 pub mod lifetime;
 pub mod pool_policy;
@@ -44,6 +47,11 @@ pub use bss_fileback::{
 };
 
 pub use ffi::*;
+pub use gmem_radix::{
+    GmemRadix, PN_MEM_RADIX_ENTRIES, PN_MEM_RADIX_LEVEL_BITS, PN_MEM_RADIX_LEVEL_MASK,
+    PN_MEM_RADIX_PAGE_MASK, PN_MEM_RADIX_PAGE_SHIFT, PN_MEM_RADIX_PAGE_SIZE, PN_MEM_RADIX_VA_BITS,
+    PN_MEM_RADIX_VA_LIMIT, PnRadixRun, PnRadixStats,
+};
 pub use guest::{GuestMap, PnHoles, PnMemRange};
 pub use lifetime::{Fence, Lifetimes, PnResHandle, ReleaseError};
 pub use pool_policy::{

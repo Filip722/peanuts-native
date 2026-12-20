@@ -11,6 +11,7 @@ use std::sync::{Mutex, RwLock};
 
 use crate::bounds::{self, BoundsTable, PnBoundHit};
 use crate::bss_fileback::{self, HolePunchSweep, PnBssDecision, PnPunchRange};
+use crate::gmem_radix::{GmemRadix, PnRadixRun, PnRadixStats};
 use crate::guest::{self, Found, GuestMap, PnHoles, PnMemRange, ReleasePlan, Segment};
 use crate::lifetime::{Lifetimes, PnResHandle, ReleaseError};
 use crate::pool_policy::{self, PnPoolKind, PnPoolPlan, PnPoolPolicyCfg, PnPoolState, PnRamTier};
@@ -1606,4 +1607,232 @@ pub extern "C" fn pn_mem_bss_pending_bytes() -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn pn_mem_bss_set_age_ms(age_ms: u64) {
     bss_sweep_mut((), |s| s.set_age_ms(age_ms))
+}
+
+// ---------- 3-level gmem_map radix page table (gmem_radix.rs) ----------
+
+/// Opaque handle behind `PnGmemRadix *`.
+pub struct PnGmemRadix(RwLock<GmemRadix>);
+
+fn radix_read<R>(r: *const PnGmemRadix, fallback: R, f: impl FnOnce(&GmemRadix) -> R) -> R {
+    // SAFETY: callers pass null or a live handle created by `pn_mem_radix_new`.
+    let Some(table) = (unsafe { r.as_ref() }) else {
+        return fallback;
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        let g = table.0.read().ok()?;
+        Some(f(&g))
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(fallback)
+}
+
+fn radix_write<R>(r: *mut PnGmemRadix, fallback: R, f: impl FnOnce(&mut GmemRadix) -> R) -> R {
+    // SAFETY: callers pass null or a live handle created by `pn_mem_radix_new`.
+    let Some(table) = (unsafe { r.as_ref() }) else {
+        return fallback;
+    };
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut g = table.0.write().ok()?;
+        Some(f(&mut g))
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(fallback)
+}
+
+/// Allocates a new 3-level (`9+9+9`) radix page table with fallback address `sink_addr`.
+/// Free it with `pn_mem_radix_free`.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_radix_new(sink_addr: u64) -> *mut PnGmemRadix {
+    guard(core::ptr::null_mut(), || {
+        Box::into_raw(Box::new(PnGmemRadix(RwLock::new(GmemRadix::new(
+            sink_addr,
+        )))))
+    })
+}
+
+/// Frees a radix page table created by `pn_mem_radix_new`. Safe on null.
+///
+/// # Safety
+/// `r` is null or from `pn_mem_radix_new`, and not used afterwards.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_radix_free(r: *mut PnGmemRadix) {
+    if !r.is_null() {
+        // SAFETY: created by `Box::into_raw` in `pn_mem_radix_new`, freed once.
+        drop(unsafe { Box::from_raw(r) });
+    }
+}
+
+/// Returns the configured sink address, or `0` for a null handle.
+///
+/// # Safety
+/// `r` is null or a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_radix_sink(r: *const PnGmemRadix) -> u64 {
+    radix_read(r, 0, GmemRadix::sink_addr)
+}
+
+/// Updates the sink address returned by `*_or_sink` lookups. No-op on null.
+///
+/// # Safety
+/// `r` is null or a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_radix_set_sink(r: *mut PnGmemRadix, sink_addr: u64) {
+    radix_write(r, (), |t| t.set_sink_addr(sink_addr))
+}
+
+/// Maps page-aligned `[guest_lo, guest_hi)` linearly starting at `bda_base`.
+/// Returns `false` on null handle or malformed/out-of-range arguments.
+///
+/// # Safety
+/// `r` is null or a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_radix_map(
+    r: *mut PnGmemRadix,
+    guest_lo: u64,
+    guest_hi: u64,
+    bda_base: u64,
+) -> bool {
+    radix_write(r, false, |t| t.map_range(guest_lo, guest_hi, bda_base))
+}
+
+/// Unmaps page-aligned `[guest_lo, guest_hi)` and prunes empty tables.
+/// Returns the count of pages removed (`0` on null or malformed input).
+///
+/// # Safety
+/// `r` is null or a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_radix_unmap(
+    r: *mut PnGmemRadix,
+    guest_lo: u64,
+    guest_hi: u64,
+) -> u64 {
+    radix_write(r, 0, |t| t.unmap_range(guest_lo, guest_hi))
+}
+
+/// Page-aligned guest-to-BDA lookup; writes the BDA to `*out_bda` when non-null and mapped.
+/// Returns `false` on null handle, unmapped, misaligned, or out-of-range addresses.
+///
+/// # Safety
+/// `r` is null or a live handle; `out_bda` is null or valid writable storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_radix_lookup(
+    r: *const PnGmemRadix,
+    guest_addr: u64,
+    out_bda: *mut u64,
+) -> bool {
+    let hit = radix_read(r, None, |t| t.lookup(guest_addr));
+    // SAFETY: caller passes null or a valid writable pointer.
+    if let (Some(bda), Some(o)) = (hit, unsafe { out_bda.as_mut() }) {
+        *o = bda;
+    }
+    hit.is_some()
+}
+
+/// Page-aligned lookup returning the configured sink address on miss or invalid input (`0` on null handle).
+///
+/// # Safety
+/// `r` is null or a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_radix_lookup_or_sink(
+    r: *const PnGmemRadix,
+    guest_addr: u64,
+) -> u64 {
+    radix_read(r, 0, |t| t.lookup_or_sink(guest_addr))
+}
+
+/// Byte-granular guest-to-BDA lookup; writes the BDA to `*out_bda` when non-null and mapped.
+///
+/// # Safety
+/// `r` is null or a live handle; `out_bda` is null or valid writable storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_radix_lookup_byte(
+    r: *const PnGmemRadix,
+    guest_addr: u64,
+    out_bda: *mut u64,
+) -> bool {
+    let hit = radix_read(r, None, |t| t.lookup_byte(guest_addr));
+    // SAFETY: caller passes null or a valid writable pointer.
+    if let (Some(bda), Some(o)) = (hit, unsafe { out_bda.as_mut() }) {
+        *o = bda;
+    }
+    hit.is_some()
+}
+
+/// Byte-granular lookup returning the configured sink address on miss or invalid input (`0` on null handle).
+///
+/// # Safety
+/// `r` is null or a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_radix_lookup_byte_or_sink(
+    r: *const PnGmemRadix,
+    guest_addr: u64,
+) -> u64 {
+    radix_read(r, 0, |t| t.lookup_byte_or_sink(guest_addr))
+}
+
+/// Exports sorted contiguous mapped runs into `out` (up to `out_cap` slots).
+/// Writes the total run count into `*total_out` when non-null; returns the number of runs written.
+/// Passing `out == NULL` or `out_cap == 0` queries the total count without copying.
+///
+/// # Safety
+/// `r` is null or a live handle; `out` is null or holds `out_cap` slots; `total_out` is null or valid.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_radix_export_runs(
+    r: *const PnGmemRadix,
+    out: *mut PnRadixRun,
+    out_cap: usize,
+    total_out: *mut usize,
+) -> usize {
+    // SAFETY: caller passes null or valid writable pointer.
+    if let Some(tot) = unsafe { total_out.as_mut() } {
+        *tot = 0;
+    }
+    radix_read(r, 0, |t| {
+        let mut runs = Vec::new();
+        let total = t.export_flat_runs(&mut runs);
+        // SAFETY: caller passes null or valid writable pointer.
+        if let Some(tot) = unsafe { total_out.as_mut() } {
+            *tot = total;
+        }
+        if out.is_null() || out_cap == 0 {
+            return 0;
+        }
+        let k = total.min(out_cap);
+        if k > 0 {
+            // SAFETY: caller guarantees `out` has room for `out_cap >= k` elements.
+            unsafe { core::slice::from_raw_parts_mut(out, k) }.copy_from_slice(&runs[..k]);
+        }
+        k
+    })
+}
+
+/// Writes radix occupancy and memory counters into `*out`. Returns `false` on null handle or `out`.
+///
+/// # Safety
+/// `r` is null or a live handle; `out` is null or valid writable storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_radix_stats(r: *const PnGmemRadix, out: *mut PnRadixStats) -> bool {
+    // SAFETY: caller passes null or a valid writable pointer.
+    let Some(o) = (unsafe { out.as_mut() }) else {
+        return false;
+    };
+    let st = radix_read(r, None, |t| Some(t.stats()));
+    if let Some(s) = st {
+        *o = s;
+        true
+    } else {
+        false
+    }
+}
+
+/// Clears all mappings and frees every allocated mid and leaf table. No-op on null.
+///
+/// # Safety
+/// `r` is null or a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_radix_clear(r: *mut PnGmemRadix) {
+    radix_write(r, (), GmemRadix::clear)
 }
