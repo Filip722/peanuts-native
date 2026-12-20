@@ -1,0 +1,205 @@
+# Early OpKill to OpDemoteToHelperInvocation Lowering
+
+Author: `davdxpx` (clean-room implementation in `rt-pso` and `vka_shader.c`).
+
+Status: Rust SPIR-V lowering pass, C ABI exports, `relay_cache.rs` integration, and `vka_shader.c` Vulkan 1.3 capability probing are implemented and unit-tested. `vka_dev.c` does not yet expose a cached `V.demote` field or enable `VK_EXT_shader_demote_to_helper_invocation` on pre-1.3 devices. On-device visual and frame-time verification has not yet been performed.
+
+## Problem and Motivation
+
+Fragment shaders in Switch titles commonly run an early alpha test, depth clip, or mask rejection before sampling textures with implicit derivatives or evaluating screen-space gradients:
+
+```glsl
+if (alpha < cutoff) {
+    discard;
+}
+vec4 albedo = texture(albedoTex, uv);   // OpImageSampleImplicitLod
+vec3 dx = dFdx(worldPos);               // OpDPdx
+```
+
+In SPIR-V emitted for older execution environments, `discard` lowers to `OpKill` (opcode `252`). `OpKill` is a function terminator that carries legacy termination semantics. When `OpKill` appears before implicit-derivative operations in a fragment shader, mobile GPU compilers face a subtle correctness constraint across each 2x2 pixel quad: if one lane exits early, neighboring lanes that survive still require valid derivative operands. Different drivers resolve this in ways that can hurt occupancy, widen helper-invocation lifetimes, or emit extra synchronization around quad boundaries.
+
+`OpDemoteToHelperInvocation` (opcode `5380`, Vulkan 1.3 core feature `shaderDemoteToHelperInvocation` / capability `5379`) explicitly expresses the semantics that games expect for fragment discard: the lane becomes a helper invocation whose output, depth, and memory writes are suppressed, while quad derivative semantics remain well-defined.
+
+This pass runs at shader-module creation time in `rt-pso` (not in the offline shader build chain, so `DMSH_VK_CHAIN` and existing shader libraries do not change). It is strictly gated by the physical/logical device's `shaderDemoteToHelperInvocation` capability: when disabled, the pass is a byte-identical no-op.
+
+## Architecture and Pipeline Flow
+
+```mermaid
+flowchart TD
+    A["vkCreateShaderModule (vka_shader.c)"] --> B{"g_has_demote != 0?"}
+    B -->|"No (Vulkan < 1.3 or feature false)"| C["Pass SPIR-V unchanged to g_csm_next"]
+    B -->|"Yes"| D["pn_pso_demote_kill_alloc(words, nw, true)"]
+    D --> E{"Fragment entry point?"}
+    E -->|"No (VS/TCS/TES/GS/CS/TS/MS)"| C
+    E -->|"Yes"| F{"Any OpKill in void fn before implicit derivative?"}
+    F -->|"No (late kill, no deriv, non-void, already demote)"| C
+    F -->|"Yes"| G["Insert OpCapability 5379 if missing<br/>Insert OpExtension if SPIR-V < 1.6 and missing<br/>Replace early OpKill with OpDemoteToHelperInvocation + OpReturn"]
+    G --> H["Submit rewritten module to g_csm_next and free buffer"]
+```
+
+Derived modules created internally by `crates/rt-pso/src/relay_cache.rs` (texture-pool relay pairs, specialization-folded modules, and `ClipDistance[0]` lowered pairs) call `g_csm_next` directly through `relay_make`, bypassing `csm_pfb`. To cover those modules identically, `pn_pso_relay_init` accepts `PN_PSO_INIT_DEMOTE_KILL` (bit 4, value `16`), and `make_module` applies `demote_early_kill_made` alongside `pos_invariant_made`.
+
+### Why Lower `OpKill` to `OpDemoteToHelperInvocation; OpReturn`
+
+In SPIR-V binary encoding:
+
+- `OpKill` (`252`) is a **block termination instruction** with length `1` and no operands.
+- `OpDemoteToHelperInvocation` (`5380`) is a **non-terminating instruction** with length `1` and no operands.
+
+Because `OpDemoteToHelperInvocation` does not terminate its basic block, simply overwriting opcode `252` with `5380` produces invalid SPIR-V. Every replacement must be followed by a valid terminator.
+
+Three candidate replacements exist:
+
+| Candidate | SPIR-V Validity | CFG / `OpPhi` Impact | Choice |
+| --- | --- | --- | --- |
+| `OpDemoteToHelperInvocation` alone | Invalid (block lacks terminator) | Broken | Rejected |
+| `OpDemoteToHelperInvocation; OpUnreachable` | Valid in void and non-void functions | Identical CFG | Rejected for void functions because executing `OpUnreachable` is technically undefined behavior under strict SPIR-V rules |
+| `OpDemoteToHelperInvocation; OpReturn` | Valid in `void` functions (every fragment entry point is `void`) | Identical CFG (zero outgoing edges, same merge blocks and `OpPhi` lists) | **Selected** |
+
+For non-void helper functions (where `OpReturn` would be invalid because a return value is required), the pass leaves `OpKill` untouched as a safe conservative fallback.
+
+## SPIR-V Encoding Details
+
+Exact numeric constants used in `crates/rt-pso/src/demote_kill.rs`:
+
+| Symbol | Value | Role |
+| --- | --- | --- |
+| `SPV_MAGIC` | `0x0723_0203` | Module header validation |
+| `SPV_VERSION_1_6` | `0x0001_0600` | Threshold between core and extension declaration |
+| `OP_EXTENSION` | `10` | Extension declaration instruction |
+| `OP_ENTRY_POINT` | `15` | Stage check (`MODEL_FRAGMENT = 4`) |
+| `OP_CAPABILITY` | `17` | Capability declaration instruction |
+| `OP_TYPE_VOID` | `19` | Identifies `void` function return types |
+| `OP_FUNCTION` / `OP_FUNCTION_END` | `54` / `56` | Per-function analysis scope |
+| `OP_KILL` | `252` | Source instruction (length 1) |
+| `OP_RETURN` | `253` | Paired terminator (length 1) |
+| `OP_DEMOTE_TO_HELPER_INVOCATION` | `5380` | Target instruction (length 1) |
+| `CAP_DEMOTE_TO_HELPER_INVOCATION` | `5379` | Shared ID for `DemoteToHelperInvocation` and `DemoteToHelperInvocationEXT` |
+| `EXT_DEMOTE_NAME` | `"SPV_EXT_demote_to_helper_invocation"` | Encoded as 10 words (1 opcode word + 9 NUL-padded UTF-8 words) |
+
+### Section Ordering Rules
+
+SPIR-V Section 2.4 requires `OpCapability` instructions to precede all `OpExtension` instructions, which must in turn precede `OpExtInstImport`, `OpMemoryModel`, and `OpEntryPoint`. The pass tracks two exact insertion offsets during Pass 1:
+
+1. `last_cap_end`: immediately after the last leading `OpCapability` instruction (or word `5` if none exist).
+2. `last_ext_end`: immediately after the last `OpExtension` instruction (or `last_cap_end` if none exist).
+
+When `last_cap_end == last_ext_end`, the rewriter explicitly emits `OpCapability 5379` first and `OpExtension "SPV_EXT_demote_to_helper_invocation"` second.
+
+### Extension Gate by SPIR-V Version
+
+- **SPIR-V `< 1.6` (`w[1] < 0x0001_0600`):** inserts both `OpCapability 5379` (if absent) and `OpExtension "SPV_EXT_demote_to_helper_invocation"` (if absent), satisfying `spirv-val --target-env vulkan1.3` for modules built against SPIR-V 1.0 through 1.5.
+- **SPIR-V `>= 1.6` (`w[1] >= 0x0001_0600`):** `OpDemoteToHelperInvocation` is core; inserts only `OpCapability 5379` (if absent) and avoids emitting an unnecessary `OpExtension`.
+
+### Implicit-Derivative Opcode Set
+
+An `OpKill` inside a `void` function is classified as "early" when its instruction offset precedes the maximum offset of any instruction in this set within the same function:
+
+| Opcode | Name |
+| --- | --- |
+| `87` | `OpImageSampleImplicitLod` |
+| `89` | `OpImageSampleDrefImplicitLod` |
+| `91` | `OpImageSampleProjImplicitLod` |
+| `93` | `OpImageSampleProjDrefImplicitLod` |
+| `104` | `OpImageQueryLod` |
+| `207` / `208` / `209` | `OpDPdx` / `OpDPdy` / `OpFwidth` |
+| `210` / `211` / `212` | `OpDPdxFine` / `OpDPdyFine` / `OpFwidthFine` |
+| `213` / `214` / `215` | `OpDPdxCoarse` / `OpDPdyCoarse` / `OpFwidthCoarse` |
+
+Explicit-LOD ops (`OpImageSampleExplicitLod`, `OpImageFetch`, etc.) do not compute quad derivatives and do not trigger rewriting. An `OpKill` that appears after the last implicit-derivative op in the function is left as `OpKill`.
+
+### Worked Binary Encoding Example
+
+For a pre-1.6 fragment shader containing one early `OpKill` before `OpImageSampleImplicitLod`:
+
+- Input header: `[0x0723_0203, 0x0001_0500, generator, bound, schema]` (unchanged; `bound` is not incremented because no new `<id>` is allocated).
+- Inserted capability: `[0x0002_0011, 5379]` (`OpCapability DemoteToHelperInvocation`).
+- Inserted extension: `[0x000A_000A, "SPV_", "EXT_", "demo", "te_t", "o_he", "lper", "_inv", "ocat", "ion\0"]` (10 words, little-endian).
+- Replaced instruction: `[0x0001_00FC]` (`OpKill`) becomes `[0x0001_1504, 0x0001_00FD]` (`OpDemoteToHelperInvocation`, `OpReturn`).
+
+Net size delta for this module is `+13` words (`+52` bytes): `+2` capability words, `+10` extension words, and `+1` extra word for the paired `OpReturn`.
+
+## Rust and C ABI Boundary
+
+All rewriting logic lives in `crates/rt-pso/src/demote_kill.rs` with zero external crate dependencies.
+
+Exports generated into `engine/include/pn_pso.h` via `cbindgen`:
+
+- `PN_PSO_INIT_DEMOTE_KILL` (`16`): bit 4 of the `fold` bitmask passed to `pn_pso_relay_init`.
+- `uint32_t *pn_pso_demote_kill_alloc(const uint32_t *w, size_t nw, bool has_demote, size_t *out_nw);`
+  - Returns `NULL` when `has_demote` is `false`, `w` is `NULL`, `nw < 5`, the module is invalid, or no early `OpKill` needs rewriting.
+  - Otherwise returns a `malloc`-allocated buffer of `*out_nw` words that the C caller releases with `free()`.
+
+In `engine/gfx/vk_android/vka_shader.c`:
+
+1. `shader_has_demote()` queries `VkPhysicalDeviceVulkan13Features::shaderDemoteToHelperInvocation` when `V.props.apiVersion >= VK_API_VERSION_1_3`. This matches `vka_dev.c`, which populates `VkPhysicalDeviceVulkan13Features` via `vkGetPhysicalDeviceFeatures2` and passes the struct chain directly into `vkCreateDevice` on Vulkan 1.3 devices.
+2. `vka_shader_relay_init()` caches the result in `g_has_demote` and sets `PN_PSO_INIT_DEMOTE_KILL` in the `flags` argument of `pn_pso_relay_init()`.
+3. `demote_csm_next()` wraps `g_csm_next` for all module creation paths inside `csm_pfb` (no pool feedback, pool feedback rewrite, pool feedback refusal, and late twin creation), keeping early and late twins symmetric.
+
+### Pending `vka_dev.c` Follow-Up
+
+`vka_dev.c` is intentionally untouched by this patch. Follow-up integration may optionally:
+
+- Store `V.demote` on the device struct during `vka_dev.c` initialization so `vka_shader.c` reads a cached flag instead of re-querying `vkGetPhysicalDeviceFeatures2`.
+- Probe and enable `VK_EXT_shader_demote_to_helper_invocation` on Vulkan 1.2 devices that expose the extension without full Vulkan 1.3 support.
+
+## Multi-GPU Matrix
+
+Expected behavior across supported backends (all unmeasured on real hardware and stated with "should"):
+
+| Backend / Driver | Expected Behavior | Caveat / Risk |
+| --- | --- | --- |
+| Qualcomm Adreno Turnip | Should accept `OpDemoteToHelperInvocation` cleanly on Vulkan 1.3 and keep quad derivatives well-defined on early-discard shaders. | Needs ABBA visual and shader-time checks on alpha-tested foliage and particle titles. |
+| Qualcomm Adreno Stock | Should avoid extra helper-invocation lifetime widening where the driver exposes `shaderDemoteToHelperInvocation`. | Older 512.x drivers must be checked for compiler regressions on `OpDemoteToHelperInvocation; OpReturn`. |
+| Arm Mali Stock (TBDR) | Should use native demote semantics in fragment shading on Vulkan 1.3 Valhall/Immortalis GPUs. | Early-Z interaction with `EarlyFragmentTests` twins stays safe because both twins receive the same lowering. |
+| Arm Mali PanVK | Should compile cleanly when Vulkan 1.3 `shaderDemoteToHelperInvocation` is reported true. | If PanVK ever misreports or fails on specific modules, `g_has_demote` can be gated behind a HAL default in a follow-up patch. |
+| Imagination PowerVR | Should remain a no-op on pre-1.3 drivers and use demote on 1.3 drivers that advertise the feature. | Requires real-device testing on PowerVR hardware before assuming performance improvement. |
+| Desktop Vulkan 1.3 (RADV, NVK, ANV) | Should compile cleanly and preserve identical fragment outputs on early-discard shaders. | Minimal expected frame-time difference compared to mobile TBDR compilers. |
+
+## Safety and Failure Modes
+
+1. **Device lacks `shaderDemoteToHelperInvocation`:** `shader_has_demote()` returns `0`, `g_has_demote` stays `0`, and `PN_PSO_INIT_DEMOTE_KILL` is not set. Both `csm_pfb` and `make_module` skip lowering completely with zero memory allocation.
+2. **Idempotence across double-wrapping:** because rewritten `OpKill` instructions become `OpDemoteToHelperInvocation; OpReturn`, running the pass a second time finds zero `OpKill` instructions before derivatives and returns `None` immediately.
+3. **Malformed SPIR-V input:** truncated headers, zero word-length instructions, or instructions extending past `w.len()` cause `demote_early_kill_counted` to return `None`, forwarding the original bytes to the driver untouched.
+4. **Non-fragment stages:** vertex, tessellation, geometry, compute, task, and mesh modules lack `ExecutionModel Fragment` and return `None` immediately.
+5. **Non-void helper functions:** functions whose return type is not registered by `OpTypeVoid` are skipped so `OpReturn` is never emitted in a function that requires `OpReturnValue`.
+6. **Panic containment:** `pn_pso_demote_kill_alloc` and `demote_early_kill_made` wrap the rewrite in `std::panic::catch_unwind`, returning `NULL` / `None` on any unexpected panic instead of unwinding into C.
+7. **Shader chain invariance:** lowering runs at replay `vkCreateShaderModule` time, so `DMSH_CHAIN`, `DMSH_VK_CHAIN`, `DMSH_VK_ABI`, and on-disk shader libraries remain unchanged.
+8. **Duplicate capability/extension guard:** existing `OpCapability 5379` or `OpExtension "SPV_EXT_demote_to_helper_invocation"` declarations are detected in Pass 1 and never emitted twice.
+9. **Interaction with `pool_fb` early-Z twins:** in `csm_pfb`, `demote_csm_next` runs after `pn_pso_pool_fb_alloc` on both the early module and its late twin. Because `pn_pso_facts_note` treats both `OpKill` and `OpDemoteToHelperInvocation` as `discard = true`, planner facts and early-test eligibility stay consistent.
+
+## Verification and Tests
+
+Unit tests in `crates/rt-pso/src/demote_kill.rs`:
+
+- `capability_off_is_byte_identical_noop`
+- `early_kill_before_implicit_sample_adds_ext_and_cap_pre_1_6` (checks `OpCapability` precedes `OpExtension`, `OpKill` removed, `OpDemoteToHelperInvocation` + `OpReturn` emitted)
+- `spirv_1_6_adds_capability_without_extension`
+- `derivative_family_triggers_lowering` (covers all 14 implicit-derivative opcodes)
+- `kill_after_derivative_and_no_derivative_are_untouched`
+- `mixed_early_and_late_kills_rewrite_only_early`
+- `vertex_and_compute_stages_are_skipped`
+- `already_demote_is_idempotent_and_existing_decls_not_duplicated`
+- `non_void_helper_function_is_skipped`
+- `invalid_and_truncated_modules_return_none`
+- `c_abi_alloc_and_null_safety`
+- `crates/rt-pso/tests/header.rs` (`checked_in_header_matches_cbindgen`)
+
+### Commands Executed
+
+```sh
+cargo test --offline -p rt-pso --lib demote_kill
+cargo test --offline -p rt-pso --test header
+cargo fmt --check -p rt-pso
+```
+
+Note: `spirv-val.exe` was not present on `PATH` in this Windows build environment; external `spirv-val --target-env vulkan1.3` validation should be executed in Linux CI or an environment with SPIRV-Tools installed.
+
+### Not Yet Verified on Device
+
+- No real-device rendering or frame-time measurements have been collected yet.
+- Optional `vka_dev.c` `V.demote` caching and Vulkan 1.2 `VK_EXT_shader_demote_to_helper_invocation` enablement remain pending follow-up work.
+
+## Author
+
+Implementation, C ABI binding, tests, and documentation: `davdxpx` (`GPL-3.0-only`).
