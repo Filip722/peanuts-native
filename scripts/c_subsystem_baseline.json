@@ -18,7 +18,7 @@
     "engine/gfx/nvn/include/nvn.h": 1757,
     "engine/gfx/nvn/ir/nvn_ir_gen.h": 293,
     "engine/gfx/nvn/nvn_capture.c": 170,
-    "engine/gfx/nvn/nvn_capture.h": 109,
+    "engine/gfx/nvn/nvn_capture.h": 110,
     "engine/gfx/nvn/nvn_cmdarena.h": 56,
     "engine/gfx/nvn/nvn_cmdmem.c": {
       "ceiling": 292,
@@ -54,8 +54,8 @@
       "exception": "upstream/dev intake ba5eb6f58a; weak stubs and bounded non-virtual buffer bounds hooks"
     },
     "engine/gfx/nvn/nvn_present.c": {
-      "ceiling": 684,
-      "exception": "upstream/dev intake ba5eb6f58a"
+      "ceiling": 685,
+      "exception": "upstream/dev intake ba5eb6f58a; PR 45 unpacking and safety checks"
     },
     "engine/gfx/nvn/nvn_progkeys.h": 15,
     "engine/gfx/nvn/nvn_program.c": {
@@ -162,8 +162,8 @@
     "engine/gfx/vk_android/vka_bind.c": 261,
     "engine/gfx/vk_android/vka_bind.h": 92,
     "engine/gfx/vk_android/vka_block_linear_spv.h": 108,
-    "engine/gfx/vk_android/vka_capture.c": 644,
-    "engine/gfx/vk_android/vka_capture.h": 47,
+    "engine/gfx/vk_android/vka_capture.c": 741,
+    "engine/gfx/vk_android/vka_capture.h": 49,
     "engine/gfx/vk_android/vka_cmdhandle.h": 28,
     "engine/gfx/vk_android/vka_compwake.h": 16,
     "engine/gfx/vk_android/vka_conformance.c": 2503,
@@ -248,7 +248,7 @@
     "engine/gfx/vk_android/vka_guest_wsi.h": 17,
     "engine/gfx/vk_android/vka_gwrows.h": 25,
     "engine/gfx/vk_android/vka_hal.c": 481,
-    "engine/gfx/vk_android/vka_hal.h": 256,
+    "engine/gfx/vk_android/vka_hal.h": 259,
     "engine/gfx/vk_android/vka_imgdecl.h": 74,
     "engine/gfx/vk_android/vka_imgfam.h": 126,
     "engine/gfx/vk_android/vka_imgmem.c": {
@@ -320,7 +320,7 @@
       "exception": "enable VK_KHR_portability_subset when offered by the driver"
     },
     "engine/gfx/vk_android/vka_relist.h": 72,
-    "engine/gfx/vk_android/vka_replay.c": 514,
+    "engine/gfx/vk_android/vka_replay.c": 575,
     "engine/gfx/vk_android/vka_resscale.h": 124,
     "engine/gfx/vk_android/vka_resscale.inc": 202,
     "engine/gfx/vk_android/vka_retire.h": {
@@ -339,7 +339,7 @@
       "ceiling": 1466,
       "exception": "upstream/dev intake ba5eb6f58a; pass V.demote capability flag to rt-pso"
     },
-    "engine/gfx/vk_android/vka_shadow.c": 923,
+    "engine/gfx/vk_android/vka_shadow.c": 990,
     "engine/gfx/vk_android/vka_shlib.c": 142,
     "engine/gfx/vk_android/vka_shlib.h": 41,
     "engine/gfx/vk_android/vka_skipwarn.h": 46,
@@ -355,8 +355,8 @@
     "engine/gfx/vk_android/vka_tbuf.c": 214,
     "engine/gfx/vk_android/vka_tbuf.h": 156,
     "engine/gfx/vk_android/vka_tex.c": {
-      "ceiling": 5931,
-      "exception": "RGB9E5 mixed-view VK_EXT_image_compression_control guard"
+      "ceiling": 5949,
+      "exception": "RGB9E5 mixed-view VK_EXT_image_compression_control guard; PR 45 unpacking and safety checks"
     },
     "engine/gfx/vk_android/vka_texcontent.h": 30,
     "engine/gfx/vk_android/vka_texfollow.h": 109,
