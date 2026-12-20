@@ -232,3 +232,68 @@ fn nvn_block_header() {
         assert_eq!(current.replace("\r\n", "\n"), table);
     }
 }
+
+#[test]
+fn rgb9e5_compression_guard_rules() {
+    use rt_texture::format::needs_no_compression;
+    use rt_texture::pn_tex_needs_no_compression;
+
+    // RGB9E5 with storage usage must disable lossless compression (direct or via EXTENDED_USAGE).
+    assert!(needs_no_compression(
+        vk::E5B9G9R9_UFLOAT_PACK32,
+        true,
+        false
+    ));
+    assert!(needs_no_compression(vk::E5B9G9R9_UFLOAT_PACK32, true, true));
+    assert!(pn_tex_needs_no_compression(
+        vk::E5B9G9R9_UFLOAT_PACK32,
+        true,
+        false
+    ));
+
+    // R32_UINT storage with an RGB9E5 alias must disable lossless compression.
+    assert!(needs_no_compression(vk::R32_UINT, true, true));
+    assert!(pn_tex_needs_no_compression(vk::R32_UINT, true, true));
+
+    // Non-storage images must keep compression enabled (even for RGB9E5 or with an alias flag).
+    assert!(!needs_no_compression(
+        vk::E5B9G9R9_UFLOAT_PACK32,
+        false,
+        false
+    ));
+    assert!(!needs_no_compression(
+        vk::E5B9G9R9_UFLOAT_PACK32,
+        false,
+        true
+    ));
+    assert!(!needs_no_compression(vk::R32_UINT, false, true));
+    assert!(!needs_no_compression(vk::R32_UINT, false, false));
+
+    // Plain R32_UINT storage without an RGB9E5 alias keeps compression.
+    assert!(!needs_no_compression(vk::R32_UINT, true, false));
+
+    // Unrelated formats must produce zero false positives.
+    for fmt in [
+        vk::UNDEFINED,
+        vk::R8G8B8A8_UNORM,
+        vk::R8G8B8A8_SRGB,
+        vk::B10G11R11_UFLOAT_PACK32,
+        vk::A2B10G10R10_UNORM_PACK32,
+        vk::R16G16B16A16_SFLOAT,
+        vk::R32_SFLOAT,
+        vk::D32_SFLOAT,
+    ] {
+        assert!(
+            !pn_tex_needs_no_compression(fmt, true, true),
+            "VkFormat {fmt}"
+        );
+        assert!(
+            !pn_tex_needs_no_compression(fmt, true, false),
+            "VkFormat {fmt}"
+        );
+        assert!(
+            !pn_tex_needs_no_compression(fmt, false, true),
+            "VkFormat {fmt}"
+        );
+    }
+}

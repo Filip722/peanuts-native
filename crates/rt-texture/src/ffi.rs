@@ -73,6 +73,18 @@ pub extern "C" fn pn_tex_texel_bytes(vk_format: i32) -> u8 {
     format::texel_bytes(vk_format)
 }
 
+/// Whether lossless image compression (UBWC / AFBC) must be disabled for a storage
+/// image using `VK_FORMAT_E5B9G9R9_UFLOAT_PACK32` or `VK_FORMAT_R32_UINT` aliased with
+/// `RGB9E5` (`format::needs_no_compression`).
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_tex_needs_no_compression(
+    vk_format: i32,
+    is_storage: bool,
+    has_rgb9e5_alias: bool,
+) -> bool {
+    format::needs_no_compression(vk_format, is_storage, has_rgb9e5_alias)
+}
+
 /// The block rows the deswizzler gives a texture level (`nvn_deswizzle_block_rows`), < 0 for none.
 pub type PnTexRowsFn = Option<unsafe extern "C" fn(ctx: *mut c_void, level: u32) -> i32>;
 

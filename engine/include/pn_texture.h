@@ -236,6 +236,13 @@ int32_t pn_tex_raw_unorm_twin(int32_t vk_format);
 uint8_t pn_tex_texel_bytes(int32_t vk_format);
 
 /**
+ * Whether lossless image compression (UBWC / AFBC) must be disabled for a storage
+ * image using `VK_FORMAT_E5B9G9R9_UFLOAT_PACK32` or `VK_FORMAT_R32_UINT` aliased with
+ * `RGB9E5` (`format::needs_no_compression`).
+ */
+bool pn_tex_needs_no_compression(int32_t vk_format, bool is_storage, bool has_rgb9e5_alias);
+
+/**
  * The parallel upload's plan for `*input` (`upload::plan`), or null when the serial path takes the
  * upload (also on a null pointer or a panic). `rows(ctx, level)` answers the texture level's block
  * rows. Free it with `pn_tex_upload_plan_free`.

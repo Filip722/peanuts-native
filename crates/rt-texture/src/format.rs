@@ -413,3 +413,13 @@ pub fn plan(
         decode: PnTexDecode::Native,
     })
 }
+
+/// Whether lossless image compression (UBWC / AFBC) should be disabled on an image
+/// to avoid corrupted metadata or texel bits when `R32_UINT` storage views alias
+/// `VK_FORMAT_E5B9G9R9_UFLOAT_PACK32` (shared-exponent RGB9E5).
+pub fn needs_no_compression(vk_format: i32, is_storage: bool, has_rgb9e5_alias: bool) -> bool {
+    if !is_storage {
+        return false;
+    }
+    vk_format == vk::E5B9G9R9_UFLOAT_PACK32 || (vk_format == vk::R32_UINT && has_rgb9e5_alias)
+}
