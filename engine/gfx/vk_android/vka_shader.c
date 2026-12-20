@@ -270,18 +270,41 @@ int vka_static(VkDeviceSize n, VkDeviceSize align, vka_span *out) {
 // coverage, or the alpha test on when its discard is the module's only one (vka_shader_pfb_pick, vka_pso.c). A module the rewrite refuses is used as it is: its pool
 // reads report nothing (counted, logged)
 static PFN_vkCreateShaderModule g_csm_next; static PFN_vkDestroyShaderModule g_dsm_next;
+static int g_has_demote;
 static _Atomic uint64_t g_pfb_mods, g_pfb_sites, g_pfb_early, g_pfb_blind;
+static int shader_has_demote(void) {
+    if (V.props.apiVersion < VK_API_VERSION_1_3 || !V.pd || !vk.vkGetPhysicalDeviceFeatures2)
+        return 0;
+    VkPhysicalDeviceVulkan13Features f13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+    VkPhysicalDeviceFeatures2 f2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f13};
+    vk.vkGetPhysicalDeviceFeatures2(V.pd, &f2);
+    return f13.shaderDemoteToHelperInvocation != VK_FALSE;
+}
+static VkResult VKAPI_CALL demote_csm_next(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
+    if (!g_has_demote || !ci || !ci->pCode || ci->codeSize < 20)
+        return g_csm_next(d, ci, a, m);
+    size_t dn = 0;
+    uint32_t *dw = pn_pso_demote_kill_alloc(ci->pCode, ci->codeSize / 4, true, &dn);
+    if (!dw)
+        return g_csm_next(d, ci, a, m);
+    VkShaderModuleCreateInfo c3 = *ci;
+    c3.codeSize = dn * 4;
+    c3.pCode = dw;
+    VkResult r = g_csm_next(d, &c3, a, m);
+    free(dw);
+    return r;
+}
 static VkResult VKAPI_CALL csm_pfb(VkDevice d, const VkShaderModuleCreateInfo *ci, const VkAllocationCallbacks *a, VkShaderModule *m) {
     unsigned fl = vka_tex_pfb_flags();
-    if (!fl || !ci || !ci->pCode || ci->codeSize < 20) return pn_pso_relay_note(pn_pso_pos_csm((PnPsoCsmFn)g_csm_next, d, ci, a, m), ci, m, "");
+    if (!fl || !ci || !ci->pCode || ci->codeSize < 20) return pn_pso_relay_note(pn_pso_pos_csm((PnPsoCsmFn)demote_csm_next, d, ci, a, m), ci, m, "");
     size_t on = 0; int sites = 0, kind = 0; char err[200] = "";
     uint32_t *o = pn_pso_pool_fb_alloc(ci->pCode, ci->codeSize / 4, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, VKA_POOL_FB_SET, VKA_POOL_FB_BINDING, fl, DMSH_VK_SPEC_ALPHA_FUNC, &on, &sites, &kind, err, sizeof err);
     if (!o) {
         if (err[0]) { uint64_t n = atomic_fetch_add(&g_pfb_blind, 1); if (n < 8) VRED("texture pool reads: a module's pool reads report nothing (%s): a texture it alone reads through the pool is not made", err); }
-        return pn_pso_relay_note(g_csm_next(d, ci, a, m), ci, m, err);
+        return pn_pso_relay_note(demote_csm_next(d, ci, a, m), ci, m, err);
     }
     VkShaderModuleCreateInfo c2 = *ci; c2.codeSize = on * 4; c2.pCode = o;
-    VkResult r = pn_pso_relay_note(g_csm_next(d, &c2, a, m), ci, m, err);
+    VkResult r = pn_pso_relay_note(demote_csm_next(d, &c2, a, m), ci, m, err);
     free(o);
     if (r) return r;
     uint64_t nm = atomic_fetch_add(&g_pfb_mods, 1) + 1; atomic_fetch_add(&g_pfb_sites, (uint64_t)sites);
@@ -290,14 +313,14 @@ static VkResult VKAPI_CALL csm_pfb(VkDevice d, const VkShaderModuleCreateInfo *c
         size_t ln = 0; int ls = 0, lk = 0; uint32_t *l = pn_pso_pool_fb_alloc(ci->pCode, ci->codeSize / 4, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, VKA_POOL_FB_SET, VKA_POOL_FB_BINDING, fl & ~(unsigned)VKA_PFB_EARLY,
                                                             DMSH_VK_SPEC_ALPHA_FUNC, &ln, &ls, &lk, err, sizeof err);
         VkShaderModule lm = VK_NULL_HANDLE;
-        if (l) { c2.codeSize = ln * 4; c2.pCode = l; if (g_csm_next(d, &c2, a, &lm)) lm = VK_NULL_HANDLE; free(l); }
+        if (l) { c2.codeSize = ln * 4; c2.pCode = l; if (demote_csm_next(d, &c2, a, &lm)) lm = VK_NULL_HANDLE; free(l); }
         if (lm) pn_pso_twin_add((uint64_t)*m, (uint64_t)lm, kind);
         if (!l) {   // no twin: the module without the mode serves every pipeline (late tests: correct, slower)
             pn_pso_relay_forget((uint64_t)*m);
             g_dsm_next(d, *m, a); *m = VK_NULL_HANDLE;
             uint32_t *w2 = pn_pso_pool_fb_alloc(ci->pCode, ci->codeSize / 4, DMSH_VK_SET_POOL, DMSH_VK_POOL_TEX_BINDING, VKA_POOL_FB_SET, VKA_POOL_FB_BINDING, fl & ~(unsigned)VKA_PFB_EARLY, DMSH_VK_SPEC_ALPHA_FUNC, &ln, &ls, &lk, err, sizeof err);
-            if (!w2) return pn_pso_relay_note(g_csm_next(d, ci, a, m), ci, m, "");
-            c2.codeSize = ln * 4; c2.pCode = w2; r = pn_pso_relay_note(g_csm_next(d, &c2, a, m), ci, m, ""); free(w2);
+            if (!w2) return pn_pso_relay_note(demote_csm_next(d, ci, a, m), ci, m, "");
+            c2.codeSize = ln * 4; c2.pCode = w2; r = pn_pso_relay_note(demote_csm_next(d, &c2, a, m), ci, m, ""); free(w2);
         }
     }
     if (nm == 1 || !(nm & (nm - 1)))
@@ -324,7 +347,13 @@ void vka_shader_pfb_hook(void) {
     g_dsm_next = vk.vkDestroyShaderModule; vk.vkDestroyShaderModule = dsm_pfb;
 }
 void vka_shader_relay_init(void) {
-    pn_pso_relay_init(SHADER_CFG_GET(pool_relay, 0), vka_tex_pfb_flags(), V.props.limits.maxVertexOutputComponents, V.props.limits.maxFragmentInputComponents, relay_make, relay_drop, SHADER_CFG_GET(fold, 1) | (!V.clip_dist ? 8 : 0));
+    g_has_demote = shader_has_demote();
+    int flags = SHADER_CFG_GET(fold, 1);
+    if (!V.clip_dist)
+        flags |= 8;
+    if (g_has_demote)
+        flags |= PN_PSO_INIT_DEMOTE_KILL;
+    pn_pso_relay_init(SHADER_CFG_GET(pool_relay, 0), vka_tex_pfb_flags(), V.props.limits.maxVertexOutputComponents, V.props.limits.maxFragmentInputComponents, relay_make, relay_drop, flags);
 }
 // PEANUTS begin: modules whose 64-bit integers only carry buffer addresses made without them on a device without shaderInt64 (vka_spvpatch.c vka_spv_lower_addr64;
 // peanuts-docs/reference/shaders.md "Shaders with 64-bit integers on a driver without shaderInt64"). Under the pool-reads hook, so it sees the module that hook
