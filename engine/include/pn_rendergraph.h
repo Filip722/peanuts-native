@@ -711,6 +711,18 @@ typedef struct PnRgProgramFacts {
     bool pre_frag_quiet;
 } PnRgProgramFacts;
 
+typedef struct PnDrawAxis {
+    int32_t start;
+    uint32_t len;
+    float scale;
+    float bias;
+} PnDrawAxis;
+
+typedef struct PnDrawTopology {
+    int32_t topology;
+    int32_t expand;
+} PnDrawTopology;
+
 /**
  * `GameBarrierStats` as the replay keeps them.
  */
@@ -750,6 +762,13 @@ typedef struct PnRgGbar {
     struct PnRgBarrier out;
     struct PnRgGbarStats stats;
 } PnRgGbar;
+
+typedef struct PnReplayStats {
+    uint64_t stops[10];
+    uint64_t discard[9];
+    uint64_t in_pass;
+    uint64_t tiled[7];
+} PnReplayStats;
 
 /**
  * One attachment as the replay resolves it (`present` false: no attachment in this slot).
@@ -947,6 +966,18 @@ typedef struct PnRgUbEntry {
     uint64_t cap;
     uint8_t *data;
 } PnRgUbEntry;
+
+typedef struct PnTestFrame {
+    uint64_t target;
+    uint64_t graphics;
+    uint64_t compute;
+    uint64_t vertices;
+    uint64_t uniform;
+    uint64_t storage;
+    uint64_t event;
+    uint64_t readback;
+    uint32_t frame;
+} PnTestFrame;
 
 /**
  * A barrier that orders everything before it against everything after it.
@@ -1224,6 +1255,29 @@ bool pn_rg_use_loud(uint32_t use_, uint32_t rules);
 bool pn_rg_plan_is_split(struct PnRenderGraph *rg, uint64_t sub, uint32_t op_seq);
 
 /**
+ * Integer edges follow scaled scissor coverage. Fractional edges preserve the
+ * physical-to-guest ratio. A zero quarter-scale means an unscaled destination.
+ */
+struct PnDrawAxis pn_rg_draw_axis(double a,
+                                  double b,
+                                  double u,
+                                  double v,
+                                  uint32_t guest,
+                                  uint32_t physical,
+                                  uint32_t source,
+                                  uint32_t q,
+                                  int32_t clip,
+                                  uint32_t extent);
+
+/**
+ * NVN primitive to VkPrimitiveTopology. Quads need triangle indices,
+ * line loops need a closing index, and invalid values reject the draw.
+ */
+struct PnDrawTopology pn_rg_topology(int32_t primitive);
+
+int32_t pn_rg_topology_class(int32_t topology);
+
+/**
  * A new command buffer: what came before it is not known (the counters stay).
  *
  * # Safety
@@ -1292,6 +1346,14 @@ uint32_t pn_rg_gbar_host(uint32_t src,
                          uint32_t dst_acc,
                          bool others,
                          bool scoped);
+
+int32_t pn_rg_mesh_stop(uint32_t op);
+
+/**
+ * # Safety
+ * The replay thread exclusively owns stats and the n writable output bytes.
+ */
+void pn_rg_replay_stats(struct PnReplayStats *stats, char *b, size_t n, double frames);
 
 /**
  * Lowers and plans submission `sub` (a key unique while it is open, such as its fence) for `queue`
@@ -1453,6 +1515,30 @@ uint32_t pn_rg_ubtrk_prebar(struct PnRgUbTracker *t,
  * `q` null or valid for `n` entries.
  */
 uint64_t pn_rg_ub_reach(const struct PnRgUbEntry *q, uint32_t n, uint64_t from);
+
+/**
+ * Maxwell sizes constant buffers in 256-byte units. Keep the zero-size fallback.
+ */
+uint64_t pn_rg_ub_bind_size(uint64_t size, uint64_t limit, bool round);
+
+/**
+ * # Safety
+ * cmd points to 8192 writable bytes reserved for one self-test submission.
+ */
+bool pn_rg_test_commands(uint8_t *cmd, uint32_t phase, struct PnTestFrame f, uint64_t scaled);
+
+/**
+ * Returns a mask of failed readbacks: window, checker, filter, scissor,
+ * mip, samples, scaled edge and conditional rendering respectively.
+ * # Safety
+ * rb is the completed self-test readback, 112 bytes for frame zero or
+ * 176 bytes for the texture tests. Only bytes written by the GPU are read.
+ */
+uint32_t pn_rg_test_failures(const uint8_t *rb,
+                             bool texture,
+                             uint32_t scale,
+                             bool queries,
+                             bool precise);
 
 #ifdef __cplusplus
 }  // extern "C"

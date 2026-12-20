@@ -462,7 +462,7 @@ class CoreRtStructuralTests(unittest.TestCase):
         self.assertIn("VkDescriptorSet vka_aux_desc_alloc(VkDescriptorSetLayout dsl);", vka_h)
 
         m_aux = re.search(
-            r"enum \{ AUX_MAXPOOLS = 8 \};.*?VkDescriptorSet vka_aux_desc_alloc\(VkDescriptorSetLayout dsl\) \{.*?\n\}",
+            r"enum \{ AUX_MAXPOOLS = 10 \};.*?VkDescriptorSet vka_aux_desc_alloc\(VkDescriptorSetLayout dsl\) \{.*?\n\}",
             exec_c,
             re.DOTALL,
         )
@@ -480,7 +480,8 @@ class CoreRtStructuralTests(unittest.TestCase):
 
         m_sub = re.search(r"void vka_rp_sub_begin\(uint64_t reserved\) \{.*?\n\}", exec_c, re.DOTALL)
         self.assertIsNotNone(m_sub)
-        self.assertIn("dcp_sub_reset(k);\n    aux_sub_reset(k);", m_sub.group(0))
+        self.assertIn("aux_sub_reset(k);", m_sub.group(0))
+        self.assertIn("vka_aux_desc_alloc(g_dcp_dsl)", exec_c)
 
         # vka_tex.c: tiled_wb_pipeline, tiled_wb_record, vka_tex_b2t_mirror, img_written_core
         m_twp = re.search(r"static int tiled_wb_pipeline\(void\) \{.*?\n\}", tex_c, re.DOTALL)

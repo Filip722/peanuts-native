@@ -21,3 +21,4 @@ pub mod viewlearn;
 pub use ffi::*;
 pub use format::{PnFormatPlan, PnTexDecode, plan};
 pub use upload::{PnUploadIn, PnUploadPart, PnUploadPiece, PnUploadPlan};
+pub mod views;

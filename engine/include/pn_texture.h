@@ -323,6 +323,25 @@ int32_t pn_tex_vl_formats(int32_t a, uint32_t w, uint32_t h, bool img, int32_t *
  */
 int32_t pn_tex_vl_learn(int32_t a, int32_t b, uint32_t w, uint32_t h, bool run);
 
+int32_t pn_tex_target_view(int32_t target, uint32_t layers);
+
+int32_t pn_tex_dimension_view(uint8_t dim);
+
+int32_t pn_tex_sampler_pin(bool mip, float min, float max, bool draw);
+
+int32_t pn_tex_class_twin(int32_t format, int32_t class_, bool raw);
+
+/**
+ * Channels present in a clear attachment, in RGBA order.
+ */
+uint32_t pn_tex_channel_mask(int32_t format);
+
+/**
+ * Avoid sampling the attached level. Return 1 for the pinned mip only,
+ * 2 for the levels below the attachment, or 0 for an unchanged view.
+ */
+int32_t pn_tex_feedback_levels(uint32_t *base, uint32_t *count, uint32_t attachment, int32_t pin);
+
 #ifdef __cplusplus
 }  // extern "C"
 #endif  // __cplusplus

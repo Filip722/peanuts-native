@@ -18,10 +18,12 @@ pub mod vk {
     pub const R8_SNORM: i32 = 10;
     pub const R8_UINT: i32 = 13;
     pub const R8_SINT: i32 = 14;
+    pub const R8_SRGB: i32 = 15;
     pub const R8G8_UNORM: i32 = 16;
     pub const R8G8_SNORM: i32 = 17;
     pub const R8G8_UINT: i32 = 20;
     pub const R8G8_SINT: i32 = 21;
+    pub const R8G8_SRGB: i32 = 22;
     pub const R8G8B8A8_UNORM: i32 = 37;
     pub const R8G8B8A8_SNORM: i32 = 38;
     pub const R8G8B8A8_UINT: i32 = 41;
@@ -31,6 +33,7 @@ pub mod vk {
     pub const B8G8R8A8_SRGB: i32 = 50;
     pub const A8B8G8R8_UNORM_PACK32: i32 = 51;
     pub const A8B8G8R8_SRGB_PACK32: i32 = 57;
+    pub const A2R10G10B10_UNORM_PACK32: i32 = 58;
     pub const A2B10G10R10_UNORM_PACK32: i32 = 64;
     pub const A2B10G10R10_SNORM_PACK32: i32 = 65;
     pub const A2B10G10R10_UINT_PACK32: i32 = 68;

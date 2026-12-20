@@ -2,7 +2,7 @@
 // and each draw resolves its program to shaders (vka_shader.c), opens the dynamic-rendering pass of the bound targets if none is open, takes a pipeline keyed on the state
 // Vulkan cannot set dynamically here (vka_pso.c), writes set 0 from the binding records (vka_bind.c's walker: push descriptors when they fit, else a set from the submission
 // slot's pool), sets the dynamic state and draws. The pass stays open across draws and closes at anything else (vka_rp_end), followed by a full barrier.
-// What is not here yet, each logged once: SINT attachments and integer vertex formats (no variants), DrawTexture, line loops and quads through indirect draws,
+// What is not here yet, each logged once: SINT attachments and integer vertex formats (no variants), line loops and quads through indirect draws,
 // tessellation's patch size, texel buffers, viewport swizzles other than a y flip
 // PEANUTS: transform feedback from the vertex stage is captured (vka_tf.c); from a geometry stage, or of an indirect draw, it is not (logged once)
 #if defined(__ANDROID__)
@@ -160,6 +160,9 @@ static int draws_on(void) {
     int on = g_force_draws || (env >= 0 ? env : has_pool);
     if (!on) VRED_ONCE("draws and dispatches are off (%s): their records are skipped; events, counters and fences still signal", env == 0 ? "DM_VK_DRAW=0" : "no placed guest memory, so the GPU would see no pool; DM_VK_DRAW=1 turns them on");
     return on;
+}
+int vka_draw_texture_on(void) {
+    return g_force_draws || (DRAW_LIVE_BOOL(draw_texture, 0) && draws_on());
 }
 
 // ---------- State ----------
@@ -1356,31 +1359,9 @@ static blend_st adv_blend(blend_st b) {
 }
 // NVN primitive → Vulkan topology; *expand: 1 quads, 2 line loop (indices made on the CPU), 0 none; -1 = not drawable
 static VkPrimitiveTopology topology(int prim, int *expand) {
-    *expand = 0;
-    switch (prim) {
-    case NVN_DRAW_PRIMITIVE_POINTS: return VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
-    case NVN_DRAW_PRIMITIVE_LINES: return VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
-    case NVN_DRAW_PRIMITIVE_LINE_LOOP: *expand = 2; return VK_PRIMITIVE_TOPOLOGY_LINE_STRIP;
-    case NVN_DRAW_PRIMITIVE_LINE_STRIP: return VK_PRIMITIVE_TOPOLOGY_LINE_STRIP;
-    case NVN_DRAW_PRIMITIVE_TRIANGLES: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    case NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP: case NVN_DRAW_PRIMITIVE_QUAD_STRIP: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;   // a quad strip rasterizes as the triangle strip of its vertices
-    case NVN_DRAW_PRIMITIVE_TRIANGLE_FAN: case NVN_DRAW_PRIMITIVE_POLYGON: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN;
-    case NVN_DRAW_PRIMITIVE_QUADS: *expand = 1; return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    case NVN_DRAW_PRIMITIVE_LINES_ADJACENCY: return VK_PRIMITIVE_TOPOLOGY_LINE_LIST_WITH_ADJACENCY;
-    case NVN_DRAW_PRIMITIVE_LINE_STRIP_ADJACENCY: return VK_PRIMITIVE_TOPOLOGY_LINE_STRIP_WITH_ADJACENCY;
-    case NVN_DRAW_PRIMITIVE_TRIANGLES_ADJACENCY: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST_WITH_ADJACENCY;
-    case NVN_DRAW_PRIMITIVE_TRIANGLE_STRIP_ADJACENCY: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP_WITH_ADJACENCY;
-    case NVN_DRAW_PRIMITIVE_PATCHES: return VK_PRIMITIVE_TOPOLOGY_PATCH_LIST;
-    }
-    *expand = -1; return VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
-}
-static VkPrimitiveTopology topo_class(VkPrimitiveTopology t) {   // the pipeline's topology: one of each class, the draw sets its own dynamically
-    switch (t) {
-    case VK_PRIMITIVE_TOPOLOGY_POINT_LIST: return t;
-    case VK_PRIMITIVE_TOPOLOGY_LINE_LIST: case VK_PRIMITIVE_TOPOLOGY_LINE_STRIP: case VK_PRIMITIVE_TOPOLOGY_LINE_LIST_WITH_ADJACENCY: case VK_PRIMITIVE_TOPOLOGY_LINE_STRIP_WITH_ADJACENCY: return VK_PRIMITIVE_TOPOLOGY_LINE_LIST;
-    case VK_PRIMITIVE_TOPOLOGY_PATCH_LIST: return t;
-    default: return VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
-    }
+    PnDrawTopology mode = pn_rg_topology(prim);
+    *expand = mode.expand;
+    return mode.topology;
 }
 
 // ---------- Guest memory as descriptors ----------
@@ -1501,9 +1482,13 @@ static void ubs_tick(void) {
          g_ubs_ov_calls / nf, g_ubs_ov_scan / nf);
     g_ubs_n = g_ubs_bytes = g_ubs_memo = g_ubs_place = g_ubs_copy = g_ubs_ov_calls = g_ubs_ov_scan = g_ubs_inc = g_ubs_hz_skip = 0; memset(g_ubs_b, 0, sizeof g_ubs_b); t0 = now; f0 = f;
 }
-// A uniform buffer: bound in place when Vulkan's offset alignment allows (and no inline update is deferred over it in the open pass), else a scratch copy
+// Descriptors and inline-update hazards must cover the same Maxwell constant buffer range.
+static uint64_t ub_bind_size(uint64_t size) {
+    return pn_rg_ub_bind_size(size, V.ub_range, DRAW_LIVE_BOOL(ub_round, 0));
+}
 static int ubo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi) {
-    if (!size || size > V.ub_range) size = size ? V.ub_range : 65536 < V.ub_range ? 65536 : V.ub_range;
+    uint64_t asked = size;
+    size = ub_bind_size(size);
     VkBuffer b; VkDeviceSize o;
     uint64_t run = vka_gpu_addr_run(addr, size, &b, &o);   // PEANUTS: resolve virtual pool UBOs
     if (UB.q.n && ub_overlaps(addr, run ? run : size)) {   // PEANUTS
@@ -1520,14 +1505,26 @@ static int ubo_desc(uint64_t addr, uint64_t size, VkDescriptorBufferInfo *bi) {
         // a list of 130-300 entries, about a third of the replay's frame on the Retroid, 2026-12-03)
         int pi = ub_inc_on() ? vka_ub_memo_prev(&UB.q, addr, sz, oth) : -1, clean;
         if (pi >= 0) { memcpy(s.ptr, UB.m_span[pi].ptr, (size_t)sz); ub_apply(addr, s.ptr, (size_t)sz); clean = 1; g_ubs_inc++; }
-        else { clean = vka_tex_gw_read(addr, sz, s.ptr); if (!clean && !cpu_read(addr, s.ptr, (size_t)sz)) memset(s.ptr, 0, (size_t)sz); }
+        else {
+            clean = vka_tex_gw_read(addr, sz, s.ptr);
+            if (!clean && !cpu_read(addr, s.ptr, (size_t)sz)) {
+                memset(s.ptr, 0, (size_t)sz);
+                if (asked && sz > asked && !vka_tex_gw_read(addr, asked, s.ptr) && !cpu_read(addr, s.ptr, (size_t)asked))
+                    memset(s.ptr, 0, (size_t)sz);
+                // A partial read depends on the unrounded size, which is not part of the memo key.
+                *bi = (VkDescriptorBufferInfo){s.buf, s.off, sz};
+                return 1;
+            }
+        }
         mi = vka_ub_memo_put(&UB.q, addr, sz, oth); UB.m_span[mi] = s; UB.q.m[mi].clean = clean;
         *bi = (VkDescriptorBufferInfo){s.buf, s.off, sz}; return 1;
     }
     if (run && !(o % V.ub_align) && !(addr % V.ub_align)) { g_ubs_place++; ub_trk_add(addr, run); *bi = (VkDescriptorBufferInfo){b, o, run}; return 1; }
     g_ubs_copy++;   // PEANUTS: DM_VK_UB_STATS
     vka_span s; if (!vka_scratch(size, V.ub_align, &s)) return 0;
-    if (!cpu_read(addr, s.ptr, size)) { memset(s.ptr, 0, size); VRED_ONCE("uniform buffer at %#llx is not readable: it reads zeros", (unsigned long long)addr); }
+    int rd = cpu_read(addr, s.ptr, size);
+    if (!rd && asked && size > asked) { memset(s.ptr, 0, size); rd = cpu_read(addr, s.ptr, asked); }   // the rounded range unreadable: the game's bytes, zeros after
+    if (!rd) { memset(s.ptr, 0, size); VRED_ONCE("uniform buffer at %#llx is not readable: it reads zeros", (unsigned long long)addr); }
     else if (run) VRED_ONCE("uniform buffer at %#llx is not %llu-byte aligned: bound as a copy of the CPU's bytes", (unsigned long long)addr, (unsigned long long)V.ub_align);
     else { UNPLACED(UNP_UNIFORM, addr); VRED_ONCE("uniform buffer at %#llx is not in placed guest RAM: bound as a copy of the CPU's bytes", (unsigned long long)addr); }   // PEANUTS: counted
     *bi = (VkDescriptorBufferInfo){s.buf, s.off, size}; return 1;
@@ -2905,7 +2902,7 @@ static int ub_hazard(const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int 
             if (r[i].desc == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
                 if (ub_overlaps(r[i].addr, r[i].size ? r[i].size : V.sb_range)) return 1;
             } else if (r[i].desc == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
-                uint64_t sz = !r[i].size || r[i].size > V.ub_range ? (r[i].size ? V.ub_range : (65536 < V.ub_range ? 65536 : V.ub_range)) : r[i].size;
+                uint64_t sz = ub_bind_size(r[i].size);   // the size ubo_desc binds
                 if (ub_overlaps(r[i].addr, sz)) {
                     // PEANUTS: DM_VK_UB_INC: a clean shadow of this range made in the pass with no other write since says no pending opaque write or copy is over it
                     if (ub_inc_on() && vka_ub_memo_prev(&UB.q, r[i].addr, sz, vka_tex_gw_other()) >= 0) { g_ubs_hz_skip++; continue; }
@@ -3852,7 +3849,7 @@ static void draw_body(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_sci
     k.ncolor = (uint8_t)R.ncolor; k.samples = (uint8_t)R.samples; k.dfmt = R.df; k.sfmt = R.sf;   // PEANUTS: buffer-texture classes resolved before make_images (k and tex_masks moved above)
     if (g_fs_sub) { int rg = vka_shader_tex_range(g_fs_sub);   // a texture retype starts from the library's module, not the moved inputs: not drawn (the colour draw then tests LEQUAL)
                     if (rg >= 0 && rg < 5 && (k.tex_u[rg] | k.tex_s[rg])) { VRED_ONCE("mesh_prepass_cut: the prepass's pixel shader %016llx reads integer textures: its depth not drawn", (unsigned long long)g_fs_sub->key); return; } }
-    k.topo = mesh ? 0 : (uint8_t)topo_class(topo);
+    k.topo = mesh ? 0 : (uint8_t)pn_rg_topology_class(topo);
     k.patch_cp = topo == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST ? (uint8_t)d->patch : 0;   // PEANUTS(upstream-candidate): the pipeline's patchControlPoints
     k.poly_mode = (uint8_t)(d->poly.mode == NVN_POLYGON_MODE_LINE && V.fill_lines ? VK_POLYGON_MODE_LINE : d->poly.mode == NVN_POLYGON_MODE_POINT && V.fill_lines ? VK_POLYGON_MODE_POINT : VK_POLYGON_MODE_FILL);
     k.depth_clamp = d->depth_clamp && V.depth_clamp; k.a2c = d->ms.a2c != 0;

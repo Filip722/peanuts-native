@@ -5,11 +5,13 @@
 // and per command buffer switch.
 
 pub mod abi;
+pub mod draw_texture;
 pub mod gbar;
 pub mod graph;
 pub mod lower;
 pub mod overwrite;
 pub mod plan;
+pub mod replay;
 pub mod shadow;
 pub mod ubtrk;
 pub mod vk_bits;
@@ -20,3 +22,4 @@ pub use graph::{
     PnRgWatch,
 };
 pub use vk_bits::*;
+mod selftest;

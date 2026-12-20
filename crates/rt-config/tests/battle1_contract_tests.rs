@@ -1101,7 +1101,7 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert_eq!(live.debug_flags.load(Ordering::Acquire), 0);
     assert!(live.overlay_visible.load(Ordering::Acquire));
 
-    let overrides: [(&str, &str); 231] = [
+    let overrides = [
         ("DM_FPS_LIMIT", "45"),
         ("DM_FPS_TARGET", "60"),
         ("DM_FPS_HOLD", "0"),
@@ -1321,6 +1321,8 @@ fn live_controls_full_matrix_round_trip_and_clear() {
         ("DM_VK_UB_STATS", "1000"),
         ("DM_VK_UBM_HASH", "0"),
         ("DM_VK_UB_INC", "0"),
+        ("DM_VK_UB_ROUND", "1"),
+        ("DM_VK_DRAW_TEXTURE", "1"),
         ("DM_VK_REUP_SAME", "0"),
         ("DM_VK_REUP_LOG", "500"),
         ("DM_VK_PSO_MISS_BUDGET_MS", "8"),
@@ -1469,6 +1471,8 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert_eq!(live.ub_stats_ms.load(Ordering::Acquire), 1000);
     assert!(!live.ubm_hash.load(Ordering::Acquire));
     assert_eq!(live.ub_inc.load(Ordering::Acquire), 0);
+    assert!(live.ub_round.load(Ordering::Acquire));
+    assert!(live.draw_texture.load(Ordering::Acquire));
     assert_eq!(live.reup_same.load(Ordering::Acquire), 0);
     assert_eq!(live.reup_log_ms.load(Ordering::Acquire), 500);
     assert_eq!(live.pso_miss_budget_ms.load(Ordering::Acquire), 8);
@@ -1512,6 +1516,8 @@ fn live_controls_full_matrix_round_trip_and_clear() {
     assert_eq!(live.tex_stats_count.load(Ordering::Acquire), 0);
     assert!(f32::from_bits(live.gsr2_ovr_vrej_bits.load(Ordering::Acquire)).is_nan());
     assert_eq!(live.ub_inc.load(Ordering::Acquire), -1);
+    assert!(!live.ub_round.load(Ordering::Acquire));
+    assert!(!live.draw_texture.load(Ordering::Acquire));
     assert_eq!(live.reup_same.load(Ordering::Acquire), -1);
     assert!(live.ubm_hash.load(Ordering::Acquire));
     assert!(live.gar_memo.load(Ordering::Acquire));

@@ -268,6 +268,35 @@ pub unsafe extern "C" fn pn_rg_ub_reach(q: *const PnRgUbEntry, n: u32, from: u64
         .min(64 << 20)
 }
 
+/// Maxwell sizes constant buffers in 256-byte units. Keep the zero-size fallback.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_rg_ub_bind_size(size: u64, limit: u64, round: bool) -> u64 {
+    let size = if size == 0 {
+        65536
+    } else if round {
+        size.saturating_add(255) & !255
+    } else {
+        size
+    };
+    size.min(limit)
+}
+
+#[test]
+fn uniform_range() {
+    for (size, expected) in [
+        (0, 65536),
+        (1, 256),
+        (64, 256),
+        (256, 256),
+        (257, 512),
+        (u64::MAX, 65536),
+    ] {
+        assert_eq!(pn_rg_ub_bind_size(size, 65536, true), expected);
+    }
+    assert_eq!(pn_rg_ub_bind_size(64, 65536, false), 64);
+    assert_eq!(pn_rg_ub_bind_size(270, 300, true), 300);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -373,6 +373,7 @@ DM_VK_DLSS_SHARP	developer	Graphics			text			both
 DM_VK_DONE_LAST	developer	Diagnostics			text			both						
 DM_VK_DRAW	developer	Diagnostics			text			both						
 DM_VK_DRAW_SKIP_KEY	developer	Diagnostics			text			both						
+DM_VK_DRAW_TEXTURE	developer	Graphics			text			both						Opt-in until Vulkan device validation
 DM_VK_DRIVER	advanced	Graphics	GPU driver		toggle			game		Settings > GPU driver				
 DM_VK_DRV_MEMO	developer	Memory			text			both						
 DM_VK_DRV_STAMP	developer	Graphics			text			both						
@@ -643,6 +644,7 @@ DM_VK_UB_DEFER_OUTSIDE	developer	Graphics			text			both
 DM_VK_UB_INC	developer	Graphics			text			both						
 DM_VK_UB_PEEK	developer	Diagnostics			text			both						
 DM_VK_UB_PREBAR_ELIDE	developer	Performance			text			both						
+DM_VK_UB_ROUND	developer	Graphics			text			both						Opt-in until Vulkan device validation
 DM_VK_UB_STATS	developer	Diagnostics			text			both						
 DM_VK_UNPLACE_REMAP	developer	Diagnostics			text			both						
 DM_VK_UPGRADE_INPUTS	developer	Diagnostics			text			both						

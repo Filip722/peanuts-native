@@ -65,8 +65,8 @@
     "engine/gfx/nvn/nvn_progsnap.h": 112,
     "engine/gfx/nvn/nvn_protos.h": 745,
     "engine/gfx/nvn/nvn_record.c": {
-      "ceiling": 666,
-      "exception": "upstream/dev intake ba5eb6f58a"
+      "ceiling": 671,
+      "exception": "PR #65 DrawTexture and UBO rounding via Rust"
     },
     "engine/gfx/nvn/nvn_shpcache.h": 25,
     "engine/gfx/nvn/nvn_shpool.c": {
@@ -152,8 +152,8 @@
       "exception": "upstream/dev intake ba5eb6f58a"
     },
     "engine/gfx/vk_android/vka.h": {
-      "ceiling": 934,
-      "exception": "upstream/dev intake ba5eb6f58a"
+      "ceiling": 935,
+      "exception": "PR #65 DrawTexture and UBO rounding via Rust"
     },
     "engine/gfx/vk_android/vka_abi_compat.h": 49,
     "engine/gfx/vk_android/vka_acqwait.h": 18,
@@ -183,7 +183,7 @@
     "engine/gfx/vk_android/vka_dlss.c": 258,
     "engine/gfx/vk_android/vka_dlss_fsr.h": 1448,
     "engine/gfx/vk_android/vka_draw.c": {
-      "ceiling": 4894,
+      "ceiling": 4891,
       "exception": "upstream/dev intake ba5eb6f58a",
       "platform_lines": 12,
       "platform_exception": "x86_64 desktop replay (testlab level 2): cntvct() and tick_us() without the ARM64 counter"
@@ -197,10 +197,7 @@
       "platform_lines": 11,
       "platform_exception": "x86_64 desktop replay (testlab level 2): wait_change() without WFE, enc_cnt() and the counter frequency without the ARM64 counter"
     },
-    "engine/gfx/vk_android/vka_exec.c": {
-      "ceiling": 2509,
-      "exception": "upstream/dev intake ba5eb6f58a"
-    },
+    "engine/gfx/vk_android/vka_exec.c": 2497,
     "engine/gfx/vk_android/vka_extents.h": 60,
     "engine/gfx/vk_android/vka_fd_alias.h": 149,
     "engine/gfx/vk_android/vka_fg_backend.h": {
@@ -319,7 +316,10 @@
     "engine/gfx/vk_android/vka_rg_facts.c": 165,
     "engine/gfx/vk_android/vka_rt_config.c": 163,
     "engine/gfx/vk_android/vka_sampfilter.h": 20,
-    "engine/gfx/vk_android/vka_selftest.c": 248,
+    "engine/gfx/vk_android/vka_selftest.c": {
+      "ceiling": 249,
+      "exception": "PR #65 DrawTexture and UBO rounding via Rust"
+    },
     "engine/gfx/vk_android/vka_selftest_spv.h": 444,
     "engine/gfx/vk_android/vka_shader.c": {
       "ceiling": 1442,
@@ -340,7 +340,7 @@
     "engine/gfx/vk_android/vka_t2tpath.h": 39,
     "engine/gfx/vk_android/vka_tbuf.c": 214,
     "engine/gfx/vk_android/vka_tbuf.h": 156,
-    "engine/gfx/vk_android/vka_tex.c": 5923,
+    "engine/gfx/vk_android/vka_tex.c": 5914,
     "engine/gfx/vk_android/vka_texcontent.h": 30,
     "engine/gfx/vk_android/vka_texfollow.h": 109,
     "engine/gfx/vk_android/vka_texown.h": 30,

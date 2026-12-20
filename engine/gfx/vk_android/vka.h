@@ -77,13 +77,9 @@ static inline int vka_red_repeat(void) { return 1; }
 typedef struct { PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr; VKA_GLOBAL_FNS(VKA_DECL) VKA_INSTANCE_FNS(VKA_DECL) VKA_DEVICE_FNS(VKA_DECL) } vka_fns;
 extern vka_fns vk;   // a missing optional entry point is NULL
 
-// ---------- Switches read again while the game runs (vka_ctl.c) ----------
-// VKA_ENV("DM_VK_<NAME>", def) is a DM_VK_* switch's value as a number (strtod; unset or empty = def), cached per call site: one relaxed load and a compare while nothing changed.
-// A live "env KEY=VALUE" control line (peanuts-docs/development/android/TESTING.md "Live control") bumps vka_env_gen at a frame boundary and every call site reads its switch again on its next call.
-// Read switches through it, not getenv: a switch that cannot change while running (it sizes a device object, a cache) goes into vka_ctl.c's restart-only table.
-// Unset, a switch with a default gate gives its old default to a game whose baseline is below the gate's epoch (vka_dgate.h, peanuts-docs/development/development.md "Default gates")
-// A call site can run on two threads at once (the game's and the replay worker's): v is atomic (no torn read), and only one thread at a time refreshes a cache, and only to a
-// newer generation (vka_env_slow), so a thread that read the value before a change cannot store it over a newer one while gen says current
+// VKA_ENV caches a numeric switch per site (unset or empty uses the gated default).
+// Live controls bump vka_env_gen at a frame boundary. vka_env_slow serializes refreshes
+// so a stale reader cannot overwrite a newer generation. Register fixed sizes in vka_ctl.c's restart-only table.
 typedef struct { _Atomic uint32_t gen; _Atomic double v; } vka_envc;
 extern _Atomic uint32_t vka_env_gen;
 double vka_env_slow(vka_envc *c, const char *key, double def);
@@ -593,6 +589,9 @@ const char *vka_ctl_dir(void);                                         // vka_ct
 int vka_swap_rb(void);
 
 VkImageView vka_tex_id_view(int id, VkCommandBuffer cb, uint8_t dim, int storage, VkImageLayout *layout);   // texture ID id as a view of shape dim (DMSH_VK_DIM_*); VK_NULL_HANDLE = none fits
+typedef struct { VkImage image; VkImageSubresourceRange range; VkSampler sampler; VkExtent2D extent; } vka_draw_source;
+VkImageView vka_tex_draw_source(int id, int sid, VkCommandBuffer cb, vka_draw_source *source);
+VkImageView vka_tex_draw_target(vka_img *image, VkFormat format, uint32_t level, uint32_t layer);
 // (storage: 0 sampled, else VKA_VIEW_* of vka_wbfollow.h: VKA_VIEW_STORAGE a storage view the GPU writes, with VKA_VIEW_RO one the shader only reads)
 void vka_tex_id_desc(int id, char *b, size_t n);   // texture ID id described for a [RED] line
 void vka_tex_id_peek(int id, char *b, size_t n);   // the same with its storage address and its image's (DM_VK_TEX_PEEK)
@@ -819,6 +818,7 @@ void vka_dispatch(vka_dstate *d, const p_dispatch *dp);
 int vka_nvn2(void);
 void vka_set_nvn2(int on);
 void vka_draw_force(int on);   // draws on whatever the memory (the selftest, whose memory may be a mapped allocation)
+int vka_draw_texture_on(void);
 // DM_VK_NANSCAN (vka_nanscan.c): NaN / infinite texels in each pass's float attachments, logged with the pass's shaders
 int vka_nan_on(void);
 // The command encoder thread (vka_enc.c, DM_VK_ENC): the replay thread's vkCmd* calls into its command buffer, made on a thread of their own
@@ -889,6 +889,7 @@ VkImageView vka_tex_alias_copy(int id, VkCommandBuffer cb, uint8_t dim, uint32_t
 void vka_draw_stats(uint64_t *draws, uint64_t *skipped, uint64_t *dispatches, uint64_t *pipelines);
 void vka_rp_stats(uint64_t *rp, uint64_t *bar_full, uint64_t *bar_scoped, uint64_t *bar_kept);
 void vka_draw_run_break(void);   // an instanced run (DM_VK_INSTANCE) is not extended past this point (an occlusion query boundary)
+int vka_oq_on(void);             // Selects the query mode on first use: 1 for GPU counts, 0 for constant reports
 void vka_oq_draw(void);          // vka_exec.c Occlusion queries: a draw about to be recorded in the open pass (begins a query while counting)
 void vka_oq_pass_end(void);      // the open pass ends, or a clear is recorded inside it: its query ends
 int vka_oq_will_begin(void);     // the next vka_oq_draw begins a query (DM_VK_OQ_SYSMEM, vka_oqsys.h)
