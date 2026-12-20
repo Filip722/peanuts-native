@@ -12,12 +12,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-NDK_CLANG = Path(
-    r"D:\David\Development\OpenSource\devenv\android-sdk\ndk\28.2.13676358"
-    r"\toolchains\llvm\prebuilt\windows-x86_64\bin\aarch64-linux-android33-clang.cmd"
-)
+if __package__:
+    from .native_tools import NDK_CLANG
+else:
+    from native_tools import NDK_CLANG
 
+ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import check_no_hotpath_env as env_lint  # noqa: E402
 
@@ -66,7 +66,7 @@ class Battle3EnvBoundaryTests(unittest.TestCase):
         mod_h = (ROOT / "engine/host/dm_mod.h").read_text(encoding="utf-8")
         self.assertIn("const char *(*env_get)(const char *key);", mod_h)
 
-    @unittest.skipUnless(NDK_CLANG.is_file(), "Android NDK clang required")
+    @unittest.skipUnless(NDK_CLANG is not None, "Android NDK clang required")
     def test_ndk_syntax_compile_representative_battle3_units(self) -> None:
         with tempfile.TemporaryDirectory(prefix="battle3-inc-") as td:
             gen_inc = Path(td)

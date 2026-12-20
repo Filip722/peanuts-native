@@ -9,15 +9,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from .native_tools import NDK_CLANG
+else:
+    from native_tools import NDK_CLANG
+
 ROOT = Path(__file__).resolve().parents[1]
 FRAMEGEN_SHEET = ROOT / "app/src/main/java/dev/peanuts/ui/FrameGenSheet.java"
 MAIN_ACTIVITY = ROOT / "app/src/main/java/dev/peanuts/app/MainActivity.java"
 LSFG_JAVA = ROOT / "app/src/main/java/dev/peanuts/app/Lsfg.java"
-
-NDK_CLANG = Path(
-    r"D:\David\Development\OpenSource\devenv\android-sdk\ndk\28.2.13676358"
-    r"\toolchains\llvm\prebuilt\windows-x86_64\bin\aarch64-linux-android33-clang.cmd"
-)
 
 FORBIDDEN_UI_CHARS = ("—", "–", "·", "•", "!")
 
@@ -369,7 +369,7 @@ class FrameGenUiAndHalTests(unittest.TestCase):
             )
             self.assertIn("FrameGenSheetJvmTest: OK", r.stdout)
 
-    @unittest.skipUnless(NDK_CLANG.is_file(), "Android NDK clang required")
+    @unittest.skipUnless(NDK_CLANG is not None, "Android NDK clang required")
     def test_ndk_syntax_compile_lsfg_v2_c_files(self) -> None:
         with tempfile.TemporaryDirectory(prefix="fg-v2-inc-") as td:
             gen_inc = Path(td)

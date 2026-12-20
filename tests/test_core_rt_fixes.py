@@ -11,12 +11,12 @@ import sys
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
-NDK_CLANG = Path(
-    r"D:\David\Development\OpenSource\devenv\android-sdk\ndk\28.2.13676358"
-    r"\toolchains\llvm\prebuilt\windows-x86_64\bin\aarch64-linux-android33-clang.cmd"
-)
+if __package__:
+    from .native_tools import NDK_CLANG
+else:
+    from native_tools import NDK_CLANG
 
+ROOT = Path(__file__).resolve().parents[1]
 OWNED_C_FILES = (
     "engine/gfx/vk_android/vka_rt_config.c",
     "engine/gfx/nvn/nvn_pool.c",
@@ -31,7 +31,7 @@ OWNED_C_FILES = (
 
 
 class CoreRtSyntaxCompileTests(unittest.TestCase):
-    @unittest.skipUnless(NDK_CLANG.is_file(), "Android NDK clang required")
+    @unittest.skipUnless(NDK_CLANG is not None, "Android NDK clang required")
     def test_ndk_syntax_compile_with_and_without_rt_config(self) -> None:
         with tempfile.TemporaryDirectory(prefix="core-rt-inc-") as td:
             gen_inc = Path(td)
@@ -288,7 +288,7 @@ class CoreRtStructuralTests(unittest.TestCase):
         ):
             self.assertEqual((ROOT / rel).read_bytes().count(b"\r"), 0, f"CR bytes found in {rel}")
 
-        if not NDK_CLANG.is_file():
+        if NDK_CLANG is None:
             self.skipTest("Android NDK clang required")
 
         with tempfile.TemporaryDirectory(prefix="opt-a-ndk-") as td:
@@ -597,7 +597,7 @@ class CoreRtStructuralTests(unittest.TestCase):
             data = (ROOT / rel).read_bytes()
             self.assertEqual(data.count(b"\r"), 0, f"CR bytes found in {rel}")
 
-        if not NDK_CLANG.is_file():
+        if NDK_CLANG is None:
             self.skipTest("Android NDK clang required")
 
         with tempfile.TemporaryDirectory(prefix="rg406v-ndk-") as td:

@@ -17,6 +17,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from .native_tools import NDK_CLANG
+else:
+    from native_tools import NDK_CLANG
+
 ROOT = Path(__file__).resolve().parents[1]
 CRATE_DIR = ROOT / "crates" / "rt-companion"
 HEADER_PATH = ROOT / "engine" / "include" / "pn_core_host_api.h"
@@ -28,11 +33,6 @@ PNK_NATIVE_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/PnkNative.java"
 RUST_PACK_BRIDGE_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/RustPackBridge.java"
 RUST_PACK_CUTOVER_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/RustPackCutover.java"
 PACK_SERVICE_JAVA = ROOT / "app/src/ondevice/java/dev/peanuts/app/PackService.java"
-
-NDK_CLANG = Path(
-    r"D:\David\Development\OpenSource\devenv\android-sdk\ndk\28.2.13676358"
-    r"\toolchains\llvm\prebuilt\windows-x86_64\bin\aarch64-linux-android33-clang.cmd"
-)
 
 from tests.test_rust_pack_bridge import (  # noqa: E402
     ORG_JSON_ARRAY_JAVA,
@@ -403,7 +403,7 @@ class Wp20CompanionAndRewriteTests(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
-    @unittest.skipUnless(NDK_CLANG.is_file(), "Android NDK clang required")
+    @unittest.skipUnless(NDK_CLANG is not None, "Android NDK clang required")
     def test_ndk_syntax_only_peanuts_with_companion_on_and_off(self) -> None:
         with tempfile.TemporaryDirectory(prefix="wp20-peanuts-inc-") as td:
             gen_inc = Path(td)

@@ -15,13 +15,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from .native_tools import NDK_CLANG
+else:
+    from native_tools import NDK_CLANG
+
 ROOT = Path(__file__).resolve().parents[1]
 VKA_DIR = ROOT / "engine" / "gfx" / "vk_android"
-NDK_CLANG = Path(
-    r"D:\David\Development\OpenSource\devenv\android-sdk\ndk\28.2.13676358"
-    r"\toolchains\llvm\prebuilt\windows-x86_64\bin\aarch64-linux-android33-clang.cmd"
-)
-
 TRACK_B_C_FILES = (
     "vka_hal.c",
     "vka_bcn_fallback.c",
@@ -179,7 +179,7 @@ class HalRtMigrationTests(unittest.TestCase):
         self.assertIsNotNone(m, f"unexpected lint output: {res.stdout!r}")
         self.assertGreaterEqual(int(m.group(1)), 39)
 
-    @unittest.skipUnless(NDK_CLANG.is_file(), "Android NDK clang required")
+    @unittest.skipUnless(NDK_CLANG is not None, "Android NDK clang required")
     def test_ndk_syntax_only_rust_on_and_off(self) -> None:
         with tempfile.TemporaryDirectory(prefix="hal-rt-inc-") as td:
             gen_inc = Path(td)

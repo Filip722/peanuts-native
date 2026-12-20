@@ -11,6 +11,11 @@ import tempfile
 import unittest
 
 
+if __package__:
+    from .native_tools import NDK_CLANG
+else:
+    from native_tools import NDK_CLANG
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
@@ -26,39 +31,6 @@ def _find_tool(name: str, extra_dirs: list[pathlib.Path]) -> str | None:
             cand = d / f"{name}{ext}"
             if cand.is_file():
                 return str(cand)
-    return None
-
-
-def _find_ndk_clang() -> str | None:
-    candidates: list[pathlib.Path] = []
-    for env_key in ("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "NDK_HOME"):
-        val = os.environ.get(env_key)
-        if val:
-            candidates.append(pathlib.Path(val))
-    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
-    if sdk:
-        ndk_dir = pathlib.Path(sdk) / "ndk"
-        if ndk_dir.is_dir():
-            for child in sorted(ndk_dir.iterdir(), reverse=True):
-                candidates.append(child)
-    candidates.extend([
-        pathlib.Path(r"D:\David\Development\OpenSource\devenv\android-sdk\ndk"),
-        pathlib.Path(r"C:\Android\Sdk\ndk"),
-    ])
-    for base in candidates:
-        roots = [base]
-        if base.name == "ndk" and base.is_dir():
-            roots = sorted(base.iterdir(), reverse=True)
-        for root in roots:
-            prebuilt = root / "toolchains" / "llvm" / "prebuilt"
-            if not prebuilt.is_dir():
-                continue
-            for host in prebuilt.iterdir():
-                bin_dir = host / "bin"
-                for tool_name in ("aarch64-linux-android28-clang", "aarch64-linux-android26-clang", "clang"):
-                    found = _find_tool(tool_name, [bin_dir])
-                    if found:
-                        return found
     return None
 
 
@@ -624,7 +596,7 @@ public class ConformanceDriver {
             self.assertIn("JVM_CONFORMANCE_PARSE_OK", run.stdout)
 
     def test_ndk_clang_syntax_checks(self) -> None:
-        clang = _find_ndk_clang()
+        clang = NDK_CLANG
         if not clang:
             self.skipTest("Android NDK clang not found")
 

@@ -7,44 +7,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+if __package__:
+    from .native_tools import HOST_CC, NDK_CLANG, NDK_NM, host_hal_lib
+else:
+    from native_tools import HOST_CC, NDK_CLANG, NDK_NM, host_hal_lib
+
 ROOT = Path(__file__).resolve().parents[1]
 VKA_DIR = ROOT / "engine" / "gfx" / "vk_android"
-
-NDK_CC = Path(
-    r"D:\David\Development\OpenSource\devenv\android-sdk\ndk\28.2.13676358"
-    r"\toolchains\llvm\prebuilt\windows-x86_64\bin\aarch64-linux-android33-clang.cmd"
-)
-NDK_NM = NDK_CC.with_name("llvm-nm.exe")
-
-
-def _find_host_cc() -> str | None:
-    for cand in ("cc", "clang", "gcc"):
-        found = shutil.which(cand)
-        if found:
-            return found
-    return None
-
-
-HOST_CC = _find_host_cc()
-
-
-def _host_rt_gpu_hal_lib() -> Path:
-    """Builds the Rust core's static library (rt-host, which holds rt-gpu-hal) for the host (cargo's default target) and returns its path."""
-    cargo = shutil.which("cargo")
-    if cargo is None:
-        raise unittest.SkipTest("cargo not found: the host HAL test links rt-gpu-hal")
-    res = subprocess.run(
-        [cargo, "build", "--manifest-path", str(ROOT / "crates" / "Cargo.toml"), "-p", "rt-host", "--locked"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if res.returncode != 0:
-        raise AssertionError(f"cargo build -p rt-host failed:\n{res.stdout}\n{res.stderr}")
-    lib = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "crates" / "target") / "debug" / "librt_host.a"
-    if not lib.is_file():
-        raise AssertionError(f"missing {lib}")
-    return lib
 
 OWNED_C_FILES = (
     "vka_hal.c",
@@ -213,7 +182,7 @@ class TestMaliHalShadow(unittest.TestCase):
         ):
             self.assertIn(sym, tex_src)
 
-    @unittest.skipUnless(NDK_CC.is_file(), "Android NDK clang not found")
+    @unittest.skipUnless(NDK_CLANG is not None, "Android NDK clang not found")
     def test_ndk_compile_all_touched_c_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
@@ -224,7 +193,7 @@ class TestMaliHalShadow(unittest.TestCase):
             shutil.copyfile(ROOT / "engine" / "peanuts" / "profile" / "game_profile_generic.h", inc_dir / "game_profile.h")
 
             base_flags = [
-                str(NDK_CC),
+                str(NDK_CLANG),
                 "-c",
                 "-O2",
                 "-Wall",
@@ -257,7 +226,7 @@ class TestMaliHalShadow(unittest.TestCase):
                 self.assertEqual(res.returncode, 0, f"NDK compile failed for {name}:\n{res.stdout}\n{res.stderr}")
                 self.assertTrue(obj.is_file(), f"missing object for {name}")
 
-            if NDK_NM.is_file():
+            if NDK_NM and NDK_NM.is_file():
                 for no_env_obj in ("vka_shadow.c.o", "vka_bcn_fallback.c.o"):
                     nm = subprocess.run(
                         [str(NDK_NM), "-u", str(obj_dir / no_env_obj)],
@@ -274,7 +243,7 @@ class TestMaliHalShadow(unittest.TestCase):
             test_c = ROOT / "tests/native/t_hal_bcn.c"
             exe = tmp_dir / ("host_test.exe" if os.name == "nt" else "host_test")
             # vka_hal.c has no C classification and vka_bcn_fallback.c no decoder of their own: link the host build of the Rust core (rt-gpu-hal in rt-host)
-            hal_lib = _host_rt_gpu_hal_lib()
+            hal_lib = host_hal_lib()
             cmd = [
                 HOST_CC,
                 "-O2",
@@ -633,7 +602,7 @@ int main(void) {
 }
 """
 
-    @unittest.skipUnless(NDK_CC.is_file(), "Android NDK clang not found")
+    @unittest.skipUnless(NDK_CLANG is not None, "Android NDK clang not found")
     def test_ndk_link_shadow_v2_symbols(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = Path(tmp)
@@ -641,7 +610,7 @@ int main(void) {
             out_elf = tmp_dir / "shadow_ndk_link"
             test_c.write_text(self._shadow_v2_test_c(), encoding="utf-8")
             cmd = [
-                str(NDK_CC),
+                str(NDK_CLANG),
                 "-O2",
                 "-Wall",
                 "-Wextra",
