@@ -5787,15 +5787,19 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
     pn = pnm.Context(common, zdicts, direct, KEEP, digest_sources(), ResultUnpickler) if pnm else None   # PEANUTS
     with pool(J, common, {}, zdicts, direct) as ex:   # PEANUTS: direct param above
         n = len(big) + len(files)
+        # The map alone can exceed the worker's spill budget. Returning 16 files together then holds hundreds of MiB
+        # of records per result (Overcooked: 639 MiB). Keep small-file scans batched and let a large targeted scan
+        # hand off and checkpoint each file independently.
+        chunk = 1 if targeted and cache and os.path.getsize(GAME.table('shader_map.tsv')) > SPILL else 16
         pooled(ex, big, n, cache=cache, sink=consume, workers=J)   # PEANUTS begin: the files with pn; when a file scanned to check differs, all of them scanned again
         if pn and not pn.off:
             try:
-                pooled(ex, files, n, len(big), chunk=16, cache=cache, pn=pn, sink=consume, workers=J)
+                pooled(ex, files, n, len(big), chunk=chunk, cache=cache, pn=pn, sink=consume, workers=J)
             except Exception as e:
                 if not (pnm and isinstance(e, pnm.Stale)): raise
-                pn.forget(cache); pooled(ex, files, n, len(big), chunk=16, cache=cache, sink=consume, workers=J)
+                pn.forget(cache); pooled(ex, files, n, len(big), chunk=chunk, cache=cache, sink=consume, workers=J)
         else:
-            pooled(ex, files, n, len(big), chunk=16, cache=cache, sink=consume, workers=J)   # PEANUTS end
+            pooled(ex, files, n, len(big), chunk=chunk, cache=cache, sink=consume, workers=J)   # PEANUTS end
     stage('sorting the shaders found')
     # PEANUTS: targeted, the second pass is tried too (Fire Emblem Engage's unity default resources borrow a tree the targeted bundles or KNOWN_TREES hold: the targeted scan was
     # abandoned for all 206,874 files); only a file still without a tree falls back, and the tables are compared with the profile's afterwards as always (profile_differs)

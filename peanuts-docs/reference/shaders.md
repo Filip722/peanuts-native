@@ -2393,9 +2393,9 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 
 - **Symptom:** Prepare restarts with fewer workers, then stops even with one worker. Scudo reports an exhausted size class while several GiB are still available.
 - **Cause:** The split keeps each distinct shader's code and control section until the map fixes the package order. Hundreds of thousands of graphics records also pass through the worker results and scan checkpoints.
-- **Fix:** For resumable and reusable scans, `entry` in `packer/shader_split.py` keeps a vertex, pixel or geometry record as one LZ4 block when that saves space. The pixel input map stays readable. `write_outputs` expands one record at a time in package order. The shader signature and format checks use the original bytes.
-- **Check:** `python3 packer/tests/test_split_stream.py` compares the package bytes with and without compression.
-- **Found on:** Overcooked! All You Can Eat 1.0.12 (#2637), 520,394 shaders on a 12 GB AYN Thor. The split reached 329 of 329 files after two restarts. The following Java map comparison is separate.
+- **Fix:** For resumable and reusable scans, `entry` in `packer/shader_split.py` keeps a vertex, pixel or geometry record as one LZ4 block when that saves space. The pixel input map stays readable. `write_outputs` expands one record at a time in package order. The shader signature and format checks use the original bytes. When the profile map alone exceeds the worker spill threshold, a targeted scan with checkpoints returns one file per job to limit the number of records in flight.
+- **Check:** `python3 packer/tests/test_split_stream.py` compares the package bytes with and without compression and checks batching at the spill threshold.
+- **Found on:** Overcooked! All You Can Eat 1.0.12 (#2637), 520,394 shaders on a 12 GB AYN Thor. The split completed all 329 files after two restarts with compression alone and in one pass with single-file jobs. The following Java map comparison is separate.
 
 ### Build-time OOM during shader_split.py on large titles (Android)
 
