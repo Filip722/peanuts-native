@@ -1,4 +1,5 @@
 # New Super Mario Bros. U Deluxe (`0100EA80032EA000`)
+<!-- games table row: sdk=4.4.0 | engine=AArch32, agl -->
 
 ## Status
 
