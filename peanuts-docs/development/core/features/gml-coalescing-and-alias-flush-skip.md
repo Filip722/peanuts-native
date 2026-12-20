@@ -46,7 +46,7 @@ The default gap of `0` is intentionally conservative: bridging a non-zero gap to
 ```mermaid
 flowchart TD
     In["Input slice of PnGmlRange"] --> Filter["Drop empty/inverted (lo >= hi)"]
-    Filter --> Sort["Sort ascending by (lo, hi)"]
+    Filter --> Sort["Sort by (lo, Reverse(hi))"]
     Sort --> Next{"Next range r"}
     Next -->|r.hi <= cur.hi| Absorb["Absorb into cur (already covered)"]
     Next -->|r.hi > cur.hi| Check{"gap <= max_gap and (cap == 0 or span <= cap)"}

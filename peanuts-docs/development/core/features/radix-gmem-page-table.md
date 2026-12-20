@@ -55,9 +55,9 @@ flowchart LR
 
 Each level holds exactly 512 slots (`PN_MEM_RADIX_ENTRIES = 512`):
 
-- **Root (`GmemRadix::root`):** `Box<[Option<Box<MidTable>>; 512]>`. Keeping the root array boxed ensures the `GmemRadix` struct stays small on the stack (32 bytes of counters and pointers) while occupying 4 KiB on the heap (512 pointers on 64-bit targets).
+- **Root (`GmemRadix::root`):** `Box<[Option<Box<MidTable>>; 512]>`. Keeping the root array boxed ensures the `GmemRadix` struct stays small on the stack (40 bytes: 5 x 8-byte fields for `root`, `sink_addr`, `mapped_pages`, `mid_tables`, and `leaf_tables`) while occupying 4 KiB on the heap (512 pointers on 64-bit targets).
 - **Mid (`MidTable`):** `entries: [Option<Box<LeafTable>>; 512]` plus `allocated_leaves: u16`. Allocated lazily when the first page in a 1 GiB window is mapped.
-- **Leaf (`LeafTable`):** `entries: [Option<NonZeroU64>; 512]` plus `mapped_pages: u16`. Using `Option<NonZeroU64>` provides niche optimization so each slot is exactly 8 bytes (identical to a raw `u64`), meaning every leaf array is exactly 4 KiB (one OS page) plus the 2-byte occupancy counter.
+- **Leaf (`LeafTable`):** `entries: [Option<NonZeroU64>; 512]` plus `mapped_pages: u16`. Using `Option<NonZeroU64>` provides niche optimization so each slot is exactly 8 bytes (identical to a raw `u64`), giving a 4 KiB entries array plus the 2-byte occupancy counter and 6 bytes of tail padding (`size_of::<LeafTable>() == 4104` bytes for 8-byte alignment).
 
 Because `bda_base == 0` is rejected at `map_range` time, a valid mapped page can never collide with the empty slot sentinel.
 
