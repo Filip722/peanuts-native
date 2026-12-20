@@ -1051,6 +1051,7 @@ int vka_mem_release(uintptr_t lo, uintptr_t hi) {
 
     lazy_release_note(lo, hi);   // pools not placed yet over the range: their storage leaves the guest too
     fb_gone(lo, hi, 0);          // file-backed pieces there: dropped (the host maps fresh pages over the range next)
+    pn_mem_bounds_remove_range((uint64_t)lo, (uint64_t)hi);   // strict leaf lock: all host locks released
     return 0;
 }
 
@@ -1480,6 +1481,18 @@ int vka_mem_tex_pool_deferred(uint64_t size) {
     struct PnPoolPlan pp = pn_mem_pool_decide_init(PnPoolKind_TextureOnly, size, &pc);
     return pp.stay_staging ? 1 : 0;
 }
+// Tier-1 leaf-locked buffer bounds table wrappers (crates/rt-memory bounds.rs).
+// Never call while holding g_pl, g_rw, or g_pmu.
+int vka_mem_bounds_insert(uint64_t handle, uint64_t addr, uint64_t len, uint64_t pool_base) {
+    uint64_t gen = atomic_load_explicit(&g_lzgen, memory_order_relaxed);
+    return pn_mem_bounds_insert(handle, addr, len, pool_base, gen) ? 1 : 0;
+}
+int vka_mem_bounds_remove(uint64_t handle) {
+    return pn_mem_bounds_remove(handle) ? 1 : 0;
+}
+size_t vka_mem_bounds_remove_range(uint64_t lo, uint64_t hi) {
+    return pn_mem_bounds_remove_range(lo, hi);
+}
 // Place [mem, mem+size) (page aligned out): its segments into *l (which may list some already: they take no second reference). Caller holds g_pl. *lg: the placed total
 // crossed a 256 MiB step since the last line (*tot). *mine: the bytes this call placed
 static int place_pool(uintptr_t mem, uint64_t size, seglist *l, int *lg, uint64_t *tot, uint64_t *mine_out) {
@@ -1696,6 +1709,11 @@ static void pool_need(const void *addr, uint64_t len, const char *why, int join)
     if (!atomic_load_explicit(&g_nlazy, memory_order_relaxed)) return;
     uintptr_t a = (uintptr_t)addr, e = a + (len ? len : 1);
     if (e < a) e = UINTPTR_MAX;
+    if (!len || len == UINT64_MAX || e - a > (1ull << 20)) {
+        struct PnBoundHit bh;
+        if (pn_mem_bounds_narrow((uint64_t)a, len, 0, &bh) && bh.lo <= (uint64_t)a && bh.hi > (uint64_t)a && (uintptr_t)bh.hi < e)
+            e = (uintptr_t)bh.hi;   // strict leaf lock: narrow unknown or oversized ranges without widening
+    }
     if (vka_addr(a, e - a, NULL, NULL, NULL)) return;   // placed already (the common case: one lookup, cached per thread)
     negent *ng = &t_neg[(uint64_t)(a >> 12) * 0x9E3779B97F4A7C15ull >> 54];   // (54: the top 10 bits, NNEG slots)
     uint64_t gen = atomic_load_explicit(&g_lzgen, memory_order_acquire);
@@ -1827,7 +1845,12 @@ void gpb_pool_del(const void *mem) {
     }
     pthread_mutex_unlock(&g_pmu);
     free(e.gmap);
-    if (!e.segs.n) { free(e.segs.lo); fb_gone((uintptr_t)mem, (uintptr_t)mem + e.size, 1); return; }
+    if (!e.segs.n) {
+        free(e.segs.lo);
+        fb_gone((uintptr_t)mem, (uintptr_t)mem + e.size, 1);
+        if (e.size) pn_mem_bounds_remove_range((uint64_t)(uintptr_t)mem, (uint64_t)(uintptr_t)mem + e.size);
+        return;
+    }
     segvec v = {0}; uint64_t t0 = mono_ns();
     // Asynchronous: the pool's whole range becomes pending too, in the same step as its segments (under g_pl), and stays so until the worker is done with the job,
     // its file-backed pieces included (fb_gone runs after the segments' own entries end)
@@ -1835,10 +1858,15 @@ void gpb_pool_del(const void *mem) {
     pthread_rwlock_wrlock(&g_rw); uncover(&e.segs, &v);
     int job = v.n && giveback_async() && pend_add((uintptr_t)mem, (uintptr_t)mem + e.size);   // (no memory to note the range: given back here)
     pthread_rwlock_unlock(&g_rw); pthread_mutex_unlock(&g_pl);
-    if (job && giveback_queue(&v, (uintptr_t)mem, (uintptr_t)mem + e.size)) { atomic_fetch_add(&g_give_ns, mono_ns() - t0); return; }   // (fb_gone and the entry's end on the worker)
+    if (job && giveback_queue(&v, (uintptr_t)mem, (uintptr_t)mem + e.size)) {
+        atomic_fetch_add(&g_give_ns, mono_ns() - t0);
+        if (e.size) pn_mem_bounds_remove_range((uint64_t)(uintptr_t)mem, (uint64_t)(uintptr_t)mem + e.size);
+        return;
+    }   // (fb_gone and the entry's end on the worker)
     unplace_all(&v);
     atomic_fetch_add(&g_give_ns, mono_ns() - t0);
     fb_gone((uintptr_t)mem, (uintptr_t)mem + e.size, 1);
+    if (e.size) pn_mem_bounds_remove_range((uint64_t)(uintptr_t)mem, (uint64_t)(uintptr_t)mem + e.size);
     if (job) pend_done((uintptr_t)mem, (uintptr_t)mem + e.size);   // (no worker: given back here)
 }
 // Joining parts (see above). Segments k0..k1 (end to end, held by this pool alone: l) into one: a new allocation of the guest type mapped placed over their range with
