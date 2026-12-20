@@ -1573,6 +1573,49 @@ pub fn scan_blob(d: &[u8], label: &str, out: &mut ShaderCollector) -> Result<(),
     scan_blob_with_limit(d, label, out, DEFAULT_MAX_BLOB_BYTES)
 }
 
+// A GLSLC record may span chunks. Reassemble before scanning, with a single output budget.
+fn decode_fzlc(data: &[u8], label: &str, limit: usize) -> Result<Vec<u8>, SplitError> {
+    let word = |at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap()) as usize;
+    if data.len() < 12 {
+        return Err(bad(label, "short FZLC header"));
+    }
+    let count = word(4);
+    let mut at = word(8);
+    if at < 12 || at > data.len() || count > (at - 12) / 12 {
+        return Err(bad(label, "invalid FZLC table"));
+    }
+    let mut output = Vec::new();
+    for i in 0..count {
+        let row = 12 + i * 12;
+        let (stored, raw, next) = (word(row), word(row + 4), word(row + 8));
+        if stored == 0 && raw == 0 {
+            continue;
+        }
+        if stored == 0
+            || stored > data.len() - at
+            || raw > limit - output.len()
+            || (i + 1 < count && next != at + stored)
+        {
+            return Err(bad(label, format!("invalid FZLC chunk {i}")));
+        }
+        let bytes = &data[at..at + stored];
+        if stored == raw {
+            output.extend_from_slice(bytes);
+        } else {
+            if !bytes.starts_with(&ZSTD_MAGIC) {
+                return Err(bad(label, "missing FZLC Zstd frame"));
+            }
+            let decoded = zstd_decompress_with_limit(bytes, raw)?;
+            if decoded.len() != raw {
+                return Err(bad(label, "FZLC chunk size mismatch"));
+            }
+            output.extend_from_slice(&decoded);
+        }
+        at += stored;
+    }
+    Ok(output)
+}
+
 fn scan_blob_with_limit(
     d: &[u8],
     label: &str,
@@ -1714,6 +1757,15 @@ fn scan_blob_inner(
     }
 
     let data: &[u8] = owned_buf.as_deref().unwrap_or(d);
+    if data.starts_with(b"FZLC") {
+        let limit = left.as_ref().map_or(max_blob_bytes, |b| max_blob_bytes.min(b[1]));
+        let decoded = decode_fzlc(data, label, limit)?;
+        if let Some(b) = left {
+            b[1] -= decoded.len();
+        }
+        out.extend(extract_glslc(&decoded, label, false)?)?;
+        return Ok(());
+    }
     if left.is_none() {
         *left = Some([
             NEST_DEPTH_LIMIT.saturating_mul(data.len()),

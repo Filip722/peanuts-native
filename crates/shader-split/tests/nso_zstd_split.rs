@@ -110,6 +110,41 @@ fn synth_bnsh_pair(seed: u32) -> Vec<u8> {
 }
 
 #[test]
+fn fzlc_reassembles_split_glslc_and_checks_offsets() {
+    let code = build_nvn_gfx_code(ShaderStage::Vs, 0, &[1, 2]);
+    let ctl = build_nvn_ctl(code.len() as u32, None, 0, 4);
+    let plain = shader_split::synth::build_glslc_single(&ctl, &code);
+    let (a, b) = plain.split_at(17);
+    let compressed = encode_zstd_raw_frame(b);
+    let mut cache = b"FZLC".to_vec();
+    for word in [
+        2,
+        36,
+        a.len(),
+        a.len(),
+        36 + a.len(),
+        compressed.len(),
+        b.len(),
+        0,
+    ] {
+        cache.extend((word as u32).to_le_bytes());
+    }
+    cache.extend(a);
+    cache.extend(compressed);
+    let scan = |bytes: &[u8]| {
+        let mut out = ShaderCollector::new(SplitConfig::default());
+        shader_split::scan_blob(bytes, "test", &mut out)?;
+        out.finalize()
+    };
+    let expected = scan(&plain).unwrap();
+    assert_eq!(expected.rows.len(), 1);
+    assert_eq!(scan(&cache).unwrap().rows, expected.rows);
+    assert!(scan(&cache[..cache.len() - 1]).is_err());
+    cache[20] ^= 1;
+    assert!(scan(&cache).is_err());
+}
+
+#[test]
 fn zstd_compressed_sarc_with_bnsh_extracts_shaders() {
     let bnsh = synth_bnsh_pair(0x1000);
     let sarc = build_sarc(&[("Shader/Stage.bnsh", &bnsh)]);
