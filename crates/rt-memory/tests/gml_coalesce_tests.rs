@@ -97,6 +97,23 @@ fn coalesce_respects_max_gap_and_max_merged_caps() {
         PnGmlRange { lo: 80, hi: 150 },
         &cfg
     ));
+
+    // Equal `lo` tie-breaking puts the wider interval first so `can_merge` is symmetric
+    // and `coalesce_ranges` absorbs the shorter interval instead of splitting the wider one.
+    let tie_cfg = PnGmlCoalesceCfg {
+        max_gap_bytes: 0,
+        max_merged_bytes: 120,
+    };
+    let short = PnGmlRange { lo: 0, hi: 100 };
+    let wide = PnGmlRange { lo: 0, hi: 500 };
+    assert!(can_merge(wide, short, &tie_cfg));
+    assert_eq!(
+        can_merge(wide, short, &tie_cfg),
+        can_merge(short, wide, &tie_cfg)
+    );
+    out.clear();
+    assert_eq!(coalesce_ranges(&[short, wide], &tie_cfg, &mut out), 1);
+    assert_eq!(out, vec![wide]);
 }
 
 #[test]

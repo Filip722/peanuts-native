@@ -14,6 +14,8 @@
 //!    a coherent memory strategy (`PlacedMap`, `ExportedAlias`, or `AhbAlias`). `ShadowBufferPool`
 //!    and every ambiguous condition conservatively return [`PnFlushDecision::Flush`].
 
+use core::cmp::Reverse;
+
 use crate::strategy::PnMemChoice;
 
 /// Default maximum gap in bytes bridged when coalescing adjacent ranges (`0` = touching only).
@@ -105,7 +107,11 @@ pub fn can_merge(a: PnGmlRange, b: PnGmlRange, cfg: &PnGmlCoalesceCfg) -> bool {
     if !a.is_valid() || !b.is_valid() {
         return false;
     }
-    let (first, second) = if a.lo <= b.lo { (a, b) } else { (b, a) };
+    let (first, second) = if (a.lo, Reverse(a.hi)) <= (b.lo, Reverse(b.hi)) {
+        (a, b)
+    } else {
+        (b, a)
+    };
     let gap = second.lo.saturating_sub(first.hi);
     if gap > cfg.max_gap_bytes {
         return false;
@@ -135,7 +141,7 @@ pub fn coalesce_ranges(
     if work.is_empty() {
         return 0;
     }
-    work.sort_unstable_by_key(|r| (r.lo, r.hi));
+    work.sort_unstable_by_key(|r| (r.lo, Reverse(r.hi)));
 
     let start_len = out.len();
     let mut cur = work[0];

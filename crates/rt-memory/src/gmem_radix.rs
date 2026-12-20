@@ -71,7 +71,7 @@ struct LeafTable {
 
 impl LeafTable {
     fn new_boxed() -> Box<Self> {
-        // Boxed directly to avoid placing a 4 KiB array on the caller's stack.
+        // Heap-allocated node (`Box::new` may still stage on the stack in unoptimized builds).
         Box::new(Self {
             entries: [None; PN_MEM_RADIX_ENTRIES],
             mapped_pages: 0,
