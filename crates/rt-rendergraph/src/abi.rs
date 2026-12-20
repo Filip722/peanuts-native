@@ -66,10 +66,14 @@ pub const PN_RG_RULE_NO_COMPARE: u32 = 1 << 12;
 /// buffer memory only through copies and dispatches, which settle a pending pass end; a pass
 /// whose shaders wrote memory is never left narrow (`gbar.rs`). Images and textures stay loud.
 pub const PN_RG_RULE_B3_BUFFERS: u32 = 1 << 13;
-/// ABI 1.5: the rules every GPU applies while `DM_VK_RG_RULES` is -1, its default (`pn_rg_rules`):
-/// B1, B2 and B3, measured neutral on Adreno and faster on Mali against none.
-pub const PN_RG_RULES_DEFAULT: u32 =
-    PN_RG_RULE_B1_UB_BARRIER | PN_RG_RULE_B2_UB_KEEP | PN_RG_RULE_B3_END_NARROW;
+/// The rules every GPU applies while `DM_VK_RG_RULES` is -1, its default (`pn_rg_rules`):
+/// B1, B2, B3, L7 (`STORE_OP_NONE`), B3-early and B3-buffers.
+pub const PN_RG_RULES_DEFAULT: u32 = PN_RG_RULE_B1_UB_BARRIER
+    | PN_RG_RULE_B2_UB_KEEP
+    | PN_RG_RULE_B3_END_NARROW
+    | PN_RG_RULE_L7_DS_NONE
+    | PN_RG_RULE_B3_EARLY
+    | PN_RG_RULE_B3_BUFFERS;
 
 /// What a shader's bindings use (`pn_rg_shader_use`): it writes memory (the replay's
 /// `draw_writes`).
@@ -2319,12 +2323,15 @@ mod tests {
 
     #[test]
     fn rules_apply_when_set_and_the_default_is_b1_b2_b3() {
-        assert_eq!(pn_rg_rules(-1), 0x380);
+        assert_eq!(pn_rg_rules(-1), 0x2f80);
         assert_eq!(pn_rg_rules(-7), PN_RG_RULES_DEFAULT);
         assert_eq!(pn_rg_rules(2), PN_RG_RULE_L2_CLEAR);
         assert!(pn_rg_rule_on(-1, PN_RG_RULE_B2_UB_KEEP));
         assert!(!pn_rg_rule_on(-1, PN_RG_RULE_L2_CLEAR));
         assert!(pn_rg_rule_on(-1, PN_RG_RULE_B3_END_NARROW));
+        assert!(pn_rg_rule_on(-1, PN_RG_RULE_L7_DS_NONE));
+        assert!(pn_rg_rule_on(-1, PN_RG_RULE_B3_EARLY));
+        assert!(pn_rg_rule_on(-1, PN_RG_RULE_B3_BUFFERS));
         assert_eq!(pn_rg_rules(0), 0);
         assert!(!pn_rg_rule_on(0, PN_RG_RULE_B2_UB_KEEP));
         assert!(!pn_rg_rule_on(
