@@ -786,6 +786,7 @@ name = "shader-split"
 version = "0.3.0-alpha.1"
 dependencies = [
  "archives",
+ "crc32fast",
  "hex",
  "miniz_oxide",
  "rayon",

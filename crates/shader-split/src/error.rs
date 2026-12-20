@@ -18,6 +18,9 @@ pub enum SplitError {
     #[error("{where_label}: {reason}")]
     MalformedContainer { where_label: String, reason: String },
 
+    #[error("{label}: {reason}")]
+    InvalidCpck { label: String, reason: &'static str },
+
     #[error("key {key} is the same but the control section or code area differs ({source_label})")]
     KeyConflict { key: String, source_label: String },
 

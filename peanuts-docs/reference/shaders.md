@@ -164,6 +164,7 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 - **Symptom:** the ZIP reader rejects a member because its local filename differs from its central-directory filename.
 - **Cause:** the central directory uses forward slashes, while the local header uses backslashes for the same path.
 - **Fix:** `zip_member` verifies that the metadata agrees and the names differ only in separator spelling, then retries the stored or Deflate read. The ZIP reader checks overlap and CRC, and the shader label uses the central-directory name.
+- **Rust:** `shader-split` reads stored and Deflate ZIP32 members, including CPCK v10 `.fxcb` caches. The same bounded LZSS reader handles loose and SARC members. A corrupt cache or failed CRC is reported without discarding neighbouring ZIP entries.
 - **Check:** the ZIP member tests build synthetic archives for both compression methods and check that inconsistent names, metadata and CRCs are rejected.
 
 ### LZ4-chained zip members behind a VZIP preamble, and shader binaries of one stage

@@ -9,6 +9,7 @@ description = "Streaming Switch/NVN shader extractor, content-hashed deduplicato
 
 [dependencies]
 archives = { path = "../archives" }
+crc32fast.workspace = true
 hex.workspace = true
 miniz_oxide.workspace = true
 rayon.workspace = true

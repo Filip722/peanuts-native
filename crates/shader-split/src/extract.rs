@@ -6,6 +6,9 @@
 // Algorithms and binary layouts refactored from Peanuts Native's
 // packer/shader_split.py (davdxpx, igawa6).
 
+mod cpck;
+mod zip;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
@@ -1703,6 +1706,12 @@ fn scan_blob_inner(
         ]);
     }
 
+    if data.starts_with(b"CPCK") && label.to_ascii_lowercase().ends_with(".fxcb") {
+        return cpck::scan(data, label, out, max_blob_bytes, &mut left.as_mut().unwrap()[1]);
+    }
+    if data.starts_with(b"PK\x03\x04") {
+        return zip::scan(Cursor::new(data), data.len() as u64, label, out, cur_depth, left, max_blob_bytes);
+    }
     if data.starts_with(b"SARC") {
         let mut sarc = SarcReader::open(Cursor::new(data))?;
         let entries = sarc.entries().to_vec();
@@ -1832,6 +1841,11 @@ pub fn scan_reader<R: Read + Seek>(
     reader.seek(SeekFrom::Start(0))?;
     let mut head = [0u8; 16];
     let head_len = read_prefix(&mut reader, &mut head, total_size)?;
+
+    if head_len >= 4 && &head[..4] == b"PK\x03\x04" {
+        let budget = usize::try_from(total_size).unwrap_or(usize::MAX).saturating_mul(NEST_DEPTH_LIMIT);
+        return zip::scan(reader, total_size, label, out, 0, &mut Some([budget; 2]), max_blob_bytes);
+    }
 
     if head_len >= 8 && head[0..8] == UNITYFS_MAGIC {
         reader.seek(SeekFrom::Start(0))?;
