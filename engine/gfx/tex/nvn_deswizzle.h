@@ -3,11 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "../nvn/nvn_tex.h"
-
-// Decode level number level, layer number layer (layer of an array / cube; 0 for non-layered textures) from the whole-texture storage src_storage into linear dst_linear.
-// dst is laid out by block rows: dst_pitch bytes per row (≥ width in blocks of this level × bytes per block); for compressed formats one row = one row of blocks.
-// 3D textures: all depth slices of this level are decoded at once; slice k is at dst_linear + k × dst_pitch × block row count of this level.
-// Not supported: multisampling, the LINEAR flag (already linear), BUFFER; returns -1 on these, 0 on success.
+// Decode one level/layer (all depth slices) to linear block rows. dst_pitch covers a row, slices follow at dst_pitch × block rows.
+// Returns -1 for multisampling, LINEAR or BUFFER, 0 on success.
 int nvn_deswizzle(const nvn_texdesc *d, unsigned level, unsigned layer, const void *src_storage, void *dst_linear, size_t dst_pitch);
 // The same for block rows [y0, y1) of every slice only, each at its place in dst_linear (several threads can decode one level in parts: the Vulkan replay's uploads)
 int nvn_deswizzle_rows(const nvn_texdesc *d, unsigned level, unsigned layer, const void *src_storage, void *dst_linear, size_t dst_pitch, uint32_t y0, uint32_t y1);
@@ -31,5 +28,8 @@ extern uint32_t nvn_band_min_bytes;
 uint64_t nvn_bl_offset(uint32_t x, uint32_t y, uint32_t z, uint32_t row_bytes, uint32_t rows, unsigned tileH, unsigned tileD);
 
 int nvn_deswizzle_geom(const nvn_texdesc *d, unsigned level, unsigned layer,
-                       uint32_t *row_bytes, uint32_t *rows, uint32_t *slices,
-                       uint64_t *base, unsigned *tileH, unsigned *tileD, uint32_t *bpb);
+                       uint32_t *row_bytes, uint32_t *rows, uint32_t *slices, uint64_t *base, unsigned *tileH, unsigned *tileD, uint32_t *bpb);
+// One 2D level, including padding to full rows of GOB blocks. rows counts format blocks, tileH is log2(GOBs).
+static inline uint64_t nvn_tiled_level_bytes(uint32_t gobs, uint32_t rows, unsigned tileH) {
+    return (uint64_t)gobs * ((rows + (8u << tileH) - 1) >> (3 + tileH)) * (512u << tileH);
+}

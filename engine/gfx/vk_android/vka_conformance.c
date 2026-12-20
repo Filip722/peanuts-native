@@ -444,6 +444,13 @@ static int g_conf_force_no_null_desc = 0;
 
 // ---------- Scenarios ----------
 
+// One representative per BC family, with the expected mask independent of the HAL implementation.
+static const struct { int nvn; uint8_t bit; } k_bcn_bits[] = {
+    {0x42, 0x01u}, {0x43, 0x02u}, {0x44, 0x04u},
+    {0x49, 0x08u}, {0x4B, 0x10u}, {0x50, 0x20u}, {0x4D, 0x40u},
+};
+enum { BCN_FAMILY_COUNT = sizeof k_bcn_bits / sizeof *k_bcn_bits };
+
 static conf_status_t run_hal_probe(ANativeWindow *w, conf_res_t *out) {
     (void)w;
     if (g_hal_rc < 0) g_hal_rc = nxhost_vk_hal_probe(g_hal_json, sizeof g_hal_json);
@@ -497,11 +504,7 @@ static conf_status_t run_hal_adaptive(ANativeWindow *w, conf_res_t *out) {
                  vka_hal_bcn_fallback(), vka_hal_bcn_native());
         return CONF_FAIL;
     }
-    static const struct { int nvn; uint8_t bit; } k_bcn_bits[] = {
-        {0x42, 0x01u}, {0x43, 0x02u}, {0x44, 0x04u},
-        {0x49, 0x08u}, {0x4B, 0x10u}, {0x50, 0x20u}, {0x4D, 0x40u},
-    };
-    for (size_t i = 0; i < sizeof k_bcn_bits / sizeof *k_bcn_bits; i++) {
+    for (size_t i = 0; i < BCN_FAMILY_COUNT; i++) {
         int expect_fb = ((mask & k_bcn_bits[i].bit) == 0u) ? 1 : 0;
         if (vka_hal_bcn_needs_fallback(k_bcn_bits[i].nvn) != expect_fb) {
             snprintf(out->detail, sizeof out->detail,
@@ -866,13 +869,12 @@ static conf_status_t run_tex_rgba_bcn(ANativeWindow *w, conf_res_t *out) {
     }
 
     // 2. BC1-BC7 capability & BC1 draw+readback check
-    static const int bcn_nvns[] = {0x42 /* BC1 */, 0x43 /* BC2 */, 0x44 /* BC3 */, 0x49 /* BC4 */, 0x4B /* BC5 */, 0x50 /* BC6H */, 0x4D /* BC7 */};
     int bcn_ok = 0, bcn_native_cnt = 0;
     vka_fmt fmt_tmp;
-    for (size_t i = 0; i < sizeof bcn_nvns / sizeof *bcn_nvns; i++) {
-        if (vka_fmt_of(bcn_nvns[i], &fmt_tmp)) {
+    for (size_t i = 0; i < BCN_FAMILY_COUNT; i++) {
+        if (vka_fmt_of(k_bcn_bits[i].nvn, &fmt_tmp)) {
             bcn_ok++;
-            if (!vka_hal_bcn_needs_fallback(bcn_nvns[i])) bcn_native_cnt++;
+            if (!vka_hal_bcn_needs_fallback(k_bcn_bits[i].nvn)) bcn_native_cnt++;
         }
     }
     out->bcn_native_count = bcn_native_cnt;
@@ -880,13 +882,13 @@ static conf_status_t run_tex_rgba_bcn(ANativeWindow *w, conf_res_t *out) {
     out->metrics_mask |= CM_BCN_NATIVE_COUNT | CM_BCN_SW_FALLBACK;
     int bc1_ok = vka_fmt_of(0x42, &fmt_tmp);
     int bc1_native = bc1_ok && !vka_hal_bcn_needs_fallback(0x42);
-    if (bcn_ok == 0 || !bc1_ok || (bcn_ok < (int)(sizeof bcn_nvns / sizeof *bcn_nvns) && !bc1_native)) {
+    if (bcn_ok == 0 || !bc1_ok || (bcn_ok < BCN_FAMILY_COUNT && !bc1_native)) {
         vka_draw_force(0);
         gpb_queue_forget(q);
         gpb_tex_release(&ct); gpb_tex_release(&rt);
         gpb_prog_release(&gp); gpb_prog_release(&cp);
         conf_pool_destroy(&pool);
-        snprintf(out->detail, sizeof out->detail, "rgba8 passed; BC1-BC7 unsupported natively (%d/7)", bcn_ok);
+        snprintf(out->detail, sizeof out->detail, "rgba8 passed; BC1-BC7 unsupported natively (%d/%d)", bcn_ok, BCN_FAMILY_COUNT);
         return CONF_SKIP;
     }
 
@@ -939,13 +941,10 @@ static conf_status_t run_tex_rgba_bcn(ANativeWindow *w, conf_res_t *out) {
                  vka_hal_bcn_fallback(), ok, px_bc1, want_tri, max_diff);
         return CONF_FAIL;
     }
-    if (bcn_native_cnt > 0 && bcn_native_cnt < (int)(sizeof bcn_nvns / sizeof *bcn_nvns)) {
-        snprintf(out->detail, sizeof out->detail, "rgba8 %s + BC1-BC7 %d/7 hybrid (bcn_mask=0x%02x sw_fallback=%d BC1 max_diff=%d/255)",
-                 (bg_diff == 0 && tri_diff == 0) ? "exact" : "+/-1lsb", bcn_native_cnt, (unsigned)vka_hal_bcn_mask(), vka_hal_bcn_fallback(), max_diff);
-    } else {
-        snprintf(out->detail, sizeof out->detail, "rgba8 %s + BC1-BC7 7/7 supported (bcn_mask=0x%02x sw_fallback=%d BC1 max_diff=%d/255)",
-                 (bg_diff == 0 && tri_diff == 0) ? "exact" : "+/-1lsb", (unsigned)vka_hal_bcn_mask(), vka_hal_bcn_fallback(), max_diff);
-    }
+    int hybrid = bcn_native_cnt > 0 && bcn_native_cnt < BCN_FAMILY_COUNT;
+    snprintf(out->detail, sizeof out->detail, "rgba8 %s + BC1-BC7 %d/%d %s (bcn_mask=0x%02x sw_fallback=%d BC1 max_diff=%d/255)",
+             (bg_diff == 0 && tri_diff == 0) ? "exact" : "+/-1lsb", hybrid ? bcn_native_cnt : BCN_FAMILY_COUNT, BCN_FAMILY_COUNT,
+             hybrid ? "hybrid" : "supported", (unsigned)vka_hal_bcn_mask(), vka_hal_bcn_fallback(), max_diff);
     return CONF_PASS;
 }
 

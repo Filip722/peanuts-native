@@ -3340,7 +3340,7 @@ static uint32_t tiled_wb_record(VkCommandBuffer cb, vka_img *im, uint32_t levels
         if (nvn_deswizzle_geom(&im->d, lv, 0, &row, &rows, &slices, &base, &th, &td, &bpb)
             || td || slices != 1 || bpb != im->f.bpb || base % 4) continue;
         uint32_t gobs = nvn_tex_level_gobs(&im->d, lv);
-        uint64_t bytes = (uint64_t)gobs * ((rows + (8u << th) - 1) >> (3 + th)) * (512u << th);
+        uint64_t bytes = nvn_tiled_level_bytes(gobs, rows, th);
         if (!gobs || base + bytes > im->L.size
             || (bytes / 4 + 63) / 64 > V.props.limits.maxComputeWorkGroupCount[0]) continue;
         uint64_t addr = (uint64_t)(uintptr_t)im->mem + base;
@@ -3453,7 +3453,7 @@ int vka_tex_b2t_mirror(VkCommandBuffer cb, const vka_img *im, const tex_t *t, un
         return 0;
     }
     uint32_t gobs = nvn_tex_level_gobs(&t->d, level);
-    uint64_t bytes = (uint64_t)gobs * ((rows + (8u << th) - 1) >> (3 + th)) * (512u << th), groups = (bytes / 4 + 63) / 64;
+    uint64_t bytes = nvn_tiled_level_bytes(gobs, rows, th), groups = (bytes / 4 + 63) / 64;
     if (!gobs) B2T_SKIP("no GOBs");
     if (row % 4 || row < row_bytes || row_bytes % 4 || soff % 4) B2T_SKIP("source: row %zu (level row %u), source offset %#llx", row, row_bytes, (unsigned long long)soff);
     if (base + bytes > t->L.size) B2T_SKIP("level storage %#llx + %#llx beyond the texture's %#llx", (unsigned long long)base, (unsigned long long)bytes, (unsigned long long)t->L.size);
