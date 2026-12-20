@@ -22,6 +22,7 @@ const QCOM_615_0: u32 = 615 << 22;
 fn today(driver_id: i32, driver_version: u32, _adreno_740: bool) -> PnBackendDefaults {
     let q = driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY;
     let t = driver_id == VK_DRIVER_ID_MESA_TURNIP;
+    let m = driver_id == VK_DRIVER_ID_ARM_PROPRIETARY;
     // vka_auto.h vka_qcom_old
     let old = q && (driver_version >> 22) == 512 && ((driver_version >> 12) & 0x3ff) < 800;
     PnBackendDefaults {
@@ -38,7 +39,7 @@ fn today(driver_id: i32, driver_version: u32, _adreno_740: bool) -> PnBackendDef
         prewarm_startup: !old,                    // vka_pso.c startup wait
         push_desc_profile_off: old,               // vka_pso.c layout_slow
         depth_only_blend: old,                    // vka_pso.c pstate_fill
-        pso_single_slot: t,                       // vka_pso.c gate_cap / vkpg_cap_default
+        pso_single_slot: t || m,                  // vka_pso.c gate_cap (Turnip + MaliStock)
         cs_warm: t,                               // vka_pso.c cw_start
         terrain_normal_centroid: t, // vka_pso.c (PR #164)
         dyn_filter: !old,                         // vka_draw.c

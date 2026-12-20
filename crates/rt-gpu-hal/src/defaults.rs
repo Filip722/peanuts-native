@@ -136,6 +136,7 @@ pub fn backend_defaults(input: &PnBackendDefaultsInput) -> PnBackendDefaults {
     let backend = backend_from_u8(input.backend);
     let turnip = backend == PnGpuBackend::TurnipAdreno;
     let qcom = backend == PnGpuBackend::QualcommStock;
+    let mali_stock = backend == PnGpuBackend::MaliStock;
     let old = qcom_driver_before_512_800(input.driver_id, input.driver_version);
     PnBackendDefaults {
         version: PN_BACKEND_DEFAULTS_VERSION,
@@ -151,7 +152,8 @@ pub fn backend_defaults(input: &PnBackendDefaultsInput) -> PnBackendDefaults {
         prewarm_startup: !old,
         push_desc_profile_off: old,
         depth_only_blend: old,
-        pso_single_slot: turnip,
+        // Mali r49p1 `cmpbe_v2_compile_multiple_shaders` SIGSEGV on concurrent compiles (Mali-G720 MC7 and Immortalis-G925 MC12).
+        pso_single_slot: turnip || mali_stock,
         cs_warm: turnip,
         terrain_normal_centroid: turnip,
         dyn_filter: !old,
