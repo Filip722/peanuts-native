@@ -842,3 +842,118 @@ fn with_spec_fold_every_stage_takes_its_specialization_folded_in() {
     pn_pso_relay_forget(fs);
     pn_pso_relay_init(1, PN_PSO_PFB_EARLY, 64, 64, Some(make), Some(drop_module), 0);
 }
+
+fn clip_vs_with_loc(used_loc: u32) -> Vec<u32> {
+    let mut m = vec![0x0723_0203, 0x0001_0300, 0, 20, 0];
+    m.extend(ins(17, &[1])); // Shader
+    m.extend(ins(17, &[32])); // ClipDistance
+    m.extend(ins(15, &[0, 4, 0x6e69_616d, 0, 10])); // EntryPoint Vertex %4 "main" %10
+    m.extend(ins(71, &[10, 11, 3])); // BuiltIn ClipDistance
+    m.extend(ins(71, &[11, 30, used_loc])); // Location used_loc
+    m.extend(ins(19, &[2]));
+    m.extend(ins(33, &[3, 2]));
+    m.extend(ins(22, &[5, 32]));
+    m.extend(ins(32, &[6, 3, 5]));
+    m.extend(ins(59, &[6, 10, 3]));
+    m.extend(ins(54, &[2, 4, 0, 3]));
+    m.extend(ins(248, &[7]));
+    m.extend(ins(253, &[]));
+    m.extend(ins(56, &[]));
+    m
+}
+
+fn clip_fs_with_loc(used_loc: u32) -> Vec<u32> {
+    let mut m = vec![0x0723_0203, 0x0001_0300, 0, 20, 0];
+    m.extend(ins(17, &[1])); // Shader
+    m.extend(ins(15, &[4, 4, 0x6e69_616d, 0])); // EntryPoint Fragment %4 "main"
+    m.extend(ins(71, &[11, 30, used_loc])); // Location used_loc
+    m.extend(ins(19, &[2]));
+    m.extend(ins(33, &[3, 2]));
+    m.extend(ins(54, &[2, 4, 0, 3]));
+    m.extend(ins(248, &[5]));
+    m.extend(ins(253, &[]));
+    m.extend(ins(56, &[]));
+    m
+}
+
+fn has_location_deco(w: &[u32], loc: u32) -> bool {
+    let mut i = 5;
+    while i < w.len() {
+        let op = w[i] & 0xffff;
+        let len = (w[i] >> 16) as usize;
+        if op == 71 && len >= 4 && w[i + 2] == 30 && w[i + 3] == loc {
+            return true;
+        }
+        i += len;
+    }
+    false
+}
+
+#[test]
+fn clip_lower_off_is_strict_noop() {
+    let _g = setup();
+    let (vs, fs) = (0xc_0001, 0xc_0002);
+    let (vw, fw) = (clip_vs_with_loc(0), clip_fs_with_loc(1));
+    pn_pso_relay_init(0, 0, 64, 64, Some(make), Some(drop_module), 0);
+    note(vs, &vw, None);
+    note(fs, &fw, None);
+    let mut st = [stage(0x1, vs), stage(0x10, fs)];
+    assert_eq!(pick(&mut st, 0, 0), 0);
+    assert_eq!((st[0].module, st[1].module), (vs, fs));
+    assert_eq!(MAKE_CALLS.load(Ordering::SeqCst), 0);
+    pn_pso_relay_forget(vs);
+    pn_pso_relay_forget(fs);
+}
+
+#[test]
+fn clip_lower_rewrites_caches_skips_unrelated_and_forgets_cleanly() {
+    let _g = setup();
+    // Enabled independently even when relay == 0 and pfb_flags == 0.
+    pn_pso_relay_init(0, 0, 64, 64, Some(make), Some(drop_module), 8);
+
+    let (vs, fs, plain_vs) = (0xd_0001, 0xd_0002, 0xd_0003);
+    let vw = clip_vs_with_loc(0); // uses Location 0
+    let fw = clip_fs_with_loc(1); // uses Location 1 -> joint free loc must be 2
+    let plain_vw = depth_module(); // no ClipDistance
+    note(vs, &vw, None);
+    note(fs, &fw, None);
+    note(plain_vs, &plain_vw, None);
+
+    // Non-ClipDistance VS leaves paired FS completely untouched.
+    let mut st_plain = [stage(0x1, plain_vs), stage(0x10, fs)];
+    assert_eq!(pick(&mut st_plain, 0, 0), 0);
+    assert_eq!((st_plain[0].module, st_plain[1].module), (plain_vs, fs));
+    assert_eq!(MAKE_CALLS.load(Ordering::SeqCst), 0);
+
+    // ClipDistance VS + FS rewrites both with matching joint free location (2).
+    let mut st = [stage(0x1, vs), stage(0x10, fs)];
+    assert_eq!(pick(&mut st, 0, 0), 0);
+    assert_ne!(st[0].module, vs);
+    assert_ne!(st[1].module, fs);
+    assert_eq!(MAKE_CALLS.load(Ordering::SeqCst), 2);
+    let made = MADE.lock().unwrap().clone();
+    assert_eq!(made.len(), 2);
+    assert_eq!(st[0].module, made[0].0);
+    assert_eq!(st[1].module, made[1].0);
+    assert!(has_location_deco(&made[0].1, 2));
+    assert!(has_location_deco(&made[1].1, 2));
+    assert_eq!(rt_pso::clip_dist_scan(&made[0].1), 0);
+
+    // Cached across repeated stages_pick.
+    let mut st2 = [stage(0x10, fs), stage(0x1, vs)];
+    assert_eq!(pick(&mut st2, 0, 0), 0);
+    assert_eq!((st2[1].module, st2[0].module), (made[0].0, made[1].0));
+    assert_eq!(MAKE_CALLS.load(Ordering::SeqCst), 2);
+
+    // Forgetting VS destroys both rewritten modules cleanly.
+    pn_pso_relay_forget(vs);
+    let dropped = DROPPED.lock().unwrap().clone();
+    assert_eq!(dropped, vec![made[0].0, made[1].0]);
+    let mut st3 = [stage(0x1, vs), stage(0x10, fs)];
+    assert_eq!(pick(&mut st3, 0, 0), 0);
+    assert_eq!((st3[0].module, st3[1].module), (vs, fs));
+
+    pn_pso_relay_forget(fs);
+    pn_pso_relay_forget(plain_vs);
+    pn_pso_relay_init(1, PN_PSO_PFB_EARLY, 64, 64, Some(make), Some(drop_module), 0);
+}

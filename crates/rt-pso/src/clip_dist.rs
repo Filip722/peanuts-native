@@ -39,6 +39,7 @@ const OP_ACCESS_CHAIN: u32 = 65;
 const OP_IN_BOUNDS_ACCESS_CHAIN: u32 = 66;
 const OP_DECORATE: u32 = 71;
 const OP_MEMBER_DECORATE: u32 = 72;
+const OP_COPY_OBJECT: u32 = 83;
 const OP_F_ORD_LESS_THAN: u32 = 184;
 const OP_SELECTION_MERGE: u32 = 247;
 const OP_LABEL: u32 = 248;
@@ -52,6 +53,7 @@ const SC_OUTPUT: u32 = 3;
 const SC_PRIVATE: u32 = 6;
 const SC_FUNCTION: u32 = 7;
 const DEC_BUILTIN: u32 = 11;
+const DEC_INVARIANT: u32 = 13;
 const DEC_LOCATION: u32 = 30;
 const BUILTIN_CLIP_DISTANCE: u32 = 3;
 
@@ -137,6 +139,43 @@ pub fn clip_dist_scan(w: &[u32]) -> u32 {
         free_loc += 1;
     }
     flags | (free_loc << 8)
+}
+
+/// Scans `OP_DECORATE` / `DEC_LOCATION` in both `vs` and `fs` and returns the lowest unused
+/// location `< min(max_locations, 32)`. When `max_locations == 0`, falls back to
+/// `(clip_dist_scan(vs) >> 8) & 0xff`.
+pub(crate) fn clip_dist_joint_free_loc(vs: &[u32], fs: &[u32], max_locations: u32) -> Option<u32> {
+    if max_locations == 0 {
+        return Some((clip_dist_scan(vs) >> 8) & 0xff);
+    }
+    if parse_valid_header(vs).is_err() || parse_valid_header(fs).is_err() {
+        return None;
+    }
+    let limit = max_locations.min(32);
+    let mut used_locs = 0u32;
+    for w in [vs, fs] {
+        let mut i = 5;
+        while i < w.len() {
+            let op = word_op(w[i]);
+            let len = word_len(w[i]);
+            if op == OP_DECORATE && len >= 4 && w[i + 2] == DEC_LOCATION && w[i + 3] < 32 {
+                used_locs |= 1u32 << w[i + 3];
+            }
+            i += len;
+        }
+    }
+    (0..limit).find(|&loc| (used_locs & (1u32 << loc)) == 0)
+}
+
+fn entry_point_iface_start(ep: &[u32]) -> usize {
+    let mut k = 3;
+    while k < ep.len() {
+        if ep[k].to_le_bytes().contains(&0) {
+            return k + 1;
+        }
+        k += 1;
+    }
+    ep.len()
 }
 
 struct ModuleFacts {
@@ -267,8 +306,174 @@ pub fn lower_clip_dist_vertex(w: &[u32], out_loc: u32) -> Result<Option<Vec<u32>
         return Ok(None);
     }
 
-    // Simple case 1: standalone Output variable decorated BuiltIn ClipDistance (no struct member).
+    // Case 1: standalone Output variable decorated BuiltIn ClipDistance (no struct member).
     if f.struct_clip.is_empty() {
+        let standalone_array = if let Some(&clip_var) = f.standalone_clip.first() {
+            if let Some(&(_, pty, sc)) = f.vars.iter().find(|&&(vid, _, _)| vid == clip_var)
+                && sc == SC_OUTPUT
+                && let Some((_, elem_ty)) = find_ptr_elem(&f, pty)
+                && find_arr_elem(&f, elem_ty).is_some()
+            {
+                if f.standalone_clip.len() != 1 {
+                    return Err("unsupported multiple ClipDistance declarations");
+                }
+                Some((clip_var, elem_ty))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        if let Some((clip_var, arr_ty)) = standalone_array {
+            if f.t_f32 == 0 || f.entry_fn_id == 0 {
+                return Err("missing f32 type or entry point");
+            }
+            if find_arr_elem(&f, arr_ty) != Some(f.t_f32) {
+                return Err("unsupported non-float ClipDistance array element type");
+            }
+            let mut next_id = f.bound;
+            let mut alloc_id = || {
+                let id = next_id;
+                next_id += 1;
+                id
+            };
+
+            let mut extra_types = Vec::new();
+            let ptr_out_f32 = if f.ptr_out_f32 != 0 {
+                f.ptr_out_f32
+            } else {
+                let id = alloc_id();
+                extra_types.extend_from_slice(&ins(OP_TYPE_POINTER, &[id, SC_OUTPUT, f.t_f32]));
+                id
+            };
+            let t_u32 = if f.t_u32 != 0 {
+                f.t_u32
+            } else {
+                let id = alloc_id();
+                extra_types.extend_from_slice(&ins(OP_TYPE_INT, &[id, 32, 0]));
+                id
+            };
+            let const_u0 = if f.const_u0 != 0 {
+                f.const_u0
+            } else {
+                let id = alloc_id();
+                extra_types.extend_from_slice(&ins(OP_CONSTANT, &[t_u32, id, 0]));
+                id
+            };
+            let ptr_priv_arr = alloc_id();
+            extra_types.extend_from_slice(&ins(OP_TYPE_POINTER, &[ptr_priv_arr, SC_PRIVATE, arr_ty]));
+            let ptr_priv_f32 = alloc_id();
+            extra_types.extend_from_slice(&ins(
+                OP_TYPE_POINTER,
+                &[ptr_priv_f32, SC_PRIVATE, f.t_f32],
+            ));
+            // Reuse `clip_var` ID as the Private backing array so existing OpName/OpLoad/OpStore stay valid.
+            extra_types.extend_from_slice(&ins(OP_VARIABLE, &[ptr_priv_arr, clip_var, SC_PRIVATE]));
+            let out_clip_var = alloc_id();
+            extra_types.extend_from_slice(&ins(
+                OP_VARIABLE,
+                &[ptr_out_f32, out_clip_var, SC_OUTPUT],
+            ));
+
+            let mut out = Vec::with_capacity(w.len() + 64);
+            out.extend_from_slice(&w[..5]);
+            let mut inserted_globals = false;
+            let mut in_entry = false;
+            let mut priv_ptrs = vec![clip_var];
+            let mut i = 5;
+            while i < w.len() {
+                let op = word_op(w[i]);
+                let len = word_len(w[i]);
+                if !inserted_globals && i >= f.first_fn_idx {
+                    out.extend_from_slice(&extra_types);
+                    inserted_globals = true;
+                }
+                if op == OP_CAPABILITY && len == 2 && w[i + 1] == CAP_CLIP_DISTANCE {
+                    i += len;
+                    continue;
+                }
+                if op == OP_ENTRY_POINT && len >= 3 {
+                    let iface_start = entry_point_iface_start(&w[i..i + len]);
+                    let mut ep = w[i..i + iface_start].to_vec();
+                    let mut replaced = false;
+                    for &id in &w[i + iface_start..i + len] {
+                        if id == clip_var {
+                            if w[i + 2] == f.entry_fn_id && !replaced {
+                                ep.push(out_clip_var);
+                                replaced = true;
+                            }
+                        } else {
+                            ep.push(id);
+                        }
+                    }
+                    if w[i + 2] == f.entry_fn_id && !replaced {
+                        ep.push(out_clip_var);
+                    }
+                    ep[0] = ((ep.len() as u32) << 16) | OP_ENTRY_POINT;
+                    out.extend_from_slice(&ep);
+                    i += len;
+                    continue;
+                }
+                if op == OP_DECORATE && len >= 4 && w[i + 1] == clip_var {
+                    if w[i + 2] == DEC_BUILTIN && w[i + 3] == BUILTIN_CLIP_DISTANCE {
+                        out.extend_from_slice(&ins(
+                            OP_DECORATE,
+                            &[out_clip_var, DEC_LOCATION, out_loc],
+                        ));
+                        i += len;
+                        continue;
+                    }
+                    if w[i + 2] == DEC_INVARIANT {
+                        i += len;
+                        continue;
+                    }
+                }
+                if op == OP_VARIABLE && len >= 4 && w[i + 2] == clip_var {
+                    i += len;
+                    continue;
+                }
+                if op == OP_COPY_OBJECT && len == 4 && priv_ptrs.contains(&w[i + 3]) {
+                    priv_ptrs.push(w[i + 2]);
+                    out.extend_from_slice(&ins(OP_COPY_OBJECT, &[ptr_priv_arr, w[i + 2], w[i + 3]]));
+                    i += len;
+                    continue;
+                }
+                if (op == OP_ACCESS_CHAIN || op == OP_IN_BOUNDS_ACCESS_CHAIN)
+                    && len >= 4
+                    && priv_ptrs.contains(&w[i + 3])
+                {
+                    let mut ac = w[i..i + len].to_vec();
+                    ac[1] = if len == 4 { ptr_priv_arr } else { ptr_priv_f32 };
+                    out.extend_from_slice(&ac);
+                    i += len;
+                    continue;
+                }
+                if op == OP_FUNCTION && len >= 3 {
+                    in_entry = w[i + 2] == f.entry_fn_id;
+                } else if op == OP_FUNCTION_END {
+                    in_entry = false;
+                }
+                if in_entry && op == OP_RETURN && len == 1 {
+                    let p0 = alloc_id();
+                    let val = alloc_id();
+                    out.extend_from_slice(&ins(
+                        OP_ACCESS_CHAIN,
+                        &[ptr_priv_f32, p0, clip_var, const_u0],
+                    ));
+                    out.extend_from_slice(&ins(OP_LOAD, &[f.t_f32, val, p0]));
+                    out.extend_from_slice(&ins(OP_STORE, &[out_clip_var, val]));
+                }
+                out.extend_from_slice(&w[i..i + len]);
+                i += len;
+            }
+            if !inserted_globals {
+                out.extend_from_slice(&extra_types);
+            }
+            out[3] = next_id;
+            return Ok(Some(out));
+        }
+
         let mut out = Vec::with_capacity(w.len());
         out.extend_from_slice(&w[..5]);
         let mut i = 5;
@@ -673,4 +878,60 @@ pub unsafe extern "C" fn pn_pso_clip_dist_fragment_alloc(
         _ => core::ptr::null_mut(),
     })
     .unwrap_or(core::ptr::null_mut())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mod_with(bound: u32, body: &[Vec<u32>]) -> Vec<u32> {
+        let mut out = vec![SPV_MAGIC, 0x0001_0300, 0, bound, 0];
+        for b in body {
+            out.extend_from_slice(b);
+        }
+        out
+    }
+
+    #[test]
+    fn joint_free_loc_skips_vs_and_fs_locations() {
+        let vs = mod_with(
+            12,
+            &[
+                ins(OP_CAPABILITY, &[CAP_CLIP_DISTANCE]),
+                ins(OP_DECORATE, &[1, DEC_LOCATION, 0]),
+                ins(OP_DECORATE, &[2, DEC_LOCATION, 2]),
+            ],
+        );
+        let fs = mod_with(
+            12,
+            &[
+                ins(OP_DECORATE, &[1, DEC_LOCATION, 1]),
+                ins(OP_DECORATE, &[2, DEC_LOCATION, 4]),
+            ],
+        );
+        assert_eq!(clip_dist_joint_free_loc(&vs, &fs, 8), Some(3));
+        assert_eq!(clip_dist_joint_free_loc(&vs, &fs, 3), None);
+        // max_locations == 0 falls back to clip_dist_scan(vs)'s suggestion (ignores fs).
+        assert_eq!(clip_dist_joint_free_loc(&vs, &fs, 0), Some(1));
+    }
+
+    #[test]
+    fn joint_free_loc_returns_none_when_full() {
+        let vs = mod_with(
+            10,
+            &[
+                ins(OP_DECORATE, &[1, DEC_LOCATION, 0]),
+                ins(OP_DECORATE, &[2, DEC_LOCATION, 2]),
+            ],
+        );
+        let fs = mod_with(
+            10,
+            &[
+                ins(OP_DECORATE, &[1, DEC_LOCATION, 1]),
+                ins(OP_DECORATE, &[2, DEC_LOCATION, 3]),
+            ],
+        );
+        assert_eq!(clip_dist_joint_free_loc(&vs, &fs, 4), None);
+        assert_eq!(clip_dist_joint_free_loc(&vs, &fs, 5), Some(4));
+    }
 }

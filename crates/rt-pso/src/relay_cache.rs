@@ -65,6 +65,8 @@ const FOLD_ALL: i32 = 2;
 /// Not a fold: the init's bit 2 (value 4) for `DM_VK_POS_INVARIANT` ([`crate::pos_invariant`] in the pool feedback's
 /// call, [`crate::pn_pso_pos_csm`] for the modules without it, and the modules the cache makes).
 const POS_INVARIANT: i32 = 4;
+/// Not a fold: the init's bit 3 (value 8) to lower `ClipDistance[0]` when the device lacks `shaderClipDistance`.
+const CLIP_DIST_LOWER: i32 = 8;
 static POS_INV: AtomicBool = AtomicBool::new(false);
 
 /// Whether modules take their position output `Invariant` (`DM_VK_POS_INVARIANT`, set by [`pn_pso_relay_init`]).
@@ -216,6 +218,14 @@ struct State {
     alpha_not_kept: u64,
     /// (module, its specialization's values) -> the module with them folded in
     alpha_made: HashMap<(u64, Vec<(u32, u32)>), u64>,
+    /// Independent `ClipDistance[0]` lowering switch (enabled by [`CLIP_DIST_LOWER`] with both callbacks).
+    clip_lower: bool,
+    max_clip_locs: u32,
+    clip_vs: HashMap<u64, Arc<[u32]>>,
+    clip_fs: HashMap<u64, Arc<[u32]>>,
+    /// (vs, fs) -> Some((new_vs, new_fs)) when rewritten, None when refused once.
+    clip_pairs: HashMap<(u64, u64), Option<(u64, u64)>>,
+    clip_tess_warned: bool,
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
@@ -489,8 +499,137 @@ fn relay_for(key: RelayKey) -> Option<(u64, u64, i32)> {
     }
 }
 
+fn clip_for(vs: u64, fs: u64) -> Option<(u64, u64)> {
+    let (vw, fw, max_locs, make, drop) = {
+        let s = state();
+        if let Some(&pair) = s.clip_pairs.get(&(vs, fs)) {
+            return pair;
+        }
+        let (true, Some(make), Some(drop)) = (s.clip_lower, s.make, s.drop) else {
+            return None;
+        };
+        let vw = s.clip_vs.get(&vs)?.clone();
+        let fw = s
+            .clip_fs
+            .get(&fs)
+            .or_else(|| s.kept.get(&fs).filter(|k| !k.vertex).map(|k| &k.words))?
+            .clone();
+        (vw, fw, s.max_clip_locs, make, drop)
+    };
+    let built = (|| -> Option<(u64, u64)> {
+        let loc = crate::clip_dist::clip_dist_joint_free_loc(&vw, &fw, max_locs)?;
+        let new_vs = crate::clip_dist::lower_clip_dist_vertex(&vw, loc).ok()??;
+        let new_fs = crate::clip_dist::lower_clip_dist_fragment(&fw, loc).ok()??;
+        let vm = make_module(make, &new_vs).ok()?;
+        match make_module(make, &new_fs) {
+            Ok(fm) => Some((vm, fm)),
+            Err(_) => {
+                // SAFETY: `vm` was made by `make` and is used nowhere.
+                unsafe { drop(vm) };
+                None
+            }
+        }
+    })();
+    let mut s = state();
+    match (built, s.clip_pairs.get(&(vs, fs)).copied()) {
+        (Some((vm, fm)), Some(Some((v2, f2)))) => {
+            core::mem::drop(s);
+            // SAFETY: made by `make` above and used nowhere.
+            unsafe {
+                drop(vm);
+                drop(fm);
+            }
+            Some((v2, f2))
+        }
+        (Some((vm, fm)), _)
+            if !s.clip_vs.contains_key(&vs)
+                || (!s.clip_fs.contains_key(&fs) && !s.kept.contains_key(&fs)) =>
+        {
+            core::mem::drop(s);
+            // SAFETY: made by `make` above and used nowhere.
+            unsafe {
+                drop(vm);
+                drop(fm);
+            }
+            None
+        }
+        (Some((vm, fm)), _) => {
+            s.clip_pairs.insert((vs, fs), Some((vm, fm)));
+            Some((vm, fm))
+        }
+        (None, Some(existing)) => existing,
+        (None, None) => {
+            s.clip_pairs.insert((vs, fs), None);
+            None
+        }
+    }
+}
+
+fn clip_lower_pick(st: &mut [PnPsoStageInfo]) {
+    let count = |bit: u32| st.iter().filter(|x| x.stage == bit).count();
+    if count(STAGE_VERTEX) != 1 {
+        return;
+    }
+    let vs = st
+        .iter()
+        .find(|x| x.stage == STAGE_VERTEX)
+        .map_or(0, |x| x.module);
+    if vs == 0 {
+        return;
+    }
+    if st.iter().any(|x| x.stage & STAGES_NO_RELAY != 0) {
+        let warn = {
+            let mut s = state();
+            if s.clip_vs.contains_key(&vs) && !s.clip_tess_warned {
+                s.clip_tess_warned = true;
+                true
+            } else {
+                false
+            }
+        };
+        if warn {
+            use std::io::Write as _;
+            let _ = std::io::stderr().write_all(
+                b"[dm] shader: ClipDistance lowering skipped for a pipeline with tessellation/geometry/task/mesh stages\n",
+            );
+        }
+        return;
+    }
+    if count(STAGE_FRAGMENT) != 1 {
+        return;
+    }
+    let fs = st
+        .iter()
+        .find(|x| x.stage == STAGE_FRAGMENT)
+        .map_or(0, |x| x.module);
+    if fs == 0 {
+        return;
+    }
+    let Some((vm, fm)) = clip_for(vs, fs) else {
+        return;
+    };
+    for x in st.iter_mut() {
+        if x.stage == STAGE_VERTEX {
+            x.module = vm;
+        } else if x.stage == STAGE_FRAGMENT {
+            x.module = fm;
+        }
+    }
+}
+
 fn stages_pick(st: &mut [PnPsoStageInfo], a2c: i32, alpha_func: i32) -> i32 {
-    let fold = state().fold;
+    let (fold, clip_lower) = {
+        let s = state();
+        (s.fold, s.clip_lower)
+    };
+    let ret = stages_pick_inner(st, a2c, alpha_func, fold);
+    if clip_lower {
+        clip_lower_pick(st);
+    }
+    ret
+}
+
+fn stages_pick_inner(st: &mut [PnPsoStageInfo], a2c: i32, alpha_func: i32, fold: i32) -> i32 {
     let mut pixel_folded = false;
     for x in st.iter_mut() {
         let pixel = x.stage == STAGE_FRAGMENT;
@@ -608,7 +747,8 @@ pub extern "C" fn pn_pso_twin_take(m: u64) -> u64 {
 /// the vertex outputs and pixel inputs allow, the callbacks that make and destroy modules, and `fold` (bit 0
 /// `DM_VK_ALPHA_FREEZE`: alpha-tested pipelines take pixel modules with the function folded in; bit 1
 /// `DM_VK_SPEC_FOLD`: every stage takes its module with its specialization folded in; bit 2 `DM_VK_POS_INVARIANT`:
-/// position outputs made `Invariant`, [`crate::pos_invariant`]). Relay and the fold stay off without both callbacks.
+/// position outputs made `Invariant`, [`crate::pos_invariant`]; bit 3 `CLIP_DIST_LOWER`: lower `ClipDistance[0]`
+/// when the device lacks `shaderClipDistance`). Relay, the fold, and `ClipDistance` lowering stay off without both callbacks.
 #[unsafe(no_mangle)]
 pub extern "C" fn pn_pso_relay_init(
     relay: i32,
@@ -622,15 +762,17 @@ pub extern "C" fn pn_pso_relay_init(
     POS_INV.store(fold & POS_INVARIANT != 0, Ordering::Relaxed);
     let _ = catch_unwind(|| {
         let mut s = state();
-        s.fold = if make.is_some() && drop.is_some() { fold & (FOLD_ALPHA | FOLD_ALL) } else { 0 };
+        let has_cb = make.is_some() && drop.is_some();
+        s.fold = if has_cb { fold & (FOLD_ALPHA | FOLD_ALL) } else { 0 };
+        s.clip_lower = has_cb && (fold & CLIP_DIST_LOWER) != 0;
         // on only with DM_VK_POOL_RELAY, the pool feedback on, and a device whose vertex stages cannot report themselves
         s.on = relay != 0
             && pfb_flags != 0
             && pfb_flags & crate::PN_PSO_PFB_VTX_STORES == 0
-            && make.is_some()
-            && drop.is_some();
+            && has_cb;
         s.pfb_flags = pfb_flags;
         s.max_locations = max_vertex_out_components.min(max_fragment_in_components) / 4;
+        s.max_clip_locs = s.max_locations.min(32);
         s.make = make;
         s.drop = drop;
     });
@@ -662,15 +804,16 @@ pub unsafe extern "C" fn pn_pso_relay_note(
         return r;
     }
     let _ = catch_unwind(AssertUnwindSafe(|| {
-        let (on, fold) = {
+        let (on, fold, clip_lower) = {
             let s = state();
-            (s.on, s.fold)
+            (s.on, s.fold, s.clip_lower)
         };
-        if !on && fold == 0 {
+        if !on && fold == 0 && !clip_lower {
             return;
         }
         // SAFETY: non-null with `code_size` readable bytes per contract.
         let w = unsafe { core::slice::from_raw_parts(ci.p_code, ci.code_size / 4) };
+        let mut shared_words: Option<Arc<[u32]>> = None;
         // (a compute module is never a pipeline stage here: not kept)
         let keep = if fold & FOLD_ALL != 0 {
             has_any_spec(w) && !has_model(w, MODEL_COMPUTE)
@@ -679,6 +822,9 @@ pub unsafe extern "C" fn pn_pso_relay_note(
         };
         if keep {
             let words: Arc<[u32]> = Arc::from(w); // copied outside the lock
+            if clip_lower {
+                shared_words = Some(Arc::clone(&words));
+            }
             let mut s = state();
             if let Some(old) = s.alpha_words.remove(&m) {
                 s.alpha_words_total -= old.len();
@@ -700,16 +846,53 @@ pub unsafe extern "C" fn pn_pso_relay_note(
                 }
             }
         }
-        if !on {
-            return;
+        if on {
+            let refused_vertex = !err.is_null()
+                // SAFETY: non-null and NUL-terminated per contract.
+                && unsafe { CStr::from_ptr(err) }.to_bytes().starts_with(VERTEX_REFUSAL);
+            let vertex = refused_vertex && has_model(w, MODEL_VERTEX);
+            if (vertex || has_model(w, MODEL_FRAGMENT)) && w.len() <= KEEP_MAX_WORDS {
+                let words = match &shared_words {
+                    Some(sw) => Arc::clone(sw),
+                    None => {
+                        let nw: Arc<[u32]> = Arc::from(w); // copied outside the lock
+                        if clip_lower {
+                            shared_words = Some(Arc::clone(&nw));
+                        }
+                        nw
+                    }
+                };
+                state().keep(m, words, vertex);
+            }
         }
-        let refused_vertex = !err.is_null()
-            // SAFETY: non-null and NUL-terminated per contract.
-            && unsafe { CStr::from_ptr(err) }.to_bytes().starts_with(VERTEX_REFUSAL);
-        let vertex = refused_vertex && has_model(w, MODEL_VERTEX);
-        if (vertex || has_model(w, MODEL_FRAGMENT)) && w.len() <= KEEP_MAX_WORDS {
-            let words: Arc<[u32]> = Arc::from(w); // copied outside the lock
-            state().keep(m, words, vertex);
+        if clip_lower && w.len() <= KEEP_MAX_WORDS {
+            let is_clip_vs =
+                has_model(w, MODEL_VERTEX) && crate::clip_dist::clip_dist_scan(w) != 0;
+            let is_clip_fs = has_model(w, MODEL_FRAGMENT);
+            if is_clip_vs {
+                let words = match &shared_words {
+                    Some(sw) => Arc::clone(sw),
+                    None => {
+                        let nw: Arc<[u32]> = Arc::from(w); // copied outside the lock
+                        shared_words = Some(Arc::clone(&nw));
+                        nw
+                    }
+                };
+                state().clip_vs.insert(m, words);
+            }
+            if is_clip_fs {
+                let in_kept = state().kept.contains_key(&m);
+                if !in_kept {
+                    let words = match shared_words {
+                        Some(sw) => sw,
+                        None => Arc::from(w), // copied outside the lock
+                    };
+                    let mut s = state();
+                    if !s.kept.contains_key(&m) {
+                        s.clip_fs.insert(m, words);
+                    }
+                }
+            }
         }
     }));
     r
@@ -778,6 +961,19 @@ pub extern "C" fn pn_pso_relay_forget(m: u64) {
                 }
             }
             gone.extend(gone_alpha);
+            s.clip_vs.remove(&m);
+            s.clip_fs.remove(&m);
+            let clip_keys: Vec<(u64, u64)> = s
+                .clip_pairs
+                .keys()
+                .filter(|k| k.0 == m || k.1 == m)
+                .copied()
+                .collect();
+            for k in clip_keys {
+                if let Some(Some((vs, fs))) = s.clip_pairs.remove(&k) {
+                    gone.extend([vs, fs]);
+                }
+            }
             (gone, s.drop)
         };
         if let Some(drop) = drop {
