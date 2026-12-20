@@ -1,4 +1,4 @@
-// which draws are not skipped while their pipeline is made in the background (DM_VK_PSO_ASYNC; vka_draw.c draw_body, vka_pso.c vka_gfx_pipeline_now), as pure
+// which draws and dispatches are not skipped while their pipeline is made in the background (DM_VK_PSO_ASYNC; vka_draw.c draw_body, vka_pso.c vka_gfx_pipeline_now), as pure
 // logic, free of Android and Vulkan so a unit test on Linux can check it (engine/host/tests/t_android_psosync.c).
 // With the asynchronous threads on, a draw whose pipeline the cache lacks is skipped until a background thread has made it. That costs the draw in a few frames, which
 // is the point, except where the game keeps what the draw made: then the picture stays wrong after every pipeline is there. Super Mario Odyssey on an AYN Thor (Adreno
@@ -22,6 +22,16 @@
 #ifndef VKA_PSOSYNC_H
 #define VKA_PSOSYNC_H
 #include <stdint.h>
+#include "../nvn/dmsh_abi_vk.h"
+
+// A single invocation can initialise counters the CPU reads back. Skipping that dispatch leaves the previous
+// contents in place, even after the game's fence signals (Unravel Two, #3098). Indirect group counts live on the GPU.
+static inline int vkps_single_buffer_writer(const dmsh_vk_entry *e, const dmsh_vk_bind *b, int x, int y, int z, uint64_t indirect) {
+    if (indirect || x != 1 || y != 1 || z != 1 || e->local[0] != 1 || e->local[1] != 1 || e->local[2] != 1) return 0;
+    for (unsigned i = 0; i < e->bind_count; i++)
+        if ((b[i].kind == DMSH_VK_KIND_SBUF || b[i].kind == DMSH_VK_KIND_SBUF_UBO) && (b[i].flags & DMSH_VK_BF_RW)) return 1;
+    return 0;
+}
 
 enum { VKPS_SMALL = 1, VKPS_WRITES = 2,   // the reason vkps_why returns
        VKPS_SMALL_PX = 64,                // a small target's side at most
