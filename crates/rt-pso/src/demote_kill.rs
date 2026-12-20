@@ -94,10 +94,10 @@ fn encode_extension(name: &[u8]) -> Vec<u32> {
     out.push((((1 + nwords) as u32) << 16) | OP_EXTENSION);
     for chunk_idx in 0..nwords {
         let mut word_bytes = [0u8; 4];
-        for b in 0..4 {
+        for (b, slot) in word_bytes.iter_mut().enumerate() {
             let pos = chunk_idx * 4 + b;
             if pos < name.len() {
-                word_bytes[b] = name[pos];
+                *slot = name[pos];
             }
         }
         out.push(u32::from_le_bytes(word_bytes));
