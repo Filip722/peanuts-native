@@ -1,0 +1,185 @@
+# Mali-G720 (`r49p1`) and Large-Cache Resilience Guards
+
+## Summary
+
+Field logs captured on a **Poco X7 Pro** (`2412DPC0AG`, MediaTek `MT6899`, **Mali-G720 MC7**, Android 17 / API 37, driver `v1.r49p1-03bet0`) running *Monster Hunter Rise* (`0100B04011742000`) and standard conformance exposed three generic reliability defects affecting high-shader-count titles across both proprietary Mali (`MaliStock`) and Mesa PanVK drivers:
+
+1. **Concurrent shader-compiler `SIGSEGV` on `MaliStock`:** Solved by enabling `pso_single_slot: turnip || mali_stock` in `crates/rt-gpu-hal/src/defaults.rs` while preserving `prewarm_threads > 0` and the `DM_VK_PSO_SLOTS` override.
+2. **Asymmetric `.parts` pipeline-cache cap (`1024 MiB`):** Solved by sharing one `PL_MAX_BYTES = 1024 MiB` constant across both `pl_slurp` (load) and `pcl_save` (save) in `engine/gfx/vk_android/vka_pso.c`, refusing saves at or above the cap before allocating (and after `vkGetPipelineCacheData` returns) and unlinking oversized `.parts` / `.parts.delta` files on load.
+3. **False-positive `[oom-line]` reports in `prep_guard`:** Solved by rewording `ended_line` in `crates/rt-gpu-hal/src/prep_guard.rs` from `out of memory?` to `low memory or driver crash?` so native driver crashes during shader preparation are no longer misclassified as low-memory kills.
+
+These three resilience fixes are authored by `davdxpx` (`984e7e226a`, merged in `36f9d9f068`).
+
+## Field evidence from Poco X7 Pro (`2412DPC0AG`, `2026-12-20`)
+
+All four bundles were collected on `0.3.0-core.1.5` (`2e1d11417615`) and recorded in [../validation/mali.md](../validation/mali.md):
+
+| Log Bundle | Driver | Observed Result / Failure Signature | Action Taken |
+|---|---|---|---|
+| **Standard Conformance** | System `r49p1-03bet0` (`ID 9`) | **`9/9 PASS-FALLBACK`** (`7` fallback, `0` fail, `0` skip, `5.303 s`), `bcn_mask=0x00`, `ShadowBufferPool`, `quirks=0x2c3b`, `ram_total_mb=11312`, `perf.soak` **`73.53 fps`** (`cpu=4.718 ms`, `gpu=13.600 ms`, `rss_delta=+3.047 MiB`, `slope=0.020 MiB`), `mem.leak_10k` **`0.000 MiB`**, `fg.chain_smoke` `+0.289 MiB`, `export allocation failed (-8)` | Baseline healthy; `AHB` export failure predates probe update |
+| **MHR Zip 1** | System `r49p1-03bet0` (`MaliStock`) | `vk-prewarm` `SIGSEGV` at `libGLES_mali.so+0x1f62680` in `cmpbe_v2_compile_multiple_shaders` (matching earlier `2026-12-17` *Luigi's Mansion 3* `Immortalis-G925` `r49p1` crash) | Enabled `pso_single_slot = true` on `MaliStock` (`defaults.rs`) |
+| **MHR Zip 2** | PanVK faux123 v2.0.0 | `.parts` cap mismatch (`1526 MiB > 1024 MiB` skipped on load without unlinking), followed by `0xa00000 -> 4194304` SSBO downward virtual-pool truncation before `VK_ERROR_DEVICE_LOST` (`-4`) | Enforced shared `PL_MAX_BYTES = 1024 MiB` + unlink on load; SSBO mirror tracked as follow-up |
+| **MHR Zip 3** | PanVK kbase Mesa 27.0.0-devel (`git-f434375`) | Oversized `1,523,099,976 B` `.parts` blob written to disk; `prep_guard` emitted false-positive `[oom-line]` (`out of memory?`) masking `libvulkan_panfrost.so+0xe9752c` `SIGSEGV` in `vk-psoprep1` | Refused saves at/above `1024 MiB` + unlinked oversized blobs; reworded `prep_guard` message |
+
+## Fix 1: `pso_single_slot: turnip || mali_stock`
+
+In [defaults.rs](../../../../crates/rt-gpu-hal/src/defaults.rs) line 156:
+
+```rust
+pso_single_slot: turnip || mali_stock,
+```
+
+### Why concurrent compiles crash `r49p1`
+
+Both the Poco X7 Pro (`Mali-G720 MC7`, `r49p1-03bet0`, *Monster Hunter Rise*) and an earlier Immortalis-G925 (`MT6991`, `r49p1-03bet0`, *Luigi's Mansion 3*) crashed inside the exact same proprietary compiler entry point, `cmpbe_v2_compile_multiple_shaders`, when multiple prewarm threads compiled pipelines concurrently across multiple slots.
+
+Setting `pso_single_slot = true` for `MaliStock`:
+
+- Serializes overlapping pipeline compilation slots so `cmpbe_v2_compile_multiple_shaders` is not hit simultaneously from competing prewarm slots.
+- **Preserves `prewarm_threads > 0`**, so background preparation still warms the pipeline cache ahead of gameplay rather than stalling first-draw frames completely.
+- **Preserves the `DM_VK_PSO_SLOTS` override**, allowing developers to test multi-slot behavior explicitly once ARM ships newer compiler drivers.
+- Leaves the `pub struct` doc comment unchanged so `engine/include/pn_gpu_hal.h` remains byte-identical with `cbindgen`.
+
+### `pso_single_slot` matrix across all six backends
+
+| Backend | `pso_single_slot` Default | Override | Rationale |
+|---|---:|---|---|
+| `TurnipAdreno` | `true` | `DM_VK_PSO_SLOTS` | Avoids redundant/conflicting multi-slot compile overhead on Turnip |
+| `MaliStock` | **`true`** | `DM_VK_PSO_SLOTS` | Should prevent concurrent `cmpbe_v2_compile_multiple_shaders` `SIGSEGV` on `r49p1` |
+| `QualcommStock` | `false` | `DM_VK_PSO_SLOTS` | Keeps multi-slot compile default unchanged |
+| `MaliPanVk` | `false` | `DM_VK_PSO_SLOTS` | Keeps multi-slot compile default unchanged |
+| `XclipseRadv` | `false` | `DM_VK_PSO_SLOTS` | Keeps multi-slot compile default unchanged |
+| `GenericFallback` | `false` | `DM_VK_PSO_SLOTS` | Keeps multi-slot compile default unchanged |
+
+## Fix 2: Shared `PL_MAX_BYTES = 1024 MiB` cap (`vka_pso.c`)
+
+Previously, the pipeline-cache loader refused to read `.parts` blobs exceeding `1024 MiB`, yet the saver had no matching ceiling and never unlinked an oversized file on load. That created a self-reinforcing loop on huge games like *Monster Hunter Rise*:
+
+```text
+  Before Fix:
+  1. Prepare builds pipeline cache > 1024 MiB (e.g. 1,523,099,976 B / 1526 MiB)
+  2. pcl_save writes oversized .parts file to disk
+  3. Next launch: pl_slurp skips reading (1526 MiB > 1024 MiB), leaves file intact
+  4. Re-prep runs again and writes another unreadable > 1024 MiB blob!
+
+  After Fix (shared PL_MAX_BYTES = (size_t)1024u << 20):
+  1. pcl_save queries size BEFORE allocating: if q >= PL_MAX_BYTES -> refuse save
+  2. After vkGetPipelineCacheData returns: if n >= PL_MAX_BYTES -> refuse save
+  3. On load (pl_slurp): if sz >= PL_MAX_BYTES -> skip AND unlink oversized
+     .parts / .parts.delta files so startup rebuilds cleanly
+```
+
+Exact locations in [vka_pso.c](../../../../engine/gfx/vk_android/vka_pso.c):
+
+- Line `2071`: `static const size_t PL_MAX_BYTES = (size_t)1024u << 20;`
+- Line `2076`: `pl_slurp` rejects files with `sz >= (long)PL_MAX_BYTES`, logs `%s is %ld MiB: not read (cap %zu MiB%s)`, and unlinks when `is_parts` is true.
+- Line `2274`: `pcl_save` refuses before allocation if `q >= PL_MAX_BYTES`.
+- Line `2283`: `pcl_save` refuses after `vkGetPipelineCacheData` returns `VK_SUCCESS` if `n >= PL_MAX_BYTES`.
+
+Redundant prose comments nearby were trimmed so `vka_pso.c` stayed at **`3002 -> 3002` lines** (`0` net C lines added, zero statement packing).
+
+### `PL_MAX_BYTES` boundary behavior
+
+| Scenario | Condition | Action Taken | Disk State After |
+|---|---|---|---|
+| Load normal `.parts` | `sz < 1024 MiB` | Reads into memory normally | Kept |
+| Load oversized `.parts` / `.parts.delta` | `sz >= 1024 MiB` (`is_parts == true`) | Skips read, logs `not read (cap 1024 MiB, removing)` | **Unlinked** (rebuilds cleanly) |
+| Load oversized non-parts file | `sz >= 1024 MiB` (`is_parts == false`) | Skips read, logs `not read (cap 1024 MiB)` | Kept |
+| Pre-save size query | `q >= 1024 MiB` | Logs `save refused` **before** `malloc` | No oversized write |
+| Post-`vkGetPipelineCacheData` check | `gr == VK_SUCCESS && n >= 1024 MiB` | Logs `save refused`, skips write | No oversized write |
+
+## Fix 3: Honest `prep_guard` exit wording (`prep_guard.rs`)
+
+`crates/rt-gpu-hal/src/prep_guard.rs` records each shader-prep thread's current program hash in `<parts cache>.inflight` before compiling and clears the slot afterward. If a process dies mid-compile, the next start absorbs the surviving hashes into `<parts cache>.skip` so startup does not loop forever on the same offending program.
+
+Previously, `ended_line` assumed every mid-compile death was an Android Low Memory Killer event (`killed while compiling: the phone ran out of memory?`). That wording caused log-triage scripts and testers to see a false-positive `[oom-line]` even when the real failure was a native `SIGSEGV` inside `libvulkan_panfrost.so+0xe9752c` (or `libGLES_mali.so`) on a phone with plenty of free RAM (`11,312 MiB` total on Poco X7 Pro).
+
+### Exact wording change
+
+In [prep_guard.rs](../../../../crates/rt-gpu-hal/src/prep_guard.rs) lines 294-298:
+
+```rust
+fn ended_line(added: usize, total: usize) -> String {
+    format!(
+        "preparing shaders: the last run ended inside {added} program(s) (ended while compiling: low memory or driver crash?): left out of this step, compiled when the game draws with them ({total} left out in all)"
+    )
+}
+```
+
+### How `.inflight` and `.skip` recovery work
+
+| File | Layout | Cap / Bounds | Purpose |
+|---|---|---|---|
+| `<parts cache>.inflight` | Magic `0x3147_5050_5350_4e50` + `8` native-endian `u64` slots | `PN_PREP_SLOTS = 8` (`72 B`) | Tracks which program hash each active compile thread is inside |
+| `<parts cache>.skip` | Magic `0x3147_5050_5350_4e50` + count + hashes | `PN_PREP_SKIP_MAX = 256` | Persists programs left out after a crash, OOM, or `DM_VK_PSO_PREP_STUCK_S` hang |
+
+The guard also tracks per-thread elapsed compile time (`SINCE` + `PROGRAM` atomics). If a driver hangs inside one program longer than `DM_VK_PSO_PREP_STUCK_S`, `pn_prep_gone` swaps the slot state to `GIVEN_UP`, appends the hash to `.skip`, detaches the stuck thread, and lets startup finish without blocking indefinitely.
+
+### Thread-count memory capping (`pn_prep_threads`)
+
+In addition to crash and hang recovery, `pn_prep_threads` caps default preparation threads by available phone RAM when `DM_VK_PSO_PREP_THREADS` is not explicitly set:
+
+| Available RAM (`avail_mb`) | Automatic Thread Cap | Explicit Override |
+|---|---:|---|
+| `1 .. 4095 MiB` (`< 4 GiB`) | `1` thread | `DM_VK_PSO_PREP_THREADS` (clamped `1..max`) |
+| `4096 .. 8191 MiB` (`< 8 GiB`) | `2` threads | `DM_VK_PSO_PREP_THREADS` (clamped `1..max`) |
+| `>= 8192 MiB` (or `0` unknown) | `3` threads | `DM_VK_PSO_PREP_THREADS` (clamped `1..max`) |
+
+### Unit test locking the neutral wording
+
+```rust
+#[test]
+fn ended_line_does_not_claim_out_of_memory() {
+    let msg = ended_line(1, 2);
+    assert!(msg.contains("ended inside 1 program(s)"));
+    assert!(msg.contains("low memory or driver crash?"));
+    assert!(!msg.to_ascii_lowercase().contains("out of memory"));
+}
+```
+
+## Relevant diagnostic switches
+
+| Switch | Default | Purpose |
+|---|---|---|
+| `DM_VK_PSO_SLOTS` | `1` on `TurnipAdreno` and `MaliStock`, else multi-slot | Overrides `pso_single_slot` from `defaults.rs` |
+| `DM_VK_PSO_PREP_GUARD` | `1` | Enables `.inflight` / `.skip` crash-recovery guard in `prep_guard.rs` |
+| `DM_VK_PSO_PREP_STUCK_S` | Driver / config default (`0` disables) | Detaches and skips any compile thread stuck in one program past the limit |
+| `DM_VK_PSO_PREP_THREADS` | RAM-capped (`1`, `2`, or `3`) | Overrides automatic preparation thread cap in `pn_prep_threads` |
+
+## Diagnostic triage guide for `vk-prewarm` and `vk-psoprep`
+
+When reviewing a crash zip from a Mali or PanVK phone, distinguish all three failure modes explicitly:
+
+1. **Driver crash inside compiler:** Look for `SIGSEGV` in `libGLES_mali.so` (`cmpbe_v2_compile_multiple_shaders`) or `libvulkan_panfrost.so` (`vk-psoprep*`). With `prep_guard`'s updated wording, the next launch reports `low memory or driver crash?` rather than claiming OOM.
+2. **True memory pressure / LMK kill:** Check Android `last-exit` reason (`REASON_LOW_MEMORY`) and peak PSS/RSS right before termination alongside `ram_total_mb`.
+3. **Oversized pipeline cache:** Look for `not read (cap 1024 MiB, removing)` or `save refused` lines referencing `.parts` / `.parts.delta`. One clean rebuild replaces the oversized file instead of looping on disk.
+
+## Follow-up: `4 MiB` downward SSBO virtual-pool mirror
+
+MHR Zip 2 on Poco X7 Pro (`PanVK faux123 v2.0.0`) also reproduced the same storage-buffer truncation previously reported on `INFINIX X6880` (`Mali-G57 MC2`, `PanVK v4.0.1`):
+
+- Log line: `storage buffer 0x4e09c00000 size 0xa00000 is bound with 4194304 bytes only` (`10 MiB` requested, only the first `4 MiB` run bound), followed by `VK_ERROR_DEVICE_LOST` (`-4`).
+- Root cause: The game's storage buffer spans multiple runs inside a sparse NVN virtual pool, while the driver lacks sparse buffer support over the guest memory type (or lacks `sparseBinding` entirely).
+- Status: **Not** fixed by `984e7e226a`. An automatic `4 MiB+` downward SSBO virtual-pool mirror fallback (copying read-only or spanned ranges into a contiguous mirror buffer) remains a tracked follow-up item.
+
+## Verification status and unproven claims
+
+- **Verified on host:**
+  - `rt-gpu-hal` unit tests pass, including `defaults_tests.rs` (`pso_single_slot` enabled on `TurnipAdreno` and `MaliStock`) and `ended_line_does_not_claim_out_of_memory`.
+  - `vka_pso.c` passed Android NDK syntax checking at `3002/3002` lines (`0` net line growth).
+  - `engine/include/pn_gpu_hal.h` remains byte-identical with `cbindgen`.
+- **Unproven on `r49p1` hardware:** None of the three fixes in `984e7e226a` have yet been re-run on the Poco X7 Pro (`Mali-G720 MC7`, `r49p1-03bet0`):
+  - `pso_single_slot = true` on `MaliStock` **should** prevent the concurrent `cmpbe_v2_compile_multiple_shaders` `SIGSEGV` during prewarm.
+  - Shared `PL_MAX_BYTES = 1024 MiB` + unlink-on-load **should** prevent saving unreadable `.parts` blobs and eliminate re-prep loops.
+  - Updated `prep_guard` wording **should** stop masking native driver `SIGSEGV` crashes as false-positive `[oom-line]` OOM reports.
+
+## Related documentation
+
+- [../validation/mali.md](../validation/mali.md): Full physical Mali hardware matrix and tester reports.
+- [mali-ahb-alias-and-lifetime.md](mali-ahb-alias-and-lifetime.md): `ExportedAlias` over `AHardwareBuffer` and generational `mem_lifetime = true`.
+- [clip-distance-lowering.md](clip-distance-lowering.md): Capability-gated `ClipDistance[0]` lowering for devices without `shaderClipDistance`.
+
+## Authorship and attribution
+
+- **Author and implementation:** `davdxpx` (`crates/rt-gpu-hal/src/defaults.rs`, `crates/rt-gpu-hal/src/prep_guard.rs`, `engine/gfx/vk_android/vka_pso.c`, commit `984e7e226a`, merge `36f9d9f068`).
+- **License:** `GPL-3.0-only`, `Copyright (C) 2026 davdxpx`.
