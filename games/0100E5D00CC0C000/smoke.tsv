@@ -1,5 +1,5 @@
 # Android, Turnip 27.0.0-R2, 30 fps. Use a copy of slot 1 saved on the opening beach before the first wall.
-# Continue Foreign Shore, run right, switch Yarnys, follow and jump. The EA agreement must already be accepted.
+# Continue Foreign Shore, run right, switch Yarnys and follow with the other character. The EA agreement must already be accepted.
 android_save	continue
 android_keys	f490:A~.20,f655:A~.20,f830:A~.20,f1450:LRight~2.0,f1540:X~.18,f1590:LRight~2.0,f1680:A~.24
 android_secs	92
