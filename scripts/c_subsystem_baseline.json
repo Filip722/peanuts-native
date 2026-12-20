@@ -176,7 +176,10 @@
     },
     "engine/gfx/vk_android/vka_cubeview.h": 21,
     "engine/gfx/vk_android/vka_depthcopy_spv.h": 60,
-    "engine/gfx/vk_android/vka_dev.c": 2065,
+    "engine/gfx/vk_android/vka_dev.c": {
+      "ceiling": 2067,
+      "exception": "record shaderClipDistance feature flag for rt-pso clip_dist lowering"
+    },
     "engine/gfx/vk_android/vka_dgate.h": 28,
     "engine/gfx/vk_android/vka_dgates.h": 9,
     "engine/gfx/vk_android/vka_dloop.h": 29,

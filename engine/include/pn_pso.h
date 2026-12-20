@@ -8,6 +8,21 @@
 #include <stdbool.h>
 
 /**
+ * Scan bit: module declares `OpCapability ClipDistance`.
+ */
+#define PN_PSO_CLIP_CAP (1 << 0)
+
+/**
+ * Scan bit: module has a standalone `Output` variable decorated `BuiltIn ClipDistance`.
+ */
+#define PN_PSO_CLIP_STANDALONE (1 << 1)
+
+/**
+ * Scan bit: module has a `BuiltIn ClipDistance` member inside a struct.
+ */
+#define PN_PSO_CLIP_STRUCT_MEMBER (1 << 2)
+
+/**
  * Bit of [`PnPsoFsFacts::unbounded_reads`]: a buffer of no fixed size (a storage buffer ending in a runtime array,
  * or memory by device address).
  */
@@ -88,6 +103,36 @@ typedef struct PnPsoStageInfo {
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
+
+/**
+ * C ABI of [`clip_dist_scan`]: 0 when unused or invalid.
+ *
+ * # Safety
+ * `w` must be null or point to `nw` readable words.
+ */
+uint32_t pn_pso_clip_dist_scan(const uint32_t *w, size_t nw);
+
+/**
+ * C ABI of [`lower_clip_dist_vertex`]: returns a `malloc`'d buffer when rewritten, else null.
+ *
+ * # Safety
+ * `w` must be null or point to `nw` readable words; `out_nw` must be null or writable.
+ */
+uint32_t *pn_pso_clip_dist_vertex_alloc(const uint32_t *w,
+                                        size_t nw,
+                                        uint32_t out_loc,
+                                        size_t *out_nw);
+
+/**
+ * C ABI of [`lower_clip_dist_fragment`]: returns a `malloc`'d buffer when rewritten, else null.
+ *
+ * # Safety
+ * `w` must be null or point to `nw` readable words; `out_nw` must be null or writable.
+ */
+uint32_t *pn_pso_clip_dist_fragment_alloc(const uint32_t *w,
+                                          size_t nw,
+                                          uint32_t in_loc,
+                                          size_t *out_nw);
 
 /**
  * C ABI of [`dual_src`]. Writes the rewritten module into `out` (room for `out_cap` words: `nw + 4` is always
