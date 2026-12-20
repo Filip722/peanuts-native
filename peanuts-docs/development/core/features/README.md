@@ -18,6 +18,8 @@ This directory collects focused engineering deep dives for runtime, rendering, m
 | [deferred-pool-materialization.md](deferred-pool-materialization.md) | `rt-memory`, `vka_mem.c`, `vka_imgmem.c` | Deferred ordinary pool materialization, `< 6 GiB` zero-slack mode, and `gmem_active` gating for addressed texture-only pools (`AhbAlias` and `PlacedMap` safe) | 9 unit tests passed; device check pending |
 | [big-pool-bounds-chunking.md](big-pool-bounds-chunking.md) | `rt-memory`, `vka_mem.c` | Tier-1 leaf-locked `NVNbuffer` bounds table (`16,384` bounded entries) narrowing unknown-len lookups without promoting chunked big pools | 6 unit/concurrency tests passed; device check pending |
 | [sparse-bss-file-backing.md](sparse-bss-file-backing.md) | `rt-memory`, `plat_android.c`, `loader.c`, `vka_fileback.h` | Sparse module `.bss` file-backing over unlinked flash `O_TMPFILE` + `fallocate` (never `memfd_create`) with `statvfs` headroom guard, `TMPFS`/`RAMFS` skip, and 10 s aged hole-punch sweep | 5 unit tests passed; device check pending |
+| [radix-gmem-page-table.md](radix-gmem-page-table.md) | `rt-memory` | 3-level (`9+9+9`) radix page table over 39-bit Android VA (`0..512 GiB`) for `gmem_map` guest-to-BDA lookup with lazy allocation, table pruning, flat run export, and sink fallback | 6 unit/ABI tests passed; C hot-path hookup and device check pending |
+| [gml-coalescing-and-alias-flush-skip.md](gml-coalescing-and-alias-flush-skip.md) | `rt-memory` | Overflow-safe guest-memory range coalescer with `max_gap_bytes`/`max_merged_bytes` caps and strict single-tenant alias flush skip policy across all `PnMemChoice` strategies | 5 unit/ABI tests passed; C hot-path hookup and device check pending |
 
 ## Conventions for feature docs
 
