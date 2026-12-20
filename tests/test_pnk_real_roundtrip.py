@@ -374,7 +374,8 @@ public final class ShaderLibsCheck {
         File placed = new File(args[0]);
         Set<String> k144 = ShaderLibs.otherVersionKeys(placed, 1441792L);
         Set<String> k150 = ShaderLibs.otherVersionKeys(placed, 1507328L);
-        System.out.println("ok:" + k144.size() + ":" + k150.size());
+        Set<String> kUnknown = ShaderLibs.otherVersionKeys(placed, 999L);
+        System.out.println("ok:" + k144.size() + ":" + k150.size() + ":" + kUnknown.size());
     }
 }
 """
@@ -477,20 +478,37 @@ class PnkRealRoundtripTests(unittest.TestCase):
                 dst = acnh / "speedfix60" / name
                 self.assertTrue(dst.is_file(), f"missing {dst}")
                 self.assertEqual(src.read_bytes(), dst.read_bytes())
+            self.assertFalse((acnh / "speedfix60" / "NOTICE.md").exists(), "NOTICE.md must not be placed")
 
             # Hollow Knight: game.tsv and shader_map.tsv present.
             hk = placed_root / "0100633007D48000"
             self.assertTrue((hk / "game.tsv").is_file())
             self.assertTrue((hk / "shader_map.tsv").is_file())
 
-            # 5. Run real ShaderLibs.otherVersionKeys() against placed MK8D.
+            # 5. Run real ShaderLibs.otherVersionKeys() against placed MK8D and verify exact counts.
+            def tagged_keys(ver_tag: str) -> set[str]:
+                keys: set[str] = set()
+                for line in (KITS_DIR / "0100152000022000/shaders/base/shader_map.tsv").read_text(encoding="utf-8").splitlines():
+                    cols = line.split("\t", 5)
+                    if len(cols) <= 4 or not cols[0].endswith(".bin"):
+                        continue
+                    src = cols[4]
+                    at = src.find("@" + ver_tag)
+                    end = at + len(ver_tag) + 1
+                    if src.startswith("/" + ver_tag + "/") or (at >= 0 and (end >= len(src) or not src[end].isdigit())):
+                        keys.add(cols[3])
+                return keys
+
+            want_144 = len(tagged_keys("v1507328"))
+            want_150 = len(tagged_keys("v1441792"))
+            self.assertGreater(want_144, 0, "expected MK8D v1507328-only shader keys")
             run_sl = subprocess.run(
                 ["java", "-cp", str(cls_dir), "dev.peanuts.app.ShaderLibsCheck", str(mk8)],
                 capture_output=True,
                 text=True,
             )
             self.assertEqual(run_sl.returncode, 0, run_sl.stdout + run_sl.stderr)
-            self.assertTrue(run_sl.stdout.strip().startswith("ok:"), run_sl.stdout)
+            self.assertEqual(run_sl.stdout.strip(), f"ok:{want_144}:{want_150}:0", run_sl.stdout)
 
             # 6. Verify gen_runtime_profile produces host profile.bin with magic RPNP (never PNKP).
             sys.path.insert(0, str(ROOT / "games"))

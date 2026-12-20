@@ -1644,7 +1644,7 @@ public final class PnkStore {
         if (dir == null || dir.isEmpty() || !dir.equals(dir.trim())) {
             throw new IOException("Invalid shader directory in mode: " + mode);
         }
-        if (dir.indexOf('\0') >= 0 || dir.indexOf('\\') >= 0 || dir.indexOf('\r') >= 0 || dir.indexOf('\n') >= 0) {
+        if (dir.indexOf('\0') >= 0 || dir.indexOf('\\') >= 0 || dir.indexOf('\r') >= 0 || dir.indexOf('\n') >= 0 || dir.indexOf(':') >= 0) {
             throw new IOException("Invalid shader directory in mode: " + mode);
         }
         if (dir.startsWith("/") || dir.endsWith("/") || dir.contains("//")) {

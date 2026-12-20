@@ -248,6 +248,15 @@ public final class PnkCapabilitySheet {
                             }
                             if (callback != null) callback.onFailed("io", e.getMessage());
                         });
+                    } catch (RuntimeException e) {
+                        activity.runOnUiThread(() -> {
+                            boolean alive = !activity.isFinishing() && !activity.isDestroyed();
+                            if (alive) {
+                                if (dialog.isShowing()) dialog.dismiss();
+                                Feel.refused(activity);
+                            }
+                            if (callback != null) callback.onFailed("native_error", e.getMessage());
+                        });
                     }
                 }, "pnk-install").start();
             }));

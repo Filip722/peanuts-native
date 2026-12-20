@@ -741,7 +741,9 @@ public final class PackService extends Service {
                 if (buildSelector != null && buildSelector.startsWith("version ")) {
                     buildSelector = buildSelector.substring("version ".length()).trim();
                 }
-                if (buildSelector == null || buildSelector.isEmpty()) buildSelector = String.valueOf(j.version());
+                if (buildSelector == null || buildSelector.isEmpty()) {
+                    buildSelector = j.version() > 0 ? String.valueOf(j.version()) : null;
+                }
                 dev.peanuts.build.PnkStore.placeForPack(dev.peanuts.build.PnkStore.dir(this), PackNative.repo(), j.titleId(), fresh,
                         dev.peanuts.build.Kits.ownPatchesSha256(this, j.titleId()), buildSelector);
             }
@@ -1392,6 +1394,10 @@ public final class PackService extends Service {
         // -PnxGenericHost=true ships one libnxhost.so for every title, not libnxhost_<title ID>.so; the worker process
         // (DM_UE_HOST) goes through the same host_preload() that loads the profile, so it needs DM_PROFILE_PATH/DM_PROFILE_SEED too, inherited from this process' env
         PackEngine.setenv("DM_UE_HOST_LIB", BuildConfig.NX_GENERIC_HOST ? "libnxhost.so" : "libnxhost_" + j.titleId() + ".so");
+        // Clear prior queued job's profile vars before populating (a brand-new .pnk-only game returns empty).
+        for (String key : new String[] {"DM_PROFILE_PATH", "DM_PROFILE_SEED", "DM_PROFILE_PAIRS", "DM_PROFILE_PROGRAMS", "DM_PROFILE_MANIFEST"}) {
+            PackEngine.setenv(key, "");
+        }
         for (String kv : dev.peanuts.build.GenericProfile.envLines(this, j.titleId(), pack)) {
             int eq = kv.indexOf('='); PackEngine.setenv(kv.substring(0, eq), kv.substring(eq + 1));
         }

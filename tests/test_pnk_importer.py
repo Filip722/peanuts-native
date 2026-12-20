@@ -1007,6 +1007,7 @@ public final class PnkImporterJvmTest {
                 "base+a//b",
                 "base+a\\\\b",
                 "base+a\\u0000b",
+                "base+a:b",
                 "base+./v110",
                 "base+v110/.",
                 "base+v110/"
