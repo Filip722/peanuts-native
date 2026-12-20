@@ -51,7 +51,7 @@ pub fn vin_retype(w: &[u32], umask: u32, smask: u32) -> Result<Vec<u32>, String>
         return Err("not SPIR-V".into());
     }
     let bound = w[3] as usize;
-    let mut cls = vec![0u32; bound]; // 0 untouched, 1 uint, 2 int; bit 4 a pointer to a vec4, bit 5 converted
+    let mut cls = crate::words::table::<u32>(bound).ok_or("out of memory")?; // 0 untouched, 1 uint, 2 int; bit 4 a pointer to a vec4, bit 5 converted
     if (umask | smask) == 0 || (umask & smask) != 0 {
         return Err("no input, or an input both uint and int".into());
     }
@@ -62,7 +62,9 @@ pub fn vin_retype(w: &[u32], umask: u32, smask: u32) -> Result<Vec<u32>, String>
         ));
     }
     // Pass 1: locations, the types, the Input variables
-    let mut loc = vec![u32::MAX; bound];
+    let mut loc = Vec::new();
+    loc.try_reserve_exact(bound).map_err(|_| "out of memory")?;
+    loc.resize(bound, u32::MAX);
     let (mut t_f32, mut t_u32, mut t_i32, mut t_u64, mut t_i64) = (0u32, 0u32, 0u32, 0u32, 0u32);
     let (mut t_v4f, mut t_v4u, mut t_v4i, mut p_in_v4f) = (0u32, 0u32, 0u32, 0u32);
     let mut p_in = [[0u32; 2]; 2]; // [uint/int][scalar/vec4] Input pointers that exist

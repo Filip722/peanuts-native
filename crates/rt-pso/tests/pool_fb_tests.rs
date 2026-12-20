@@ -552,3 +552,17 @@ const SPV_PFB_DISCARD: [u32; 408] = [
     0x0000003a, 0x0000003b, 0x000200f8, 0x0000003a, 0x000100fc, 0x000200f8, 0x0000003b, 0x0004003d,
     0x00000019, 0x0000003f, 0x0000001b, 0x0003003e, 0x0000003e, 0x0000003f, 0x000100fd, 0x00010038,
 ];
+
+#[test]
+fn pool_fixture_flags_and_truncated_input() {
+    for flags in 0..=3 {
+        let frag = rewritten(&SPV_PFB_FRAG, flags);
+        assert_eq!(
+            (frag.sites, frag.early),
+            (3, i32::from(flags & PN_PSO_PFB_EARLY != 0))
+        );
+        let discard = rewritten(&SPV_PFB_DISCARD, flags);
+        assert_eq!((discard.sites, discard.early), (1, 0));
+    }
+    assert!(!matches!(run(&SPV_PFB_FRAG[..325], 2), Ok(Some(_))));
+}

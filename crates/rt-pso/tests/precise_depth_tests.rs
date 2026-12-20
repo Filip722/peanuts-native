@@ -127,3 +127,15 @@ fn c_abi_asks_for_room_then_fills() {
     };
     assert_eq!(r, -1);
 }
+
+#[test]
+fn both_depth_stores_are_precise() {
+    let mut w = module(&[], true);
+    w.splice(
+        w.len() - 2..w.len() - 2,
+        [ins(129, &[7, 25, 10, 11]), ins(62, &[3, 25])].concat(),
+    );
+    let mut ids = marked(&precise_depth(&w).unwrap());
+    ids.sort_unstable();
+    assert_eq!(ids, [20, 24, 25]);
+}

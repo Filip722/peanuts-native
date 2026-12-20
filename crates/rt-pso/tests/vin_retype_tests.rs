@@ -180,3 +180,26 @@ fn c_abi_asks_for_room_then_fills() {
         "inputs 0x4 are not vec4 float Input variables"
     );
 }
+
+#[test]
+fn switch_literal_high_word_is_not_an_input_id() {
+    let mut w = module(None, false);
+    let at = w.iter().position(|&x| x == (5 << 16 | 54)).unwrap();
+    w.splice(
+        at..at,
+        [ins(21, &[10, 64, 0]), ins(43, &[10, 12, 7, 0])].concat(),
+    );
+    let switch = ins(251, &[12, 18, 7, 20, 19]);
+    w.splice(
+        w.len() - 2..w.len() - 2,
+        [
+            switch.clone(),
+            ins(248, &[18]),
+            ins(249, &[19]),
+            ins(248, &[19]),
+        ]
+        .concat(),
+    );
+    let out = vin_retype(&w, 1, 2).unwrap();
+    assert!(out.windows(switch.len()).any(|x| x == switch));
+}

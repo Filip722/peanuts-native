@@ -74,7 +74,7 @@ pub fn precise_depth(w: &[u32]) -> Option<Vec<u32>> {
     if depth == 0 || depth as usize >= bound {
         return None;
     }
-    let mut expr = vec![Expr::default(); bound];
+    let mut expr = crate::words::table::<Expr>(bound)?;
     let mut queue: Vec<u32> = Vec::new();
     let mut i = 5;
     while i < nw {
@@ -140,7 +140,8 @@ pub fn precise_depth(w: &[u32]) -> Option<Vec<u32>> {
     if additions == 0 {
         return None;
     }
-    let mut out = Vec::with_capacity(nw + 3 * additions);
+    let mut out = Vec::new();
+    out.try_reserve_exact(nw + 3 * additions).ok()?;
     out.extend_from_slice(&w[..insert]);
     for &id in &queue {
         let e = expr[id as usize];
