@@ -1,6 +1,8 @@
 // NVN memory pools: Initialize / Finalize, the live-pool table, the pool census (DM_NVN_POOLS), flushed ranges, 64 KB alignment, buffer objects and pool queries
 #include "nvn_internal.h"
 __attribute__((weak)) void dm_gfx_pool_fileback(const void *mem, uint64_t size, int kind) { (void)mem; (void)size; (void)kind; }   // vka_mem.c (DM_MEM_FILEBACK)
+__attribute__((weak)) int vka_mem_bounds_insert(uint64_t handle, uint64_t addr, uint64_t len, uint64_t pool_base) { (void)handle; (void)addr; (void)len; (void)pool_base; return 0; }
+__attribute__((weak)) int vka_mem_bounds_remove(uint64_t handle) { (void)handle; return 0; }
 
 // ---------- Pool census (DM_NVN_POOLS=1) ----------
 // What the game's memory pools hold, to tell which of them the GPU needs as its own memory (on Android every pool with storage becomes placed Vulkan memory, committed whole:
@@ -299,11 +301,25 @@ NVN(nvnBufferInitialize, NVNboolean, NVNbuffer *buf, const NVNbufferBuilder *b) 
     // compressing encoder (when the pause menu opens, and near a save commit): the buffer's one use is a texture-to-buffer copy of the picture's own extent, which lies inside the pool. Not an error by itself: one line.
     if ((uint64_t)bb->off + bb->size > bb->pool->size) ONCE_LOG("BufferInitialize: a buffer reaches past the end of its pool (offset %#llx size %#llx pool %#llx); only an access that leaves the pool is an error, and it is reported where it happens", (unsigned long long)bb->off, (unsigned long long)bb->size, (unsigned long long)bb->pool->size);
     *(buf_t *)buf = (buf_t){.magic = MAGIC('B', 'U', 'F', 0), .pool = bb->pool, .off = bb->off, .size = bb->size};
+    if (bb->size > 0 && bb->off >= 0 && (uint64_t)bb->off < bb->pool->size &&
+        !(bb->pool->flags & NVN_MEMORY_POOL_FLAGS_VIRTUAL)) {
+        uint64_t room = bb->pool->size - (uint64_t)bb->off;
+        uint64_t blen = bb->size < room ? bb->size : room;
+        vka_mem_bounds_insert((uint64_t)(uintptr_t)buf,
+                              (uint64_t)(uintptr_t)(bb->pool->mem + bb->off),
+                              blen,
+                              (uint64_t)(uintptr_t)bb->pool->mem);
+    }
     pc_use(bb->pool, 'b', bb->off, bb->size); if (!shp_skip(SHK_BUFOBJ, (uint64_t)(uintptr_t)(bb->pool->mem + bb->off), bb->size)) gpb_pool_need(bb->pool->mem + bb->off, bb->size, "a buffer");   // the GPU reaches a buffer by its address (Shader-code pools: by a command naming it)
     OLOG("BufferInitialize %p pool=%p off=%#llx size=%#llx", (void *)buf, (const void *)bb->pool, (unsigned long long)bb->off, (unsigned long long)bb->size);
     return 1;
 }
-NVN(nvnBufferFinalize, void, NVNbuffer *buf) { ((buf_t *)buf)->magic = 0; }
+NVN(nvnBufferFinalize, void, NVNbuffer *buf) {
+    if (!buf) return;
+    if (BF(buf)->magic == MAGIC('B', 'U', 'F', 0))
+        vka_mem_bounds_remove((uint64_t)(uintptr_t)buf);
+    ((buf_t *)buf)->magic = 0;
+}
 NVN(nvnBufferSetDebugLabel, void, NVNbuffer *buf, const char *s) { (void)buf; (void)s; }
 NVN(nvnBufferGetAddress, NVNbufferAddress, const NVNbuffer *buf) { if (!shp_skip(SHK_BUFOBJ, (uint64_t)(uintptr_t)(BF(buf)->pool->mem + BF(buf)->off), BF(buf)->size)) gpb_pool_need(BF(buf)->pool->mem + BF(buf)->off, BF(buf)->size, "a buffer's address"); return (NVNbufferAddress)(BF(buf)->pool->mem + BF(buf)->off); }   // (again here: a virtual pool's storage may have moved since the buffer was made)
 // A buffer or pool the CPU has no access to (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS) maps to NULL, as in NVN, though the host's storage is CPU memory: EA SPORTS FC 27's Frostbite
