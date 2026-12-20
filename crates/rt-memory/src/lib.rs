@@ -17,9 +17,12 @@
 //!   background pipeline work.
 //! - [`pool_policy`]: deferred pool materialization, zero-slack sizing under low RAM, and
 //!   `gmem_active` gating for addressed texture-only pools.
+//! - [`bounds`]: Tier-1 leaf-locked buffer bounds table to narrow unknown-length lookups without
+//!   promoting chunked big pools.
 //! - [`ffi`]: the C ABI (`engine/include/pn_memory.h`), called per resource lifetime event, per
 //!   prune and once at device setup.
 
+pub mod bounds;
 pub mod ffi;
 pub mod guest;
 pub mod lifetime;
@@ -29,6 +32,8 @@ pub mod strategy;
 pub mod texlimit;
 pub mod trim;
 pub mod vwin;
+
+pub use bounds::{BoundsTable, PN_MEM_BIG_POOL_MIN, PN_MEM_BOUNDS_DEFAULT_CAP, PnBoundHit};
 
 pub use ffi::*;
 pub use guest::{GuestMap, PnHoles, PnMemRange};

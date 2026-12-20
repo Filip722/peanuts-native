@@ -16,6 +16,16 @@
 /* DM_VK_MEM_LIFETIME's value: the live switch (-1, 0, 1) when set, else the GPU profile's default (mem_lifetime). */
 static inline __attribute__((unused)) bool pn_mem_switch_on(int32_t live, int hal_default) { return live >= 0 ? live != 0 : hal_default != 0; }
 
+/**
+ * Default bounded capacity for the process-global buffer bounds table.
+ */
+#define PN_MEM_BOUNDS_DEFAULT_CAP 16384
+
+/**
+ * Default minimum pool size (16 MiB) before chunking consideration applies.
+ */
+#define PN_MEM_BIG_POOL_MIN (16 << 20)
+
 #define PN_MEM_ABI_VERSION 1
 
 #define PN_MEM_MIB 1048576
@@ -506,6 +516,36 @@ typedef struct PnPoolPolicyCfg {
      */
     uint64_t part_gran_bytes;
 } PnPoolPolicyCfg;
+
+/**
+ * Result of a successful [`BoundsTable::narrow_lookup`].
+ */
+typedef struct PnBoundHit {
+    /**
+     * Start address of the matched buffer (`lo <= addr`).
+     */
+    uint64_t lo;
+    /**
+     * Effective exclusive end address (`hi > addr`, clamped to `addr + max_len` when `max_len > 0`).
+     */
+    uint64_t hi;
+    /**
+     * Effective remaining bytes from `addr` to `hi`.
+     */
+    uint64_t remaining;
+    /**
+     * Base address of the owning guest memory pool (0 if unknown).
+     */
+    uint64_t pool_base;
+    /**
+     * Opaque guest buffer handle recorded at insert time.
+     */
+    uint64_t handle;
+    /**
+     * Generation stamp recorded with the entry.
+     */
+    uint64_t generation;
+} PnBoundHit;
 
 #ifdef __cplusplus
 extern "C" {
@@ -1182,6 +1222,58 @@ bool pn_mem_pool_can_finalize(enum PnPoolState state);
  * Returns the state transition when finalization is requested for a pool in `state`.
  */
 enum PnPoolState pn_mem_pool_on_finalize(enum PnPoolState state);
+
+/**
+ * Inserts or replaces the declared buffer bounds for `handle` covering `[addr, addr + len)`.
+ * Strict leaf lock: never acquires host or Vulkan locks.
+ */
+bool pn_mem_bounds_insert(uint64_t handle,
+                          uint64_t addr,
+                          uint64_t len,
+                          uint64_t pool_base,
+                          uint64_t generation);
+
+/**
+ * Removes the buffer bounds recorded for `handle`. Returns true if an entry existed.
+ */
+bool pn_mem_bounds_remove(uint64_t handle);
+
+/**
+ * Removes all buffer bounds overlapping `[lo, hi)`. Returns how many were removed.
+ */
+size_t pn_mem_bounds_remove_range(uint64_t lo, uint64_t hi);
+
+/**
+ * Narrows an address lookup (`max_len == 0` means unknown length) to the tightest live buffer
+ * whose generation is at least `min_gen`. Writes the match into `*out` when non-null.
+ *
+ * # Safety
+ * `out` is null or a valid writable pointer.
+ */
+bool pn_mem_bounds_narrow(uint64_t addr,
+                          uint64_t max_len,
+                          uint64_t min_gen,
+                          struct PnBoundHit *out);
+
+/**
+ * Clears all entries from the buffer bounds table.
+ */
+void pn_mem_bounds_clear(void);
+
+/**
+ * Current number of live entries in the buffer bounds table.
+ */
+size_t pn_mem_bounds_len(void);
+
+/**
+ * Total number of entries evicted due to capacity pressure.
+ */
+uint64_t pn_mem_bounds_evictions(void);
+
+/**
+ * Returns true when a pool should be chunked against `max_alloc` or `big_min`.
+ */
+bool pn_mem_bounds_should_chunk(uint64_t pool_size, uint64_t max_alloc, uint64_t big_min);
 
 #ifdef __cplusplus
 }  // extern "C"

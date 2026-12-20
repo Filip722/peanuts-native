@@ -9,6 +9,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, RwLock};
 
+use crate::bounds::{self, BoundsTable, PnBoundHit};
 use crate::guest::{self, Found, GuestMap, PnHoles, PnMemRange, ReleasePlan, Segment};
 use crate::lifetime::{Lifetimes, PnResHandle, ReleaseError};
 use crate::pool_policy::{self, PnPoolKind, PnPoolPlan, PnPoolPolicyCfg, PnPoolState, PnRamTier};
@@ -1406,4 +1407,108 @@ pub extern "C" fn pn_mem_pool_can_finalize(state: PnPoolState) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn pn_mem_pool_on_finalize(state: PnPoolState) -> PnPoolState {
     pool_policy::next_on_finalize(state)
+}
+
+// ---------- Tier-1 leaf-locked buffer bounds table (bounds.rs) ----------
+
+static BOUNDS: RwLock<Option<BoundsTable>> = RwLock::new(None);
+
+/// Runs `f` on the global bounds table under a write lock (strict leaf lock: no callbacks).
+fn bounds_mut<R>(fallback: R, f: impl FnOnce(&mut BoundsTable) -> R) -> R {
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut g = BOUNDS.write().ok()?;
+        Some(f(g.get_or_insert_with(BoundsTable::default)))
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(fallback)
+}
+
+/// Inserts or replaces the declared buffer bounds for `handle` covering `[addr, addr + len)`.
+/// Strict leaf lock: never acquires host or Vulkan locks.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_bounds_insert(
+    handle: u64,
+    addr: u64,
+    len: u64,
+    pool_base: u64,
+    generation: u64,
+) -> bool {
+    bounds_mut(false, |t| {
+        t.insert(handle, addr, len, pool_base, generation)
+    })
+}
+
+/// Removes the buffer bounds recorded for `handle`. Returns true if an entry existed.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_bounds_remove(handle: u64) -> bool {
+    bounds_mut(false, |t| t.remove(handle))
+}
+
+/// Removes all buffer bounds overlapping `[lo, hi)`. Returns how many were removed.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_bounds_remove_range(lo: u64, hi: u64) -> usize {
+    bounds_mut(0, |t| t.remove_range(lo, hi))
+}
+
+/// Narrows an address lookup (`max_len == 0` means unknown length) to the tightest live buffer
+/// whose generation is at least `min_gen`. Writes the match into `*out` when non-null.
+///
+/// # Safety
+/// `out` is null or a valid writable pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_bounds_narrow(
+    addr: u64,
+    max_len: u64,
+    min_gen: u64,
+    out: *mut PnBoundHit,
+) -> bool {
+    let hit = catch_unwind(AssertUnwindSafe(|| {
+        let g = BOUNDS.read().ok()?;
+        g.as_ref()
+            .and_then(|t| t.narrow_lookup(addr, max_len, min_gen))
+    }))
+    .ok()
+    .flatten();
+    // SAFETY: the caller passes null or a valid writable pointer.
+    if let (Some(h), Some(o)) = (hit, unsafe { out.as_mut() }) {
+        *o = h;
+    }
+    hit.is_some()
+}
+
+/// Clears all entries from the buffer bounds table.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_bounds_clear() {
+    bounds_mut((), |t| t.clear())
+}
+
+/// Current number of live entries in the buffer bounds table.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_bounds_len() -> usize {
+    catch_unwind(AssertUnwindSafe(|| {
+        let g = BOUNDS.read().ok()?;
+        Some(g.as_ref().map_or(0, BoundsTable::len))
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(0)
+}
+
+/// Total number of entries evicted due to capacity pressure.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_bounds_evictions() -> u64 {
+    catch_unwind(AssertUnwindSafe(|| {
+        let g = BOUNDS.read().ok()?;
+        Some(g.as_ref().map_or(0, BoundsTable::evictions))
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(0)
+}
+
+/// Returns true when a pool should be chunked against `max_alloc` or `big_min`.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_bounds_should_chunk(pool_size: u64, max_alloc: u64, big_min: u64) -> bool {
+    bounds::should_chunk_pool(pool_size, max_alloc, big_min)
 }
