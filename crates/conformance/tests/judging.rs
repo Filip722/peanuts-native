@@ -245,9 +245,11 @@ fn c_limits_match_scenarios_toml() {
         let scenario = scenarios.get("tex.rgba_bcn").expect("tex.rgba_bcn");
         let body = scenario_body(&c_source, "run_tex_rgba_bcn");
         assert!(body.contains("if (!rgba8_ok)"));
-        assert!(body.contains(
-            "if (bcn_ok == 0 || !bc1_ok || (bcn_ok < (int)(sizeof bcn_nvns / sizeof *bcn_nvns) && !bc1_native))"
-        ));
+        assert!(
+            body.contains(
+                "if (bcn_ok == 0 || !bc1_ok || (bcn_ok < BCN_FAMILY_COUNT && !bc1_native))"
+            )
+        );
         assert!(body.contains("bcn_native_cnt"));
         let rule = budget_rule(scenario, "bc1_max_diff");
         assert_eq!(budget_rule(scenario, "rgba8_ok")["eq"], json!(1));

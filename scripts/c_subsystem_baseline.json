@@ -200,7 +200,10 @@
       "platform_lines": 11,
       "platform_exception": "x86_64 desktop replay (testlab level 2): wait_change() without WFE, enc_cnt() and the counter frequency without the ARM64 counter"
     },
-    "engine/gfx/vk_android/vka_exec.c": 2497,
+    "engine/gfx/vk_android/vka_exec.c": {
+      "ceiling": 2498,
+      "exception": "PR #65 closing #endif for __ANDROID__"
+    },
     "engine/gfx/vk_android/vka_extents.h": 60,
     "engine/gfx/vk_android/vka_fd_alias.h": 149,
     "engine/gfx/vk_android/vka_fg_backend.h": {
@@ -320,8 +323,8 @@
     "engine/gfx/vk_android/vka_rt_config.c": 163,
     "engine/gfx/vk_android/vka_sampfilter.h": 20,
     "engine/gfx/vk_android/vka_selftest.c": {
-      "ceiling": 249,
-      "exception": "PR #65 DrawTexture and UBO rounding via Rust"
+      "ceiling": 250,
+      "exception": "PR #65 DrawTexture and UBO rounding via Rust; closing #endif for __ANDROID__"
     },
     "engine/gfx/vk_android/vka_selftest_spv.h": 444,
     "engine/gfx/vk_android/vka_shader.c": {

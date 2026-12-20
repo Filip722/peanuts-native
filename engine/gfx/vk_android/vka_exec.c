@@ -2495,3 +2495,4 @@ int vka_rp_resume(const qs_cont *c, uint64_t fence, qs_cont *out) {
     g_pk = NULL; g_nxret = 0;
     return r;
 }
+#endif

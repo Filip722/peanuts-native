@@ -247,3 +247,4 @@ int nxhost_vk_selftest(ANativeWindow *w, int frames) {
     vka_draw_force(0);
     return bad;
 }
+#endif
