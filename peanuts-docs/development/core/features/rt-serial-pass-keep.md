@@ -136,16 +136,16 @@ Total deleted across the 11 C/H files: `263 + 450 = 713` C lines (`-713 C-LOC`).
                                                          +-- ub_defer.rs (former vka_ub_defer.h)
 ```
 
-## Verified device measurements
+## Verified device measurements (`wave3` tip `005ea8a80e`)
 
-After merging `ee04bc1b04` (including `PN_RG_RULE_RT_SERIAL_KEEP` plumbing, the magic guard, the 1-bit domain tag, and the 11-file C retirement), live smoke runs confirmed parity and clean frame rates across both ARM Mali and Qualcomm Adreno backends:
+On the tested `wave3` branch tip `005ea8a80e` (which carries the `RT-Serial-Pass-Keep` feature merge `ee04bc1b04`, the magic guard, the 1-bit domain tag, and the 11-file C retirement), live smoke runs confirmed parity and clean frame rates across both ARM Mali and Qualcomm Adreno backends:
 
-| Device / Driver | Title | Verified FPS | Notes |
-|---|---|---|---|
-| **Anbernic RG406V** (Mali-G57, stock `r40p0`) | *Super Mario Bros. Wonder* (SMBW) | **`29.07 fps`** | Matches `PN_RG_RULES_DEFAULT` baseline with zero regression |
-| **AYN Thor** (Adreno 740, Turnip) | *Super Mario Odyssey* (SMO) | **`59.77 fps`** | Locked near 60 Hz cap; clean pass planning |
-| **AYN Thor** (Adreno 740, Turnip) | *Mario Kart 8 Deluxe* (MK8D) | **`59.81 fps`** | Locked near 60 Hz cap; matches baseline |
-| **AYN Thor** (Adreno 740, Qualcomm stock) | *Super Mario Odyssey* (SMO) | **`59.81 fps`** | Locked near 60 Hz cap; clean parity |
+| Device / Driver | Smoke Job ID | Title | Verified FPS | Notes |
+|---|---|---|---|---|
+| **Anbernic RG406V** (Mali-G57, stock `r40p0`) | `20261220-190553-392413-wave3-005ea8a80e-rg406v` | *Super Mario Bros. Wonder* (SMBW) | **`29.07 fps`** | Matches `PN_RG_RULES_DEFAULT` baseline with zero regression |
+| **AYN Thor** (Adreno 740, Turnip) | `20261220-194144-413540-wave3-005ea8a80e-thor-turnip-r2` | *Super Mario Odyssey* (SMO) | **`59.77 fps`** | Locked near 60 Hz cap; clean pass planning |
+| **AYN Thor** (Adreno 740, Turnip) | `20261220-194144-413540-wave3-005ea8a80e-thor-turnip-r2` | *Mario Kart 8 Deluxe* (MK8D) | **`59.81 fps`** | Locked near 60 Hz cap; matches baseline |
+| **AYN Thor** (Adreno 740, Qualcomm stock) | `20261220-190555-392483-wave3-005ea8a80e-thor-qcom` | *Super Mario Odyssey* (SMO) | **`59.81 fps`** | Locked near 60 Hz cap; clean parity |
 
 ## `pn_rg_tex_same` truth table
 
@@ -167,7 +167,7 @@ When evaluating `PN_RG_RULE_RT_SERIAL_KEEP` on a new title:
 1. Run baseline with `DM_VK_RG_RULES=-1` (`12160` / `0x2f80`) and record FPS, stored bandwidth, and render-pass count per frame.
 2. Run comparison with `DM_VK_RG_RULES=28544` (`0x6f80` = default plus `1 << 14`) on the exact same route and driver.
 3. Verify zero new `[RED]` errors and visually inspect UI overlays, shadow maps, and multi-target post-processing passes for stale content.
-4. Keep `DM_VK_RG_SHADOW=1` off during FPS comparisons because shadow comparison adds `0.7 to 1.3 ms` of replay CPU per frame.
+4. Keep `DM_VK_RG_SHADOW=1` off during FPS comparisons because shadow planning adds `0.2 to 0.5 ms` of replay CPU per frame under `B1 | B2 | B3` (per `peanuts-docs/reference/env_switches.tsv`).
 5. Check that `rt-rendergraph` unit tests pass offline (`cargo test --offline -p rt-rendergraph`), including `copied_handle_set_rt_keeps_pass_open_with_rt_serial_keep` and the domain-tag disjointness assertions in `shadow.rs`.
 
 ## ABI parity and ledger updates

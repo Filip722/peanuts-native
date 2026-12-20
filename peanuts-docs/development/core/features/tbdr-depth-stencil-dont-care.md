@@ -13,7 +13,7 @@ Peanuts Native enables a verified six-rule default bitmask inside `crates/rt-ren
 - **`B3_EARLY` (`1 << 11`):** Run `B3` quiet-pass planning across memory-decided render conditions before replay resolution.
 - **`B3_BUFFERS` (`1 << 13`):** Treat read-only pre-pixel buffer accesses as quiet for `B3` narrowing.
 
-This default rule set and its compile-time verification were authored by `davdxpx` (`d01457b372`, `f5cda9f381`, and baseline verification through `a39d830d43` / `005ea8a80e`).
+This default rule set and its compile-time verification were authored by `davdxpx` (`d01457b372`, `f5cda9f381`), and verified on the `wave2` branch tip `a39d830d43` (which includes `PN_RG_RULES_DEFAULT = 0x2f80` from `f5cda9f381`; current docs branch base `005ea8a80e`).
 
 ## Why TBDR attachment stores dominate mobile power and frame time
 
@@ -40,6 +40,7 @@ In [abi.rs](../../../../crates/rt-rendergraph/src/abi.rs), every render-graph op
 
 | Bit | Constant | Value (Dec / Hex) | ABI | Default | Purpose |
 |---:|---|---|---|---:|---|
+| 0 | `PN_RG_RULE_L1_DISCARD` | `1` / `0x0001` | 1.x | Off | Discard overwritten or dead attachments at pass end |
 | 1 | `PN_RG_RULE_L2_CLEAR` | `2` / `0x0002` | 1.x | Off | Fold clears into pass-begin `loadOp` |
 | 2 | `PN_RG_RULE_L3_CROSS_FRAME` | `4` / `0x0004` | 1.x | Off | Cross-frame pass analysis |
 | 3 | `PN_RG_RULE_L4_TRANSIENT` | `8` / `0x0008` | 1.x | Off | Transient attachment classification |
@@ -122,9 +123,9 @@ Mobile tilers gain major latency hiding when vertex binning for pass `N+1` overl
 - **`B3_EARLY` (`PN_RG_RULE_B3_EARLY`):** Extends `B3` to submissions containing memory-decided render conditions before the replay learns their outcomes. Every draw that a condition might skip is conservatively treated as drawn, so the plan can see more loud draws, never fewer. Submissions ending transform feedback skip early planning.
 - **`B3_BUFFERS` (`PN_RG_RULE_B3_BUFFERS`):** Marks shaders whose pre-pixel stages only read buffer memory (storage buffers, texel buffers, raw global memory via `PN_RG_USE_BUF_READS`) as quiet for `B3`. Render targets live in images rather than buffers and reach buffer memory only through copies or dispatches, which already flush pending pass ends. Image and texture reads stay loud.
 
-## Verified multi-GPU hardware measurements (`a39d830d43` / `005ea8a80e`)
+## Verified multi-GPU hardware measurements (`wave2` tip `a39d830d43`)
 
-Before flipping `PN_RG_RULES_DEFAULT` from `0x380` (`B1 | B2 | B3`) to `0x2f80` (`B1 | B2 | B3 | L7 | B3_EARLY | B3_BUFFERS`), the change was tested across real Qualcomm Adreno (Turnip and proprietary stock) and ARM Mali (proprietary stock) hardware, plus the frame replay corpus:
+Before flipping `PN_RG_RULES_DEFAULT` from `0x380` (`B1 | B2 | B3`) to `0x2f80` (`B1 | B2 | B3 | L7 | B3_EARLY | B3_BUFFERS`), the change was tested on the `wave2` branch tip `a39d830d43` (which carries `f5cda9f381`) across real Qualcomm Adreno (Turnip and proprietary stock) and ARM Mali (proprietary stock) hardware, plus the frame replay corpus:
 
 ### Frame corpus correctness gate (AYN Thor, Turnip)
 
@@ -135,12 +136,12 @@ Before flipping `PN_RG_RULES_DEFAULT` from `0x380` (`B1 | B2 | B3`) to `0x2f80` 
 
 ### Live device performance, bandwidth, and power matrix
 
-| Device / Driver | Title | FPS | Latency / Power | Stored Bandwidth | Depth (`store / dont_care`) | Stencil (`store / dont_care`) |
-|---|---|---|---|---|---|---|
-| **Anbernic RG406V** (Mali-G57, stock `r40p0`) | *Super Mario Bros. Wonder* (SMBW) | **`26.83 -> 29.07 fps`** (`+2.24 fps` / `+8.3%`) | (GPU-bound; higher frame rate) | **`68.42 -> 52.87 MB/frame`** (`-22.7%`) | **`15/0 -> 6/9`** | **`15/0 -> 3/12`** |
-| **AYN Thor** (Adreno 740, Turnip) | *Super Mario Odyssey* (SMO) | **`59.85 fps`** (60 Hz cap) | (locked) | **`275.75 -> 212.39 MB/frame`** (`-23.0%`) | **`21/0 -> 10/11`** | (not listed separately) |
-| **AYN Thor** (Adreno 740, Turnip) | *Mario Kart 8 Deluxe* (MK8D) | **`59.81 fps`** (60 Hz cap) | Power **`5.502 -> 5.138 W`** (`-0.36 W`) | **`445.38 -> 285.89 MB/frame`** (`-35.8%`) | (reduced with `L7`) | (reduced with `L7`) |
-| **AYN Thor** (Adreno 740, Qualcomm stock) | *Super Mario Odyssey* (SMO) | **`59.80 fps`** (60 Hz cap) | **`p95 19.38 -> 18.74 ms`** | **`277.32 -> 213.96 MB/frame`** (`-22.8%`) | (reduced with `L7`) | (reduced with `L7`) |
+| Device / Driver | Smoke Job ID | Title | FPS | Latency / Power | Stored Bandwidth | Depth (`store / dont_care`) | Stencil (`store / dont_care`) |
+|---|---|---|---|---|---|---|---|
+| **Anbernic RG406V** (Mali-G57, stock `r40p0`) | `20261220-182751-375090-wave2-a39d830d43-rg406v` | *Super Mario Bros. Wonder* (SMBW) | **`26.83 -> 29.07 fps`** (`+2.24 fps` / `+8.3%`) | (GPU-bound; higher frame rate) | **`68.42 -> 52.87 MB/frame`** (`-22.7%`) | **`15/0 -> 6/9`** | **`15/0 -> 3/12`** |
+| **AYN Thor** (Adreno 740, Turnip) | `20261220-183236-376559-wave2-a39d830d43-thor-turnip-pkg` | *Super Mario Odyssey* (SMO) | **`59.85 fps`** (60 Hz cap) | (locked) | **`275.75 -> 212.39 MB/frame`** (`-23.0%`) | **`21/0 -> 10/11`** | (not listed separately) |
+| **AYN Thor** (Adreno 740, Turnip) | `20261220-183236-376559-wave2-a39d830d43-thor-turnip-pkg` | *Mario Kart 8 Deluxe* (MK8D) | **`59.81 fps`** (60 Hz cap) | Power **`5.502 -> 5.138 W`** (`-0.36 W`) | **`445.38 -> 285.89 MB/frame`** (`-35.8%`) | (reduced with `L7`) | (reduced with `L7`) |
+| **AYN Thor** (Adreno 740, Qualcomm stock) | `20261220-183237-376577-wave2-a39d830d43-thor-qcom-pkg` | *Super Mario Odyssey* (SMO) | **`59.80 fps`** (60 Hz cap) | **`p95 19.38 -> 18.74 ms`** | **`277.32 -> 213.96 MB/frame`** (`-22.8%`) | (reduced with `L7`) | (reduced with `L7`) |
 
 Key observations across the three drivers:
 
@@ -210,7 +211,7 @@ Developers testing a new GPU driver or diagnosing an unexpected attachment hazar
 
 When comparing depth/stencil `store / dont_care` counts on a new device:
 
-- Run with `DM_VK_RG_SHADOW=1` only during correctness audits, because the shadow planner adds `0.7 to 1.3 ms` of replay CPU per frame (measured on RG406V SMBW).
+- Run with `DM_VK_RG_SHADOW=1` only during correctness audits; planning adds **`0.2 to 0.5 ms`** of replay CPU per frame under `B1 | B2 | B3` (per `peanuts-docs/reference/env_switches.tsv`).
 - Confirm zero validation errors regarding writes through `VK_ATTACHMENT_STORE_OP_NONE` (`VUID-vkCmdEndRendering-attachment-06171` / driver fault markers).
 - Verify whether the driver supports `VK_EXT_load_store_op_none` or Vulkan 1.4 core promotion; dynamic rendering paths fall back cleanly to `STORE_OP_STORE` if unsupported.
 

@@ -76,7 +76,7 @@ Exact locations in [vka_pso.c](../../../../engine/gfx/vk_android/vka_pso.c):
 - Line `2274`: `pcl_save` refuses before allocation if `q >= PL_MAX_BYTES`.
 - Line `2283`: `pcl_save` refuses after `vkGetPipelineCacheData` returns `VK_SUCCESS` if `n >= PL_MAX_BYTES`.
 
-Redundant prose comments nearby were trimmed so `vka_pso.c` stayed at **`3002 -> 3002` lines** (`0` net C lines added, zero statement packing).
+Redundant prose comments nearby were trimmed so `vka_pso.c` stayed at **`3002 -> 3002` lines** in commit `984e7e226a` (`0` net C lines added, zero statement packing; `3018` lines at current HEAD `005ea8a80e` after subsequent unrelated commits).
 
 ### `PL_MAX_BYTES` boundary behavior
 
@@ -166,7 +166,7 @@ MHR Zip 2 on Poco X7 Pro (`PanVK faux123 v2.0.0`) also reproduced the same stora
 
 - **Verified on host:**
   - `rt-gpu-hal` unit tests pass, including `defaults_tests.rs` (`pso_single_slot` enabled on `TurnipAdreno` and `MaliStock`) and `ended_line_does_not_claim_out_of_memory`.
-  - `vka_pso.c` passed Android NDK syntax checking at `3002/3002` lines (`0` net line growth).
+  - `vka_pso.c` passed Android NDK syntax checking at `3002/3002` lines in `984e7e226a` (`0` net line growth; `3018` lines at current HEAD).
   - `engine/include/pn_gpu_hal.h` remains byte-identical with `cbindgen`.
 - **Unproven on `r49p1` hardware:** None of the three fixes in `984e7e226a` have yet been re-run on the Poco X7 Pro (`Mali-G720 MC7`, `r49p1-03bet0`):
   - `pso_single_slot = true` on `MaliStock` **should** prevent the concurrent `cmpbe_v2_compile_multiple_shaders` `SIGSEGV` during prewarm.

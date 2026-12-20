@@ -45,9 +45,9 @@ In [hal.rs](../../../../crates/rt-gpu-hal/src/hal.rs) and [strategy.rs](../../..
 
 On the **Anbernic RG406V** (`Unisoc T820`, `Mali-G57 MC4`, system driver `v1.r40p0-01eac0`, Android 13, `8 GiB` RAM):
 
-- **Conformance (`9/9` / `12/12` runs):**
-  - Both `DM_VK_AHB_ALIAS=0` and `DM_VK_AHB_ALIAS=1` passed conformance cleanly (`malistock.json`), with `ExportedAlias` passing `9/9` core checks (and `12/12` including fallback/extended checks, `9 PASS, 3 PASS-FALLBACK`, `perf.soak` `40.96 fps`, CPU `11.88 ms`).
-  - Startup log reported `coherent both ways`, memory strategy `ExportedAlias`.
+- **Conformance runs (`malistock.json`):**
+  - Job `20261216-235556-1855111-mali-perf` (`85057a153b`): `12/12` with `DM_VK_AHB_ALIAS` off and on; startup probe logged `coherent both ways`, memory strategy `ExportedAlias`, `perf.soak` **`41.3 fps`**, CPU **`11.88 ms`**.
+  - Job `20261217-083655-1956711-speicher` (`b22f0b9d63`, guest memory over `AHardwareBuffer` on by default): `12/12` (`9 PASS, 3 PASS-FALLBACK`), memory strategy `ExportedAlias`, `perf.soak` **`40.96 fps`** (saved as `malistock.json`).
 - **Live gameplay ABBA (`DM_VK_AHB_ALIAS=0` vs `1`, job `20261216-235557-1855133-mali-perf`):**
   - ***Mario vs. Donkey Kong* (MvDK):** replay CPU dropped from **`4.05 ms` to `2.05 ms` per frame (`-50%` replay CPU)**, shadow copies eliminated, RSS reduced by approximately **`35 MiB`** on `ExportedAlias` runs, GPU time steady (`6.3` vs `6.4 ms`), paced frame rate `43.49` vs `43.24 fps`.
   - ***Super Mario Bros. Wonder* (SMBW):** `21.22` to `21.6 fps`, replay CPU `11.75` to `11.55 ms`.
@@ -160,7 +160,10 @@ When verifying a new Android device or driver update, inspect three log lines:
 
 ## Frame-replayer lesson under `48 MiB` eviction pressure
 
-During `DM_VK_IMG_LIMIT_MB=48` validation of `rt-memory` on RG406V (`20261217-134957-2087834-speicher-corpus-prune` and `20261218-002010-2385056-speicher-corpus-limit48`), four corpus frames (`wonder-course-a`, `-b`, `-c`, and `mvdk-level-b`) rendered correctly on the first replay and corrupted on subsequent replays in both old and new builds (`121,262` to `244,969` pixels off, GPU time `82.7` to `85.8 ms` instead of `34.5` to `45.2 ms`).
+During `DM_VK_IMG_LIMIT_MB=48` validation of `rt-memory` on RG406V, two separate corpus jobs exposed a pre-existing frame-replayer bug rather than an `rt-memory` regression:
+
+- Job `20261217-134957-2087834-speicher-corpus-prune`: two SMBW course frames (`wonder-course-a` and `wonder-course-b`) drew wrong with `DM_VK_IMG_LIMIT_MB=48` across every variant including the old baseline (`243,219` to `249,881` pixels off, GPU time `78` to `88 ms` instead of `36` to `47 ms`).
+- Job `20261218-002010-2385056-speicher-corpus-limit48` (`core-638ffb294c`, four processes per frame): four corpus frames (`wonder-course-a`, `-b`, `-c`, and `mvdk-level-b`) rendered correctly on the first replay and corrupted on every later replay (`121,262` to `244,969` pixels off, GPU time `82.7` to `85.8 ms` instead of `34.5` to `45.2 ms` without the limit).
 
 Root cause analysis proved this was a pre-existing frame-replayer bug rather than an `rt-memory` regression:
 
