@@ -735,8 +735,16 @@ public final class PackService extends Service {
                 }
             }
             // the .pnk kit's tables and seeds over the game's folder, last: the player chose it. Without one (removed), the folder a kit was placed over is the APK's again
-            if (pnk) dev.peanuts.build.PnkStore.placeForPack(dev.peanuts.build.PnkStore.dir(this), PackNative.repo(), j.titleId(), fresh,
-                    dev.peanuts.build.Kits.ownPatchesSha256(this, j.titleId()));
+            if (pnk) {
+                // Profile.shownVersion returns "version <disp>" or ""; strip the display prefix so kit.toml [builds."<ver>"] matches.
+                String buildSelector = Profile.shownVersion(j.titleId(), j.version());
+                if (buildSelector != null && buildSelector.startsWith("version ")) {
+                    buildSelector = buildSelector.substring("version ".length()).trim();
+                }
+                if (buildSelector == null || buildSelector.isEmpty()) buildSelector = String.valueOf(j.version());
+                dev.peanuts.build.PnkStore.placeForPack(dev.peanuts.build.PnkStore.dir(this), PackNative.repo(), j.titleId(), fresh,
+                        dev.peanuts.build.Kits.ownPatchesSha256(this, j.titleId()), buildSelector);
+            }
             else dev.peanuts.build.PnkStore.unplace(PackNative.repo(), j.titleId(), fresh);
             // the kit this build uses, in the pack: a kit installed, updated or removed since makes the pack need a build (Kits.fix, Ondevice). "pending" until the
             // job is done, so a build that fails or stops part way is never taken for one made with this kit
