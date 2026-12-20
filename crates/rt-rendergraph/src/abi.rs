@@ -68,12 +68,16 @@ pub const PN_RG_RULE_NO_COMPARE: u32 = 1 << 12;
 pub const PN_RG_RULE_B3_BUFFERS: u32 = 1 << 13;
 /// The rules every GPU applies while `DM_VK_RG_RULES` is -1, its default (`pn_rg_rules`):
 /// B1, B2, B3, L7 (`STORE_OP_NONE`), B3-early and B3-buffers.
-pub const PN_RG_RULES_DEFAULT: u32 = PN_RG_RULE_B1_UB_BARRIER
-    | PN_RG_RULE_B2_UB_KEEP
-    | PN_RG_RULE_B3_END_NARROW
-    | PN_RG_RULE_L7_DS_NONE
-    | PN_RG_RULE_B3_EARLY
-    | PN_RG_RULE_B3_BUFFERS;
+pub const PN_RG_RULES_DEFAULT: u32 = 0x2f80;
+const _: () = assert!(
+    PN_RG_RULES_DEFAULT
+        == PN_RG_RULE_B1_UB_BARRIER
+            | PN_RG_RULE_B2_UB_KEEP
+            | PN_RG_RULE_B3_END_NARROW
+            | PN_RG_RULE_L7_DS_NONE
+            | PN_RG_RULE_B3_EARLY
+            | PN_RG_RULE_B3_BUFFERS
+);
 
 /// What a shader's bindings use (`pn_rg_shader_use`): it writes memory (the replay's
 /// `draw_writes`).
