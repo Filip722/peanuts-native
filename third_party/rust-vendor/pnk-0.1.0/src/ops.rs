@@ -432,14 +432,31 @@ pub fn install_kit_file(
             .map_err(|e| PnkError::new("io", format!("commit install dir {}: {e}", dest_dir.display())))?;
         guard.0 = None;
     } else {
-        fs::create_dir_all(dest_dir)
-            .map_err(|e| PnkError::new("io", format!("create dest dir {}: {e}", dest_dir.display())))?;
-        for (rel, data) in &kit.container.entries {
-            let target = dest_dir.join(rel);
-            write_atomic_bytes(&target, data)?;
+        // Two-step backup-and-rename directory swap so files removed in the new kit version do not remain on disk.
+        let backup = dest_parent.join(format!(".pnk-bak-{}-{seq}", std::process::id()));
+        if backup.exists() {
+            let _ = fs::remove_dir_all(&backup);
         }
-        if let Some(ref bin) = profile_bin {
-            write_atomic_bytes(&dest_dir.join("profile/profile.bin"), bin)?;
+        fs::rename(dest_dir, &backup)
+            .map_err(|e| PnkError::new("io", format!("move existing install dir {}: {e}", dest_dir.display())))?;
+        match fs::rename(&staging, dest_dir) {
+            Ok(()) => {
+                guard.0 = None;
+                let _ = fs::remove_dir_all(&backup);
+            }
+            Err(e) => {
+                return Err(match fs::rename(&backup, dest_dir) {
+                    Ok(()) => PnkError::new("io", format!("commit install dir {}: {e}", dest_dir.display())),
+                    Err(rb_err) => PnkError::new(
+                        "io",
+                        format!(
+                            "commit install dir {}: {e}; rollback from {} failed: {rb_err}",
+                            dest_dir.display(),
+                            backup.display()
+                        ),
+                    ),
+                });
+            }
         }
     }
 

@@ -18,6 +18,9 @@ pub struct PnkFeedManifest {
     pub kits: Vec<PnkFeedEntry>,
 }
 
+/// Well-known cross-game fix kit ID accepted in signed feeds alongside 16-hex title IDs.
+pub const FIXES_KIT_ID: &str = "fixes";
+
 /// Single kit advertisement inside a [`PnkFeedManifest`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PnkFeedEntry {
@@ -31,6 +34,10 @@ pub struct PnkFeedEntry {
     pub download_url: String,
     #[serde(default)]
     pub min_app_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
 }
 
 /// Local installed kit state supplied by the launcher or CLI for feed diffing.
@@ -50,6 +57,7 @@ pub enum FeedActionKind {
     Update,
     UpToDate,
     IncompatibleEpoch,
+    RequiresNewerApp,
     DowngradeBlocked,
 }
 
@@ -66,6 +74,10 @@ pub struct FeedAction {
     pub download_url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_app_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
     pub action: FeedActionKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installed_version: Option<String>,
@@ -96,7 +108,19 @@ fn is_exact_hex(s: &str, expected_len: usize) -> bool {
     s.len() == expected_len && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn parse_semver_triple(raw: &str) -> Option<(u64, u64, u64, bool)> {
+fn is_valid_feed_kit_id(s: &str) -> bool {
+    is_exact_hex(s, 16) || s.eq_ignore_ascii_case(FIXES_KIT_ID)
+}
+
+fn normalize_feed_kit_id(s: &str) -> String {
+    if s.eq_ignore_ascii_case(FIXES_KIT_ID) {
+        FIXES_KIT_ID.to_string()
+    } else {
+        s.to_ascii_uppercase()
+    }
+}
+
+fn parse_semver_quad(raw: &str) -> Option<(u64, u64, u64, u64, bool)> {
     let trimmed = raw.trim();
     let stripped = trimmed
         .strip_prefix('v')
@@ -119,16 +143,20 @@ fn parse_semver_triple(raw: &str) -> Option<(u64, u64, u64, bool)> {
         Some(p) => p.parse().ok()?,
         None => 0,
     };
+    let hotfix: u64 = match parts.next() {
+        Some(p) => p.parse().ok()?,
+        None => 0,
+    };
     if parts.next().is_some() {
         return None;
     }
-    Some((major, minor, patch, is_release))
+    Some((major, minor, patch, hotfix, is_release))
 }
 
 fn compare_semver(lhs: &str, rhs: &str) -> Option<Ordering> {
-    let a = parse_semver_triple(lhs)?;
-    let b = parse_semver_triple(rhs)?;
-    Some((a.0, a.1, a.2, a.3).cmp(&(b.0, b.1, b.2, b.3)))
+    let a = parse_semver_quad(lhs)?;
+    let b = parse_semver_quad(rhs)?;
+    Some(a.cmp(&b))
 }
 
 fn is_valid_rfc3339_timestamp(raw: &str) -> bool {
@@ -227,6 +255,18 @@ pub fn filter_and_diff_feed(
     epoch_floor: u32,
     epoch_current: u32,
 ) -> Result<FeedEvaluationReport, String> {
+    filter_and_diff_feed_for_app(manifest, installed, epoch_floor, epoch_current, None)
+}
+
+/// Validates a parsed feed manifest and classifies each entry against `installed`, `[epoch_floor..=epoch_current]`,
+/// and an optional running `app_version` checked against each entry's `min_app_version`.
+pub fn filter_and_diff_feed_for_app(
+    manifest: &PnkFeedManifest,
+    installed: &[InstalledKitState],
+    epoch_floor: u32,
+    epoch_current: u32,
+    app_version: Option<&str>,
+) -> Result<FeedEvaluationReport, String> {
     if manifest.version != 1 {
         return Err(format!(
             "unsupported feed manifest version {}; expected 1",
@@ -248,26 +288,26 @@ pub fn filter_and_diff_feed(
 
     let mut installed_by_title: HashMap<String, &InstalledKitState> = HashMap::with_capacity(installed.len());
     for item in installed {
-        if !is_exact_hex(&item.title_id, 16) {
+        if !is_valid_feed_kit_id(&item.title_id) {
             return Err(format!(
-                "invalid installed title_id {:?}: expected 16 hex characters",
-                item.title_id
+                "invalid installed title_id {:?}: expected 16 hex characters or {:?}",
+                item.title_id, FIXES_KIT_ID
             ));
         }
-        installed_by_title.insert(item.title_id.to_ascii_uppercase(), item);
+        installed_by_title.insert(normalize_feed_kit_id(&item.title_id), item);
     }
 
     let mut seen_titles: HashSet<String> = HashSet::with_capacity(manifest.kits.len());
     let mut entries = Vec::with_capacity(manifest.kits.len());
     for kit in &manifest.kits {
-        if !is_exact_hex(&kit.title_id, 16) {
+        if !is_valid_feed_kit_id(&kit.title_id) {
             return Err(format!(
-                "invalid feed entry title_id {:?}: expected 16 hex characters",
-                kit.title_id
+                "invalid feed entry title_id {:?}: expected 16 hex characters or {:?}",
+                kit.title_id, FIXES_KIT_ID
             ));
         }
-        let tid_upper = kit.title_id.to_ascii_uppercase();
-        if !seen_titles.insert(tid_upper.clone()) {
+        let tid_key = normalize_feed_kit_id(&kit.title_id);
+        if !seen_titles.insert(tid_key.clone()) {
             return Err(format!("duplicate feed entry title_id {}", kit.title_id));
         }
         if kit.kit_version.trim().is_empty() {
@@ -295,8 +335,18 @@ pub fn filter_and_diff_feed(
             ));
         }
 
-        let existing = installed_by_title.get(&tid_upper).copied();
+        let existing = installed_by_title.get(&tid_key).copied();
         let installed_version = existing.map(|i| i.kit_version.clone());
+        let min_app_blocked = match (app_version, kit.min_app_version.as_deref()) {
+            (Some(cur), Some(min)) if !min.trim().is_empty() => match compare_semver(cur, min) {
+                Some(Ordering::Less) => Some(format!("requires app version {min} (running {cur})")),
+                None => Some(format!(
+                    "cannot compare min_app_version {min:?} against running {cur:?}"
+                )),
+                Some(_) => None,
+            },
+            _ => None,
+        };
 
         let (action, reason) = if kit.engine_baseline < epoch_floor {
             (
@@ -314,6 +364,8 @@ pub fn filter_and_diff_feed(
                     kit.engine_baseline, epoch_current
                 )),
             )
+        } else if let Some(msg) = min_app_blocked {
+            (FeedActionKind::RequiresNewerApp, Some(msg))
         } else if let Some(inst) = existing {
             if inst.kit_version == kit.kit_version && inst.sha256.eq_ignore_ascii_case(&kit.sha256) {
                 (FeedActionKind::UpToDate, None)
@@ -350,6 +402,8 @@ pub fn filter_and_diff_feed(
             sha256: kit.sha256.clone(),
             download_url: kit.download_url.clone(),
             min_app_version: kit.min_app_version.clone(),
+            size: kit.size,
+            notes: kit.notes.clone(),
             action,
             installed_version,
             reason,
@@ -371,6 +425,28 @@ pub fn verify_and_filter_feed(
     installed_json: &str,
     epoch_floor: u32,
     epoch_current: u32,
+) -> FeedVerificationResult {
+    verify_and_filter_feed_for_app(
+        feed_json,
+        sig_hex,
+        pubkey_hex,
+        installed_json,
+        epoch_floor,
+        epoch_current,
+        None,
+    )
+}
+
+/// Verifies the Ed25519 signature, parses feed + installed JSON, and computes the diff report with an optional
+/// running `app_version` check against each entry's `min_app_version`.
+pub fn verify_and_filter_feed_for_app(
+    feed_json: &str,
+    sig_hex: &str,
+    pubkey_hex: &str,
+    installed_json: &str,
+    epoch_floor: u32,
+    epoch_current: u32,
+    app_version: Option<&str>,
 ) -> FeedVerificationResult {
     if let Err(err) = verify_feed_signature(feed_json.as_bytes(), sig_hex, pubkey_hex) {
         return FeedVerificationResult {
@@ -415,7 +491,7 @@ pub fn verify_and_filter_feed(
         }
     };
 
-    match filter_and_diff_feed(&manifest, &installed, epoch_floor, epoch_current) {
+    match filter_and_diff_feed_for_app(&manifest, &installed, epoch_floor, epoch_current, app_version) {
         Ok(report) => FeedVerificationResult {
             ok: true,
             error: None,
@@ -705,5 +781,78 @@ mod tests {
                 .unwrap_err()
                 .contains("generated_at")
         );
+    }
+
+    #[test]
+    fn fixes_kit_id_size_notes_and_min_app_version_work() {
+        let feed_json = serde_json::json!({
+            "version": 1,
+            "channel": "stable",
+            "generated_at": "2026-12-20T00:00:00Z",
+            "kits": [
+                {
+                    "title_id": "fixes",
+                    "name": "Cross-game fixes",
+                    "kit_version": "1.1.0",
+                    "tier": "official",
+                    "engine_baseline": 0,
+                    "core_api": 2,
+                    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "download_url": "https://kits.example/fixes-1.1.0.pnk",
+                    "min_app_version": "0.3.0",
+                    "size": 4096,
+                    "notes": "Updated driver compat rows"
+                },
+                {
+                    "title_id": "0100000000010000",
+                    "name": "Odyssey",
+                    "kit_version": "1.0.0",
+                    "tier": "official",
+                    "engine_baseline": 0,
+                    "core_api": 2,
+                    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "download_url": "https://kits.example/odyssey-1.0.0.pnk"
+                }
+            ]
+        })
+        .to_string();
+        let manifest: PnkFeedManifest = serde_json::from_str(&feed_json).unwrap();
+        assert_eq!(manifest.kits[0].size, Some(4096));
+        assert_eq!(manifest.kits[0].notes.as_deref(), Some("Updated driver compat rows"));
+        assert!(manifest.kits[1].size.is_none());
+        assert!(manifest.kits[1].notes.is_none());
+
+        let blocked = filter_and_diff_feed_for_app(&manifest, &[], 0, 2, Some("0.2.2")).unwrap();
+        assert_eq!(blocked.entries[0].action, FeedActionKind::RequiresNewerApp);
+        assert!(blocked.entries[0].reason.as_deref().unwrap().contains("0.3.0"));
+        assert_eq!(blocked.entries[0].size, Some(4096));
+        assert_eq!(blocked.entries[1].action, FeedActionKind::Install);
+
+        let installed = vec![InstalledKitState {
+            title_id: "fixes".to_string(),
+            kit_version: "1.0.0".to_string(),
+            sha256: "1111111111111111111111111111111111111111111111111111111111111111".to_string(),
+            engine_baseline: 0,
+        }];
+        let ok = filter_and_diff_feed_for_app(&manifest, &installed, 0, 2, Some("0.3.0")).unwrap();
+        assert_eq!(ok.entries[0].action, FeedActionKind::Update);
+        assert_eq!(ok.entries[0].installed_version.as_deref(), Some("1.0.0"));
+        assert_eq!(ok.entries[0].notes.as_deref(), Some("Updated driver compat rows"));
+
+        let mut dup = manifest.clone();
+        dup.kits.push(manifest.kits[0].clone());
+        assert!(filter_and_diff_feed(&dup, &[], 0, 2).unwrap_err().contains("duplicate"));
+
+        let (sig_hex, pubkey_hex) = sign_feed(&[13u8; 32], feed_json.as_bytes());
+        let res = verify_and_filter_feed_for_app(&feed_json, &sig_hex, &pubkey_hex, "[]", 0, 2, Some("0.2.1"));
+        assert!(res.ok);
+        assert_eq!(res.entries[0].action, FeedActionKind::RequiresNewerApp);
+
+        let mut hotfix = manifest.clone();
+        hotfix.kits[0].min_app_version = Some("0.3.0.2".to_string());
+        let hf_old = filter_and_diff_feed_for_app(&hotfix, &[], 0, 2, Some("0.3.0.1")).unwrap();
+        assert_eq!(hf_old.entries[0].action, FeedActionKind::RequiresNewerApp);
+        let hf_ok = filter_and_diff_feed_for_app(&hotfix, &[], 0, 2, Some("0.3.0.2")).unwrap();
+        assert_eq!(hf_ok.entries[0].action, FeedActionKind::Install);
     }
 }

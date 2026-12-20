@@ -10,8 +10,9 @@ pub mod kit;
 pub mod ops;
 
 pub use feed::{
-    FeedAction, FeedActionKind, FeedEvaluationReport, FeedVerificationResult, InstalledKitState, PnkFeedEntry,
-    PnkFeedManifest, filter_and_diff_feed, verify_and_filter_feed, verify_and_filter_feed_json, verify_feed_signature,
+    FIXES_KIT_ID, FeedAction, FeedActionKind, FeedEvaluationReport, FeedVerificationResult, InstalledKitState,
+    PnkFeedEntry, PnkFeedManifest, filter_and_diff_feed, filter_and_diff_feed_for_app, verify_and_filter_feed,
+    verify_and_filter_feed_for_app, verify_and_filter_feed_json, verify_feed_signature,
 };
 pub use kit::{PnkKit, load};
 pub use ops::{

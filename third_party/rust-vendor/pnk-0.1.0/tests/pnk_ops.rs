@@ -396,3 +396,62 @@ fn compat_fix_table_installs_beside_its_modules() {
     assert!(!dir.join("bad").exists());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn install_kit_update_swaps_atomically_and_drops_removed_files() {
+    let dir = temp_dir("atomic-swap");
+    let runtime: &[u8] =
+        b"format = \"pnk-runtime/1\"\n[engine]\nfamily = \"nintendo_sead\"\npreset = \"nintendo_sead_v1\"\n\
+        [metadata]\ntitle_id = \"010000000000BEEF\"\nbaseline = 0\n";
+    let table: &[u8] = b"id\tmatch\teffect\tvalue\tevidence\tadded\treview\twhy\n";
+    let build = |version: &str, with_compat: bool| {
+        let mut entries: Vec<(&str, &[u8])> = vec![("profile/runtime.toml", runtime)];
+        if with_compat {
+            entries.push(("compat/compat.tsv", table));
+        }
+        let digests = canonical_tree_digest(&entries).unwrap();
+        let mut mods = format!(
+            "profile = {{ sha256 = \"{}\", impact = \"play\" }}\n",
+            digests["profile"]
+        );
+        if let Some(c) = digests.get("compat") {
+            mods.push_str(&format!("compat = {{ sha256 = \"{c}\", impact = \"play\" }}\n"));
+        }
+        let kit_toml = format!(
+            "format = \"pnk/1\"\nid = \"peanuts/010000000000beef\"\ntitle_id = \"010000000000BEEF\"\n\
+             name = \"Swap Test\"\nversion = \"{version}\"\n[abi]\ncore_api = 2\nmin_app = \"0.3.0\"\n\
+             profile_schema = 8\nshader_chain = 2\n[game]\nprogram_id = \"010000000000BEEF\"\nengine = \"nintendo\"\n\
+             [capabilities]\nruntime_tuning = true\n[modules]\n{mods}"
+        );
+        write_container(kit_toml.as_bytes(), None, None, &entries).unwrap()
+    };
+
+    let p1 = dir.join("ver1.pnk");
+    let p2 = dir.join("ver2.pnk");
+    fs::write(&p1, build("1.0.0", true)).unwrap();
+    fs::write(&p2, build("1.1.0", false)).unwrap();
+
+    let dest = dir.join("installed");
+    install_kit_file(&p1, &dest, &TrustPolicy::default(), true).unwrap();
+    assert!(dest.join("compat/compat.tsv").is_file());
+
+    let updated = install_kit_file(&p2, &dest, &TrustPolicy::default(), true).unwrap();
+    assert_eq!(updated.version, "1.1.0");
+    assert!(
+        !dest.join("compat/compat.tsv").exists(),
+        "removed file must not survive update"
+    );
+    assert!(
+        !dest.join("compat").exists(),
+        "removed module dir must not survive update"
+    );
+    assert!(dest.join("profile/profile.bin").is_file());
+
+    let leftovers: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(".pnk-"))
+        .collect();
+    assert!(leftovers.is_empty(), "temp dirs left behind: {leftovers:?}");
+    let _ = fs::remove_dir_all(&dir);
+}

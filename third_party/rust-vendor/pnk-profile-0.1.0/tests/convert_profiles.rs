@@ -38,6 +38,21 @@ fn depth_split_after_is_a_shader_key() {
 }
 
 #[test]
+fn centroid_input_is_a_shader_key() {
+    let tsv = b"title_id\t010000000000BEEF\n\
+        program_id\t010000000000BEEF\n\
+        name\tSynthetic Game\n\
+        centroid_input\t8094803e3085cb63\t1\n";
+    let conv = convert_game_tsv("010000000000BEEF", tsv).expect("convert game.tsv with centroid_input");
+    assert_eq!(conv.shaders.centroid_input, [("8094803e3085cb63".to_string(), 1)]);
+    assert_eq!(conv.bucket_counts[&KeyBucket::Shaders], 1);
+    let missing_loc = b"title_id\t010000000000BEEF\ncentroid_input\t8094803e3085cb63\n";
+    assert!(convert_game_tsv("010000000000BEEF", missing_loc).is_err());
+    let bad_loc = b"title_id\t010000000000BEEF\ncentroid_input\t8094803e3085cb63\tx\n";
+    assert!(convert_game_tsv("010000000000BEEF", bad_loc).is_err());
+}
+
+#[test]
 fn fps_plan_is_the_older_name_of_fpslocker_plan() {
     let tsv = b"title_id\t010000000000BEEF\n\
         program_id\t010000000000BEEF\n\

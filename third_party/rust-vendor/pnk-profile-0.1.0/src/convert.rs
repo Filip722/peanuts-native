@@ -62,6 +62,8 @@ pub struct ShaderMigrationData {
     pub mesh_vegetation_cut: Vec<String>,
     /// Pixel shader key after whose draw a depth-only D16 pass ends where the driver asks for it.
     pub depth_split_after: Option<String>,
+    /// `(shader_key, location)` pairs whose fragment input at `location` needs centroid interpolation.
+    pub centroid_input: Vec<(String, u32)>,
 }
 
 /// Code/display-impact rows separated out of `game.tsv` into `patches.toml` / `display/screen.toml`.
@@ -724,6 +726,24 @@ pub fn convert_game_tsv(game_id: &str, tsv_bytes: &[u8]) -> Result<ConvertedProf
             }
             "depth_split_after" => {
                 shaders.depth_split_after = Some(first.to_string());
+                bump(KeyBucket::Shaders);
+            }
+            "centroid_input" => {
+                let loc_raw = vals.get(1).map(|v| v.trim()).unwrap_or("");
+                let loc = if first.is_empty() || loc_raw.is_empty() {
+                    return Err(ConvertError::Parse {
+                        game_id: game_id.into(),
+                        line: *line,
+                        message: "centroid_input needs a shader key and a location".into(),
+                    });
+                } else {
+                    loc_raw.parse::<u32>().map_err(|e| ConvertError::Parse {
+                        game_id: game_id.into(),
+                        line: *line,
+                        message: format!("centroid_input location {loc_raw:?} is invalid: {e}"),
+                    })?
+                };
+                shaders.centroid_input.push((first.to_string(), loc));
                 bump(KeyBucket::Shaders);
             }
 
