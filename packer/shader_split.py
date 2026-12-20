@@ -200,10 +200,9 @@ def package_record(ctl, code):
 
 EMPTY_RECORD = b'BTCDBTCD' + bytes(0x30)   # a shader whose code the package does not keep (DM_SPLIT_SELECTED): no code area, no control section; it keeps the map's numbering
 
-def record_problem(ctl, code):
+def record_problem(rec, code_len):
     """Why the shader's record would not read back as one record (dmsh_build.py cuts the package at each 'BTCDBTCD' and the record at the control magic), or None"""
-    rec = package_record(ctl, code)
-    if rec.find(CTL_MAGIC) != 0x38 + len(code): return 'the control magic appears in the code area, dmsh_build would split the record wrongly'
+    if rec.find(CTL_MAGIC) != 0x38 + code_len: return 'the control magic appears in the code area, dmsh_build would split the record wrongly'
     if rec.count(b'BTCDBTCD') != 1: return 'the record separator appears inside the record'
     return None
 
@@ -221,14 +220,25 @@ def keep_set():
     return keys | {ps for v in keys for ps in pairs.get(v, ())}
 
 KEEP = keep_set()
+RECORD_CODEC = None
+if os.environ.get('DM_SPLIT_RESUME') or (os.environ.get('PN_REUSE_DIR') and os.environ.get('PN_REUSE') != '0'):
+    try: import lz4.block as RECORD_CODEC
+    except ImportError: pass   # a split without the block codec keeps the original bytes
 
 def entry(where, st, ctl, code, key):
-    """One key's value in a scan's results: (where, stage, control section, code area, (shader_sig, record_problem, kept)). A shader whose code the package does not keep
-    (KEEP) keeps only what the tables need of it: the first 0x80 bytes of its code area (a pixel shader's SPH input map: ps_inputs, mesh_facts) and of its control section
-    (0x760 of a compute shader's: its thread group and shared memory). Task and mesh programs are kept whole (mesh_facts reads their code)"""
-    meta = (shader_sig(ctl, code), record_problem(ctl, code))
-    if KEEP is not None and key not in KEEP and st not in ('ts', 'ms'): return (where, st, ctl[:0x760 if st == 'cs' else 0x80], code[:0x80], meta + (False,))
-    return (where, st, bytes(ctl), bytes(code), meta + (True,))
+    """One scan result: (where, stage, control, code, (shader_sig, record_problem, kept, compressed record or None)).
+    With KEEP, an omitted shader needs only the headers for the tables (0x760 of a compute control for its thread group and shared memory).
+    For resumable scans, keep a graphics record compressed until write_outputs. Only pixel inputs need its code header before then
+    (ps_inputs, mesh_facts). Compute, task and mesh shaders keep the fields the tables read as before."""
+    rec = package_record(ctl, code)
+    meta = (shader_sig(ctl, code), record_problem(rec, len(code)))
+    if KEEP is not None and key not in KEEP and st not in ('ts', 'ms'): return (where, st, ctl[:0x760 if st == 'cs' else 0x80], code[:0x80], meta + (False, None))
+    if RECORD_CODEC and st in ('vs', 'ps', 'gs'):
+        packed = RECORD_CODEC.compress(rec)
+        head = bytes(code[:0x80]) if st == 'ps' else b''
+        if len(packed) + len(head) < len(ctl) + len(code):
+            return where, st, b'', head, meta + (True, packed)
+    return (where, st, bytes(ctl), bytes(code), meta + (True, None))
 
 class Shaders:
     """The shaders a scan finds, one entry per key as they come (entry): the readers append (where, stage, control, code) here as to a list, and a copy of a key already
@@ -5865,9 +5875,13 @@ def write_outputs(t, pkg, mapout, factsout, pairsout, psopairsout):
     outs = {}; kept = 0
     try:
         for (name, *_), key in zip(t['rows'], t['order']):
-            _, _, ctl, code, (_, _, whole) = keys[key]
+            _, _, ctl, code, (_, _, whole, packed) = keys[key]
             if name not in outs: outs[name] = open(os.path.join(pkg, name), 'wb')
-            outs[name].write(package_record(ctl, code) if whole else EMPTY_RECORD); kept += whole
+            if packed is not None:
+                outs[name].write(RECORD_CODEC.decompress(packed))
+            else:
+                outs[name].write(package_record(ctl, code) if whole else EMPTY_RECORD)
+            kept += whole
     finally:
         for f in outs.values(): f.close()
     sel = os.path.join(pkg, 'selected.txt')   # the keys whose code the package holds (DM_SPLIT_SELECTED): the phone's shaders step splits again when its selection needs others

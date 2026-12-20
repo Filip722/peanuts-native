@@ -66,6 +66,24 @@ class Stream(unittest.TestCase):
         self.assertTrue(all(v[4][2] and v[4][1] is None for v in keys.values()), 'every shader kept whole, every record sound')
         self.assertIn('#IDRK@', next(iter(keys.values()))[0])
 
+    def test_compressed_records_write_the_same_package(self):
+        import lz4.block
+        files = [(str(self.path), 'motor/0x38f972af.fdata')]
+        with mock.patch.object(ss, 'RECORD_CODEC', None):
+            plain = ss.split_tables([], [], files, [], 1, None, {}, None)
+            ss.write_outputs(plain, self.tmp / 'plain', None, None, None, None)
+        with mock.patch.object(ss, 'RECORD_CODEC', lz4.block):
+            compact = ss.split_tables([], [], files, [], 1, None, {}, None)
+            ss.write_outputs(compact, self.tmp / 'compact', None, None, None, None)
+        self.assertEqual(len(compact['keys']), 3)
+        for k, (_, st, ctl, code, info) in compact['keys'].items():
+            _, _, full_ctl, full_code, full_info = plain['keys'][k]
+            self.assertEqual(info[:3], full_info[:3])
+            self.assertLess(len(ctl) + len(code) + len(info[3]), len(full_ctl) + len(full_code))
+            if st == 'ps': self.assertEqual(code, full_code[:0x80])
+        for name, *_ in plain['rows']:
+            self.assertEqual((self.tmp / 'compact' / name).read_bytes(), (self.tmp / 'plain' / name).read_bytes())
+
     def test_spooled_container_reads_the_same(self):
         whole = self.scan()
         with mock.patch.object(ss, 'SPOOL', 16):   # every container through a temporary file
@@ -119,9 +137,11 @@ class Signature(unittest.TestCase):
 
     def test_empty_record(self):
         self.assertEqual(len(ss.EMPTY_RECORD), 0x38)
-        self.assertIsNone(ss.record_problem(self.ctl(), b'\x78\x56\x34\x12' + bytes(0x60)))
+        code = b'\x78\x56\x34\x12' + bytes(0x60)
+        self.assertIsNone(ss.record_problem(ss.package_record(self.ctl(), code), len(code)))
         # this malformed record must report a problem.
-        problem = ss.record_problem(self.ctl(), ss.CTL_MAGIC + bytes(0x60))
+        code = ss.CTL_MAGIC + bytes(0x60)
+        problem = ss.record_problem(ss.package_record(self.ctl(), code), len(code))
         assert problem is not None
         self.assertIn('control magic', problem)
 
