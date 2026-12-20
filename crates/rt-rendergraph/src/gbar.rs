@@ -64,6 +64,9 @@ pub enum Cmd {
     },
     /// A host barrier that is not full (work); it may be recorded inside a pass.
     OtherBarrier,
+    /// A clear-only pass (no draws, no shader stages that read prior pending writes): transparent
+    /// to pending game barriers and pending/owed rule B3 pass-end barriers, leaving `since` intact.
+    ClearOnly,
 }
 
 /// The barrier to record before a command.
@@ -105,6 +108,8 @@ pub struct GameBarrierStats {
     pub pass_narrow: u64,
     /// ... or recorded as before (with what was owed).
     pub pass_full: u64,
+    /// Clear-only passes recorded transparently without consuming pending barriers.
+    pub clear_only: u64,
 }
 
 /// The state of one command buffer. Invariant: something is pending or owed only while every
@@ -182,6 +187,10 @@ impl GameBarriers {
     pub fn cmd(&mut self, cmd: Cmd) -> Barrier {
         match cmd {
             Cmd::State => Barrier::None,
+            Cmd::ClearOnly => {
+                self.stats.clear_only += 1;
+                Barrier::None
+            }
             Cmd::Full => {
                 *self = Self {
                     since: Since::Nothing,
@@ -269,6 +278,10 @@ impl GameBarriers {
         let mut out = None;
         match cmd {
             Cmd::State => {}
+            Cmd::ClearOnly => {
+                self.stats.clear_only += 1;
+                return None;
+            }
             // shortcut: a full barrier is taken to cover the pass end's sources; the only one the
             // hook calls full without ALL_COMMANDS sources (compute writes to everything, the
             // dispatch settle) never meets a pass end left pending, which any dispatch settles
@@ -433,6 +446,8 @@ pub const PN_RG_GBAR_C_BEGIN: u32 = 5;
 pub const PN_RG_GBAR_C_BEGIN_QUIET: u32 = 6;
 /// A host barrier that is not full (`Cmd::OtherBarrier`).
 pub const PN_RG_GBAR_C_BARRIER: u32 = 7;
+/// A clear-only pass that does not consume pending barriers or flip pass-end state (`Cmd::ClearOnly`).
+pub const PN_RG_GBAR_C_CLEAR_ONLY: u32 = 8;
 /// The barrier to record before it (`Barrier`): none, compute to compute (with indirect reads
 /// when `pn_rg_gbar_cmd` says so), compute to indirect reads, compute to every later command.
 pub const PN_RG_GBAR_B_NONE: u32 = 0;
@@ -458,6 +473,7 @@ pub struct PnRgGbarStats {
     pub indirect: u64,
     pub pass_narrow: u64,
     pub pass_full: u64,
+    pub clear_only: u64,
 }
 
 /// `GameBarriers` as the replay keeps it (one, for the command buffer it records). All zero is
@@ -504,6 +520,7 @@ impl From<&PnRgGbar> for GameBarriers {
                 indirect: s.indirect,
                 pass_narrow: s.pass_narrow,
                 pass_full: s.pass_full,
+                clear_only: s.clear_only,
             },
         }
     }
@@ -535,6 +552,7 @@ impl From<&GameBarriers> for PnRgGbar {
                 indirect: s.indirect,
                 pass_narrow: s.pass_narrow,
                 pass_full: s.pass_full,
+                clear_only: s.clear_only,
             },
         }
     }
@@ -589,6 +607,7 @@ pub unsafe extern "C" fn pn_rg_gbar_cmd(g: *mut PnRgGbar, kind: u32, indirect: *
         PN_RG_GBAR_C_BEGIN => Cmd::Begin { quiet: false },
         PN_RG_GBAR_C_BEGIN_QUIET => Cmd::Begin { quiet: true },
         PN_RG_GBAR_C_BARRIER => Cmd::OtherBarrier,
+        PN_RG_GBAR_C_CLEAR_ONLY => Cmd::ClearOnly,
         _ => Cmd::Work,
     };
     let (out, pass) = with_gbar(g, |s| {
@@ -682,7 +701,8 @@ fn stats_line(c: &PnRgGbarStats, o: &PnRgGbarStats, frames: f64) -> String {
     let d = |a: u64, b: u64| a.wrapping_sub(b) as f64 / frames;
     let game = c.full - o.full + c.narrow - o.narrow + c.merged - o.merged;
     let pass = c.pass_narrow - o.pass_narrow + c.pass_full - o.pass_full;
-    if frames <= 0.0 || game + pass == 0 {
+    let clear = c.clear_only - o.clear_only;
+    if frames <= 0.0 || game + pass + clear == 0 {
         return String::new();
     }
     let mut s = format!(
@@ -699,6 +719,12 @@ fn stats_line(c: &PnRgGbarStats, o: &PnRgGbarStats, frames: f64) -> String {
             "; pass ends left pending {:.1}, recorded for the pixel stages {:.1} (DM_VK_RG_RULES B3)",
             pass as f64 / frames,
             d(c.pass_narrow, o.pass_narrow)
+        );
+    }
+    if clear != 0 {
+        s += &format!(
+            "; clear-only transparent {:.1}",
+            d(c.clear_only, o.clear_only)
         );
     }
     s
@@ -1412,5 +1438,116 @@ mod tests {
             stats_line(&c, &o, 3.0),
             "game barriers outside a draw pass per frame: 1.0 full, 2.0 compute-to-compute, 0.0 merged; barriers before other work after them 1.0 pending, 0.0 owed, 0.0 for indirect reads (DM_VK_BAR_NARROW)"
         );
+    }
+
+    #[test]
+    fn clear_only_preserves_pending_pass_end_and_narrows_quiet_draw() {
+        let mut g = fresh();
+        assert_eq!(g.next(Cmd::Begin { quiet: false }), None);
+        assert_eq!(g.pass_end(end_of(true), true), None);
+        let before = g;
+        assert_eq!(g.next(Cmd::ClearOnly), None);
+        assert_eq!(g.since, before.since);
+        assert_eq!(g.end, before.end);
+        assert_eq!(g.owed_end, before.owed_end);
+        assert_eq!(g.stats.clear_only, 1);
+        assert_eq!(g.stats.pass_full, 0);
+        // The quiet draw pass after clear-only still receives the narrowed 3D-only pass-end barrier.
+        let b = g
+            .next(Cmd::Begin { quiet: true })
+            .expect("pending pass-end delivered at quiet begin");
+        assert_eq!(b.dst_stage, PN_RG_STAGE_3D_ONLY);
+        assert_eq!(b.src_stage, end_of(true).src_stage);
+        assert_eq!(g.stats.pass_narrow, 1);
+        assert_eq!(g.owed_end.src_stage, end_of(true).src_stage);
+    }
+
+    #[test]
+    fn multiple_clear_only_passes_keep_game_barriers_pending_until_real_work() {
+        let mut g = fresh();
+        assert_eq!(g.cmd(Cmd::Dispatch), Barrier::None);
+        assert!(g.game(NVN_ORDER_INDIRECT_DATA, true));
+        for k in 0..4 {
+            assert_eq!(g.cmd(Cmd::ClearOnly), Barrier::None);
+            assert_eq!(g.stats.clear_only, k + 1);
+            assert_eq!(g.since, Since::Compute);
+            assert!(g.pending);
+            assert_eq!(g.bits, NVN_ORDER_INDIRECT_DATA);
+        }
+        assert_eq!(g.cmd(Cmd::Dispatch), NARROW_IND);
+        assert_eq!(g.stats.narrow, 1);
+        assert_eq!(g.stats.full, 0);
+        assert!(g.owed && g.owed_indirect);
+        // Clear-only passes also preserve owed state until real work settles it once.
+        assert_eq!(g.next(Cmd::ClearOnly), None);
+        assert_eq!(g.next(Cmd::ClearOnly), None);
+        assert!(g.owed && g.owed_indirect);
+        assert_eq!(g.cmd(Cmd::Work), Barrier::Settle);
+        assert_eq!(g.stats.owed, 1);
+        assert_eq!(g.cmd(Cmd::Work), Barrier::None);
+    }
+
+    #[test]
+    fn clear_only_leaves_all_since_states_and_owed_pass_end_intact() {
+        // Since::Nothing
+        let mut g = fresh();
+        assert_eq!(g.since, Since::Nothing);
+        assert_eq!(g.next(Cmd::ClearOnly), None);
+        assert_eq!(g.since, Since::Nothing);
+        assert!(g.game(0, true));
+        assert_eq!(g.stats.merged, 1);
+
+        // Since::Other
+        let mut g = fresh();
+        g.cmd(Cmd::Work);
+        assert_eq!(g.since, Since::Other);
+        assert_eq!(g.next(Cmd::ClearOnly), None);
+        assert_eq!(g.since, Since::Other);
+        assert!(!g.game(0, true));
+        assert_eq!(g.stats.full, 1);
+
+        // Owed pass-end sources survive clear-only passes and are settled on the next non-quiet work.
+        let mut g = fresh();
+        g.pass_end(end_of(true), true);
+        assert_eq!(
+            g.next(Cmd::Begin { quiet: true }).map(|b| b.dst_stage),
+            Some(PN_RG_STAGE_3D_ONLY)
+        );
+        assert_eq!(g.owed_end.src_stage, end_of(true).src_stage);
+        assert_eq!(g.next(Cmd::ClearOnly), None);
+        assert_eq!(g.owed_end.src_stage, end_of(true).src_stage);
+        let settled = g.next(Cmd::Work).expect("owed end settled on real work");
+        assert_eq!(settled.dst_stage, STAGE_ALL);
+        assert_eq!(settled.src_stage, end_of(true).src_stage);
+        assert_eq!(g.owed_end.src_stage, 0);
+    }
+
+    #[test]
+    fn clear_only_c_abi_matches_and_reports_stats() {
+        let mut g = PnRgGbar::default();
+        let mut ind = true;
+        unsafe { pn_rg_gbar_reset(&mut g) };
+        unsafe { pn_rg_gbar_cmd(&mut g, PN_RG_GBAR_C_FULL, std::ptr::null_mut()) };
+        unsafe { pn_rg_gbar_cmd(&mut g, PN_RG_GBAR_C_DISPATCH, std::ptr::null_mut()) };
+        assert!(unsafe { pn_rg_gbar_game(&mut g, 0, true) });
+        let b = unsafe { pn_rg_gbar_cmd(&mut g, PN_RG_GBAR_C_CLEAR_ONLY, &mut ind) };
+        assert_eq!((b, ind), (PN_RG_GBAR_B_NONE, false));
+        assert_eq!(g.stats.clear_only, 1);
+        assert!(g.pending);
+        assert_eq!(g.since, 1);
+        let mut e = end_of(false);
+        let b3 = crate::abi::PN_RG_RULE_B3_END_NARROW as i32;
+        assert!(!unsafe { pn_rg_gbar_pass_end(&mut g, &mut e, b3, true) });
+        let b = unsafe { pn_rg_gbar_cmd(&mut g, PN_RG_GBAR_C_CLEAR_ONLY, std::ptr::null_mut()) };
+        assert_eq!(b, PN_RG_GBAR_B_NONE);
+        assert!(g.end_pending);
+        assert_eq!(g.stats.clear_only, 2);
+        let mut prev = PnRgGbarStats::default();
+        let mut line = [0 as std::ffi::c_char; 512];
+        unsafe { pn_rg_gbar_stats_line(&g, &mut prev, 2.0, line.as_mut_ptr(), line.len()) };
+        let s = unsafe { std::ffi::CStr::from_ptr(line.as_ptr()) }
+            .to_str()
+            .unwrap();
+        assert!(s.ends_with("; clear-only transparent 1.0"), "{s}");
     }
 }

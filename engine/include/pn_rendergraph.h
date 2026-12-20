@@ -311,6 +311,11 @@
 #define PN_RG_GBAR_C_BARRIER 7
 
 /**
+ * A clear-only pass that does not consume pending barriers or flip pass-end state (`Cmd::ClearOnly`).
+ */
+#define PN_RG_GBAR_C_CLEAR_ONLY 8
+
+/**
  * The barrier to record before it (`Barrier`): none, compute to compute (with indirect reads
  * when `pn_rg_gbar_cmd` says so), compute to indirect reads, compute to every later command.
  */
@@ -774,6 +779,7 @@ typedef struct PnRgGbarStats {
     uint64_t indirect;
     uint64_t pass_narrow;
     uint64_t pass_full;
+    uint64_t clear_only;
 } PnRgGbarStats;
 
 /**
