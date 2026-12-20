@@ -54,7 +54,7 @@ class CheckCompatTest(unittest.TestCase):
             self.problems(
                 row("a", "", "switch", "DM_VK_PREWARM=0"),
                 row("b", "vendor=0x13b5;device=1234;driver_id=18;driver=0xa000000..0xa3fffff", "draw_skip", "14a8aaf3e0a9edbd"),
-                row("c", "driver=a000000;driver_tag=-;title=0100000000010000", "switch", "DM_VK_SPV_RT=1"),
+                row("c", "driver=a000000;driver_tag=-;title=0100000000010000", "switch", "DM_VK_ADAPT=1"),
                 row("d", "driver_tag=mesa-25", "switch", "DM_VK_POOL_RELAY=1"),
             ),
             [],

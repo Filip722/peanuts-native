@@ -989,11 +989,6 @@ impl PnEngineConfig {
         if let Some(v) = get_nonempty("DM_VK_GS_CLAIM") {
             self.shader.gs_claim = parse_c_bool(&v).unwrap_or(true);
         }
-        if let Some(v) = get_nonempty("DM_VK_SPV_RT")
-            && let Some(i) = parse_c_i32(&v)
-        {
-            self.shader.spv_rt = i.clamp(0, 2);
-        }
         if let Some(v) = get_nonempty("DM_VK_SPEC_FOLD") {
             self.shader.spec_fold = parse_c_bool(&v).unwrap_or(false);
         }

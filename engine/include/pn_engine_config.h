@@ -2663,11 +2663,6 @@ typedef struct PnShaderConfig {
      */
     bool gs_claim;
     /**
-     * `DM_VK_SPV_RT`: vertex input conversion, precise depth and pool feedback: `0` = C (default), `1` = C, with the Rust
-     * twin made too and compared (shadow), `2` = Rust.
-     */
-    int32_t spv_rt;
-    /**
      * `DM_VK_POOL_RELAY`: on a device without vertex-pipeline stores, a vertex module's texture pool reads are passed
      * to the pixel stage, which reports them (`crates/rt-pso` relay): `0` = off (default), `1` = on.
      */

@@ -6,4 +6,3 @@ DM_VK_PSO_SLOTS     # background pipeline compiles at once
 DM_VK_CHUNK_PASS    # draws after which an open pass is split and submitted
 DM_VK_POOL_RELAY    # texture IDs of vertex modules relayed through the pixel module
 DM_VK_ADAPT         # the guard across starts (the GPU time budget behind it has no caller yet)
-DM_VK_SPV_RT        # which side makes the SPIR-V rewrites

@@ -436,7 +436,7 @@ fn the_state_through_the_c_abi() {
             "b.spv"
         ),
         row("pso-two", "", "switch", "DM_VK_PSO_SLOTS=2"),
-        row("every-device-chunk", "", "switch", "DM_VK_SPV_RT=1"),
+        row("every-device-chunk", "", "switch", "DM_VK_ADAPT=1"),
     );
     assert_eq!(
         load(game.as_bytes(), "game 0100000000010000", Some("/kits/game")),

@@ -600,7 +600,6 @@ DM_VK_SPARSE_RES	developer	Graphics			text			both
 DM_VK_SPEC_FOLD	developer	Graphics			text			both						
 DM_VK_SPV_DIR	internal	Diagnostics			text			both						test harness
 DM_VK_SPV_OVERRIDE	developer	Diagnostics			text			both						
-DM_VK_SPV_RT	developer	Graphics			text			both						
 DM_VK_STATS	developer	Diagnostics			text			both						
 DM_VK_STRETCH	developer	Graphics			text			both						
 DM_VK_SUBGROUP_GS	developer	Graphics			text		0 (one-lane geometry subgroups) with Turnip, 1 with other drivers	both						
