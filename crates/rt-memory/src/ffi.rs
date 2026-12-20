@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, RwLock};
 
 use crate::bounds::{self, BoundsTable, PnBoundHit};
+use crate::bss_fileback::{self, HolePunchSweep, PnBssDecision, PnPunchRange};
 use crate::guest::{self, Found, GuestMap, PnHoles, PnMemRange, ReleasePlan, Segment};
 use crate::lifetime::{Lifetimes, PnResHandle, ReleaseError};
 use crate::pool_policy::{self, PnPoolKind, PnPoolPlan, PnPoolPolicyCfg, PnPoolState, PnRamTier};
@@ -1511,4 +1512,98 @@ pub extern "C" fn pn_mem_bounds_evictions() -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn pn_mem_bounds_should_chunk(pool_size: u64, max_alloc: u64, big_min: u64) -> bool {
     bounds::should_chunk_pool(pool_size, max_alloc, big_min)
+}
+
+// ---------- sparse .bss file-backing and aged hole-punch policy (bss_fileback.rs) ----------
+
+static BSS_SWEEP: Mutex<Option<HolePunchSweep>> = Mutex::new(None);
+
+fn bss_sweep_mut<R>(fallback: R, f: impl FnOnce(&mut HolePunchSweep) -> R) -> R {
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut g = BSS_SWEEP.lock().ok()?;
+        Some(f(g.get_or_insert_with(HolePunchSweep::default)))
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(fallback)
+}
+
+/// Evaluates whether a sparse module `.bss` region should use an unlinked flash file backing.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_bss_eval(
+    size_bytes: u64,
+    mem_total_mb: u64,
+    free_disk_bytes: u64,
+    dirty_est_bytes: u64,
+) -> PnBssDecision {
+    bss_fileback::evaluate_bss_fileback(size_bytes, mem_total_mb, free_disk_bytes, dirty_est_bytes)
+}
+
+/// Returns true when a sparse module `.bss` region should use an unlinked flash file backing.
+/// Fails closed when flash free space is unknown (`0`) or below headroom + safety reserve.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_bss_should_fileback(
+    size_bytes: u64,
+    mem_total_mb: u64,
+    free_disk_bytes: u64,
+    dirty_est_bytes: u64,
+) -> bool {
+    bss_fileback::should_fileback_bss(size_bytes, mem_total_mb, free_disk_bytes, dirty_est_bytes)
+}
+
+/// Records an unmapped backing-file range `[off, off + len)` for aged hole-punching.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_bss_record_unmap(off: u64, len: u64, now_ms: u64) -> bool {
+    bss_sweep_mut(false, |s| s.record_unmap(off, len, now_ms))
+}
+
+/// Cancels (removes, trims, or splits) any pending hole overlapping `[off, off + len)`.
+/// Returns the number of bytes cancelled.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_bss_cancel_remap(off: u64, len: u64) -> u64 {
+    bss_sweep_mut(0, |s| s.cancel_remap(off, len))
+}
+
+/// Drains up to `out_cap` aged pending hole-punch ranges at `now_ms` into `out`.
+/// Returns how many ranges were written. Safe when `out` is null or `out_cap == 0`.
+///
+/// # Safety
+/// `out` is null or points to at least `out_cap` writable [`PnPunchRange`] slots.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pn_mem_bss_drain_aged(
+    now_ms: u64,
+    out: *mut PnPunchRange,
+    out_cap: usize,
+) -> usize {
+    if out.is_null() || out_cap == 0 {
+        return 0;
+    }
+    bss_sweep_mut(0, |s| {
+        let mut drained = Vec::new();
+        let n = s.drain_aged(now_ms, &mut drained);
+        if n > out_cap {
+            // Put overflow entries back with an immediate-eligible timestamp so none are lost.
+            for extra in drained.drain(out_cap..) {
+                let _ = s.record_unmap(extra.off, extra.len, now_ms.wrapping_sub(s.age_ms()));
+            }
+        }
+        let k = drained.len().min(out_cap);
+        if k > 0 {
+            // SAFETY: caller guarantees `out` has room for `out_cap >= k` elements.
+            unsafe { core::slice::from_raw_parts_mut(out, k) }.copy_from_slice(&drained[..k]);
+        }
+        k
+    })
+}
+
+/// Total bytes across all pending hole-punch ranges.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_bss_pending_bytes() -> u64 {
+    bss_sweep_mut(0, |s| s.pending_bytes())
+}
+
+/// Updates the idle age threshold (in milliseconds) before pending holes are punched.
+#[unsafe(no_mangle)]
+pub extern "C" fn pn_mem_bss_set_age_ms(age_ms: u64) {
+    bss_sweep_mut((), |s| s.set_age_ms(age_ms))
 }

@@ -19,10 +19,13 @@
 //!   `gmem_active` gating for addressed texture-only pools.
 //! - [`bounds`]: Tier-1 leaf-locked buffer bounds table to narrow unknown-length lookups without
 //!   promoting chunked big pools.
+//! - [`bss_fileback`]: sparse module `.bss` unlinked flash file-backing guard and aged alias
+//!   hole-punch sweep tracker.
 //! - [`ffi`]: the C ABI (`engine/include/pn_memory.h`), called per resource lifetime event, per
 //!   prune and once at device setup.
 
 pub mod bounds;
+pub mod bss_fileback;
 pub mod ffi;
 pub mod guest;
 pub mod lifetime;
@@ -34,6 +37,11 @@ pub mod trim;
 pub mod vwin;
 
 pub use bounds::{BoundsTable, PN_MEM_BIG_POOL_MIN, PN_MEM_BOUNDS_DEFAULT_CAP, PnBoundHit};
+pub use bss_fileback::{
+    HolePunchSweep, PN_MEM_BSS_DISK_RESERVE, PN_MEM_BSS_MIN_BYTES, PN_MEM_BSS_PAGE,
+    PN_MEM_BSS_PUNCH_AGE_MS, PN_MEM_BSS_RAM_CEIL_MB, PN_MEM_BSS_SWEEP_DEFAULT_CAP, PnBssDecision,
+    PnPunchRange,
+};
 
 pub use ffi::*;
 pub use guest::{GuestMap, PnHoles, PnMemRange};

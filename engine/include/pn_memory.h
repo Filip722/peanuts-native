@@ -26,6 +26,36 @@ static inline __attribute__((unused)) bool pn_mem_switch_on(int32_t live, int ha
  */
 #define PN_MEM_BIG_POOL_MIN (16 << 20)
 
+/**
+ * Standard Android page size (4 KiB).
+ */
+#define PN_MEM_BSS_PAGE 4096
+
+/**
+ * Minimum `.bss` size (32 MiB) worth moving to an unlinked flash file.
+ */
+#define PN_MEM_BSS_MIN_BYTES (32 << 20)
+
+/**
+ * RAM ceiling (9 GiB): devices at or above this keep `.bss` anonymous by default.
+ */
+#define PN_MEM_BSS_RAM_CEIL_MB (9 * 1024)
+
+/**
+ * Flash safety reserve (512 MiB) kept free to avoid ENOSPC and `SIGBUS`.
+ */
+#define PN_MEM_BSS_DISK_RESERVE (512 << 20)
+
+/**
+ * Default idle delay (10 seconds) before punching an unmapped alias hole.
+ */
+#define PN_MEM_BSS_PUNCH_AGE_MS 10000
+
+/**
+ * Default bounded entry limit for the aged hole-punch sweep tracker.
+ */
+#define PN_MEM_BSS_SWEEP_DEFAULT_CAP 4096
+
 #define PN_MEM_ABI_VERSION 1
 
 #define PN_MEM_MIB 1048576
@@ -233,6 +263,32 @@ typedef enum PnPoolKind {
      */
     PnPoolKind_Scratch = 5,
 } PnPoolKind;
+
+/**
+ * Structured reason returned by [`evaluate_bss_fileback`].
+ */
+typedef enum PnBssDecision {
+    /**
+     * Region meets size, RAM, and flash headroom checks.
+     */
+    PnBssDecision_Allow = 0,
+    /**
+     * Region is smaller than [`PN_MEM_BSS_MIN_BYTES`].
+     */
+    PnBssDecision_TooSmall = 1,
+    /**
+     * Device RAM is at or above [`PN_MEM_BSS_RAM_CEIL_MB`].
+     */
+    PnBssDecision_HighRam = 2,
+    /**
+     * Free flash minus dirty estimate and safety reserve is smaller than `size_bytes`.
+     */
+    PnBssDecision_LowDisk = 3,
+    /**
+     * Available flash space could not be determined (`free_disk_bytes == 0`).
+     */
+    PnBssDecision_DiskUnknown = 4,
+} PnBssDecision;
 
 /**
  * The holes: ranges sorted by start, disjoint and not touching (two that touch or overlap are
@@ -546,6 +602,20 @@ typedef struct PnBoundHit {
      */
     uint64_t generation;
 } PnBoundHit;
+
+/**
+ * Page-aligned file range emitted by [`HolePunchSweep::drain_aged`].
+ */
+typedef struct PnPunchRange {
+    /**
+     * Byte offset inside the backing file.
+     */
+    uint64_t off;
+    /**
+     * Length in bytes (`> 0`).
+     */
+    uint64_t len;
+} PnPunchRange;
 
 #ifdef __cplusplus
 extern "C" {
@@ -1274,6 +1344,53 @@ uint64_t pn_mem_bounds_evictions(void);
  * Returns true when a pool should be chunked against `max_alloc` or `big_min`.
  */
 bool pn_mem_bounds_should_chunk(uint64_t pool_size, uint64_t max_alloc, uint64_t big_min);
+
+/**
+ * Evaluates whether a sparse module `.bss` region should use an unlinked flash file backing.
+ */
+enum PnBssDecision pn_mem_bss_eval(uint64_t size_bytes,
+                                   uint64_t mem_total_mb,
+                                   uint64_t free_disk_bytes,
+                                   uint64_t dirty_est_bytes);
+
+/**
+ * Returns true when a sparse module `.bss` region should use an unlinked flash file backing.
+ * Fails closed when flash free space is unknown (`0`) or below headroom + safety reserve.
+ */
+bool pn_mem_bss_should_fileback(uint64_t size_bytes,
+                                uint64_t mem_total_mb,
+                                uint64_t free_disk_bytes,
+                                uint64_t dirty_est_bytes);
+
+/**
+ * Records an unmapped backing-file range `[off, off + len)` for aged hole-punching.
+ */
+bool pn_mem_bss_record_unmap(uint64_t off, uint64_t len, uint64_t now_ms);
+
+/**
+ * Cancels (removes, trims, or splits) any pending hole overlapping `[off, off + len)`.
+ * Returns the number of bytes cancelled.
+ */
+uint64_t pn_mem_bss_cancel_remap(uint64_t off, uint64_t len);
+
+/**
+ * Drains up to `out_cap` aged pending hole-punch ranges at `now_ms` into `out`.
+ * Returns how many ranges were written. Safe when `out` is null or `out_cap == 0`.
+ *
+ * # Safety
+ * `out` is null or points to at least `out_cap` writable [`PnPunchRange`] slots.
+ */
+size_t pn_mem_bss_drain_aged(uint64_t now_ms, struct PnPunchRange *out, size_t out_cap);
+
+/**
+ * Total bytes across all pending hole-punch ranges.
+ */
+uint64_t pn_mem_bss_pending_bytes(void);
+
+/**
+ * Updates the idle age threshold (in milliseconds) before pending holes are punched.
+ */
+void pn_mem_bss_set_age_ms(uint64_t age_ms);
 
 #ifdef __cplusplus
 }  // extern "C"
