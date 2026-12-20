@@ -2033,6 +2033,13 @@ On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns
 - **Open:** not run on a phone yet; whether Qualcomm's driver answers the cache-only try without compiling; whether a skipped first dispatch of an effect leaves visible garbage in Ocarina of Time.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../games/0400486024DEC000/README.md#found-on-this-game) (Adreno 840, Qualcomm 891.14, `DM_VK_PSO_ASYNC=2`, 2026-11-15).
 
+### A skipped compute dispatch leaves stale indirect arguments (Android)
+
+- **Symptom:** Turnip loses the device during the opening scene with an empty pipeline cache. The first unfinished submission contains an indirect dispatch.
+- **Cause:** A single invocation writes the group counts into a storage texel buffer. Its binding is an image slot with a buffer view. If the pipeline or its retyped variant is still compiling, the writer can be skipped while the indirect dispatch runs with the old contents.
+- **Fix:** `vkps_single_buffer_writer` also checks writable storage texel buffers. The writer waits for the base pipeline and the variant. The indirect dispatch stays eligible for background compilation.
+- **Found on:** Princess Peach: Showtime! 1.0.0 on AYN Thor (Adreno 740, Turnip 27.0.0-R2). On frame 145 the writer's retyped pipeline was pending and two indirect dispatches used the address of its binding 2. Turnip lost the device at submission 444. With the check, the writer ran before the indirect dispatch on the first frame that used the buffer.
+
 ### A skipped compute dispatch leaves invalid counters for the CPU (Android)
 
 - **Symptom:** With a cold pipeline cache, a game crashes in `h_nvnBufferGetAddress` at the first gameplay transition. The caller passes a buffer that was never initialised at that address.

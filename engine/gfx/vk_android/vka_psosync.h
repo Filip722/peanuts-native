@@ -24,12 +24,15 @@
 #include <stdint.h>
 #include "../nvn/dmsh_abi_vk.h"
 
-// A single invocation can initialise counters the CPU reads back. Skipping that dispatch leaves the previous
-// contents in place, even after the game's fence signals (Unravel Two, #3098). Indirect group counts live on the GPU.
+// A single invocation can initialise counters for CPU readback (Unravel Two, #3098) or write the group counts
+// of a later indirect dispatch through a storage texel buffer (Princess Peach: Showtime!). Skipping it leaves stale data.
 static inline int vkps_single_buffer_writer(const dmsh_vk_entry *e, const dmsh_vk_bind *b, int x, int y, int z, uint64_t indirect) {
     if (indirect || x != 1 || y != 1 || z != 1 || e->local[0] != 1 || e->local[1] != 1 || e->local[2] != 1) return 0;
-    for (unsigned i = 0; i < e->bind_count; i++)
-        if ((b[i].kind == DMSH_VK_KIND_SBUF || b[i].kind == DMSH_VK_KIND_SBUF_UBO) && (b[i].flags & DMSH_VK_BF_RW)) return 1;
+    enum { VKPS_STORAGE_TEXEL_BUFFER = 5 };   // VkDescriptorType, as stored in dmsh_vk_bind.desc
+    for (unsigned i = 0; i < e->bind_count; i++) {
+        if (!(b[i].flags & DMSH_VK_BF_RW)) continue;
+        if (b[i].kind == DMSH_VK_KIND_SBUF || b[i].kind == DMSH_VK_KIND_SBUF_UBO || b[i].desc == VKPS_STORAGE_TEXEL_BUFFER) return 1;
+    }
     return 0;
 }
 
