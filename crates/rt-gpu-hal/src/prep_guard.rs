@@ -157,10 +157,7 @@ pub unsafe extern "C" fn pn_prep_open(base: *const c_char, on: bool, stuck_ms: u
     let added = absorb(&cur, &mut list);
     let mut line = None;
     if added > 0 {
-        line = Some(format!(
-            "preparing shaders: the last run ended inside {added} program(s) (killed while compiling: the phone ran out of memory?): left out of this step, compiled when the game draws with them ({} left out in all)",
-            list.len()
-        ));
+        line = Some(ended_line(added, list.len()));
         write_skip(&skip_path, &list);
     }
     let mut clean = vec![0u64; 1 + PN_PREP_SLOTS];
@@ -292,4 +289,23 @@ pub extern "C" fn pn_prep_threads(
 #[unsafe(no_mangle)]
 pub extern "C" fn pn_prep_skip(h: u64) -> bool {
     ANY_SKIP.load(Ordering::Relaxed) && SKIP.lock().is_ok_and(|s| s.contains(&h))
+}
+
+fn ended_line(added: usize, total: usize) -> String {
+    format!(
+        "preparing shaders: the last run ended inside {added} program(s) (ended while compiling: low memory or driver crash?): left out of this step, compiled when the game draws with them ({total} left out in all)"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ended_line;
+
+    #[test]
+    fn ended_line_does_not_claim_out_of_memory() {
+        let msg = ended_line(1, 2);
+        assert!(msg.contains("ended inside 1 program(s)"));
+        assert!(msg.contains("low memory or driver crash?"));
+        assert!(!msg.to_ascii_lowercase().contains("out of memory"));
+    }
 }
