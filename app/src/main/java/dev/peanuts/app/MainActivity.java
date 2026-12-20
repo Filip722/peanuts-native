@@ -1733,11 +1733,14 @@ public final class MainActivity extends Activity {
                     availMb = LowRamNotice.availableMb(meminfo, mi.availMem);
                 }
             }
-            if (availMb > 0L && availMb < LowRamNotice.THRESHOLD_MB) {
+            if (availMb > 0L && availMb < LowRamNotice.THRESHOLD_MB
+                    && !Prefs.of(this).contains(Prefs.gameKey("ram_saver", g.titleId))) {
                 File files = getExternalFilesDir(null);
+                File cache = getCacheDir();
+                long cacheFree = cache == null ? 0L : cache.getUsableSpace();
                 String envTxt = files == null ? "" : readQuietText(new File(files, "env.txt"));
                 String envGameTxt = files == null ? "" : readQuietText(new File(files, "env-" + g.titleId + ".txt"));
-                if (LowRamNotice.shouldOffer(availMb, ramSaverOn, dismissed, automated, envTxt, Prefs.gameEnv(this, g.titleId), envGameTxt)) {
+                if (LowRamNotice.shouldOffer(availMb, ramSaverOn, dismissed, automated, cacheFree, envTxt, Prefs.gameEnv(this, g.titleId), envGameTxt)) {
                     new dev.peanuts.ui.Sheet(this).setTitle(LowRamNotice.TITLE)
                             .setMessage(LowRamNotice.message(g.name, availMb))
                             .setPositiveButton("Turn on RAM saver", (d, w) -> {

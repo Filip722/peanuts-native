@@ -10,6 +10,7 @@ import java.util.Locale;
  */
 final class LowRamNotice {
     static final long THRESHOLD_MB = 3072L;
+    static final long MIN_CACHE_FREE_BYTES = 4L << 30;
     static final String TITLE = "Low memory";
 
     private LowRamNotice() {}
@@ -21,7 +22,7 @@ final class LowRamNotice {
         return availMemBytes > 0L ? availMemBytes / (1024L * 1024L) : 0L;
     }
 
-    /** True when any environment source (e.g. env.txt, gameEnv, env-&lt;titleId&gt;.txt) explicitly sets DM_MEM_FILEBACK. */
+    /** True when any environment source (e.g. env.txt, gameEnv, env-&lt;titleId&gt;.txt) explicitly sets DM_MEM_FILEBACK or DM_MEM_FILEBACK_KINDS. */
     static boolean hasFilebackOverride(String... envSources) {
         if (envSources == null) return false;
         for (String env : envSources) {
@@ -31,10 +32,17 @@ final class LowRamNotice {
                 if (line.isEmpty() || line.startsWith("#")) continue;
                 int eq = line.indexOf('=');
                 if (eq <= 0) continue;
-                if (line.substring(0, eq).trim().equals("DM_MEM_FILEBACK")) return true;
+                String key = line.substring(0, eq).trim();
+                if (key.equals("DM_MEM_FILEBACK") || key.equals("DM_MEM_FILEBACK_KINDS")) return true;
             }
         }
         return false;
+    }
+
+    /** Whether to show the RAM saver launch prompt for the current available memory, cache free space, and environment override sources. */
+    static boolean shouldOffer(long availMb, boolean ramSaverOn, boolean dismissed, boolean automatedLaunch, long cacheFreeBytes, String... envSources) {
+        return cacheFreeBytes >= MIN_CACHE_FREE_BYTES
+                && shouldOffer(availMb, ramSaverOn, dismissed, automatedLaunch, envSources);
     }
 
     /** Whether to show the RAM saver launch prompt for the current available memory and environment override sources. */

@@ -46,8 +46,8 @@ public final class LowRamNoticeJvmTest {
         check(LowRamNotice.hasFilebackOverride("DM_FOO=1\n\tDM_MEM_FILEBACK=1\r\nDM_BAR=2"), "override multiline");
         check(!LowRamNotice.hasFilebackOverride("# DM_MEM_FILEBACK=1"), "commented override");
         check(!LowRamNotice.hasFilebackOverride("   #DM_MEM_FILEBACK=0"), "indented commented override");
-        check(!LowRamNotice.hasFilebackOverride("DM_MEM_FILEBACK_KINDS=shader"), "kinds key must not match");
-        check(!LowRamNotice.hasFilebackOverride("DM_MEM_FILEBACK_KINDS=shader,texture"), "kinds multi must not match");
+        check(LowRamNotice.hasFilebackOverride("DM_MEM_FILEBACK_KINDS=shader"), "kinds key matches");
+        check(LowRamNotice.hasFilebackOverride("DM_MEM_FILEBACK_KINDS=shader,texture"), "kinds multi matches");
         check(!LowRamNotice.hasFilebackOverride("DM_MEM_FILEBACK"), "key without equals");
         check(!LowRamNotice.hasFilebackOverride("=1"), "empty key");
         check(!LowRamNotice.hasFilebackOverride((String) null), "null gameEnv");
@@ -57,7 +57,7 @@ public final class LowRamNoticeJvmTest {
         check(!LowRamNotice.hasFilebackOverride(), "empty envSources varargs");
         check(LowRamNotice.hasFilebackOverride("DM_MEM_FILEBACK=0", "", ""), "override in env.txt");
         check(LowRamNotice.hasFilebackOverride("", "", "DM_MEM_FILEBACK=1"), "override in env-<id>.txt");
-        check(!LowRamNotice.hasFilebackOverride("# DM_MEM_FILEBACK=1", "DM_MEM_FILEBACK_KINDS=shader", ""), "no override across sources");
+        check(LowRamNotice.hasFilebackOverride("# DM_MEM_FILEBACK=1", "DM_MEM_FILEBACK_KINDS=shader", ""), "kinds override across sources");
 
         // shouldOffer boundaries
         check(LowRamNotice.shouldOffer(3071L, false, false, false, ""), "3071 offers");
@@ -69,11 +69,13 @@ public final class LowRamNoticeJvmTest {
         check(!LowRamNotice.shouldOffer(2048L, false, true, false, ""), "dismissed suppresses");
         check(!LowRamNotice.shouldOffer(2048L, false, false, true, ""), "automatedLaunch suppresses");
         check(!LowRamNotice.shouldOffer(2048L, false, false, false, "DM_MEM_FILEBACK=0"), "DM_MEM_FILEBACK=0 suppresses");
-        check(LowRamNotice.shouldOffer(2048L, false, false, false, "DM_MEM_FILEBACK_KINDS=shader"), "DM_MEM_FILEBACK_KINDS does not suppress");
+        check(!LowRamNotice.shouldOffer(2048L, false, false, false, "DM_MEM_FILEBACK_KINDS=shader"), "DM_MEM_FILEBACK_KINDS suppresses");
         check(LowRamNotice.shouldOffer(2048L, false, false, false, (String) null), "null gameEnv offers");
         check(!LowRamNotice.shouldOffer(2048L, false, false, false, "DM_MEM_FILEBACK=0", "", ""), "env.txt override suppresses");
         check(!LowRamNotice.shouldOffer(2048L, false, false, false, "", "", "DM_MEM_FILEBACK=1"), "env-<id>.txt override suppresses");
-        check(LowRamNotice.shouldOffer(2048L, false, false, false, "DM_OTHER=1", "", "DM_MEM_FILEBACK_KINDS=shader"), "unrelated env files still offer");
+        check(!LowRamNotice.shouldOffer(2048L, false, false, false, "DM_OTHER=1", "", "DM_MEM_FILEBACK_KINDS=shader"), "kinds override in env-<id>.txt suppresses");
+        check(LowRamNotice.shouldOffer(2048L, false, false, false, 4L << 30, ""), "4 GiB free cache offers");
+        check(!LowRamNotice.shouldOffer(2048L, false, false, false, (4L << 30) - 1L, ""), "below 4 GiB free cache suppresses");
 
         // message copy
         String normal = LowRamNotice.message("Super Mario Odyssey", 2048L);
