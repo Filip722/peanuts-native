@@ -1,0 +1,8 @@
+# Android, AYN Thor, Turnip 27.0.0-R2. Read Grandpa's letter and walk through the park gate.
+# The fresh save replay passed frame 3600 within 75 s with a warm pipeline cache. Allow for cold startup.
+android_save	new
+android_keys	f900:A,f2100:A~0.12*12/40,f3300:LRight~0.24,f3340:LUp~2.2
+android_secs	120
+android_reach	3600@105
+android_window	95	15
+android_shots	65,90,110
