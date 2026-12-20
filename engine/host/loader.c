@@ -919,6 +919,7 @@ static int fpslocker_clock_selected(void) { for (int i=0;i<g_nmod;i++) if (g_mod
 
 // Seal the code area immediately after copying into anonymous pages (16 KB pages): [0, text_end) and the patch area are read-only+execute, and from then on any write to the code area crashes on the spot;
 // what lies between (ro and data on the same page can only go together) is writable
+extern int plat_bss_fileback(void *addr, size_t len) __attribute__((weak));
 static void map_image(module_t *m, const char *dir) {
     char path[1024]; snprintf(path, sizeof path, "%s/%s.patched.bin", dir, m->name);
     size_t sz; uint8_t *raw = slurp(path, &sz);
@@ -932,6 +933,8 @@ static void map_image(module_t *m, const char *dir) {
         uint8_t *a = module_mmap(m->name, pre + m->size, m->nro);   // module arena (see above)
         if (a == MAP_FAILED) die("%s mmap %#llx", m->name, (unsigned long long)(pre + m->size));
         m->base = a + pre;
+        if (!g_arena_shared && !m->nro && m->key_page_off > fl && plat_bss_fileback)
+            plat_bss_fileback(m->base + fl, m->key_page_off - fl);
         memcpy(m->base, raw, fl); memcpy(a, raw + fl, sz - bl - fl); if (bl) memcpy(m->base + m->back_off, raw + sz - bl, bl);
         free(raw); install_key_page(m); window_apply(m); fiber_pac_apply(m); pac_patch_text(m); option_apply_patches(m); fpslocker_apply_plan(m);
         if (bl && mprotect(m->base + m->back_off, bl, PROT_READ | PROT_EXEC)) die("%s mprotect back patch", m->name);

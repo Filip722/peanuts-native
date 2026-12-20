@@ -18,7 +18,11 @@
 #include "plat_thread_name.h"
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/syscall.h>
+#if defined(PN_HAS_RT_MEMORY) && PN_HAS_RT_MEMORY
+#include "../../include/pn_memory.h"
+#endif
 #include <sys/system_properties.h>
 #include <sys/uio.h>
 #include <sys/xattr.h>
@@ -115,6 +119,56 @@ void *plat_mem_alias(void *addr, size_t len) {
 }
 int plat_mem_alias_at(void *at, void *addr, size_t len) { return at && shared_view(at, addr, len) == at ? 0 : -1; }
 void plat_icache_invalidate(void *p, size_t len) { __builtin___clear_cache((char *)p, (char *)p + len); }
+// Back a large untouched module .bss range with an unlinked flash file (never memfd_create, which is RAM/zram-backed on Android).
+// Falls back cleanly to the existing anonymous zero mapping if disabled, low on disk, or unsupported by TMPDIR.
+int plat_bss_fileback(void *addr, size_t len) {
+#if defined(PN_HAS_RT_MEMORY) && PN_HAS_RT_MEMORY
+    if (!addr || !len || (((uintptr_t)addr | len) & (PN_MEM_BSS_PAGE - 1))) return 0;
+    const char *dir = pn_env_get("TMPDIR");
+    if (!dir || !*dir) return 0;
+    struct statvfs sv;
+    uint64_t free_bytes = statvfs(dir, &sv) ? 0 : (uint64_t)sv.f_bavail * (uint64_t)sv.f_frsize;
+    long long kb = 0;
+    FILE *mf = fopen("/proc/meminfo", "re");
+    char ml[128];
+    while (mf && fgets(ml, sizeof ml, mf))
+        if (sscanf(ml, "MemTotal: %lld kB", &kb) == 1) break;
+    if (mf) fclose(mf);
+    uint64_t ram_mb = kb > 0 ? (uint64_t)(kb / 1024) : 0;
+    if (!pn_mem_bss_should_fileback((uint64_t)len, ram_mb, free_bytes, 0)) return 0;
+#ifndef O_TMPFILE
+#define O_TMPFILE (020000000 | O_DIRECTORY)
+#endif
+    int fd = open(dir, O_TMPFILE | O_RDWR | O_CLOEXEC, 0600);
+    if (fd < 0) {
+        char p[512];
+        if (snprintf(p, sizeof p, "%s/pn_bss_XXXXXX", dir) >= (int)sizeof p) return 0;
+        fd = mkostemp(p, O_CLOEXEC);
+        if (fd < 0) return 0;
+        unlink(p);
+    }
+    if (fallocate(fd, 0, 0, (off_t)len)) { close(fd); return 0; }
+    void *tmp = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (tmp == MAP_FAILED) { close(fd); return 0; }
+    void *moved = mremap(tmp, len, len, MREMAP_MAYMOVE | MREMAP_FIXED, addr);
+    if (moved == MAP_FAILED) {
+        int e = errno;
+        if (msync(addr, len, MS_ASYNC) && errno == ENOMEM)
+            mmap(addr, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+        munmap(tmp, len);
+        close(fd);
+        LOG("module .bss file-backing: mremap failed (errno %d); kept anonymous mapping", e);
+        return 0;
+    }
+    close(fd);
+    LOG("module .bss file-backing: %zu MiB backed by unlinked flash file in %s", len >> 20, dir);
+    return 1;
+#else
+    (void)addr;
+    (void)len;
+    return 0;
+#endif
+}
 size_t plat_page_size(void) { return (size_t)getpagesize(); }
 // The guest block goes where the Vulkan probe found free space and placed its maps (0x4000000000, 256 GiB into the 39-bit user space), so later placed Vulkan memory
 // (peanuts-docs/development/android/PORTING.md, next steps) lands at known addresses, and never above 1 << 39: a kernel with 48-bit user addresses would otherwise hand out 0x7f.. addresses the

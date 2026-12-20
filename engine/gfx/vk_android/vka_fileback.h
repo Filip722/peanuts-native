@@ -22,6 +22,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #ifndef FALLOC_FL_KEEP_SIZE
@@ -140,6 +141,12 @@ static inline int vkfb_to_anon(int fd, uint64_t off, uintptr_t lo, size_t n, con
         o = he;
     }
     return vkfb_move(t, lo, n, lost_map);
+}
+// Available bytes on the filesystem holding dir (for headroom guards against SIGBUS); 0 when unknown
+static inline uint64_t vkfb_free_bytes(const char *dir) {
+    struct statvfs sv;
+    if (!dir || !*dir || statvfs(dir, &sv)) return 0;
+    return (uint64_t)sv.f_bavail * (uint64_t)sv.f_frsize;
 }
 // Bytes the file holds on disk (its allocated blocks); -1 unknown
 static inline int64_t vkfb_disk(int fd) { struct stat s; return fstat(fd, &s) ? -1 : (int64_t)s.st_blocks * 512; }
