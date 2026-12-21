@@ -529,6 +529,14 @@
 - **Check:** `tests/test_frontend_folder.py` (`test_an_untested_build_is_built`). Not run on a device.
 - **Found on:** [Captain Toad: Treasure Tracker](../../games/01009BF0072D4000/README.md) 1.3.0 on an AYN Odin 3 (GitHub issue #2530). Applies to every game with a build of an untested version.
 
+### A shader map is too large for a build kit (Android)
+
+- **Symptom:** `kitctl check` rejects `shader_map.tsv` above 64 MiB. The kit repository also limits individual files to 32 MiB.
+- **Cause:** the packer needs the complete map, which can exceed both limits even when the compressed kit fits.
+- **Fix:** split the map at row boundaries in the same shader set, for example `shader_map.part1-of-2.tsv` and `shader_map.part2-of-2.tsv`. Keep the header only in the first part. During placement, `PnkStore` streams the parts in numeric order into one `shader_map.tsv` before applying the next set. A set with a missing part or both formats fails before the game folder is replaced.
+- **Check:** `tests/test_pnk_importer.py` checks byte order and line endings, conflicting files and a missing final part.
+- **Found on:** [Overcooked! All You Can Eat](https://github.com/igawa6/peanuts-native/issues/2637) 1.0.12 (104,058,780 bytes).
+
 ### A game's other program fails to build with remote build kits (Android)
 
 - **Symptom:** SONIC X SHADOW GENERATIONS builds and its card says ready, but choosing Sonic Generations in its menu says "Program 1 of SONIC X SHADOW GENERATIONS was not found, or it has no pack yet". Program 1's job (`01005EA01C0FC001-work/ondevice/job.json`) failed before its first step with "Checking the game files stopped because of a problem in the app".

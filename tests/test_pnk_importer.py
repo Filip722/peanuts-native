@@ -1050,6 +1050,32 @@ public final class PnkImporterJvmTest {
         check("single_map\n".equals(Files.readString(new File(destSingle, "shader_map.tsv").toPath(), StandardCharsets.UTF_8)),
                 "Context 4-arg placeForPack copies shaders/base/shader_map.tsv");
 
+        // A map larger than one kit entry is placed as one file. A bad update leaves that file alone.
+        File singleSet = new File(kdSingle, "shaders/base");
+        File placedMap = new File(destSingle, "shader_map.tsv");
+        Files.delete(new File(singleSet, "shader_map.tsv").toPath());
+        writeFile(singleSet, "shader_map.part2-of-2.tsv", "second\n");
+        writeFile(singleSet, "shader_map.part1-of-2.tsv", "first\r\n");
+        PnkStore.placeForPack(pnkRoot, repo, idSingle);
+        String joined = "first\r\nsecond\n";
+        check(joined.equals(Files.readString(placedMap.toPath())), "join map parts in order without changing line endings");
+        writeFile(singleSet, "shader_map.tsv", "extra\n");
+        try {
+            PnkStore.placeForPack(pnkRoot, repo, idSingle);
+            throw new AssertionError("accepted both a whole and a split map");
+        } catch (IOException expected) {
+            check(expected.getMessage().contains("both shader_map"), "reject ambiguous map");
+        }
+        Files.delete(new File(singleSet, "shader_map.tsv").toPath());
+        Files.delete(new File(singleSet, "shader_map.part2-of-2.tsv").toPath());
+        try {
+            PnkStore.placeForPack(pnkRoot, repo, idSingle);
+            throw new AssertionError("accepted a missing final part");
+        } catch (IOException expected) {
+            check(expected.getMessage().contains("Missing or empty shader map part"), "reject incomplete map");
+        }
+        check(joined.equals(Files.readString(placedMap.toPath())), "a failed placement keeps the previous map");
+
         // 15b. Multi-version kit: 1.0.0 ("base"), 1.1.0 ("base+v110"), 200 ("standalone:v200").
         String idMulti = "0100222200002000";
         File kdMulti = PnkStore.kitDir(pnkRoot, idMulti);
