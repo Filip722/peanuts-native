@@ -4,7 +4,8 @@
 // Spec (DM_ASPECT_PLAN): "<main build, 32 hex>,<kind>,m0x<offset in main>,<expected word, 8 hex as in the file>" rows, ';' between.
 // Kinds: ratio_f32 (a float 16/9 becomes the shape), width_movz (a MOVZ's imm16 width for 16:9 becomes the width for the shape),
 // width_u32 (the same for a 32-bit width in data), area_width_u32 and area_height_u32 (a 16:9 width and height that change together,
-// the pixel count about kept), nop (a BL the shape makes needless), ratio_fmov (an FDIV or LDR that leaves the ratio in a float
+// the pixel count about kept), ortho_x_f32 (signed horizontal bounds of a centered 16:9 orthographic view),
+// nop (a BL the shape makes needless), ratio_fmov (an FDIV or LDR that leaves the ratio in a float
 // register becomes FMOV #imm8: the nearest value that instruction holds, within 3.2 % of the shape), ratio_movz and ratio_movk (the two
 // halves of the float 16/9 built in a register become the shape's). All rows are checked before any is written.
 #ifndef DM_ASPECT_PLAN_H
@@ -16,7 +17,7 @@
 #define ASP_TEXT 8192
 #define ASP_K169 (16.0 / 9.0)
 struct asp_row {
-  char kind;   // 'r' ratio_f32, 'w' width_movz, 'u' width_u32, 'a' area_width_u32, 'h' area_height_u32, 'n' nop, 'f' ratio_fmov, 'l' ratio_movz, 'k' ratio_movk
+  char kind;   // 'r' ratio_f32, 'w' width_movz, 'u' width_u32, 'a' area_width_u32, 'h' area_height_u32, 'x' ortho_x_f32, 'n' nop, 'f' ratio_fmov, 'l' ratio_movz, 'k' ratio_movk
   uint64_t off;
   uint32_t expected;
 };
@@ -61,6 +62,17 @@ static inline int asp_word(const struct asp_row *r, double shape, uint32_t *out)
       return 0;
     f = (float)shape;
     memcpy(out, &f, 4);
+    return 1;
+  }
+  // Widen both sides of a centered 16:9 UI on wide screens. Leave narrower layouts alone.
+  if (r->kind == 'x') {
+    float edge;
+    memcpy(&edge, &r->expected, 4);
+    if (shape > ASP_K169)
+      edge = (float)(edge * shape / ASP_K169);
+    if (!isfinite(edge) || edge == 0)
+      return 0;
+    memcpy(out, &edge, 4);
     return 1;
   }
   if (r->kind == 'w') {   // MOVZ, 32 or 64 bit, any shift: sf 10 100101 hw imm16 Rd
@@ -142,6 +154,7 @@ static inline int asp_plan_parse(const char *spec, const char *build, struct asp
         return -1;
     struct asp_row r = {0};
     r.kind = !strcmp(f[1], "ratio_f32") ? 'r' : !strcmp(f[1], "width_movz") ? 'w' : !strcmp(f[1], "width_u32") ? 'u'
+             : !strcmp(f[1], "ortho_x_f32") ? 'x'
              : !strcmp(f[1], "area_width_u32") ? 'a' : !strcmp(f[1], "area_height_u32") ? 'h' : !strcmp(f[1], "nop") ? 'n' : !strcmp(f[1], "ratio_fmov") ? 'f'
              : !strcmp(f[1], "ratio_movz") ? 'l' : !strcmp(f[1], "ratio_movk") ? 'k' : 0;
     if (!r.kind || f[2][0] != 'm' || !fpw_plan_hex(f[2] + 1, &r.off) || !fpw_plan_word(f[3], &r.expected))
