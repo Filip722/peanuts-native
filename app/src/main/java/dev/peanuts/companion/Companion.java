@@ -430,6 +430,14 @@ public final class Companion {
     private static boolean canToggle(Activity game) { return game == decidingGame && !stopped && !away && listenerDm != null && secondDisplay(game, listenerDm) != null; }
     private static boolean screenIsUp() { return shown != null && shown.isShowing() || GameScreen.mode() >= 0 || screenUp && screenPage; }
 
+    /** The device screen drawing the running game's companion or live stats, in Hz. A hidden or static page makes no request. */
+    public static float livePageHz(Activity game) {
+        if (game != decidingGame || stopped || away || hidden) return 0;
+        Display d = shown != null && shown.isShowing() ? shown.getDisplay() : GameScreen.statsDisplay();
+        if (d == null || !d.isValid() || d.getState() != Display.STATE_ON || !Screens.ownScreen(game, d)) return 0;
+        return d.getMode().getRefreshRate();
+    }
+
     /** Whether the second display shows the companion or Peanuts' page now (what {@link #toggleScreen} would hide); null when toggleScreen could do nothing. The adb control's game command */
     public static Boolean screenShown(Activity game) { return canToggle(game) ? !hidden && screenIsUp() : null; }
 

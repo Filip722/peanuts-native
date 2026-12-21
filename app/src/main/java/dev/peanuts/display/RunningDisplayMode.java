@@ -7,18 +7,20 @@ import android.view.WindowManager;
 
 /**
  * The running game's display mode request: frame generation's output rate when it is on (RunningDisplayPolicy.framegenMode), 60 Hz for a held 30 fps cap
- * (RunningDisplayPolicy.mode), else on the device's own screen a mode the game's frame rate falls on evenly (even, RunningDisplayPolicy.evenMode), else on a
+ * (RunningDisplayPolicy.mode), else on the device's own screen the live page's 60 Hz for a 60 fps game or a mode the rate falls on evenly (even), else on a
  * TV or monitor 60 Hz when it runs 30 or 50 Hz (tv).
  */
 public final class RunningDisplayMode {
     public void update(Activity activity, String status, int frameGenerationEnabled) {
-        update(activity, status, frameGenerationEnabled, 0, 0);
+        update(activity, status, frameGenerationEnabled, 0, 0, 0);
     }
 
     /** target / mult: frame generation's target rate (0: a fixed multiplier) and multiplier, the rate the window shows then (RunningDisplayPolicy.shownRate) */
-    public void update(Activity activity, String status, int frameGenerationEnabled, int target, int mult) {
+    public void update(Activity activity, String status, int frameGenerationEnabled, int target, int mult, float secondHz) {
         Display display = activity.getDisplay();
         int selected = 0;
+        boolean wasMatched = matchedPage;
+        matchedPage = false;
         if (display != null) {
             Display.Mode current = display.getMode();
             Display.Mode[] supported = display.getSupportedModes();
@@ -30,16 +32,24 @@ public final class RunningDisplayMode {
             int cap = RunningDisplayPolicy.effectiveCap(status);
             selected = RunningDisplayPolicy.mode(cap, frameGenerationEnabled, current.getPhysicalWidth(), current.getPhysicalHeight(), modes);
             if (selected == 0 && !dev.peanuts.screens.Screens.onTv(activity)) {   // a TV keeps its own rule: its mode switches are slow and each is a moment of black
+                int rate = RunningDisplayPolicy.contentRate(status);
+                // The even rule keeps an earlier request. Release a match that belonged only to the second screen when that page goes away.
+                int requested = wasMatched ? 0 : activity.getWindow().getAttributes().preferredDisplayModeId;
                 if (frameGenerationEnabled != 0)
-                    selected = RunningDisplayPolicy.framegenMode(RunningDisplayPolicy.shownRate(RunningDisplayPolicy.contentRate(status), frameGenerationEnabled, mult, target),
-                            activity.getWindow().getAttributes().preferredDisplayModeId, current.getPhysicalWidth(), current.getPhysicalHeight(), current.getRefreshRate(), modes);
-                else
-                    selected = even(RunningDisplayPolicy.contentRate(status), frameGenerationEnabled, current, activity.getWindow().getAttributes().preferredDisplayModeId, modes);
+                    selected = RunningDisplayPolicy.framegenMode(RunningDisplayPolicy.shownRate(rate, frameGenerationEnabled, mult, target),
+                            requested, current.getPhysicalWidth(), current.getPhysicalHeight(), current.getRefreshRate(), modes);
+                else {
+                    selected = RunningDisplayPolicy.sharedMode(rate, secondHz, wasMatched, current.getPhysicalWidth(), current.getPhysicalHeight(), modes);
+                    matchedPage = selected != 0;
+                    if (!matchedPage) selected = even(rate, frameGenerationEnabled, current, requested, modes);
+                }
             }
             if (selected == 0 && frameGenerationEnabled == 0) selected = tv(activity, display, modes);
         }
         apply(activity, selected);
     }
+
+    private boolean matchedPage;
 
     /** Below this rate (0: none) the even mode is looked for: the rate of an even mode the display did not take within WAIT updates of the request */
     private float ceiling;
@@ -70,6 +80,7 @@ public final class RunningDisplayMode {
 
     /** Released while the game is paused or in the background; on a TV the 60 Hz request stays, so the TV does not switch its mode back and forth (each switch is a moment of black) */
     public void clear(Activity activity) {
+        matchedPage = false;
         ceiling = 0; waited = 0; rate = 0; sinceCeiling = 0; retryAfter = RETRY;   // the next start asks the fastest even mode again
         Display display = activity.getDisplay();
         apply(activity, display == null || activity.isFinishing() ? 0 : tv(activity, display, null));

@@ -127,8 +127,20 @@ public class DisplayTest {
         expect(RunningDisplayPolicy.evenMode(120,1,1920,1080,60,0,0,even),0); expect(RunningDisplayPolicy.evenMode(120,0,1920,1080,60,0,120,even),0);
         Activity activity=new Activity();
         android.view.Display.Mode high=new android.view.Display.Mode(1,1920,1080,120);
-        activity.display=new android.view.Display(high,new android.view.Display.Mode[]{high,new android.view.Display.Mode(4,1920,1080,60)});
+        android.view.Display.Mode low=new android.view.Display.Mode(4,1920,1080,60);
+        activity.display=new android.view.Display(high,new android.view.Display.Mode[]{high,low});
         RunningDisplayMode window=new RunningDisplayMode();
+        // A 60 Hz companion or live stats page shares the game's display clock. Leave an idle second screen alone.
+        window.update(activity,"60 0 60 60",0,0,0,60); expect(activity.window.attrs.preferredDisplayModeId,4);
+        window.update(activity,"60 0 60 60",0,0,0,0); expect(activity.window.attrs.preferredDisplayModeId,0);
+        window.update(activity,"0 0 60 0",0,0,0,59.94f); expect(activity.window.attrs.preferredDisplayModeId,4);
+        window.update(activity,"0 0 30 0",0,0,0,60); expect(activity.window.attrs.preferredDisplayModeId,4);   // interval 2 keeps the match
+        window.update(activity,"0 0 60 0",0,0,0,120); expect(activity.window.attrs.preferredDisplayModeId,0);
+        window.update(activity,"60 0 60 60",1,0,2,60); expect(activity.window.attrs.preferredDisplayModeId,0);
+        window.update(activity,"60 0 60 60",0,0,0,60);
+        activity.display=new android.view.Display(low,new android.view.Display.Mode[]{high,low});
+        window.update(activity,"120 0 120 120",0,0,0,60); expect(activity.window.attrs.preferredDisplayModeId,1);
+        activity.display=new android.view.Display(high,new android.view.Display.Mode[]{high,low});
         window.update(activity,"120 0 30 30",0); expect(activity.window.attrs.preferredDisplayModeId,4);
         int updates=activity.window.updates;
         window.update(activity,"120 0 30 30",0); expect(activity.window.updates,updates);
@@ -136,7 +148,6 @@ public class DisplayTest {
         window.update(activity,"120 0 30 30",0);
         window.update(activity,"120 0 30 30",1); expect(activity.window.attrs.preferredDisplayModeId,4);   // a 30 cap at frame generation 2x shows 60: the panel's 60 Hz stays
         // cap 30, then 120: releasing the 60 Hz request left the panel at 60 Hz (AYN Thor), so 120 is asked, and kept once the panel runs it
-        android.view.Display.Mode low=new android.view.Display.Mode(4,1920,1080,60);
         window.update(activity,"120 0 30 30",0); activity.display=new android.view.Display(low,new android.view.Display.Mode[]{high,low});
         window.update(activity,"120 0 120 120",0); expect(activity.window.attrs.preferredDisplayModeId,1);
         activity.display=new android.view.Display(high,new android.view.Display.Mode[]{high,low});
@@ -211,6 +222,8 @@ public class DisplayTest {
         expect(RunningDisplayPolicy.tvMode(3840,2160,30,new Mode[]{tvModes[0]}),0);
         dev.peanuts.screens.Screens.tv=true;
         Activity tv=new Activity();
+        tv.display=new android.view.Display(high,new android.view.Display.Mode[]{high,low});
+        window.update(tv,"60 0 60 60",0,0,0,60); expect(tv.window.attrs.preferredDisplayModeId,0);
         android.view.Display.Mode k30=new android.view.Display.Mode(1,3840,2160,30), p60=new android.view.Display.Mode(2,1920,1080,60);
         tv.display=new android.view.Display(k30,new android.view.Display.Mode[]{k30,p60});
         window.update(tv,"60 0 60 60",0); expect(tv.window.attrs.preferredDisplayModeId,2);
@@ -248,13 +261,13 @@ public class DisplayTest {
                 p144=new android.view.Display.Mode(7,1920,1080,144);
         fg.display=new android.view.Display(p60b,new android.view.Display.Mode[]{p60b,p90,p144});
         window.clear(fg); fg.window.attrs.preferredDisplayModeId=0;
-        window.update(fg,"45 16 60 0",1,90,2); expect(fg.window.attrs.preferredDisplayModeId,6);   // the 90 Hz the target needs, not the panel's 60
+        window.update(fg,"45 16 60 0",1,90,2,0); expect(fg.window.attrs.preferredDisplayModeId,6);   // the 90 Hz the target needs, not the panel's 60
         fg.display=new android.view.Display(p90,new android.view.Display.Mode[]{p60b,p90,p144});
-        for(int i=0;i<6;i++){window.update(fg,"45 16 60 0",1,90,2); expect(fg.window.attrs.preferredDisplayModeId,6);}   // kept, no switch
-        window.update(fg,"60 0 60 60",1,0,2); expect(fg.window.attrs.preferredDisplayModeId,7);   // 2x of 60 fps asks 120, which this panel lacks: the slowest mode above (144)
-        window.update(fg,"60 0 60 60",0,0,2); expect(fg.window.attrs.preferredDisplayModeId,3);   // frame generation off: the even rule's 60 for 60 fps
+        for(int i=0;i<6;i++){window.update(fg,"45 16 60 0",1,90,2,0); expect(fg.window.attrs.preferredDisplayModeId,6);}   // kept, no switch
+        window.update(fg,"60 0 60 60",1,0,2,0); expect(fg.window.attrs.preferredDisplayModeId,7);   // 2x of 60 fps asks 120, which this panel lacks: the slowest mode above (144)
+        window.update(fg,"60 0 60 60",0,0,2,0); expect(fg.window.attrs.preferredDisplayModeId,3);   // frame generation off: the even rule's 60 for 60 fps
         fg.display=new android.view.Display(p60b,new android.view.Display.Mode[]{p60b});
-        window.update(fg,"60 0 60 60",1,120,2); expect(fg.window.attrs.preferredDisplayModeId,0);   // a 60 Hz-only panel: released, no request
+        window.update(fg,"60 0 60 60",1,120,2,0); expect(fg.window.attrs.preferredDisplayModeId,0);   // a 60 Hz-only panel: released, no request
     }
 }
 ''',

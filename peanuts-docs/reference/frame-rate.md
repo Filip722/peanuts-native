@@ -167,6 +167,14 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Found on:** [Rhythm Heaven Groove](../../games/0100D9F01D474000/README.md) at its own 60 fps, and a local LEGO Horizon Adventures profile at caps of 45 and 40 (Lenovo TB520FU, Snapdragon 8 Gen 3, Android 17, Turnip).
 - **Check:** `tests/test_running_display.py`; on the tablet 292 to 300 of 300 frames on whole refreshes at each rate (45 on 90 Hz, 40 and 60 on 120 Hz, 60 on 60 Hz under a 90 Hz limit), measured on 0.1.10 before the held-cap rule, the kept request, the retries and the 30 fps case were added; those are checked by the tests only so far.
 
+### A live second screen and uneven 60 fps on the game screen (Android)
+
+- **Symptom:** a game holds 60 fps, yet movement judders with a companion or Stats open on a 60 Hz second screen. On a 120 Hz game screen the panel log shows frames lasting one and three refreshes in pairs.
+- **Cause:** the even-mode rule considered the game screen alone. Android [drives both displays from the primary display's vsync](https://source.android.com/docs/core/display/multi_display/displays). On the Thor, an update on the second screen can change which refresh shows the next game frame. In two SurfaceFlinger traces of Wonder with Stats, a second-screen update immediately preceded 668 of 669 three-refresh holds. The game had requested two refreshes per frame and its buffers were ready in time.
+- **Fix:** when the game runs at 60 fps and a companion or Stats is visible on the device's other 60 Hz screen, ask for 60 Hz at the game screen's current resolution (`RunningDisplayPolicy.sharedMode`). Keep the match through a switch to present interval 2. A hidden page, the cover, a TV and frame generation keep their usual rules. The window request leaves system settings alone. The tradeoff on the Thor was a longer wait from buffer ready to display.
+- **Found on:** Super Mario Bros. Wonder 1.2.1 and Kirby's Return to Dream Land Deluxe 1.0.0 on AYN Thor (Adreno 740, Android 13), [#2066](https://github.com/igawa6/peanuts-native/issues/2066).
+- **Check:** `tests/test_running_display.py`. Compare the panel log and SurfaceFlinger intervals at the Badge House in Pipe-Rock Plateau and at the start of Cookie Country stage 1. Check that selecting 120 fps puts the screen back at 120 Hz.
+
 ### Frame generation generated nothing on a 60 Hz panel (Android)
 
 - **Symptom:** frame generation on, a cap of 45 and a target of 90 (or 2x of 60): the in-game panel says `Now: paused. At 60 Hz the screen has no room for extra frames.` and the log `frame generation: not generating, the display runs at 60 Hz: no refresh left for a generated frame`, though the panel lists a faster mode at the same resolution (`dumpsys display`: 1:120Hz, 2:30Hz, 3:48Hz, 4:50Hz, 5:60Hz, 6:90Hz, 7:144Hz, all 2400x3392).

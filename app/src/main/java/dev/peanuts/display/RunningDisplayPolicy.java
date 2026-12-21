@@ -132,7 +132,16 @@ public final class RunningDisplayPolicy {
 
     /** Zero releases the request. Unknown frame-generation state must never restrict its output. */
     public static int mode(int cap, int frameGenerationEnabled, int width, int height, Mode[] modes) {
-        if (cap != 30 || frameGenerationEnabled != 0) return 0;
+        return cap == 30 && frameGenerationEnabled == 0 ? sixtyHz(width, height, modes) : 0;
+    }
+
+    /** Two device screens share the primary display's vsync. At 60 fps, match the active 60 Hz page even when the game fits 120 Hz. */
+    static int sharedMode(int rate, float secondHz, boolean matched, int width, int height, Mode[] modes) {
+        // Keep a match through the game's own switch to interval 2, as evenMode keeps other compatible requests.
+        return (rate == 60 || matched && rate == 30) && Math.abs(secondHz - 60f) < 0.5f ? sixtyHz(width, height, modes) : 0;
+    }
+
+    private static int sixtyHz(int width, int height, Mode[] modes) {
         int id = 0; float distance = 0.5f;
         for (Mode mode : modes) {
             float delta = Math.abs(mode.hz - 60f);
