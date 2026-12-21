@@ -98,8 +98,8 @@ To enroll a cut for any game's own module:
 
 - **Symptom:** Prepare stops at `AssertionError: jump table 194af8c` even though each path into the offset load checks the same bound.
 - **Cause:** without per-function unwind records, `pieces()` can put many functions in one instruction list. An unresolved indirect branch in another function prevents the guarded-path check from proving the index copy.
-- **Fix:** when every recognizer has failed in a split range outside a known unwind extent, retry the same check between returns. A direct branch or a known switch target crossing a return prevents that cut. The smaller range must contain the table base, the guards, the copy when needed and all targets. An unresolved branch inside still rejects the switch.
-- **Found on:** [What Remains of Edith Finch, main+0x194af8c](https://github.com/igawa6/peanuts-native/issues/3161). The separated functions and the incoming edges are covered by synthetic instructions. The reported module still needs a device run.
+- **Fix:** when every recognizer has failed in a split range outside a known unwind extent, grow an interval around the switch to the surrounding returns. For every direct branch or known switch edge with an endpoint inside, include the other end and repeat. An edge that jumps over the entire interval connects neither endpoint to the switch. Repeat the original check inside the interval. The smaller range must contain the table base, the guards, the copy when needed and all targets. An unresolved branch inside still rejects the switch.
+- **Found on:** [What Remains of Edith Finch, main+0x194af8c](https://github.com/igawa6/peanuts-native/issues/3161). On AYN Thor, the v0 build failed at this switch on dev. With the fix, the check narrowed a piece of 65,529 instructions to 419 and Android Prepare rewrote all three modules. Synthetic tests cover a branch over the whole interval and incoming edges that bypass the index copy.
 
 ### 64-bit bounds check of the index
 

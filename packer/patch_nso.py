@@ -1662,24 +1662,29 @@ def jump_guarded_paths(insl, j, *, piece=False):   # PEANUTS(upstream-candidate)
     for i, t in tables:
         for x in t: preds.setdefault(x, []).append(i)
     if unknown:
-        # A pieces() range can contain many functions. Retry once between returns, never cutting a direct branch or a
-        # known switch edge in either direction. The retry still has to find the base, guards, copy and all targets inside.
+        # Grow the interval around this switch to returns, including both ends of each direct or known table
+        # edge it touches. A branch over the entire interval connects two other functions (Edith Finch, #3161).
         index = {p.address: i for i, p in enumerate(insl)}
-        cross = [0] * (len(insl) + 1)
+        edges = {}
         for target, sources in preds.items():
             if target not in index: continue
+            dst = index[target]
             for src in sources:
-                a, b = sorted((src, index[target]))
-                cross[a + 1] += 1
-                cross[b + 1] -= 1
-        lo, hi, count = 0, len(insl), 0
-        for i, p in enumerate(insl):
-            count += cross[i + 1]
-            if count or p.mnemonic != 'ret': continue
-            if i < j: lo = i + 1
+                edges.setdefault(src, []).append(dst)
+                edges.setdefault(dst, []).append(src)
+        lo = hi = j   # scanned [lo, hi), still to cover [left, right]
+        left = right = j
+        while lo > left or hi <= right:
+            if lo > left:
+                lo -= 1
+                i = lo
             else:
-                hi = i + 1
-                break
+                i = hi
+                hi += 1
+            if i and insl[i - 1].mnemonic != 'ret': left = min(left, i - 1)
+            if i + 1 < len(insl) and insl[i].mnemonic != 'ret': right = max(right, i + 1)
+            for other in edges.get(i, ()):
+                left, right = min(left, other), max(right, other)
         if any(lo <= i < hi for i in unknown): return None
         return jump_guarded_paths(insl[lo:hi], j - lo)
     if any(t in (add.address, insl[j].address) for t in preds): return None   # nothing enters between the load and the br
