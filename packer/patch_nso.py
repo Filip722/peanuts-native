@@ -1600,7 +1600,7 @@ def jump_scheduled_offsets(insl, j, image, ro, function):
     return targets, head
 
 
-def jump_guarded_paths(insl, j):   # PEANUTS(upstream-candidate): Spyro Reignited Trilogy 1.01 main+0x22eb86c
+def jump_guarded_paths(insl, j, *, piece=False):   # PEANUTS(upstream-candidate): Spyro Reignited Trilogy 1.01 main+0x22eb86c
     """ldrsw xE,[xB,xI,lsl #2]; add x18,xE,xB; br x18, with the bounds check on each path into the load: Spyro Reignited Trilogy 1.01 (Unreal Engine 4.20) main+0x22eb864 is
     reached by two b.ls after cmp w18,#4 and by the fall-through of a third cmp w18,#4; b.hi, and its index was copied far before (mov w0,w18 at +0x22eb7a0, ahead of another
     switch on x0). The address-order walk of check_before_copy stops at a block in between that writes x18 and leaves the function's switch (+0x22eb844). Accepted when every edge
@@ -1651,14 +1651,37 @@ def jump_guarded_paths(insl, j):   # PEANUTS(upstream-candidate): Spyro Reignite
         if tb is None or tb < 0 or tb + 4 * n2 > len(IMG): return None
         return {tb + struct.unpack_from('<i', IMG, tb + 4 * z)[0] for z in range(n2)}
     # every other indirect branch of the function must be a table whose targets are known: each is a predecessor of its targets (and of nothing else)
-    tables = []
+    tables, unknown = [], []
     for i, p in enumerate(insl):
         if p.mnemonic == 'br' and i != j:
             t = plain_table(i)
-            if t is None: return None
-            tables.append((i, t))
+            if t is None:
+                if not piece: return None
+                unknown.append(i)
+            else: tables.append((i, t))
     for i, t in tables:
         for x in t: preds.setdefault(x, []).append(i)
+    if unknown:
+        # A pieces() range can contain many functions. Retry once between returns, never cutting a direct branch or a
+        # known switch edge in either direction. The retry still has to find the base, guards, copy and all targets inside.
+        index = {p.address: i for i, p in enumerate(insl)}
+        cross = [0] * (len(insl) + 1)
+        for target, sources in preds.items():
+            if target not in index: continue
+            for src in sources:
+                a, b = sorted((src, index[target]))
+                cross[a + 1] += 1
+                cross[b + 1] -= 1
+        lo, hi, count = 0, len(insl), 0
+        for i, p in enumerate(insl):
+            count += cross[i + 1]
+            if count or p.mnemonic != 'ret': continue
+            if i < j: lo = i + 1
+            else:
+                hi = i + 1
+                break
+        if any(lo <= i < hi for i in unknown): return None
+        return jump_guarded_paths(insl[lo:hi], j - lo)
     if any(t in (add.address, insl[j].address) for t in preds): return None   # nothing enters between the load and the br
     guards = []   # the cmp of each edge into the load
     for i in preds.get(L, []):
@@ -2184,6 +2207,8 @@ def analyse_fn(fa, fb):
                         tgt, scheduled_dispatches[ins.address] = scheduled
                 if not tgt: tgt = jump_guarded_paths(insl, j)   # PEANUTS(upstream-candidate): the same bounds check on each path into the load, the index copied before them all
                 if not tgt: tgt = masked_table(insl, j, 0, len(IMG))   # DRAGON BALL FighterZ 1.33 main+0x252b78: the bound on a masked copy, the index masked again from the source
+                if not tgt and (not bounds or ins.address >= bounds[1]) and func_of(ins.address) != (fa, fb):   # only pieces() outside a known unwind extent
+                    tgt = jump_guarded_paths(insl, j, piece=True)
                 assert tgt, f'jump table {ins.address:x}'
                 tabjumps[ins.address] = tgt; continue
             jumps[ins.address] = (base, width)

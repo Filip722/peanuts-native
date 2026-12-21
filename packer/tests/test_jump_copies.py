@@ -672,5 +672,19 @@ class GuardedPaths(unittest.TestCase):
     def test_other_switches_must_have_known_targets(self):
         self.assertIsNone(self.run_site(self.words(w8=BR(3))))   # br x3 of no known table: it may lead anywhere
 
+    def test_unrelated_branch_in_a_split_piece(self):
+        words = self.words() + [BR(3), RET]
+        self.assertIsNone(self.run_site(words))  # still one function unless pieces() split the range
+        self.assertEqual(self.run_site(words, piece=True), self.TARGETS)
+        self.assertIsNone(self.run_site(self.words(w8=BR(3)), piece=True))
+
+    def test_incoming_edges_survive_an_unrelated_unknown_branch(self):
+        words = self.words()
+        site = 4 * len(words)
+        tail = [RET, BR(3), RET]
+        self.assertIsNone(self.run_site(words + [B(site, 12)] + tail, piece=True))
+        tabjumps[site] = [12]  # the first compare, skipping the index copy
+        self.assertIsNone(self.run_site(words + [BR(18)] + tail, piece=True))
+
 
 if __name__ == '__main__': unittest.main()
