@@ -1,5 +1,5 @@
 // A renderer's updates are held for a rendered frame only when it was opened with effects (hle_audren.c ar_holds): the frame between two updates is there for an effect's
-// initialization. A renderer opened without effects passes every update straight to the SDK, with no wait and no catch-up frame; one with effects is held as before; DM_AUDREN_WAIT
+// initialization. A renderer opened without effects passes every update straight to the SDK, with no wait and no catch-up frame; one with effects checks the last update for new effects. DM_AUDREN_WAIT
 // set (1, 0 or empty) holds every renderer as before, and still chooses how a held update gets its frame. The effect count is read only from a parameter in a layout the host knows
 // (the revision at +0x34, or SDK 8's at +0x38); any other is held. Nothing renders here (there is no render thread), so a held update that finds no frame since the one before
 // renders a catch-up frame (after waiting 15 ms for the render thread's frame when none is queued, unless DM_AUDREN_WAIT is 0 or empty): the catch-up count tells a held renderer
@@ -144,6 +144,26 @@ static void case_default(void) {
     check(unknown, 1);
     close_renderer(unknown); close_renderer(plain);
 }
+// Two effects, only the second flagged new. A burst of ordinary updates must pass through, but the
+// first update after a new effect must still give the SDK a frame to initialize it.
+static void case_effect_init(void) {
+    ar_t *a = open_renderer(2, 8);
+    enum { HEADER = 0x40, BEHAVIOR = 0x10, EFFECT = 0xc0 };
+    uint8_t in[HEADER + BEHAVIOR + 2 * EFFECT] = {0}, out[16], perf[16];
+    uint32_t header[16] = { [0] = 0x38564552, [1] = BEHAVIOR, [5] = 2 * EFFECT, [15] = sizeof in };
+    memcpy(in, header, sizeof header);
+    for (int i = 0; i < 6; i++) {
+        in[HEADER + BEHAVIOR + EFFECT + 1] = i == 2;
+        assert(h_ars_Update(a->sys, out, sizeof out, perf, sizeof perf, in, sizeof in) == RES_OK);
+        assert(atomic_load(&a->catchups) == (i > 2));
+    }
+    assert(sys_updates(a) == 6);
+    assert(ar_needs_frame(in, sizeof in - 1, 2));   // truncated input
+    assert(ar_needs_frame(in, sizeof in, 1));       // count differs from the open
+    in[3] = '9';   // REV9 has a different effect layout
+    assert(ar_needs_frame(in, sizeof in, 2));
+    close_renderer(a);
+}
 static void case_wait_on(void) {   // DM_AUDREN_WAIT=1: every renderer held as before, waiting for the render thread's frame first
     ar_t *plain = open_renderer(0, 9), *fx = open_renderer(2, 8);
     assert(ar_holds(plain) && ar_holds(fx));
@@ -253,6 +273,7 @@ int main(void) {
     for (int i = 0; i < 24; i++) nops[i] = 0xd503201fu;   // nop
     test_effects_field();
     run(case_default, NULL);
+    run(case_effect_init, NULL);
     run(case_wait_on, "1");
     run(case_wait_off, "0");
     run(case_wait_empty, "");
@@ -260,6 +281,6 @@ int main(void) {
     run(case_unknown_plain, NULL);
     run(case_unknown_timeout, NULL);
     run(case_event_answered, NULL);
-    puts("audren hold: effect count by layout (SDK 9+, SDK 8, unknown, out of range), renderers without effects not held, with effects held, two renderers of each kind at once, DM_AUDREN_WAIT=1/0/empty holding every renderer, updates before two renderers' systems are known, the renderer event's signal cleared once a held update answers its frame passed");
+    puts("audren hold: effect count by layout (SDK 9+, SDK 8, unknown, out of range), updates held after a new effect or unknown input, two renderers of each kind at once, DM_AUDREN_WAIT=1/0/empty holding every renderer, updates before two renderers' systems are known, the renderer event's signal cleared once a held update answers its frame passed");
     return 0;
 }
