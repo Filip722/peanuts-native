@@ -141,6 +141,7 @@ static VkDescriptorSet set_alloc(VkDescriptorSetLayout l) {
 static struct {
     int on, classic; VkRect2D area; uint32_t full_w, full_h, layers, samples; int area_cut;   // classic: begun as a VkRenderPass (DM_VK_CLASSIC_RP); area_cut: area narrowed by DM_VK_RP_AREA
     uint32_t ncolor; VkFormat cf[8]; uint8_t ckind[8]; VkFormat df, sf;
+    uint8_t omitted;                                    // duplicate colour slots omitted until a draw writes them
     uint8_t c_load, c_dc; vka_img *catt[8];              // loaded colour targets & image-only DONT_CARE stores
     vka_img *cim[8]; uint32_t clv[8], cl0[8], cnl_ci[8]; int nci;   // the colour attachments (DM_VK_NANSCAN); cnl_ci for subregion BC alias sync
     int bc_full; uint32_t bc_x0, bc_y0, bc_x1, bc_y1;   // union of draw write rects in this pass for BC alias sync
@@ -587,6 +588,7 @@ static int rp_keeps_color_store(uint8_t rmask, uint8_t img_mask) {
 // Opens the pass over the bound targets: 0 = it cannot (no target can be an attachment), logged
 static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const vka_dstate *d, vka_shader *const sh[VKA_NSTAGE], int same_targets) {   // share the draw's target comparison
     uint8_t rmask = 0; int rw_img = walk_has_rw_img();
+    if (R.on && R.omitted && (R.omitted & draw_rast_colors(sh, d))) vka_rp_end();
     if (R.on) {
         if (!g_pass_keep) return 1;
         if (same_targets && rp_area_fits(sc, has_sc, d, rt, has_rt)) {
@@ -650,6 +652,23 @@ static int rp_begin(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has
         if (lw < w) w = lw; if (lh < h) h = lh; if (nl < layers) layers = nl;
         if (atomic_load_explicit(&vka_rb_track, memory_order_relaxed) && !im->is_video) vka_rb_color = (uint8_t)(1 + (f.srgb != 0));   // texture readback: the write noted on the next line is a colour target's, through a view of this format (once a companion has asked: vka_readback.inc)
         vka_img_color_written_nobc(im, lv);   // BC alias sync queued at vka_rp_end with the pass's dirty write rect
+    }
+    // Two slots can name the same view (Breath of the Wild, #3557). A tiler loads them into separate tiles:
+    // storing the unwritten copy last loses the other slot's draws. Keep the shader locations, leave the unused
+    // slot empty and send its pending clears to the surviving slot in their original order.
+    uint8_t grouped = 0;
+    for (int i = 0; i + 1 < n; i++) if (ca[i].imageView && !(grouped & (1u << i))) {
+        uint8_t views = 1u << i;
+        for (int j = i + 1; j < n; j++) if (ca[j].imageView == ca[i].imageView) views |= 1u << j;
+        if (views == (1u << i)) continue;
+        grouped |= views;
+        int owner = vka_rp_color_owner(views, draw_rast_colors(sh, d));
+        if (owner < 0) continue;
+        for (int j = i; j < n; j++) if (j != owner && (views & (1u << j))) {
+            for (int k = 0; k < PC.n; k++) if (PC.c[k].ci == j) PC.c[k].ci = owner;
+            ca[j].imageView = VK_NULL_HANDLE; R.cf[j] = VK_FORMAT_UNDEFINED; R.catt[j] = NULL;
+            R.omitted |= 1u << j;
+        }
     }
     R.ncolor = (uint32_t)n;
     VkRenderingAttachmentInfo *dp = NULL, *sp = NULL;

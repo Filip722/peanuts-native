@@ -3,6 +3,14 @@
 #define VKA_IMGSTORE_H
 #include <stdint.h>
 
+// Slots in views name the very same colour view. Keep the one the draw writes, or the first if none is
+// written. Multiple writers cannot be folded into one slot without changing the shader's outputs.
+static inline int vka_rp_color_owner(uint8_t views, uint8_t writes) {
+    unsigned active = views & writes;
+    if (!views || (active & (active - 1))) return -1;
+    return __builtin_ctz(active ? active : views);
+}
+
 // c_load: colour attachments loaded (loadOp LOAD, or CLEAR/late clear that will store)
 // c_dc: colour attachments whose storeOp is DONT_CARE (not yet raster-written or cleared in this pass)
 // rmask: colour attachments raster-written by the next draw

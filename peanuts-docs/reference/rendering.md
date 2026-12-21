@@ -1757,6 +1757,13 @@ Digimon Story Cyber Sleuth: Complete Edition (Media.Vision's MVGL engine, SDK 6.
 
 - **Found on:** [Digimon Story Cyber Sleuth: Complete Edition](../../games/010014E00DB56000/README.md): the USM movies' H.264 is decoded through the SDK's movie library (the host's decoder) into NV12 buffers (3,110,400 bytes a 1920x1080 frame); the game uploads the planes into a `GL_RED` and a `GL_RG` texture (two `glTexSubImage2D` a frame) and converts YUV in its own shader (in `main`, `SamplerY` / `SamplerUV`).
 
+### Repeated colour attachments lose a draw on a tiled GPU
+
+- **Symptom:** in Breath of the Wild, the room in Maka Rah goes dark near a torch and Cryonis pillars in Kaya Wan disappear for a frame. The HUD stays visible.
+- **Cause:** the first 1600×900 pass binds the same Vulkan image view in colour slots 1 and 2, and another in 3 and 4. The draw writes 1 and 3. A tiler can store the unwritten copies over the new contents.
+- **Fix:** bind each repeated view once at its written location, leaving the other locations unused. Keep one slot for clears when there is no writer. Redirect pending clears in order and end the pass before a draw writes an omitted slot. Leave multiple simultaneous writers alone.
+- **Found on:** Breath of the Wild 1.9.0, AYN Thor, Turnip 27.0.0-R2 ([#3557](https://github.com/igawa6/peanuts-native/issues/3557), [#1376](https://github.com/igawa6/peanuts-native/issues/1376)).
+
 ### Image stores into an attachment of their own pass
 
 - **Symptom:** an image-only fragment draw's writes disappear from the subresource also bound as its color attachment when the pass ends; other image layers retain their writes.

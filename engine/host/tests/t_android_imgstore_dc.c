@@ -23,6 +23,12 @@ int main(void) {
     CHECK(vka_rp_keeps_color_store(0x3, 0x2, 0x1, 0x2) == 1, "att 0 raster (STORE) + att 1 image-only (DONT_CARE) stays in same pass");
     CHECK(vka_rp_keeps_color_store(0x3, 0x2, 0x2, 0x0) == 0, "raster write on att 1 (DONT_CARE) splits pass");
 
+    // Breath of the Wild binds slots 1/2 and 3/4 in pairs. The first draw writes 0, 1 and 3.
+    CHECK(vka_rp_color_owner(0x06, 0x0b) == 1 && vka_rp_color_owner(0x18, 0x0b) == 3, "keep the written slots");
+    CHECK(vka_rp_color_owner(0x06, 0x04) == 2, "a later draw writes the other slot");
+    CHECK(vka_rp_color_owner(0x06, 0x00) == 1, "one slot remains for clears");
+    CHECK(vka_rp_color_owner(0x06, 0x06) == -1, "do not collapse two outputs");
+
     printf("%s: %s\n", __FILE__, fails ? "FAILED" : "ok");
     return fails != 0;
 }
