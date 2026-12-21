@@ -76,6 +76,15 @@ int main(void) {
             "an update that is not there is refused, and nothing is written: \"%s\"", nximport_last_error()); }
     { const char *three[] = { g.base, one, g.upd }; NxTake t = { 0, NULL, 0 }; snprintf(sel, sizeof sel, "base,%s", both);
       CHECK(makes(nup, three, 3, tid, &t, sel), "the update in two of the files: from neither"); }
+    { FxAddon other; fx_addon(&k, dir, "other", TID, 1, 0, 3, &other);
+      const char *files[] = { one, d1.path }, *skip[] = { d1id }; NxTake t = { -1, skip, 1 };
+      CHECK(makes(nup, files, 2, tid, NULL, all), "the same add-on in two inputs goes in once");
+      files[1] = other.path; remove(nup);
+      CHECK(nximport_write_nup(nup, files, 2, tid, NULL, NULL) && strstr(nximport_last_error(), "one.nsp") &&
+            strstr(nximport_last_error(), "other.nsp") && access(nup, F_OK), "conflicting add-ons name both files and write nothing");
+      snprintf(sel, sizeof sel, "update/131072,%s", a2);
+      CHECK(makes(nup, files, 2, tid, &t, sel), "a conflict in an excluded add-on does not affect the import");
+      for (int i = 0; i < other.nf; i++) free((void *)other.f[i].data); free(other.f); }
     // what is written is the base's own data, not the update's
     { NxTake t = { 0, NULL, 0 }; char out[500], path[300]; int bad = 0, n = 0; snprintf(out, sizeof out, "%s/x", dir);
       CHECK(!nximport_write_nup_take(nup, in, 1, tid, &t, NULL, NULL), "%s", nximport_last_error());

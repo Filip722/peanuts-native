@@ -708,7 +708,14 @@ int nximport_write_nup_take(const char *out_nup, const char **inputs, int n_inpu
             if (add_pkg(j, t, 1, t->title_id + (uint64_t)nx_program, t->version, exefs, romfs)) goto out;   // program N
             j->pk[j->npk - 1].flags = base ? 0 : 1;
         } else {
-            int dup = 0; for (int p = 0; p < j->npk; p++) if (j->pk[p].kind == 2 && j->pk[p].tid == t->title_id) dup = 1; if (dup) continue;
+            const NxTitle *prev = NULL;
+            for (int p = 0; p < j->npk; p++) if (j->pk[p].kind == 2 && j->pk[p].tid == t->title_id) { prev = j->pk[p].t; break; }
+            if (prev) {
+                if (prev->version == t->version && strcmp(prev->data, t->data))
+                    NX_FAIL("DLC %016llx v%u has different data in %s and %s. Select only one copy.",
+                            (unsigned long long)t->title_id, t->version, leaf_of(prev->c->path), leaf_of(t->c->path));
+                continue;
+            }
             if (!t->data[0]) NX_FAIL("add-on %016llx has no data NCA", (unsigned long long)t->title_id);
             NxNca *dn = job_nca(j, t, t->data, t->data_sha, t->data_size); if (!dn) goto out;
             int ro = nx_nca_find_section(dn, NX_FS_ROMFS); if (ro < 0) NX_FAIL("add-on %016llx has no RomFS", (unsigned long long)t->title_id);

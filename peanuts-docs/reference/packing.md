@@ -107,6 +107,13 @@
 
 ## Add-on content
 
+### Conflicting copies of the same DLC
+
+- **Symptom:** changing the order of the input files changes which data a .nup contains for the same DLC title ID and version.
+- **Cause:** the importer kept the first selected add-on for each title ID, even when another copy of that version named different data.
+- **Fix:** compare the data content IDs for that version. Matching copies still give one entry. When they differ, the import stops before writing the .nup and names both inputs. Excluded add-ons do not take part.
+- **Found on:** the importer’s `take_test` fixture while investigating #601. The two file sizes in that report do not establish that the data IDs differ.
+
 ### DLC in Documents is ignored or removed DLC remains installed
 
 - **Symptom:** a game's DLC works only when packed inside its IPA, although its base RomFS can be deployed separately. After pushing a smaller DLC set, removed indices can remain reported as owned and mounted.
