@@ -152,6 +152,24 @@ class Overlays(unittest.TestCase):
         with redirect_stdout(buf): r = pack_android.variant_overlays(self.g, self.romfs, self.out, ids)
         return r, buf.getvalue()
 
+    def test_default_data_needs_the_registered_main_and_the_original_file(self):
+        self.g = G(self.g.dir, [('variant_romfs', 'default', 'rows/romfs.tsv', 'aa' * 16)])
+        self.assertEqual(self.run_({'main': 'aa' * 16})[0], [('default', 'default/romfs')])
+        self.assertEqual((self.out / 'default/romfs/Bcsv/A.bcsv').read_bytes(), self.modded)
+        self.assertEqual(self.run_({'main': 'bb' * 16})[0], [])
+        (self.romfs / 'Bcsv/A.bcsv').write_bytes(b'another version')
+        self.assertEqual(self.run_({'main': 'aa' * 16})[0], [])
+
+    def test_move_after_editing_offsets(self):
+        rows = romfs_rows.format_rows([romfs_rows.file_rows('X', b'abc123', b'Ab123c')]).splitlines()[0]
+        rows += '\n0x0\t61\t41\nmove\t0x3\t0x3\t0x2\n'
+        files = romfs_rows.parse(rows)
+        self.assertEqual(romfs_rows.apply(files[0], b'abc123'), b'Ab123c')
+        self.assertEqual(romfs_rows.format_rows(files), rows)
+        for bad in ('move\t3\t4\t2', 'move\t3\t1\t3', 'move\t-1\t2\t0'):
+            with self.assertRaises(romfs_rows.Error):
+                romfs_rows.parse(rows.split('move')[0] + bad)
+
     def test_a_complete_variant_is_listed_with_its_game_data(self):
         r, _ = self.run_({'main': 'aa' * 16})
         self.assertEqual(r, [('60', '60/romfs')])
@@ -292,11 +310,12 @@ class AnimalCrossing(unittest.TestCase):
         self.assertIn('env.add("DM_PATCH_VARIANT=" + fpsVariantAtStart);', act)
         self.assertIn('env.add("DM_PRESENT_INTERVAL=display");', act)
         self.assertIn('pack.variantReady(fv)', act)
-        self.assertLess(act.index('pack.variantRomfs(fpsVariantAtStart)'), act.index('env.addAll(user);'), "the player's own DM_ROMFS_OVERLAY line comes later and wins")
-        self.assertLess(act.index('if (modOverlay != null) env.add(modOverlay);'), act.index('pack.variantRomfs(fpsVariantAtStart)'), "the variant's data goes first, before the mods' chain")
-        start = act[act.index('pack.variantRomfs(fpsVariantAtStart)'):act.index('env.addAll(user);')]   # VariantMerge at the start
-        self.assertIn('VariantMerge.merge(fpsRomfs, pack.variantOriginals(fpsVariantAtStart)', start, "the mods' copies of the variant's files are merged into it")
-        self.assertIn('(merged.root != null ? merged.root.getPath() + ":" : "") + fpsRomfs.getPath()', start, 'the merged files first, then the variant, then the chain')
+        self.assertIn('String dataVariant = fpsVariantAtStart == null ? "default" : fpsVariantAtStart;', act)
+        self.assertLess(act.index('pack.variantRomfs(dataVariant)'), act.index('env.addAll(user);'), "the player's own DM_ROMFS_OVERLAY line comes later and wins")
+        self.assertLess(act.index('if (modOverlay != null) env.add(modOverlay);'), act.index('pack.variantRomfs(dataVariant)'), "the variant's data goes first, before the mods' chain")
+        start = act[act.index('pack.variantRomfs(dataVariant)'):act.index('env.addAll(user);')]   # VariantMerge at the start
+        self.assertIn('VariantMerge.merge(variantRomfs, pack.variantOriginals(dataVariant)', start, "the mods' copies of the variant's files are merged into it")
+        self.assertIn('(merged.root != null ? merged.root.getPath() + ":" : "") + variantRomfs.getPath()', start, 'the merged files first, then the variant, then the chain')
         prefs = (SRC / 'Prefs.java').read_text(encoding='utf-8')
         self.assertIn('applies at the next start', prefs.split('FPS_VARIANT_NOTE = ')[1].split(';')[0])
         self.assertIn("('variant', f'{v}\\t{p}')", (REPO / 'scripts/pack_android.py').read_text(encoding='utf-8'))

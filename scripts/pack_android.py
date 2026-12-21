@@ -1369,7 +1369,14 @@ def variant_overlays(g, romfs, out, ids):
     launcher then does not start the variant (Pack.variantReady). The pack is made all the same"""
     rows = {r[0]: r[1] for r in g.values('variant_romfs') if len(r) > 1}
     out_rows = []
-    for v, mods in variants(g):
+    choices = variants(g)
+    # A default overlay uses the ordinary main. Require its exact build as well as the file hashes.
+    for r in g.values('variant_romfs'):
+        if len(r) == 3 and r[0] == 'default' and r[2] == ids.get('main'):
+            rows['default'] = r[1]
+            choices.append(('default', []))
+            break
+    for v, mods in choices:
         vout = out / v
         lacking = [m for m in mods if missing_files(vout, m)]
         uncut = [m for m in mods if m in ids and (v, ids[m]) not in variant_cut_builds(g)]

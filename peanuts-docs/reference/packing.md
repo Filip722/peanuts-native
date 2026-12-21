@@ -63,6 +63,13 @@
 
 ## RomFS images
 
+### A game needs a data correction at the ordinary frame rate
+
+- **Symptom:** A script starts work that reads a scene object before another job has created it.
+- **Cause:** The order lives in the game's RomFS. The launcher used to apply a profile's RomFS rows only with a frame rate variant.
+- **Fix:** A profile can declare `variant_romfs default <rows file> <main build ID>`. During Prepare, `variant_overlays` checks the main build and `romfs_rows` checks the original and resulting file sizes and SHA-256 hashes. An optional final `move` row moves a block earlier in the edited file using hex start, length and destination offsets. The pack keeps the original for mod merging. A selected frame rate variant still uses its own data. A missing pack row leaves the game files alone.
+- **Found on:** [Kirby and the Forgotten Land](https://github.com/igawa6/peanuts-native/issues/2597), 1.1.0, loading Downtown Grassland.
+
 ### RomFS folder transfers fail or leave stale game files
 
 - **Symptom:** `devicectl` copying a large RomFS folder fails with POSIX error 24 (`EMFILE`) or spends most of its time on small files; deleting an old folder during iOS startup hits the launch watchdog. A push after changing extracted files can also keep sending old assets if an image is reused solely because it exists.
