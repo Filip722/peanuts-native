@@ -155,10 +155,8 @@ fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	d0x18	-	8988883c
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	d0x1c	-	00000000
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	d0x20	-	00000000
 fpslocker_plan	aee8f150dda1b5a838806e1a5ea6827a	d0x24	-	65cdcd41
-# PEANUTS begin: picture shapes, untested candidates (aspect_plan, dm/host/aspect_plan.h): Game settings > Display > Fill
-# NOT SEEN ON A DEVICE. Every place the 1.1.1 pack's main has the float 16/9 built in code (a scan of the code on 2026-11-21, no community patch behind them):
-# the 3D view may follow the screen, the 2D layer may not, or the game may draw wrongly or not start with Fill. Fit is unchanged. Take out the
-# rows that prove wrong, and list the game in peanuts/aspect-tested.tsv once a device has shown the rest right (the note says what was seen).
+# PEANUTS begin: picture shapes (Game settings > Display > Fill)
+# The six 1.1.1 camera ratios below widen the world. The centered UI bounds after them control the HUD and Satchel.
 aspect_plan	aee8f150dda1b5a838806e1a5ea6827a	ratio_movz	m0x124edfc	29c79152
 aspect_plan	aee8f150dda1b5a838806e1a5ea6827a	ratio_movk	m0x124ee00	69fca772
 aspect_plan	aee8f150dda1b5a838806e1a5ea6827a	ratio_movz	m0x1261b98	28c79152
@@ -171,4 +169,6 @@ aspect_plan	aee8f150dda1b5a838806e1a5ea6827a	ratio_movz	m0x194a65c	29c79152
 aspect_plan	aee8f150dda1b5a838806e1a5ea6827a	ratio_movk	m0x194a660	69fca772
 aspect_plan	aee8f150dda1b5a838806e1a5ea6827a	ratio_movz	m0x2750654	28c79152
 aspect_plan	aee8f150dda1b5a838806e1a5ea6827a	ratio_movk	m0x2750658	68fca772
+aspect_plan	aee8f150dda1b5a838806e1a5ea6827a	ortho_x_f32	m0x3978334	000070c4
+aspect_plan	aee8f150dda1b5a838806e1a5ea6827a	ortho_x_f32	m0x3978338	00007044
 # PEANUTS end

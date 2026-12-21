@@ -34,7 +34,9 @@ No `patches.py`, and no host code keyed to this game.
 <!-- picture shapes -->
 ## Picture shapes (Android)
 
-**Untested.** Game settings › Display offers **Fill the screen** on 1.1.1 through 12 `aspect_plan` rows that nobody has seen on a device (the game is not in `release/aspect-tested.tsv`, and the Fill choice says so). They are every place this build's main has the float 16/9 built in code, from a scan of the code on 2026-11-21 with each expected word read on the pack; no community patch stands behind them. With Fill the 3D view may follow the screen, the HUD and menus may not, or the game may draw wrongly or not start. Fit and Stretch are unchanged. Open: every screen, at any shape.
+**Wide screens, 1.1.1.** With Fill, the six camera ratios widen the 3D view. The HUD and Satchel use a separate orthographic camera. Two more rows expand its horizontal bounds and keep the original layout centered. There are margins beside the Satchel. Narrow screens keep the previous behavior.
+
+On an AYN Thor (Turnip 27.0.0-R2), the same slot in the first Satchel row measured about 124 × 124 pixels at 16:9. At 20:9 it went from 124 × 98 to 99 × 98. At 19.5:9 it measured 101 × 101. The host requested the wide pictures on the Thor's 16:9 panel. Checked the HUD and Satchel in the Crimson Mirelands. Other menus and cutscenes are untested ([#301](https://github.com/igawa6/peanuts-native/issues/301)).
 
 
 ## Mac routes
