@@ -1914,6 +1914,13 @@ On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns
 - **Check:** `t_android_smap` (a chain with tombstones before a live key, 400,000 random puts and deletes against a reference with no key stored twice, an image's entries going together, a million short-lived serials leaving the table at its first size).
 - **Found on:** all games (code reading of `vka_tex.c`; no game note: nothing measured yet).
 
+### Evicting a texture with a single serial scans a large table
+
+- **Symptom:** removing one image under the texture lock takes longer as unrelated texture serials accumulate.
+- **Cause:** the entry count avoids a scan for an unmapped image, but finding even one remaining entry could still take a walk to the end of the serial map. Marking registrations dirty also looked up every registered serial.
+- **Fix:** when the image has one mapping and its original serial still points to it, use that entry directly and match registrations by serial. An alias can outlive the original texture, so a missing or reassigned serial still takes the full search.
+- **Found on:** AYN Thor, in an isolated serial map test while investigating Breath of the Wild #1480. The contribution to the reported long frames is unmeasured.
+
 ### Releasing one texture invalidated unrelated Vulkan descriptors
 
 - **Symptom:** with about 3,850 draws per frame in Breath of the Wild, the replay repeated hundreds of image-view and sampler lookups per frame after a texture mapping was removed.
