@@ -1250,7 +1250,7 @@ public final class PnkStore {
     private static String formatAspectPlan(List<String[]> list) {
         if (list == null || list.isEmpty()) return null;
         Set<String> kinds = new HashSet<>(Arrays.asList(
-                "ratio_f32", "width_movz", "width_u32", "area_width_u32", "area_height_u32",
+                "ratio_f32", "width_movz", "width_u32", "area_width_u32", "area_height_u32", "ortho_x_f32",
                 "nop", "ratio_fmov", "ratio_movz", "ratio_movk"));
         List<String> out = new ArrayList<>();
         for (String[] c : list) {

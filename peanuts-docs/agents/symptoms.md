@@ -758,6 +758,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 
 ## Rendering
 
+- with Fill, the world shows more at the sides but the HUD and menus stretch across the new picture. → [The world gets wider but round menu icons turn into ovals](../reference/rendering.md#the-world-gets-wider-but-round-menu-icons-turn-into-ovals)
 - the launcher selects Qualcomm 891.14, but Vulkan reports the system driver's version and features. Logcat's `hook_impl` says `cannot locate symbol "AIBinder_Class_setTransactionCodeToFunctionNameMap"` and `falling back`. The custom-driver tag describes the requested loader, not proof that its ICD loaded. → [A Qualcomm custom driver silently falls back on Android 15](../reference/rendering.md#a-qualcomm-custom-driver-silently-falls-back-on-android-15)
 - Parallel texture deswizzling can run a part outside the active batch. The smaller batch can report an extra completion while a valid part is still running. → [A delayed worker claims a part beyond the next Vulkan upload batch](../reference/rendering.md#a-delayed-worker-claims-a-part-beyond-the-next-vulkan-upload-batch)
 - A stationary dialog flashes rectangles and its font atlas alternates with a much smaller texture when the game rotates descriptor pools. → [Rotating texture pools select the wrong image](../reference/rendering.md#rotating-texture-pools-select-the-wrong-image)

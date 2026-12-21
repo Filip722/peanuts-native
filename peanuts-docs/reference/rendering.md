@@ -2,6 +2,15 @@
 
 The replay on Metal (`engine/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. Each entry: symptom, cause, fix, the games it was found on. The [symptom index](../agents/symptoms.md) lists every symptom.
 
+## Picture shapes
+
+### The world gets wider but round menu icons turn into ovals
+
+- **Symptom:** with Fill, the world shows more at the sides but the HUD and menus stretch across the new picture.
+- **Cause:** the perspective cameras use the new aspect ratio. A separate orthographic camera still maps its original 16:9 rectangle onto the whole screen.
+- **Fix:** for a centered UI, use `ortho_x_f32` aspect rows for the signed left and right bounds. Expand the horizontal span on wider screens and leave narrower screens alone. Verify the bounds on the device before adding them to a build's plan.
+- **Found on:** [Pokémon Legends: Arceus](../../games/01001F5010DFA000/README.md) 1.1.1, Satchel and HUD ([#301](https://github.com/igawa6/peanuts-native/issues/301)).
+
 ## Driver loading
 
 ### A Qualcomm custom driver silently falls back on Android 15
