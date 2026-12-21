@@ -9,6 +9,8 @@ The rows file (UTF-8 text, LF):
   # a comment (anywhere)
   file	<RomFS path>	<original size>	<original SHA-256>	<new size>	<new SHA-256>
   <offset>	<original bytes>	<new bytes>        (rows of the file above, ascending, not overlapping)
+  move	<start>	<size>	<before>               (optional last row, hex offsets in the edited file)
+A move reorders one block earlier in the file after the byte edits, before checking the result hash.
 An offset is in the original file (hex, 0x...); the bytes are hex, '-' for none: a row with no original bytes inserts, one with no new bytes deletes, so a
 file may change its size. The rows of a file start at its 'file' line and end at the next one.
 
@@ -37,6 +39,7 @@ class FileRows:
     new_size: int
     new_sha: str
     rows: list = field(default_factory=list)   # [(offset, original bytes, new bytes)]
+    move: tuple = ()   # start, size, destination in the edited file
 
 
 def _hex(b): return b.hex() if b else '-'
@@ -60,12 +63,20 @@ def parse(text, name='rows'):
             out.append(FileRows(c[1], int(c[2]), c[3].lower(), int(c[4]), c[5].lower()))
             continue
         if not out: raise Error(f'{where}: a row before the first file line')
+        f = out[-1]
+        if f.move: raise Error(f'{where}: move must be the last row of its file')
+        if c[0] == 'move':
+            try: start, size, before = (int(v, 16) for v in c[1:])
+            except ValueError: raise Error(f'{where}: move takes <start> <size> <before> in hex') from None
+            if not 0 <= before < start < start + size <= f.new_size:
+                raise Error(f'{where}: move needs a block inside the file and an earlier destination')
+            f.move = start, size, before
+            continue
         if len(c) != 3: raise Error(f'{where}: a row takes <offset> <original bytes> <new bytes>')
         try: off = int(c[0], 16)
         except ValueError: raise Error(f'{where}: not an offset: {c[0]}') from None
         if off < 0: raise Error(f'{where}: not an offset: {c[0]}')   # int() takes '-0x10': a slice from the file's end
         ob, nb = _unhex(c[1], where), _unhex(c[2], where)
-        f = out[-1]
         if not ob and not nb: raise Error(f'{where}: a row that changes nothing')
         if f.rows and (off < f.rows[-1][0] + len(f.rows[-1][1]) or off == f.rows[-1][0]): raise Error(f'{where}: rows must be ascending and not overlap')
         if off + len(ob) > f.orig_size: raise Error(f'{where}: the row reaches past the original file ({f.orig_size} bytes)')
@@ -91,6 +102,10 @@ def apply(fr, data):
         parts.append(data[at:off]); parts.append(nb); at = off + len(ob)
     parts.append(data[at:])
     out = b''.join(parts)
+    if fr.move:
+        start, size, before = fr.move
+        end = start + size
+        out = b''.join((out[:before], out[start:end], out[before:start], out[end:]))
     if len(out) != fr.new_size or hashlib.sha256(out).hexdigest() != fr.new_sha: raise Error(f'{fr.path}: the rows did not give the file they were made for')
     return out
 
@@ -130,6 +145,7 @@ def format_rows(frs, header=''):
     for fr in frs:
         out.append(f'file\t{fr.path}\t{fr.orig_size}\t{fr.orig_sha}\t{fr.new_size}\t{fr.new_sha}')
         out += [f'{off:#x}\t{_hex(ob)}\t{_hex(nb)}' for off, ob, nb in fr.rows]
+        if fr.move: out.append('move\t' + '\t'.join(hex(v) for v in fr.move))
     return '\n'.join(out) + '\n'
 
 

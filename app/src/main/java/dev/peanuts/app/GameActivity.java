@@ -1133,16 +1133,17 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (modShaders != null) env.add(modShaders);
             env.addAll(dev.peanuts.mods.ModRuntime.addOnOverlayEnv(modHome, id, packDir));   // mods for the game's add-on content (#633)
             env.addAll(dev.peanuts.mods.ModRuntime.sdcardEnv(modHome, id, packDir));   // the SD card, with the mods' SD card files first (Cobalt)
-            File fpsRomfs = fpsVariantAtStart == null ? null : pack.variantRomfs(fpsVariantAtStart);   // the frame rate variant's game data (made by the pack step from the player's own files), first: its code needs it
-            if (fpsRomfs != null) {
+            String dataVariant = fpsVariantAtStart == null ? "default" : fpsVariantAtStart;
+            File variantRomfs = pack == null ? null : pack.variantRomfs(dataVariant);   // only overlays listed by the pack for this build
+            if (variantRomfs != null) {
                 String chain = null;
                 for (String kv : env) if (kv.startsWith(SceneRes.ENV + "=")) chain = kv.substring(SceneRes.ENV.length() + 1);   // the line in force so far (the mods' or the scene's): kept after it
                 // the enabled mods' copies of the variant's files, merged into the variant's (VariantMerge), ahead of it: else the variant's copy hid the mod's whole file
-                dev.peanuts.mods.VariantMerge.Result merged = dev.peanuts.mods.VariantMerge.merge(fpsRomfs, pack.variantOriginals(fpsVariantAtStart),
+                dev.peanuts.mods.VariantMerge.Result merged = dev.peanuts.mods.VariantMerge.merge(variantRomfs, pack.variantOriginals(dataVariant),
                         dev.peanuts.mods.ModRuntime.romfsDirs(modHome, id, packDir),   // direct NSP/XCI mod home
-                        new File(getFilesDir(), "mods_stage/" + id.toUpperCase(java.util.Locale.ROOT) + "/variant-romfs"), fpsVariantAtStart);
+                        new File(getFilesDir(), "mods_stage/" + id.toUpperCase(java.util.Locale.ROOT) + "/variant-romfs"), dataVariant);
                 for (String n : merged.notes) if (!quietNotes.contains(n)) quietNotes.add(n);
-                env.add(SceneRes.ENV + "=" + (merged.root != null ? merged.root.getPath() + ":" : "") + fpsRomfs.getPath() + (chain != null && !chain.isEmpty() ? ":" + chain : ""));
+                env.add(SceneRes.ENV + "=" + (merged.root != null ? merged.root.getPath() + ":" : "") + variantRomfs.getPath() + (chain != null && !chain.isEmpty() ? ":" + chain : ""));
             }
             // The UI at the picture's shape (pack_android.py ui_overlay): the game's widgets re-anchored for a shape other than 16:9, a RomFS overlay made from the player's
             // files. Its one file (a patch pak of its own name) is in no other root, so it goes after the line in force so far (the mods', the scene's, the variant's)
