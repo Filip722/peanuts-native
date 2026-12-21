@@ -243,6 +243,13 @@
 
 ## Packing on the phone
 
+### Control reports a Play refusal and the game starts seconds later
+
+- **Symptom:** an Android `play` command returns `not_started` or `refused` with “Updating shaders”. The game starts after the command has answered, so a device run misses the launch.
+- **Cause:** the command checked for a start or a dialog as soon as Home returned. A shader upgrade or mod shader translation can return with a progress dialog and resume Play from a service callback.
+- **Fix:** once a shader job binds, its callback takes the pending command. Each step watches only its own launch or decision dialog. The progress dialog stays with the shader job.
+- **Found on:** [Breath of the Wild](../../games/01007EF00011E000/README.md) 1.9.0 on Android. Applies to every game that defers Play for shader work.
+
 ### Prepare is not offered for a game whose supported build is its base game
 
 - **Symptom:** on Android, **Add game** on a dump folder with `base/exefs` and `base/romfs` but no `updates/` (or a `.nup` with a base package only) does not offer Prepare: it asks to "Pick the pack folder", the game card has no Prepare, and ⋯ has no Prepare again. Only a pack made on a Mac works.
