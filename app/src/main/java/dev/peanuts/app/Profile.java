@@ -655,7 +655,7 @@ public final class Profile {
     static final long TITLE_NUMBER = 0x00FFFFFFFFFFFFFFL;
 
     /** The program index of a program ID: its low byte (0 for the game itself, 1 for a Switch 2 Edition's program beside it) */
-    static int program(String titleId) {
+    public static int program(String titleId) {
         try { return (int) (Long.parseUnsignedLong(titleId, 16) & 0xFF); } catch (NumberFormatException e) { return 0; }
     }
 

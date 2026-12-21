@@ -75,6 +75,8 @@ At the top: the frame rate now, the last frames' times as a line, the power and 
 - **Screen filter**: scanlines, CRT, dot matrix and more, each shown on the game's own picture of that moment. The filter you pick shows on the game at once.
 
 ### Cheats
+For games with several built programs, open **Mods & Cheats > Cheats** on the game page and select the program before adding cheats. Check the name and title ID below the selector. Each program keeps its own cheats.
+
 Only for a game with cheats and with Game settings > Cheats on: one switch per cheat, grouped by section, live. **X All off** in the tab's header turns them all off. See [Cheats](faq/mods-and-cheats.md#how-do-i-use-cheats).
 
 ### Mods

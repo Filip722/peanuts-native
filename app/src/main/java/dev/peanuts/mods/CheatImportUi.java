@@ -34,31 +34,32 @@ public final class CheatImportUi {
 
     public static final int REQ_FILE = CheatsBridge.REQ_FILE, REQ_FOLDER = CheatsBridge.REQ_FOLDER;   // the cheat rows' codes: this page replaces those rows
     private static final int REQ_SAVE = 93;
-    private static boolean waiting;   // a pick of this page is open (the rows' sheet uses the same codes)
+    private static String waiting;   // a pick of this page is open (the rows' sheet uses the same codes)
     private static String saving;     // the source whose zip the open picker is for
 
     /** Add: a file or a folder */
     public static void add(Activity a, String titleId) {
         Sheet.Body box = new Sheet.Body(a);
         AlertDialog[] d = new AlertDialog[1];
-        box.text("Cheats or a mod for this game, from this device. Peanuts never downloads any.");
-        PUi.Setting file = new PUi.Setting(a, "", "A file", Feel.row(v -> { d[0].dismiss(); pick(a, false); })).value("A .zip or a .txt").chevron(a);
+        boolean cheatsOnly = CheatsPage.otherProgram();
+        box.text(cheatsOnly ? "Cheats for " + titleId + " from this device." : "Cheats or a mod for this game, from this device. Peanuts never downloads any.");
+        PUi.Setting file = new PUi.Setting(a, "", "A file", Feel.row(v -> { d[0].dismiss(); pick(a, titleId, false); })).value("A .zip or a .txt").chevron(a);
         Icons.tile((TextView) file.view.getChildAt(0), "list");
         box.row(file.view);
-        PUi.Setting folder = new PUi.Setting(a, "", "A folder", Feel.row(v -> { d[0].dismiss(); pick(a, true); })).value("With Atmosphère, Eden or Ryujinx folders, or a mod's").chevron(a);
+        PUi.Setting folder = new PUi.Setting(a, "", "A folder", Feel.row(v -> { d[0].dismiss(); pick(a, titleId, true); })).value(cheatsOnly ? "With Atmosphère, Eden or Ryujinx folders" : "With Atmosphère, Eden or Ryujinx folders, or a mod's").chevron(a);
         Icons.tile((TextView) folder.view.getChildAt(0), "folder");
         box.row(folder.view);
-        d[0] = PUi.sheet(a, "Add cheats or mods", box).setNegativeButton("Cancel", null).create();
+        d[0] = PUi.sheet(a, cheatsOnly ? "Add cheats" : "Add cheats or mods", box).setNegativeButton("Cancel", null).create();
         Feel.dialog(d[0]);
         d[0].show();
     }
 
-    private static void pick(Activity a, boolean folder) {
+    private static void pick(Activity a, String titleId, boolean folder) {
         Intent i = folder ? new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE) : new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                 .putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"application/zip", "application/x-zip-compressed", "text/plain", "application/octet-stream"});
         i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, Uri.parse("content://com.android.externalstorage.documents/document/primary%3A"));
-        try { waiting = true; a.startActivityForResult(i, folder ? REQ_FOLDER : REQ_FILE); }
-        catch (android.content.ActivityNotFoundException e) { dev.peanuts.ui.Toasts.makeText(a, "This device has no file picker.", Toast.LENGTH_LONG).show(); }
+        try { waiting = titleId; a.startActivityForResult(i, folder ? REQ_FOLDER : REQ_FILE); }
+        catch (android.content.ActivityNotFoundException e) { waiting = null; dev.peanuts.ui.Toasts.makeText(a, "This device has no file picker.", Toast.LENGTH_LONG).show(); }
     }
 
     /** A source's sheet › Save as a ZIP: the system's file picker makes the file, named as the source so an import names it the same ({@link #save}) */
@@ -102,14 +103,16 @@ public final class CheatImportUi {
             if (result == Activity.RESULT_OK && data != null && data.getData() != null) save(a, data.getData());
             return true;
         }
-        if (request != REQ_FILE && request != REQ_FOLDER || !waiting) return false;
-        waiting = false;
+        if (request != REQ_FILE && request != REQ_FOLDER || waiting == null) return false;
+        String titleId = waiting;
+        waiting = null;
         if (result != Activity.RESULT_OK || data == null || data.getData() == null) return true;
-        CheatsPage.Game g = CheatsPage.shown();
+        CheatsPage.Game g = CheatsPage.shown(titleId);
         if (g == null) { dev.peanuts.ui.Toasts.makeText(a, "Open the game's Mods & Cheats again to add them.", Toast.LENGTH_LONG).show(); return true; }
         Uri u = data.getData();
         boolean folder = request == REQ_FOLDER;
         CheatPick.read(a, u, folder, g.titleId, CheatsBridge.builds(g.titleId, g.packDir), "Add cheats or mods", r -> {
+            if (CheatsPage.shown(titleId) == null) return;
             if (r.error != null) { Feel.refused(a); message(a, "Not added", r.error); return; }
             decide(a, g, r.found, r.name == null ? "it" : r.name, r.from, u, r.display, folder);
         });
@@ -124,6 +127,7 @@ public final class CheatImportUi {
         if (!CheatSources.FROM_FILE.equals(from) && f.noCheatsButFiles()) f.mod = true;   // the mod import says what it can take ("No cheats in it" did not, #3373)
         String kind = folder ? "folder" : CheatSources.FROM_ZIP.equals(from) ? "zip" : "file";
         if (f.mod) {   // romfs or exefs: the mod import, which takes a mod's cheats along
+            if (CheatsPage.otherProgram()) { message(a, "Mod not added", "This program accepts cheat files only. Mods belong to the game on the Mods tab."); return; }
             if (!CheatsPage.showMods() || !dev.peanuts.settings.ModsSection.installPicked(a, u, display, folder)) dev.peanuts.ui.Toasts.makeText(a, "Open the game's Mods & Cheats again to install the mod.", Toast.LENGTH_LONG).show();
             return;
         }
@@ -145,7 +149,7 @@ public final class CheatImportUi {
                     "Kept with them: they work when the game is that version."});
             if (!folder && CheatSources.FROM_ZIP.equals(from)) lines.add(new String[] {"info", "No mods in this zip", "Mods go in the same way: a zip with romfs or exefs folders."});
             dialog(a, "Add cheats", "From " + what + " for " + g.name + (version != null ? " " + version : "") + ".", lines,
-                    "Cancel", null, "Add " + CheatsPage.count(n, "cheat"), () -> take(a, f, from, n));
+                    "Cancel", null, "Add " + CheatsPage.count(n, "cheat"), () -> take(a, g, f, from, n));
             return;
         }
         if (!f.otherVersion.isEmpty()) {
@@ -157,7 +161,7 @@ public final class CheatImportUi {
                     "Your game: " + yours + ", build " + CheatsPage.shortBuild(build) + ". None of the " + CheatsPage.count(n, "cheat") + " would hit the right places."});
             lines.add(new String[] {"info", "Look for cheats for " + yours, "The file has to be named " + build + ".txt or start with that build."});
             dialog(a, "These cheats are for another version", "Cheats only work on the exact build they were made for.", lines,
-                    "Keep them anyway", () -> take(a, f, from, 0), "OK", null);
+                    "Keep them anyway", () -> take(a, g, f, from, 0), "OK", null);
             return;
         }
         if (!f.otherGame.isEmpty()) {
@@ -174,9 +178,8 @@ public final class CheatImportUi {
     }
 
     /** The pick's sources added (one per Eden or Ryujinx set, else one), on; n: the game's cheats, for the line after */
-    private static void take(Activity a, CheatImport.Found f, String from, int n) {
-        CheatsPage.Game g = CheatsPage.shown();
-        if (g == null) return;
+    private static void take(Activity a, CheatsPage.Game g, CheatImport.Found f, String from, int n) {
+        if (CheatsPage.shown(g.titleId) == null) return;
         File folder = CheatsBridge.folder(a, g.titleId);
         List<String> added = new ArrayList<>();
         try {

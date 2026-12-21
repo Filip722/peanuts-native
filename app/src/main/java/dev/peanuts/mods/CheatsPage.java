@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Set;
 
 import dev.peanuts.app.CheatsBridge;
+import dev.peanuts.app.Profile;
 import dev.peanuts.app.R;
 import dev.peanuts.PeanutsPrefs;
 import dev.peanuts.ui.BottomScreen;
@@ -57,6 +58,7 @@ public final class CheatsPage {
 
     /** The game the page is open for, null: the game's own page shows */
     private static Game openFor;
+    private static Game cheatProgram;   // only on Cheats: the card and the Mods tab keep their own game
     private static String tab = CHEATS;
     private static Runnable again;      // MainActivity.gameSettingsAgain: the page (or, once closed, the game's page) built again where it was
     private static Activity owner;
@@ -66,9 +68,9 @@ public final class CheatsPage {
     private static String getEntry;     // Get mods: the entry whose page shows, null: the store's cards
 
     /** A game as the game's page has it */
-    static final class Game {
+    public static final class Game {
         final String titleId, name, gameDir, packDir;
-        Game(String titleId, String name, String gameDir, String packDir) { this.titleId = titleId; this.name = name; this.gameDir = gameDir; this.packDir = packDir; }
+        public Game(String titleId, String name, String gameDir, String packDir) { this.titleId = titleId; this.name = name; this.gameDir = gameDir; this.packDir = packDir; }
     }
 
     // ---- Hooks ----
@@ -141,7 +143,7 @@ public final class CheatsPage {
     private static void leaveGet() { if (GET.equals(tab)) tab = MODS; getEntry = null; }
 
     /** Home or Settings shows (BottomScreen.home, SettingsPage.lay): the page is closed */
-    public static void left() { openFor = null; inArea = false; leaveGet(); dev.peanuts.settings.ModsSection.listChanged = null; }
+    public static void left() { cheatProgram = null; openFor = null; inArea = false; leaveGet(); dev.peanuts.settings.ModsSection.listChanged = null; }
 
     /**
      * The game's page in areas (dev.peanuts.ui.GamePage): the page's content in the area Mods &amp; Cheats (pane: the area's column under its title):
@@ -161,6 +163,7 @@ public final class CheatsPage {
     public static void leaveArea() {
         if (!inArea) return;
         inArea = false;
+        cheatProgram = null;
         openFor = null;
         leaveGet();
         dev.peanuts.settings.ModsSection.listChanged = null;
@@ -175,6 +178,7 @@ public final class CheatsPage {
 
     static void open(Activity a, Game g, String which, Runnable again) {
         owner = a;
+        cheatProgram = null;
         openFor = g;
         tab = which;
         toTop = true;
@@ -183,6 +187,7 @@ public final class CheatsPage {
     }
 
     private static void close() {
+        cheatProgram = null;
         openFor = null;
         leaveGet();
         dev.peanuts.settings.ModsSection.listChanged = null;
@@ -209,7 +214,14 @@ public final class CheatsPage {
     static void rebuild() { if (openFor != null && again != null) again.run(); }
 
     /** The game the page shows, null: none (an import's result came after the page was left) */
-    static Game shown() { return openFor; }
+    static Game shown() { return openFor != null && cheatProgram != null ? cheatProgram : openFor; }
+
+    static Game shown(String titleId) {
+        Game g = shown();
+        return g != null && g.titleId.equals(titleId) ? g : null;
+    }
+
+    static boolean otherProgram() { return openFor != null && cheatProgram != null; }
 
     /** Shows the Mods tab (an import that turned out to be a mod) and builds the page; false when the page does not show */
     static boolean showMods() {
@@ -321,8 +333,14 @@ public final class CheatsPage {
 
     /** The page; own: with its top (Back, the titles) kept at the top (its own page), else the bar alone (an area of the game's page) */
     private static void page(Activity a, LinearLayout content, Game g, boolean own) {
+        if (!CHEATS.equals(tab)) cheatProgram = null;
         if (GET.equals(tab)) { store(a, content, g, own); return; }
-        Model m = new Model(a, g);
+        List<Game> programs = CHEATS.equals(tab) ? CheatsBridge.programs(a, g.titleId, g.name, g.gameDir, g.packDir) : List.of(g);
+        int selected = 0;
+        for (int i = 1; i < programs.size(); i++)
+            if (cheatProgram != null && programs.get(i).titleId.equals(cheatProgram.titleId)) selected = i;
+        cheatProgram = selected == 0 ? null : programs.get(selected);
+        Model m = new Model(a, programs.get(selected));
         boolean wide = a.getResources().getConfiguration().screenWidthDp >= 600;
         int mods = modsCount(a, g);
         PUi.Segmented seg = new PUi.Segmented(a, new String[] {"Cheats " + m.cheats(), "Mods " + mods}, tab.equals(CHEATS) ? 0 : 1, k -> {
@@ -331,7 +349,7 @@ public final class CheatsPage {
             Feel.picked(content);
             rebuild();
         });
-        android.widget.Button add = PUi.button(a, "Add", PUi.Kind.PRIMARY, Feel.button(v -> CheatImportUi.add(a, g.titleId)));
+        android.widget.Button add = PUi.button(a, "Add", PUi.Kind.PRIMARY, Feel.button(v -> CheatImportUi.add(a, m.g.titleId)));
         android.graphics.drawable.Drawable plus = Icons.get(a, "add", Icons.Ink.ON_BANANA);
         if (plus != null) { plus.setBounds(0, 0, PUi.dp(a, 20), PUi.dp(a, 20)); add.setCompoundDrawables(plus, null, null, null); add.setCompoundDrawablePadding(PUi.dp(a, 6)); add.setPadding(PUi.dp(a, 12), 0, PUi.dp(a, 16), 0); }
 
@@ -379,6 +397,17 @@ public final class CheatsPage {
             card.addView(dev.peanuts.settings.ModsSection.view(a, g.titleId, g.name, g.gameDir, g.packDir, false));
             BottomScreen.explain(a, null);
         } else {
+            if (programs.size() > 1) {
+                String[] labels = new String[programs.size()];
+                for (int i = 0; i < programs.size(); i++) labels[i] = "Program " + Profile.program(programs.get(i).titleId);
+                PUi.add(content, new PUi.Segmented(a, labels, selected, i -> {
+                    cheatProgram = i == 0 ? null : programs.get(i);
+                    toTop = true;
+                    Feel.picked(content);
+                    rebuild();
+                }), 12);
+                PUi.add(content, note(a, m.g.name + " (" + m.g.titleId + ")"), 8);
+            }
             cheats(a, content, m);
         }
         if (own) stick(content, top);

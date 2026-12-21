@@ -81,6 +81,16 @@ class Sources(unittest.TestCase):
         lib = (APP / 'main/java/dev/peanuts/ui/LibrarySettings.java').read_text(encoding='utf-8')
         self.assertLess(lib.index('CheatImportUi.result('), lib.index('CheatsBridge.result('), "the page's Add is asked before the rows' sheet (the same request codes)")
 
+    def test_add_follows_the_selected_program(self):
+        page = (MODS / 'CheatsPage.java').read_text(encoding='utf-8')
+        pick = (MODS / 'CheatImportUi.java').read_text(encoding='utf-8')
+        self.assertIn('new Model(a, programs.get(selected))', page)
+        self.assertIn('CheatImportUi.add(a, m.g.titleId)', page)
+        self.assertIn('CheatsPage.Game g = CheatsPage.shown(titleId)', pick)
+        self.assertIn('CheatPick.read(a, u, folder, g.titleId, CheatsBridge.builds(g.titleId, g.packDir)', pick)
+        take = pick[pick.index('private static void take('):]
+        self.assertLess(take.index('CheatsPage.shown(g.titleId)'), take.index('CheatsBridge.folder(a, g.titleId)'))
+
     def test_the_panel_has_a_mods_tab(self):   # Part E
         panel = (LAUNCHER / 'SidePanel.java').read_text(encoding='utf-8')
         for call in ('ModsPanel.opening(', 'ModsPanel.build(', 'ModsPanel.padKey(', 'ModsPanel.shows()', 'ModsPanel.afterLayout('):

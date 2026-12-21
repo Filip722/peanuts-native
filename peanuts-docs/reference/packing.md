@@ -265,6 +265,13 @@
 - **Fix:** once a shader job binds, its callback takes the pending command. Each step watches only its own launch or decision dialog. The progress dialog stays with the shader job.
 - **Found on:** [Breath of the Wild](../../games/01007EF00011E000/README.md) 1.9.0 on Android. Applies to every game that defers Play for shader work.
 
+### Cheats for a second program are refused as a different build
+
+- **Symptom:** the Cheats tab of a multi-program game only offers the first program's build. A cheat for the other program is rejected or kept for another version.
+- **Cause:** the library card supplies the first program's title ID and pack. Each program has its own main build and its own folder of cheat sources.
+- **Fix:** when another program has a profile and a pack, the Cheats tab offers a program selector. The selected ID and pack determine the build, imports, sources and toggles. A pending import stops if the player switches programs. Mods still belong to the library card.
+- **Found on:** [SONIC X SHADOW GENERATIONS](../../games/01005EA01C0FC000/README.md) 1.1.0, [Sonic Generations](../../games/01005EA01C0FC001/README.md) in program 1.
+
 ### Prepare is not offered for a game whose supported build is its base game
 
 - **Symptom:** on Android, **Add game** on a dump folder with `base/exefs` and `base/romfs` but no `updates/` (or a `.nup` with a base package only) does not offer Prepare: it asks to "Pick the pack folder", the game card has no Prepare, and ⋯ has no Prepare again. Only a pack made on a Mac works.

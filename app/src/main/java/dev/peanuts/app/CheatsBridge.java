@@ -20,6 +20,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+import dev.peanuts.mods.CheatsPage;
 import dev.peanuts.mods.CheatFile;
 import dev.peanuts.mods.CheatImport;
 import dev.peanuts.mods.CheatPick;
@@ -47,6 +48,19 @@ public final class CheatsBridge {
 
     /** The game's cheats folder: the merged file a start writes (DM_CHEATS) and sources/ with the player's imports */
     public static File folder(Context c, String titleId) { return CheatsUi.folder(c, titleId); }
+
+    /** Other programs built beside this card, in the same pack locations as Play. Each has its own main and cheat sources. */
+    public static List<CheatsPage.Game> programs(Context c, String titleId, String name, String gameDir, String packDir) {
+        List<CheatsPage.Game> games = new ArrayList<>();
+        games.add(new CheatsPage.Game(titleId, name, gameDir, packDir));
+        if (gameDir == null || gameDir.isEmpty()) return games;
+        Game card = new Game(titleId, name, gameDir, packDir);
+        for (Profile p : Profile.otherPrograms(titleId)) {
+            Game g = Edition.program(c, card, p.titleId, p.name);
+            if (g != null) games.add(new CheatsPage.Game(g.titleId, g.name, g.gameDir, g.packDir));
+        }
+        return games;
+    }
 
     /** The game's main builds, first 16 hex digits upper case: its pack's build rows, else its profile's builds (a game not prepared yet); empty when neither knows */
     public static Set<String> builds(String titleId, String packDir) {
