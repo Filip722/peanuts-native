@@ -121,6 +121,18 @@ static void t_dir(const char *dir, int val) {
 int main(void) {
     int val = have_val();
     if (!val) printf("spirv-val not on the PATH: structure checks only\n");
+    vka_bstate state = {0}; vka_range src;
+    dmsh_vk_bind b = {.kind = DMSH_VK_KIND_CBUF};
+    state.ubo[0][0] = (vka_range){4096, 0};
+    CHECK(vka_tf_source(&b, &state, 16, 8192, 1, &src) && vka_tf_overlap(4096 + 65535, 4, src.addr, src.size), "zero-size uniform");
+    b.kind = DMSH_VK_KIND_SBUF; state.ssbo[0][0] = (vka_range){4100, 4};
+    CHECK(vka_tf_source(&b, &state, 16, 8192, 1, &src) && vka_tf_overlap(4104, 4, src.addr, src.size), "unbounded storage");
+    CHECK(vka_tf_source(&b, &state, 16, 8192, 0, &src) && src.addr == 4096 && src.size == 8, "bounded storage with alignment");
+    const int indirect[] = {DMSH_VK_KIND_TEX, DMSH_VK_KIND_IMG, DMSH_VK_KIND_GMEM_MAP, DMSH_VK_KIND_SBUF_UBO};
+    for (unsigned i = 0; i < sizeof indirect / sizeof *indirect; ++i) {
+        b.kind = indirect[i];
+        CHECK(!vka_tf_source(&b, &state, 16, 8192, 1, &src), "indirect binding %d", b.kind);
+    }
     CHECK(!vka_tf_overlap(64, 32, 96, 4) && !vka_tf_overlap(64, 0, 64, 4), "adjacent or empty ranges");
     CHECK(vka_tf_overlap(80, 8, 64, 32) && vka_tf_overlap(UINT64_MAX - 7, 8, UINT64_MAX, 1), "overlapping ranges");
     t_layout(); t_rewrite(val);

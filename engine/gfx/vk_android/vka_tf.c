@@ -184,6 +184,24 @@ static uint64_t g_off[4]; static uint32_t g_verts; static int g_seq;   // bytes 
 static struct { uint64_t ctl, off[4]; uint32_t verts; } g_saved[16]; static unsigned g_nsaved;   // what an End / Pause left, by control buffer, for a Resume
 static struct { int on, ch; uint32_t verts, mask; VkDeviceSize off[4], len[4], end; uint64_t dst[4], key; } A;   // the capture of the draw being made
 static uint64_t g_ncap, g_ncopied, g_ndirect;
+// A virtual input can refer to an output through another address. Only compare placed ranges.
+static int disjoint_from_outputs(uint64_t addr, uint64_t len) {
+    if (!addr || !len) return 1;
+    VkBuffer buf; VkDeviceSize off;
+    if (!vka_addr_run(addr, 1, &buf, &off)) return 0;
+    for (int i = 0; i < 4; ++i) if (vka_tf_overlap(addr, len, A.dst[i], A.len[i])) return 0;
+    return 1;
+}
+static int inputs_disjoint(const vka_dstate *d, const vka_shader *vs) {
+    int unbounded = VKA_ENV("DM_VK_SB_UNBOUNDED", 1);
+    for (int j = 0; j < 16; ++j) if (!disjoint_from_outputs(d->vbuf[j].address, d->vbuf[j].size)) return 0;
+    for (unsigned j = 0; j < vs->e->bind_count; ++j) {
+        vka_range src;
+        if (!vka_tf_source(&vs->b[j], &d->b, vs->lib->h->ssbo_align, V.sb_range, unbounded, &src) ||
+            !disjoint_from_outputs(src.addr, src.size)) return 0;
+    }
+    return 1;
+}
 static int direct_pending;   // cleared when the pass barrier takes responsibility for these writes
 int vka_tf_take_direct_writes(void) { int pending = direct_pending; direct_pending = 0; return pending; }
 static VkBuffer direct_buf[4];
@@ -199,11 +217,6 @@ static int can_direct(const vka_dstate *d) {
         uint64_t run = vka_addr_run(addr, len, &direct_buf[i], &direct_off[i]);
         if (run != len || (direct_off[i] & 3)) return 0;
         for (int j = 0; j < i; ++j) if (vka_tf_overlap(addr, len, A.dst[j], A.len[j])) return 0;
-        for (int j = 0; j < 16; ++j) {
-            vka_range ub = d->b.ubo[0][j], sb = d->b.ssbo[0][j];
-            if (vka_tf_overlap(addr, len, d->vbuf[j].address, d->vbuf[j].size) ||
-                vka_tf_overlap(addr, len, ub.addr, ub.size) || vka_tf_overlap(addr, len, sb.addr, sb.size)) return 0;
-        }
     }
     return 1;
 }
@@ -232,7 +245,7 @@ vka_shader *vka_tf_capture(vka_shader *const sh[VKA_NSTAGE], const vka_dstate *d
     if (longest > g_max_size) { VRED_ONCE("transform feedback: a capture of %llu bytes into one buffer, the device takes %llu: not captured", (unsigned long long)longest, (unsigned long long)g_max_size); return NULL; }
     A.mask = 0;
     for (int b = 0; b < 4; ++b) if (A.len[b]) { A.mask |= 1u << b; A.dst[b] = d->tf[b].addr + g_off[b]; }
-    if (dw && V.xfb_direct && can_direct(d)) {
+    if (dw && V.xfb_direct && can_direct(d) && inputs_disjoint(d, sh[0])) {
         A.ch = -1; A.verts = (uint32_t)n; A.key = sh[0]->key; A.on = 1;
         return v;
     }

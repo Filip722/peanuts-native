@@ -3,10 +3,36 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include "vka_bind.h"
 
 // half-open ranges, including ranges near the end of the address space.
 static inline int vka_tf_overlap(uint64_t a, uint64_t n, uint64_t b, uint64_t m) {
     return n && m && (a <= b ? b - a < n : a - b < m);
+}
+
+// Before the descriptor walk, only accept bindings whose guest span is known from the slots.
+// Textures (including the pool), images, pointers in uniforms and raw global addresses need staging.
+// Storage descriptors may reach the end of the placed run; the device limit bounds that run.
+static inline int vka_tf_source(const dmsh_vk_bind *b, const vka_bstate *state, uint64_t align,
+                                uint64_t sb_limit, int unbounded, vka_range *src) {
+    *src = (vka_range){0};
+    if (b->set == DMSH_VK_SET_POOL || (b->flags & VKA_BF_TABPOOL)) return 0;
+    switch (b->kind) {
+    case DMSH_VK_KIND_C1: case DMSH_VK_KIND_DRVCB: case DMSH_VK_KIND_SUPPORT: return 1;
+    case DMSH_VK_KIND_CBUF: case DMSH_VK_KIND_SBUF: break;
+    default: return 0;
+    }
+    if ((b->flags & DMSH_VK_BF_NOSLOT) || b->reg < 0 || b->reg >= 16) return 1;
+    if (b->kind == DMSH_VK_KIND_CBUF) {
+        *src = state->ubo[0][b->reg];
+        if (!src->size) src->size = 65536;   // ubo_desc, before the device limit
+    } else {
+        *src = state->ssbo[0][b->reg];
+        uint64_t pad = align ? src->addr & (align - 1) : 0;   // vka_walk rounds the base down
+        src->addr -= pad;
+        src->size = unbounded || !src->size ? sb_limit : src->size + pad;
+    }
+    return 1;
 }
 
 // What a vertex shader's control section says it captures (packer/dmsh_build.py tf_layout reads the same bytes for the Metal library): for each of the four
