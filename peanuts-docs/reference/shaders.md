@@ -2186,10 +2186,10 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 
 ### Android restarts Prepare after every shader passed the check
 
-- **Symptom:** The log reports every shader built and prints the library version. Android stops Prepare before the pack step. A partial `dmsh_vk.tmp` remains in the reuse cache.
-- **Cause:** The in-process builder's functions refer back to the globals that hold the shader tables. The tables survived the return from `runpy.run_path` while the copy for reuse put hundreds of MiB of writes in flight. Syncing the writes alone still let Android stop the process.
-- **Fix:** `shader_reuse.py` collects those cycles after unloading the builder and syncs each 8 MiB block of the cache copy and the last partial block before renaming the file. The same applies when a full check replaces a library.
-- **Found on:** Overcooked! All You Can Eat 1.0.12 (#2637) on a 12 GB AYN Thor. The device had 701 MiB of dirty pages during the 1.91 GiB copy. On a PC with the same 520,394 shaders, collecting the builder's globals lowered resident memory from 2,205 to 383 MiB before the copy.
+- **Symptom:** The log reports every shader built and prints the library version. Android stops Prepare while keeping the library for reuse or copying it into the pack. The unfinished copy is `dmsh_vk.tmp` in the cache or `dmsh_vk.lib.partial` in the pack.
+- **Cause:** The in-process builder's functions refer back to the globals that hold the shader tables. The tables survived the return from `runpy.run_path` while the copy for reuse put hundreds of MiB of writes in flight. Syncing the writes alone still let Android stop the process. After the cache copy passed, the final copy to shared storage could cause another burst of writes.
+- **Fix:** `shader_reuse.py` collects those cycles after unloading the builder and syncs each 8 MiB block of the cache copy and the last partial block before renaming the file. The same applies when a full check replaces a library and when `pack_android.py` copies it to shared storage.
+- **Found on:** Overcooked! All You Can Eat 1.0.12 (#2637) on a 12 GB AYN Thor. The device had 701 MiB of dirty pages during the 1.91 GiB copy for reuse and 802 MiB during the final copy. On a PC with the same 520,394 shaders, collecting the builder's globals lowered resident memory from 2,205 to 383 MiB before the copy.
 
 ### A Vulkan shader library past 4 GiB
 

@@ -40,6 +40,14 @@ class CopyTime(unittest.TestCase):
         self.assertEqual(dst.read_bytes(), self.src.read_bytes())
         self.assertEqual(dst.stat().st_mtime_ns, self.src.stat().st_mtime_ns)
 
+    def test_the_copy_syncs_full_blocks_and_the_tail_on_shared_storage(self):
+        dst = self.root / 'dmsh_vk.lib.partial'
+        block, sizes = 8 << 20, []
+        with self.src.open('ab') as f: f.truncate(block + 3)
+        with patch.object(pack_android.os, 'fsync', lambda fd: sizes.append(os.fstat(fd).st_size)):
+            pack_android.copy_counted(self.src, dst, 'copying')
+        self.assertEqual(sizes, [block, block + 3])
+
     def test_a_card_that_refuses_the_time_keeps_the_copy(self):   # the case of #495
         dst = self.root / 'card' / 'lib.bin'; dst.parent.mkdir()
         with patch.object(pack_android.os, 'utime', card_utime):

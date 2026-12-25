@@ -135,7 +135,10 @@ def copy_counted(src, dst, what):
     stage(f'{what}: 0 of {total >> 20:,} MB')
     with open(src, 'rb') as i, open(dst, 'wb') as o:
         while b := i.read(8 << 20):
-            o.write(b); done += len(b)
+            # Bound pending writes here too (#2637, shader_reuse.copy_library). A 12 GB Thor
+            # reached 802 MiB of dirty pages during this final copy to shared storage.
+            o.write(b); o.flush(); os.fsync(o.fileno())
+            done += len(b)
             stage(f'{what}: {done >> 20:,} of {total >> 20:,} MB', 0.5)
     copy_time(src, dst)   # not shutil.copystat, which stops on a microSD card (#495)
 
