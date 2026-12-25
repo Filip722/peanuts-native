@@ -322,7 +322,7 @@ def write(L, ents, new, version, abi):
     class Game: id = L.game
     ns = dict(NS, VK=dict(VK, LIB_FILE=os.path.basename(new)), out=d, CHAIN=L.chain, VKV=version, GAME=Game, INPUTS=L.inputs, ABI=abi,
               ANSWERS={'subgroup_size': L.sg, 'ssbo_align': L.sa}, stored_bytes=stored_bytes,
-              entry_parts=lambda key, refl, nmods: refl, stage=lambda text, every=0.0: say(f'stage: {text}', every))
+              stage=lambda text, every=0.0: say(f'stage: {text}', every))
     fn = type(NS['write_library'])(NS['write_library'].__code__, ns)   # the same function, its globals this library's
     written = False
     try:

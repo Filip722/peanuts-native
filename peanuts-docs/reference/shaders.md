@@ -2170,6 +2170,13 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 - **Fix:** expand `shader_split.py` to inspect stage slots 7 and 8 for task and mesh programs, adding them to `shader_map.tsv` with appropriate stage tags.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../games/0400486024DEC000/README.md).
 
+### Android runs out of memory after translating the last shader
+
+- **Symptom:** Prepare reaches the full shader count, then Android stops the build while it gathers or saves the shaders. A resumed build can run out of memory even earlier.
+- **Cause:** `vk_android_build.py` kept the decoded reflection of every shader for the index and the build summary. On a restart it also kept a copy in each checked result header. Reducing the number of translator workers did little once translation had finished.
+- **Fix:** Keep just the keys of the results that passed the check and which ones were reused. As each result is read, count it for the summary, write its reflection to a temporary index and keep the packed library entry with its module offsets. Replace the index once the library is written.
+- **Found on:** Overcooked! All You Can Eat 1.0.12 (#2637) on a 12 GB AYN Thor. The build reached 520,394 of 520,394 shaders and had used 7,091 MiB by the time Android stopped it while saving the library.
+
 ### A Vulkan shader library past 4 GiB
 
 - **Symptom:** the Android library build translates every shader, then stops in `write_library` with `struct.error: 'I' format requires 0 <= number <= 4294967295` and writes no `dmsh_vk.lib`; before that the build's memory grows with the blob (about 10 GB held at once for the game below, which a 16 GB machine may not have).

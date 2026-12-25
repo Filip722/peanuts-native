@@ -724,7 +724,7 @@ class RequireAll(unittest.TestCase):
         self.assertIn("MANIFEST, _why = (None, 'DMSH_VK_RAW') if RAW else load_manifest()", src, 'a key list uses the manifest (no "a key list" exception)')
         self.assertIn('delta.check(MANIFEST, keys, _hashes)', src)
         self.assertIn('delta.reuse_candidates(MANIFEST, keys, heads)', src)
-        req = next(l for l in src.splitlines() if "os.environ.get('DMSH_VK_REQUIRE_ALL') == '1'" in l and l.startswith('if '))
+        req = next(l for l in src.splitlines() if "os.environ.get('DMSH_VK_REQUIRE_ALL') == '1'" in l and l.lstrip().startswith('if '))
         self.assertNotIn('want', req, 'REQUIRE_ALL holds for a key list (a selected set) too: Pokopia\'s card said Ready with 3,384 failed shaders')
         self.assertIn('if not entry_as_manifest(', (REPO / 'packer/vk_android_delta.py').read_text(), 'the delta check takes a "-" shader not built as the manifest has it')
 
