@@ -98,11 +98,17 @@ static void test_wait_bounded(void) {
 }
 int main(void) {
     test_wait_bounded();
-    // Hogwarts Legacy alternates 720p and 540p in a 720p window (#3511).
-    CHECK(vka_fg_scale_crop(1280, 720, 1280, 720, 960, 540, 0), "dynamic crop should keep the warm chain");
-    CHECK(!vka_fg_scale_crop(1280, 720, 1280, 720, 960, 540, 1), "bitwise copy cannot scale");
-    CHECK(!vka_fg_scale_crop(1280, 720, 1280, 720, 960, 600, 0), "different aspect needs its own chain");
-    CHECK(!vka_fg_scale_crop(1280, 720, 960, 540, 960, 540, 0), "window resize needs its own chain");
+    // The game keeps a 720p crop. At 0.75x some window images fall back to 1x (#3511).
+    vka_fg_window full = {0}, native = {1280, 720, 0}, scaled = {1280, 720, 1};
+    CHECK(!vka_fg_reuse(&full, native, 1280, 720, 1280, 720, 0), "first frame needs a chain");
+    CHECK(!vka_fg_reuse(&full, scaled, 960, 540, 960, 540, 0), "adopt the requested scale");
+    CHECK(vka_fg_reuse(&full, native, 1280, 720, 1280, 720, 0), "1x fallback keeps the scaled chain");
+    CHECK(vka_fg_reuse(&full, scaled, 960, 540, 960, 540, 0), "scaled image reuses the same chain");
+    CHECK(!vka_fg_reuse(&full, native, 1280, 720, 1280, 720, 1), "bitwise copy cannot scale");
+    CHECK(vka_fg_reuse(&full, native, 1280, 720, 960, 540, 0), "dynamic crop keeps the full chain");
+    CHECK(!vka_fg_reuse(&full, native, 1280, 720, 960, 600, 0), "different aspect needs its own chain");
+    CHECK(!vka_fg_reuse(&full, native, 1280, 720, 1280, 720, 0), "a partial input cannot cover the full window");
+    CHECK(!vka_fg_reuse(&full, (vka_fg_window){960, 540, 0}, 960, 540, 960, 540, 0), "window resize needs its own chain");
 
     const double R120 = 1.0 / 120.0, R90 = 1.0 / 90.0, R60 = 1.0 / 60.0;
     const double P60 = 1.0 / 60.0, P30 = 1.0 / 30.0;

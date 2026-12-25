@@ -10,13 +10,18 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// A dynamic-resolution crop still fills the same window. Keep an existing full-window
-// chain for a smaller crop of the same aspect so the next frame has a previous input.
+// A full input covers a window in the game's pixels. Resolution scale is fixed for
+// the run, but individual window images can fall back to 1x. Prefer the scaled
+// input once seen. A smaller crop of the same aspect can fill that input too.
 // A format alias needs a bitwise copy, which cannot scale.
-static inline int vka_fg_scale_crop(uint32_t chain_w, uint32_t chain_h, uint32_t win_w, uint32_t win_h,
-                                    uint32_t crop_w, uint32_t crop_h, int copy) {
-    return !copy && chain_w == win_w && chain_h == win_h && crop_w < win_w && crop_h < win_h &&
-           (uint64_t)crop_w * win_h == (uint64_t)crop_h * win_w;
+typedef struct { uint32_t w, h; int scaled; } vka_fg_window;
+static inline int vka_fg_reuse(vka_fg_window *full, vka_fg_window win, uint32_t image_w, uint32_t image_h,
+                                uint32_t crop_w, uint32_t crop_h, int copy) {
+    if (!copy && full->w == win.w && full->h == win.h && (!win.scaled || full->scaled) &&
+        crop_w <= image_w && crop_h <= image_h && (uint64_t)crop_w * image_h == (uint64_t)crop_h * image_w)
+        return 1;
+    *full = crop_w == image_w && crop_h == image_h ? win : (vka_fg_window){0};
+    return 0;
 }
 
 typedef struct {
