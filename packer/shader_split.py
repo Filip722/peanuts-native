@@ -5773,13 +5773,23 @@ def split_tables(results, big, files, dumps, J, common, zdicts, cache, targeted=
         if (uniq or pr) and rel in scanned and rel not in holding_seen:
             holding_seen.add(rel); holding.append(rel)
         pairs.update(pr)
+        packed = []
         for key, v in uniq.items():
             if key in keys:
                 old = keys[key]
                 if old[4][0] != v[4][0]: red(f'key {key} is the same but the control section or code area differs ({v[0]} / {old[0]})')
-                if old[0].startswith('/aoc/') and not v[0].startswith('/aoc/'): per_src[group(old[0])] -= 1; keys[key] = v; per_src[group(v[0])] += 1
-                continue
+                if not old[0].startswith('/aoc/') or v[0].startswith('/aoc/'): continue
+                per_src[group(old[0])] -= 1
             keys[key] = v; per_src[group(v[0])] += 1
+            if v[4][3] is not None: packed.append(key)
+        # Keep one compressed buffer per input file. Hundreds of thousands of individual blocks fill
+        # Scudo's 1648 and 2096 byte classes on Android (#2637). Leave the originals in the checkpoint.
+        if len(packed) > 1:
+            buf = memoryview(b''.join(keys[k][4][3] for k in packed))
+            for k in packed:
+                where, st, ctl, code, (sig, problem, whole, block) = keys[k]
+                keys[k] = (where, st, ctl, code, (sig, problem, whole, buf[:len(block)]))
+                buf = buf[len(block):]
     for item in results: consume(item)
     del results
     # First pass: every file; Unity bundles carry type trees, and the Shader trees are collected on the way. Second pass: Unity serialized files without type trees are scanned again with the borrowed trees

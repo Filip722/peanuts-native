@@ -76,6 +76,8 @@ class Stream(unittest.TestCase):
             compact = ss.split_tables([], [], files, [], 1, None, {}, None)
             ss.write_outputs(compact, self.tmp / 'compact', None, None, None, None)
         self.assertEqual(len(compact['keys']), 3)
+        blocks = [v[4][3] for v in compact['keys'].values()]
+        self.assertTrue(all(isinstance(b, memoryview) and b.obj is blocks[0].obj for b in blocks))
         for k, (_, st, ctl, code, info) in compact['keys'].items():
             _, _, full_ctl, full_code, full_info = plain['keys'][k]
             self.assertEqual(info[:3], full_info[:3])
