@@ -98,6 +98,14 @@ int main(void) {
     uint64_t g_after = ++epoch;                   // a GPU write over it after the upload, then a CPU write
     CHECK(!vka_tf_reupload_ok(g_after, up), "a GPU write after the last upload: declined");
 
+    // Xenoblade X renders its meter into a single texel without ever uploading it. No compute pipeline is needed to store that texel.
+    unsigned meter = NVN_TEXTURE_FLAGS_IMAGE | NVN_TEXTURE_FLAGS_COMPRESSIBLE;
+    CHECK(vka_tf_wb_path(meter, 1, 1, 1, 0, 0) == VKA_WB_TEXEL, "untracked meter not copied back");
+    CHECK(vka_tf_wb_path(meter | NVN_TEXTURE_FLAGS_SPARSE, 1, 1, 1, 0, 1) == VKA_WB_NONE, "sparse meter copied as contiguous");
+    CHECK(vka_tf_wb_path(meter, 1, 2, 1, 1, 1) == VKA_WB_NONE, "a second row needs block-linear addressing");
+    CHECK(vka_tf_wb_path(0, 260, 260, 9, 1, 1) == VKA_WB_MIPS, "terrain mips lost their write-back");
+    CHECK(vka_tf_wb_path(0, 260, 260, 9, 1, 0) == VKA_WB_NONE, "packing mips without push descriptors");
+
     // The block-linear write-back of GPU-rendered mips is the same in every mode: the rule never adds one mode 0 does not make, nor takes away one it makes
     // (Breath of the Wild on the AYN Thor, DM_VK_TEX_FOLLOW=1: a 96x96 render target flushed before its first use was taken by the rule's flush mark, its rendered mip was then
     // queued for a write-back mode 0 never makes, and the write-back failed on storage not placed in guest RAM: "rendered mips 0x1 not written back into its storage")

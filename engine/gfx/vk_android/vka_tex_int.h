@@ -161,7 +161,7 @@ void reup_print(void);
 // vka_tex_sync.c
 void wb_queue_locked(vka_img *im);
 void wb_cancel_locked(vka_img *im);
-int tiled_wb_kind(const vka_img *im);
+enum vka_tiled_wb tiled_wb_kind(const vka_img *im);
 void redo_forget_locked(vka_img *im);
 void rw_cancel_locked(vka_img *im, int drop_refs);
 // vka_tex_desc.c

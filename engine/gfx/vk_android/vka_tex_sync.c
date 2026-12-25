@@ -2,7 +2,7 @@
 #include "vka_tex_int.h"
 #include "vka_block_linear_spv.h"   // the block-linear write-back shader (block_linear.comp)
 
-// Linear textures the GPU wrote in this submission. Metal makes a linear texture on the pool buffer, so what the GPU renders there is in guest memory for the CPU to read
+// Textures to copy back at submission end. Metal makes a linear texture on the pool buffer, so what the GPU renders there is in guest memory for the CPU to read
 // (agl reads small linear render targets back on the CPU, such as a 1x1 R16F one in Donkey Kong Bananza's level); here the image is copied back into the storage
 static vka_img **g_wb; static int g_nwb, g_wbcap;
 // render-written mips of storage-backed 2D textures. Packing on the GPU keeps
@@ -33,19 +33,18 @@ void wb_cancel_locked(vka_img *im) {
     im->tiled_wb_levels = 0;
 }
 
-int tiled_wb_kind(const vka_img *im) {
+enum vka_tiled_wb tiled_wb_kind(const vka_img *im) {
     unsigned pf;
     int sparse;
-    unsigned flags = im->d.flags;
-    // (tracked as mode 0 tracks it: texture follow never adds or takes away a write-back, vka_tf_wb_tracked)
-    return vka_tf_wb_tracked(im->track, im->tf, im->tf_key) && im->mem && im->samples == 1 && im->layers == 1
-        && im->d.target == NVN_TEXTURE_TARGET_2D && im->w == im->d.width && im->h == im->d.height
-        && im->f.kind < 3 && im->f.bw == 1 && im->f.bh == 1
-        && im->f.bpb && !(im->f.bpb & (im->f.bpb - 1))
-        && !(flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET
-                      | NVN_TEXTURE_FLAGS_SPARSE | NVN_TEXTURE_FLAGS_COMPRESSIBLE | NVN_TEXTURE_FLAGS_IMAGE))
-        && im->pgen && nvn_pool_live(im->pool, &pf, &sparse) == im->pgen
-        && !sparse && !(pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL));
+    enum vka_tiled_wb path = vka_tf_wb_path(im->d.flags, im->w, im->h, im->levels,
+                                            vka_tf_wb_tracked(im->track, im->tf, im->tf_key), V.push_desc);
+    if (path == VKA_WB_NONE || !im->mem || im->samples != 1 || im->layers != 1
+        || im->d.target != NVN_TEXTURE_TARGET_2D || im->w != im->d.width || im->h != im->d.height
+        || im->f.kind >= 3 || im->f.bw != 1 || im->f.bh != 1
+        || !im->f.bpb || (im->f.bpb & (im->f.bpb - 1))
+        || !im->pgen || nvn_pool_live(im->pool, &pf, &sparse) != im->pgen
+        || sparse || (pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL))) return VKA_WB_NONE;
+    return path;
 }
 
 static VkPipeline g_tiled_wb_pipe;
@@ -93,7 +92,7 @@ static int tiled_wb_pipeline(void) {
 }
 
 static int tiled_wb_record(VkCommandBuffer cb, vka_img *im, uint32_t levels) {
-    if (!tiled_wb_kind(im) || !tiled_wb_pipeline()) return 0;
+    if (tiled_wb_kind(im) != VKA_WB_MIPS || !tiled_wb_pipeline()) return 0;
     VkDeviceSize align = V.props.limits.minStorageBufferOffsetAlignment;
     VkDeviceSize dst_off;
     VkBuffer dst;
@@ -241,7 +240,9 @@ void vka_tex_writeback(VkCommandBuffer cb) {
             unref_locked(im);
             continue;
         }
-        uint32_t bpb = im->f.bpb, h = im->h; size_t row = nvn_tex_linear_stride(&im->d, &im->L, (size_t)im->w * bpb);   // the pitch the layout and the upload use
+        uint32_t bpb = im->f.bpb, h = im->h;
+        int linear = img_wb_kind(im);
+        size_t row = linear ? nvn_tex_linear_stride(&im->d, &im->L, (size_t)im->w * bpb) : bpb;   // one texel: no row padding to copy
         // The copy needs the storage in one buffer per region, and a row must not be split: a pool placed by parts, a part joined or given back, or any other split of the run leaves the
         // storage in several segments. Ask per contiguous run of rows (vka_addr_run answers for the segment that holds the address) and copy each run into its own buffer: a run that
         // ends inside a row, or a row not in placed memory at all, is the only case left to refuse.
@@ -258,12 +259,14 @@ void vka_tex_writeback(VkCommandBuffer cb) {
             cbuf[nrun++] = b; r += (int)rows;
         }
         if (bad) { char segs[160]; vka_mem_describe((uint64_t)(uintptr_t)im->mem, segs, sizeof segs);
-            VRED_ONCE("linear texture serial %llu (format %#x, row %zu): cannot be copied back into its storage (%s): the CPU reads what it held", (unsigned long long)im->serial, im->d.format, row, segs);
+            VRED_ONCE("%s texture serial %llu (format %#x, row %zu): cannot be copied back into its storage (%s): the CPU reads what it held",
+                      linear ? "linear" : "block-linear", (unsigned long long)im->serial, im->d.format, row, segs);
             unref_locked(im); continue; }
         if (!any) { vka_barrier(cb); any = 1; }
         for (int k = 0; k < nrun; k++) vk.vkCmdCopyImageToBuffer(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, cbuf[k], 1, &cs[k]);
         im->wb_fence = vka_fence_last();   // (the submission this copy is recorded in, as vka_img_written's last_fence: vka_wbfollow.h)
-        static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VLOG("linear texture serial %llu %ux%u format %#x: the GPU's content copied back into its storage", (unsigned long long)im->serial, im->w, h, im->d.format);
+        static _Atomic int n; if (atomic_fetch_add(&n, 1) < 4) VLOG("%s texture serial %llu %ux%u format %#x: the GPU's content copied back into its storage",
+            linear ? "linear" : "block-linear", (unsigned long long)im->serial, im->w, h, im->d.format);
         unref_locked(im);
     }
     g_nwb = 0;

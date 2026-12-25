@@ -1924,10 +1924,10 @@ static void img_written_core(vka_img *im, int color_level, int bc_mode, const bc
         VLOG("linear texture serial %llu %ux%u format %#x: GPU write at frame %llu (%s:%d)%s", (unsigned long long)im->serial, im->w, im->h, im->d.format,
              (unsigned long long)vka_frame(), file, line, im->wb_pending ? ", a copy-back already queued" : ""); }
     if (img_wb_kind(im)) wb_queue_locked(im);   // a linear copy-back, or below the render-written mips of a block-linear texture
-    else if (color_level >= 0 && color_level < 32 && V.push_desc
-             && VKA_ENV("DM_VK_TILED_WB", 1) && tiled_wb_kind(im)) {
-        wb_queue_locked(im);
-        if (im->wb_pending) im->tiled_wb_levels |= UINT32_C(1) << color_level;
+    else if (color_level >= 0 && color_level < 32 && VKA_ENV("DM_VK_TILED_WB", 1)) {
+        enum vka_tiled_wb path = tiled_wb_kind(im);
+        if (path != VKA_WB_NONE) wb_queue_locked(im);   // a single texel uses the direct copy, with no mips to pack
+        if (path == VKA_WB_MIPS && im->wb_pending) im->tiled_wb_levels |= UINT32_C(1) << color_level;
     }
     pthread_mutex_unlock(&g_tmu);
 }

@@ -686,6 +686,13 @@ Games read this count as a position in their own command memory and size their h
 
 - **Android:** Vulkan copies the rendered mip levels of tracked, single-sample 2D colour textures to staging and packs them back into CPU-accessible, placed pool storage before the submission completes (`vka_tex_writeback`, `block_linear.comp`). It uses NVN’s mip offsets and block geometry for both GOB orders and preserves padding bytes. This path covers the terrain normal maps. `DM_VK_TILED_WB=0` turns it off for comparison.
 
+### A rendered light meter stays stale in guest memory
+
+- **Symptom:** (Android) the daytime sky is white, distant objects lose contrast and the ground is too bright. There is no graphics error in the log.
+- **Cause:** Xenoblade Chronicles X draws the scene brightness into a 1×1 R32F colour target. The CPU reads its pool storage to set exposure. At Shadow Rise the image held 0.79 while the pool still held its initial bytes. The target is block-linear, untracked and marked `IMAGE | COMPRESSIBLE`, so neither the linear copy nor the tracked mip write-back took it.
+- **Fix:** when a rendered 2D colour texture has just one texel, that texel starts at byte zero in either GOB order. `vka_tex_writeback` copies it directly into the live, CPU-accessible pool before the submission's host barrier, leaving the padding alone. The same single-sample, one-layer and non-sparse checks apply as for the mip packer. `DM_VK_TILED_WB=0` disables the copy for comparison.
+- **Found on:** [Xenoblade Chronicles X: Definitive Edition](../../games/0100453019AA8000/README.md) at Shadow Rise ([#1867](https://github.com/igawa6/peanuts-native/issues/1867)).
+
 ### Sampled textures in a sparse pool uploaded through the page table
 
 - **Symptom:** textures that should hold CPU-written data come out magenta (ASTC's error colour) or black.
