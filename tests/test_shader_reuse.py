@@ -15,6 +15,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(REPO / 'engine/peanuts/reuse'), str(REPO / 'packer'), str(REPO / 'games')]
@@ -619,17 +620,25 @@ class Kept(Base):
         self.build()
         self.assertFalse((self.reuse / sr.KEEP_DIR).exists())   # nor an older copy that would no longer be this build's
 
+    def test_the_kept_copy_syncs_full_blocks_and_the_tail_before_rename(self):
+        self.out.mkdir(); self.reuse.mkdir(parents=True)
+        block = 8 << 20   # the library copy size in pack_android.py
+        with (self.out / 'dmsh_vk.lib').open('wb') as f:
+            f.seek(block); f.write(b'end')
+        sizes = []
+        with patch.object(sr.os, 'fsync', lambda fd: sizes.append(os.fstat(fd).st_size)):
+            sr.keep_library(self.reuse, self.out, VERSION)
+        self.assertEqual(sizes, [block, block + 3])
+        with self.copy().open('rb') as f:
+            f.seek(block); self.assertEqual(f.read(), b'end')
+
     def test_a_copy_cut_short_leaves_nothing(self):
         self.profile(); self.build()
-        saved = sr.shutil.copyfile
-
-        def full_storage(src, dst):   # the library's copy only (the profile copy goes through copyfile too)
-            if Path(dst).name != 'dmsh_vk.tmp': return saved(src, dst)
+        def full_storage(src, dst):
             Path(dst).write_bytes(b'part of it')
             raise OSError(28, 'No space left on device')
-        sr.shutil.copyfile = full_storage
-        try: code, _, _ = self.build()
-        finally: sr.shutil.copyfile = saved
+        with patch.object(sr, 'copy_library', full_storage):
+            code, _, _ = self.build()
         self.assertEqual(code, 0)   # the step stands: the copy is only for the next build
         self.assertEqual(list((self.reuse / sr.KEEP_DIR).rglob('*')), [])
 
@@ -846,14 +855,10 @@ class FullCheck(Base):
 
     def test_storage_full_while_the_full_translation_takes_the_librarys_place(self):
         lib_path, wrong = self.kept_wrong()
-        saved = sr.shutil.copyfile
-
         def full(src, dst):
-            if not str(dst).endswith('.partial'): return saved(src, dst)
             Path(dst).write_bytes(b'part of it'); raise OSError(28, 'No space left on device')
-        sr.shutil.copyfile = full
-        try: code, _ = self.check()
-        finally: sr.shutil.copyfile = saved
+        with patch.object(sr, 'copy_library', full):
+            code, _ = self.check()
         self.assertEqual(code, 1)
         self.assertEqual(list(self.pack.rglob('*.partial')), [])
         self.assertIsNotNone(self.todo())   # still due
@@ -867,15 +872,10 @@ class FullCheck(Base):
     def test_a_stop_while_the_full_translation_takes_the_librarys_place(self):
         # the stop (a game that starts: an exception in the tool's thread, sent again every 3 s) can land in the copy: its .partial must not stay in the pack
         lib_path, wrong = self.kept_wrong()
-        saved = sr.shutil.copyfile
-
         def stopped(src, dst):
-            if not str(dst).endswith('.partial'): return saved(src, dst)
             Path(dst).write_bytes(b'part of it'); raise KeyboardInterrupt('a game started')
-        sr.shutil.copyfile = stopped
-        try:
+        with patch.object(sr, 'copy_library', stopped):
             with self.assertRaises(KeyboardInterrupt): self.check()
-        finally: sr.shutil.copyfile = saved
         self.assertEqual(list(self.pack.rglob('*.partial')), [])
         self.assertIsNotNone(self.todo())
 

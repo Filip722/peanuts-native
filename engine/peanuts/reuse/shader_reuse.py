@@ -494,6 +494,17 @@ def check_bytes(L):
     return 2 * os.path.getsize(L.path) + CHECK_ENTRY_BYTES * len(L.index)
 
 
+def copy_library(src, tmp):
+    """Android stopped Prepare while keeping a 1.91 GiB library, with 701 MiB of dirty pages
+    on a 12 GB Thor (#2637). Bound the pending writes by syncing each 8 MiB block (the copy
+    size in pack_android.py), including the tail before rename (#82)."""
+    with open(src, 'rb') as f, open(tmp, 'wb') as out:
+        while block := f.read(8 << 20):
+            out.write(block)
+            out.flush()
+            os.fsync(out.fileno())
+
+
 def keep_library(reuse_dir, out_dir, version, moved=False):
     """A copy of the library this step wrote in <PN_REUSE_DIR>/library/v-<V>/ (the pack may be on shared storage or a card, so no link): the next build of this title
     keeps from it when the pack's library is gone. Only this version's (no build of this app keeps from another's). Under the cap of every title's copies (room):
@@ -516,7 +527,7 @@ def keep_library(reuse_dir, out_dir, version, moved=False):
     tmp = dst.with_suffix('.tmp')
     try:
         if moved: os.replace(src, dst)
-        else: shutil.copyfile(src, tmp); os.replace(tmp, dst)
+        else: copy_library(src, tmp); os.replace(tmp, dst)
     except OSError:
         shutil.rmtree(dst.parent, ignore_errors=True)   # never a cut copy (storage full after all): the next build keeps from the pack's library
         raise
@@ -789,8 +800,7 @@ def full_check(argv):
     if dst is not None:
         tmp = dst.with_name(dst.name + '.partial')
         try:
-            shutil.copyfile(new_dir / 'dmsh_vk.lib', tmp)
-            with open(tmp, 'rb+') as f: os.fsync(f.fileno())   # whole on storage before it takes the library's name (#82: shared storage can keep a rename before the data)
+            copy_library(new_dir / 'dmsh_vk.lib', tmp)
             os.replace(tmp, dst)
         except BaseException as e:   # storage full, or a stop (a game started): the pack keeps its library; check.todo and the check's results stay
             try: tmp.unlink()
