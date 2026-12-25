@@ -2187,9 +2187,9 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 ### Android restarts Prepare after every shader passed the check
 
 - **Symptom:** The log reports every shader built and prints the library version. Android stops Prepare before the pack step. A partial `dmsh_vk.tmp` remains in the reuse cache.
-- **Cause:** Copying the finished library for reuse could leave hundreds of MiB waiting for storage in under a second, even with one translator worker. The next run started the shader step again.
-- **Fix:** `shader_reuse.py` syncs each 8 MiB block of the cache copy and the last partial block before renaming the file. The same applies when a full check replaces a library.
-- **Found on:** Overcooked! All You Can Eat 1.0.12 (#2637) on a 12 GB AYN Thor. The device had 701 MiB of dirty pages just before Android stopped the process during the 1.91 GiB copy.
+- **Cause:** The in-process builder's functions refer back to the globals that hold the shader tables. The tables survived the return from `runpy.run_path` while the copy for reuse put hundreds of MiB of writes in flight. Syncing the writes alone still let Android stop the process.
+- **Fix:** `shader_reuse.py` collects those cycles after unloading the builder and syncs each 8 MiB block of the cache copy and the last partial block before renaming the file. The same applies when a full check replaces a library.
+- **Found on:** Overcooked! All You Can Eat 1.0.12 (#2637) on a 12 GB AYN Thor. The device had 701 MiB of dirty pages during the 1.91 GiB copy. On a PC with the same 520,394 shaders, collecting the builder's globals lowered resident memory from 2,205 to 383 MiB before the copy.
 
 ### A Vulkan shader library past 4 GiB
 

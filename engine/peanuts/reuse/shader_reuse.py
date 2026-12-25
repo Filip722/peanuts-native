@@ -40,6 +40,7 @@
 # tool runs as before), PN_REUSE_KEEP_MB (the copies' size for every title together). The profile's own manifest, when it is of this build, wins: the step is
 # then upstream's delta update as it was.
 import collections
+import gc
 import hashlib
 import json
 import os
@@ -403,6 +404,9 @@ def run_build(argv, env):
         std = os.path.realpath(sys.base_prefix) + os.sep
         for m in set(sys.modules) - mods:   # the tool's own modules read DM_GAME when imported: the next run imports them afresh
             if not os.path.realpath(getattr(sys.modules.get(m), '__file__', None) or '').startswith(std): sys.modules.pop(m, None)
+        # The script's functions refer back to its globals. Collect those cycles before
+        # recording and copying the library (1.8 GiB still held for 520,394 shaders, #2637).
+        gc.collect()
     return code
 
 

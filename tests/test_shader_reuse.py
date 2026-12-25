@@ -246,6 +246,12 @@ class Base(unittest.TestCase):
 
 
 class Reuse(Base):
+    def test_build_releases_the_scripts_globals_before_the_library_is_copied(self):
+        sr.BUILD.write_text("import weakref\ndef read_all(): pass\nweakref.finalize(read_all, print, 'released')\n")
+        with contextlib.redirect_stdout(io.StringIO()) as log:
+            self.assertEqual(sr.run_build([], {}), 0)
+        self.assertEqual(log.getvalue(), 'released\n')
+
     def test_first_build_translates_all_and_keeps_a_record(self):
         self.profile()
         code, runs, lib = self.build()
