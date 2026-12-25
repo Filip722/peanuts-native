@@ -1454,7 +1454,7 @@ class Pool:
             except Exception as e: print(f'[RED] shader worker interpreter not closed: {type(e).__name__}: {e}', flush=True)
 
 
-POOL = []   # the worker pool, made at the first translation with batches for it (translate_keys), closed with the package (the build's finally)
+POOL = []   # shared between a translation's two phases, released before gathering the results
 VK_WORKER, VK_WORKERS = os.environ.get('DMSH_VK_WORKER', '').strip(), max(1, int(os.environ.get('DMSH_VK_WORKERS') or '1'))
 _PROC_TRIED = []
 
@@ -1481,7 +1481,9 @@ def pool_for(nbatches):
 
 
 def close_pool(cancel=False):
-    if POOL and isinstance(POOL[0], split_pool.PipePool): POOL[0].shutdown(cancel=cancel)
+    if POOL and isinstance(POOL[0], split_pool.PipePool):
+        POOL[0].shutdown(cancel=cancel)
+        _PROC_TRIED.clear()   # a cut result can use workers again; a failed setup is still tried only once
     elif POOL and POOL[0]: POOL[0].close()
     POOL.clear()
 
@@ -1515,6 +1517,7 @@ def translate_keys(ks, count=True):
         if pool: pool.run(batches, count); continue
         with cf.ThreadPoolExecutor(NJ) as ex:
             for _ in ex.map(lambda b: run_batch(b, count), batches): pass
+    close_pool()   # the workers can hold several GiB while the parent reads the result files (#2637)
 
 
 class ReflectionStats:
@@ -1572,9 +1575,7 @@ class ReflectionStats:
 def read_all(index_tmp):
     """Keep the packed entry, bindings and constants. Write the index in translation order
     before write_library sorts by key. A retry of a cut result starts a fresh index and counts."""
-    _missing = [k for k in ORDER if not os.path.exists(result_path(k))]
-    if _missing: sys.exit(f'[RED] {len(_missing)} shaders have no result (the translator wrote neither a module nor a reason for them, from {_missing[0]}): run again')
-    rs, cut, stats = [], [], ReflectionStats()
+    rs, cut, missing, stats = [], [], [], ReflectionStats()
     stage(f'gathering the shaders: 0 of {len(ORDER):,}')
     with open(index_tmp, 'w') as index:
         header = {'chain': CHAIN, 'vk_chain': VKV, 'game': GAME.id, 'inputs': INPUTS}
@@ -1582,6 +1583,9 @@ def read_all(index_tmp):
         sep = ''
         for n, k in enumerate(ORDER, 1):
             try: key, st, err, r = read_result(k)
+            except FileNotFoundError:   # count missing results here instead of statting the whole directory first
+                missing.append(k)
+                continue
             except ResultCut:
                 cut.append(k)
                 continue
@@ -1598,6 +1602,7 @@ def read_all(index_tmp):
             rs.append((key, st, err, r))
             stage(f'gathering the shaders: {n:,} of {len(ORDER):,}', 0.5)
         index.write('}}')
+    if missing: sys.exit(f'[RED] {len(missing)} shaders have no result (the translator wrote neither a module nor a reason for them, from {missing[0]}): run again')
     return rs, cut, stats
 
 

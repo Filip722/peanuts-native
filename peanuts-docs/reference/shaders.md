@@ -2180,9 +2180,9 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 ### Android runs out of memory after translating the last shader
 
 - **Symptom:** Prepare reaches the full shader count, then Android stops the build while it gathers or saves the shaders. A resumed build can run out of memory even earlier.
-- **Cause:** `vk_android_build.py` kept the decoded reflection of every shader for the index and the build summary. On a restart it also kept a copy in each checked result header. Reducing the number of translator workers did little once translation had finished.
-- **Fix:** Keep just the keys of the results that passed the check and which ones were reused. As each result is read, count it for the summary, write its reflection to a temporary index and keep the packed library entry with its module offsets. Replace the index once the library is written.
-- **Found on:** Overcooked! All You Can Eat 1.0.12 (#2637) on a 12 GB AYN Thor. The build reached 520,394 of 520,394 shaders and had used 7,091 MiB by the time Android stopped it while saving the library.
+- **Cause:** `vk_android_build.py` kept the decoded reflection of every shader for the index and the build summary. On a restart it also kept a copy in each checked result header. The idle workers also stayed in memory while the parent checked every result path and then opened every file.
+- **Fix:** Keep just the keys of the results that passed the check and which ones were reused. Release the workers after the last batch. Check for missing files as they are opened. As each result is read, count it for the summary, write its reflection to a temporary index and keep the packed library entry with its module offsets. Replace the index once the library is written.
+- **Found on:** Overcooked! All You Can Eat 1.0.12 (#2637) on a 12 GB AYN Thor. The build reached 520,394 of 520,394 shaders and had used 7,091 MiB by the time Android stopped it while saving the library. On a fresh build the four idle workers alone accounted for 2.1 GiB of combined RSS before the first result was read.
 
 ### Android restarts Prepare after every shader passed the check
 
