@@ -2,7 +2,6 @@
 (build_keys), driver table arrays (c2_array), constant sampler IDs (const_sampler) and arrays of handles read by record (ubo_tex_step).
 Their checks were part of the Metal build's tests (test_shader_toolchain_cache.py, test_dmsh_reflect.py DriverTableArrays), which went with that build."""
 import ast
-import mmap
 import os
 from pathlib import Path
 import re
@@ -11,7 +10,7 @@ import unittest
 
 TOOLS = Path(__file__).resolve().parents[1]
 NAMES = ('record_index', 'build_keys', 'c2_array', 'const_sampler', 'ubo_tex_step')
-NS = {'os': os, 're': re, 'mmap': mmap}   # of the names vk_android_build.py gives them, the ones these five read
+NS = {'os': os, 're': re}   # of the names vk_android_build.py gives them, the ones these five read
 exec(compile(ast.Module(body=[n for n in ast.parse((TOOLS / 'dmsh_build.py').read_text()).body if isinstance(n, ast.FunctionDef) and n.name in NAMES],
                         type_ignores=[]), str(TOOLS / 'dmsh_build.py'), 'exec'), NS)
 
@@ -25,9 +24,14 @@ class PackageRecords(unittest.TestCase):
     def test_package_records_are_read_from_the_file_at_their_offsets(self):
         # record_index keeps no package in memory (GitHub issue #1036); record k is still the bytes from its marker to the next one, the last to the end
         recs = [b'BTCDBTCD' + b'\x01' * 40, b'BTCDBTCD' + b'\x02' * 7, b'BTCDBTCD' + b'\x03' * 100]
+        # The first marker ends at a read boundary. Its second half must not match again.
+        # The next marker straddles the following boundary.
+        chunk = 1 << 20
+        across = [b'BTCDBTCDBTCD' + b'x' * (chunk - 8), b'BTCDBTCDend']
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'pkg.bin'
-            for data, want in ((b'header' + b''.join(recs), recs), (b'', [])):
+            for data, want in ((b'header' + b''.join(recs), recs), (b'', []),
+                               (b'x' * (chunk - 8) + b''.join(across), across)):
                 path.write_bytes(data)
                 fd, offs = NS['record_index'](str(path))
                 try: self.assertEqual([os.pread(fd, offs[k + 1] - offs[k], offs[k]) for k in range(len(offs) - 1)], want)

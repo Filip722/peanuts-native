@@ -10,11 +10,27 @@
 # It is one of DMSH_CHAIN's files (dmsh_chain.py FILES): an edit here is a shader chain change (peanuts-docs/development/shader-chain.md).
 
 def record_index(path):   # → (an open descriptor, the offsets of the package's records and its end): record k is bytes offsets[k]..offsets[k + 1]
-    # Scanned through a read-only mapping that is closed again, so no package stays in this process. Pokopia's ps_rdb.bin (4.25 GB) read and cut into its 105,118
-    # records left the process at 8.7 GB, and each fork (every spirv-cross and Metal compile) then took 75 ms instead of 3 with the GIL held: one shader worker at a time (GitHub issue #1036)
-    fd = os.open(path, os.O_RDONLY); n = os.fstat(fd).st_size
-    if not n: return fd, [0]
-    with mmap.mmap(fd, n, access=mmap.ACCESS_READ) as m: return fd, [x.start() for x in re.finditer(b'BTCDBTCD', m)] + [n]
+    # Keep only offsets (#1036). Mapping and touching the whole package to find them still made
+    # a 1.24 GiB pixel package resident in Prepare before translating the first shader (#2637).
+    import os
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        marker, offsets, tail, pos = b'BTCDBTCD', [], b'', 0
+        while chunk := os.pread(fd, 1 << 20, pos):
+            data, base = tail + chunk, pos - len(tail)
+            pos += len(chunk)
+            end = 0
+            for match in re.finditer(marker, data):
+                offsets.append(base + match.start())
+                end = match.end()
+            # A marker can straddle two reads. Never restart inside the previous match (BTCDBTCDBTCD).
+            tail = data[max(end, len(data) - len(marker) + 1):]
+        offsets.append(pos)
+        return fd, offsets
+    except BaseException:
+        os.close(fd)
+        raise
+
 
 def vertex_ab(key, code, ctl):
     """A vertex shader in two parts, VertexA + VertexB, as one program (Catherine: Full Body's GLSLC, SDK 8.2.1, GPU code version 1.15, writes every vertex shader so; the other games' are one

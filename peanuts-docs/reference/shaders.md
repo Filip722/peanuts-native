@@ -2170,6 +2170,13 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 - **Fix:** expand `shader_split.py` to inspect stage slots 7 and 8 for task and mesh programs, adding them to `shader_map.tsv` with appropriate stage tags.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../games/0400486024DEC000/README.md).
 
+### Android stops Prepare at zero shaders
+
+- **Symptom:** After checking saved results, Prepare shows zero translated shaders and Android stops it even with one worker.
+- **Cause:** Before starting translation, `record_index` touched every page of a mapped shader package to find the record markers. The largest package became resident all at once.
+- **Fix:** Scan the file in 1 MiB reads. Keep the offsets and up to seven bytes between reads so a marker can cross a boundary. Skip bytes already matched, including the second half of a marker at the boundary.
+- **Found on:** Overcooked! All You Can Eat 1.0.12 (#2637) on a 12 GB AYN Thor. The pixel shader package alone was 1.24 GiB.
+
 ### Android runs out of memory after translating the last shader
 
 - **Symptom:** Prepare reaches the full shader count, then Android stops the build while it gathers or saves the shaders. A resumed build can run out of memory even earlier.
