@@ -28,12 +28,12 @@ pub fn pack_version() -> &'static str {
 /// gate, E the newest of any. A kit's `engine_baseline` above E needs a newer app, below F it counts on old defaults that
 /// are gone. tests/test_pnk_importer.py fails when a default gate moves either and these are not moved with it.
 pub const EPOCH_FLOOR: u32 = 0;
-pub const EPOCH_CURRENT: u32 = 3;
+pub const EPOCH_CURRENT: u32 = 4;
 
 /// What this app can do that a `.pnk` kit may ask for in its `[abi] needs`. A kit that names a feature missing here waits for a
 /// newer app, whatever this build's version is called. A change that kits rely on adds its name with the change itself
 /// (peanuts-docs/development/pnk-kits.md, "What a kit needs of the app"); a name is never removed or given another meaning.
-pub const FEATURES: &[&str] = &["kit.options", "kit.recommend"];
+pub const FEATURES: &[&str] = &["kit.options", "kit.recommend", "vk.b2t-grid"];
 
 fn app_support() -> AppSupport<'static> {
     AppSupport::new(EPOCH_FLOOR, EPOCH_CURRENT, FEATURES)

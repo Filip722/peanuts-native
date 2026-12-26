@@ -2418,5 +2418,5 @@ On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns
 
 - **Symptom:** the first Episode IV corridor is nearly white with bright patches of color. The log shows `65536 workgroups, limit 65535` on two BC6H uploads.
 - **Cause:** the Vulkan replay copies the image but skips the copy into block-linear guest storage when the compute dispatch exceeds the X limit. Later buffer copies can read stale bytes.
-- **Fix:** with `DM_VK_B2T_GRID=1`, spread the mirror over multiple rows within both device limits. The shader counts words across the rows and ignores padding at the end.
+- **Fix:** spread the mirror over multiple rows within both device limits. Profiles at baseline 4 or later take this path by default. Earlier profiles keep the old behavior unless `DM_VK_B2T_GRID=1` is set. The shader counts words across the rows and ignores padding at the end.
 - **Found on:** LEGO Star Wars: The Skywalker Saga 1.10.0, AYN Thor, Turnip 27.0.0-R2.
