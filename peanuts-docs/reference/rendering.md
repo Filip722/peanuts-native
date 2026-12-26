@@ -2310,6 +2310,13 @@ On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns
 - **Check:** `t_android_texlimit` (the rule; it fails with the rule returning 0). On the phone (AYN Thor, Adreno 740, Turnip 27.0.0-R2, Cult of the Lamb, the same scripted 10-minute route, 2026-12-05): `DM_VK_IMG_DEAD=0` 119 MiB to 1,038 MiB of images (486), 89-129 superseded images (509-766 MiB, about three quarters of the cache) at each sweep; `DM_VK_IMG_DEAD=1` 240-405 MiB throughout (361 images at the end), 60 fps, no new `[RED]` line, no render target drawn empty in the screenshots; on Qualcomm's driver (`69e13475cb`) Cult of the Lamb and Super Mario Odyssey (whose orphaned render targets it evicts too: 409 MiB to 168 MiB of images) also ran at 60 fps with no new `[RED]` line (2026-12-06).
 - **Found on:** [Cult of the Lamb](../../games/01002E7016C46000/README.md#found-on-this-game) (GitHub issue igawa6/peanuts-native #1499).
 
+### A per-vertex block exceeds the combined clip and cull distance limit
+
+- **Symptom:** Vulkan validation reports `VUID-RuntimeSpirv-maxCombinedClipAndCullDistances-00710` when creating graphics pipelines on a device with a combined limit of eight.
+- **Cause:** The translator declares eight clip distances and one cull distance in `gl_PerVertex`. Vulkan counts the declarations even when the shader never touches the cull member.
+- **Fix:** When reading a library module on these devices, `vka_spv_trim_cull` removes the unused final member and its decorations. It checks both input and output blocks and keeps all eight clip distances. A shader that can use the cull member keeps its original interface.
+- **Found on:** [Paper Mario: The Thousand-Year Door](../../games/0100ECD018EBE000/README.md), AYN Thor with Turnip 27.0.0-R2.
+
 ### Precision of fragment depth used by an equal-depth lighting pass
 
 - **Symptom:** On Turnip, pond water appears black while the surrounding terrain, floating plants and reflections still draw.
