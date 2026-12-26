@@ -296,6 +296,14 @@ The replay on Metal (`engine/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layer
 - **Fix:** writes handed to the queue in a part are marked queued (`vka_tex_gw_part`). A pending copy whose source a later queued or submitted write overlaps is not made again from memory: the upload takes memory as it is and counts only the writes before that copy, so the texture is uploaded again once the copy is done (`gw_src_overwritten`, also in `vka_tex_gw_read`). It holds for every game; the content may be wrong for the frames until the copy's fence is seen.
 - **Found on:** [LEGO CITY UNDERCOVER](../../games/010085500130A000/README.md#resolved): its texture heap defragmenter moves runs of menu textures up in 16 KiB copies at load; the Options and Select Slot boxes (512×128 BC3) were cut short by 128 pixels.
 
+### A compressed texture flashes on its first use after a move (Android)
+
+- **Symptom:** a scene flashes white or pink for one frame as a lighting texture moves. The next frame looks right. There need not be a missing shader.
+- **Cause:** the game copies storage through a temporary buffer and uses the new texture in the same submission. The CPU cannot replay the second copy from memory if the first is still pending or a later copy has reused the source. `gw_content` records how far it could follow the copies. Uploading that partial result and refreshing it after the fence leaves one draw with the temporary buffer's old blocks.
+- **Fix:** when the copy history is incomplete, record the upload after the moves in the replay command buffer. `untile.comp` reads block-linear storage in queue order and writes packed blocks for each mip. The ordinary upload batch runs before the moves. Only mark the writes included after recording the copy to the image. This needs placed block-compressed storage, push descriptors and room for staging outside a render pass. Otherwise the existing upload and fence refresh still apply. `DM_VK_GW_UPLOAD=0` keeps the earlier path.
+- **Found on:** LEGO Star Wars: The Skywalker Saga 1.10.0 on AYN Thor, Adreno 740, Turnip 27.0.0-R2. The first draw sampling a moved BC6H volume produced a lighting value of 65,504.
+- **Check:** the graphics self-test moves an 8×8×3 BC6H texture through a temporary buffer. The first read of a block in the middle slice returned the old bytes (`33`) before the change and the source bytes (`aa`) with it.
+
 ### Automatic block height truncates
 
 - **Symptom:** torn digits and a background in blue steps (Rhythm Heaven Groove's latency calibration).

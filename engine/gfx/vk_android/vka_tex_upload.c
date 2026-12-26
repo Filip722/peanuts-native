@@ -1,5 +1,6 @@
 // Texture uploads from guest storage: tracked, filled, banded and sparse uploads, the parallel upload, zero rows and the same-bytes checks
 #include "vka_tex_int.h"
+#include "vka_untile_spv.h"
 static uint64_t g_rows_up;   // bytes of partial row re-uploads (upload_rows_tracked)
 int mem_any(const uint8_t *p, uint64_t n) { uint64_t i = 0, v; for (; i + 8 <= n; i += 8) { memcpy(&v, p + i, 8); if (v) return 1; } for (; i < n; i++) if (p[i]) return 1; return 0; }
 uint64_t g_st_up[4], g_reup;
@@ -62,22 +63,104 @@ int img_edges_clean(vka_img *im) {
                                   (unsigned long long)im->serial, im->w, im->h, im->d.format, (unsigned long long)g_edge_skips);
     return 1;
 }
+// A chain of pending copies can use a temporary buffer repeatedly, or a later part
+// of the submission may already be overwriting a source. Read the resulting storage
+// in the replay's command buffer, after the moves. The upload batch runs too early.
+static int upload_pending(vka_img *im, const tex_t *t, VkCommandBuffer cb) {
+    if (!cb || cb != vka_rp_cb() || vka_rp_is_open() || vka_scr_up ||
+        im->base || im->par || im->rsc || im->m.z || im->vpool || im->samples > 1 ||
+        !(im->usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
+        (t->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET | NVN_TEXTURE_FLAGS_SPARSE))) return 0;
+
+    VkBuffer src;
+    VkDeviceSize off;
+    if (!t->mem || !vka_addr((uintptr_t)t->mem, t->L.size, &src, &off, NULL) || off % 4) return 0;
+    const VkPhysicalDeviceLimits *limits = &V.props.limits;
+    VkDeviceSize align = limits->minStorageBufferOffsetAlignment, start = off / align * align;
+    VkDeviceSize range = off - start + t->L.size, size = 0;
+    if (range > limits->maxStorageBufferRange || t->L.layer_size % 4) return 0;
+
+    // Check every mip before recording anything. One dispatch per mip, with
+    // either array layers or depth slices along Z. Rows are whole compressed blocks.
+    VkBufferImageCopy copies[32];
+    uint32_t geom[32][9];
+    if (!im->levels || im->levels > 32 || !im->layers || im->layers != t->L.layers ||
+        t->L.layer_size > t->L.size / im->layers) return 0;
+    for (uint32_t lv = 0; lv < im->levels; lv++) {
+        uint32_t row, rows, depth, bpb;
+        uint64_t base;
+        unsigned th, td;
+        if (nvn_deswizzle_geom(&t->d, lv, 0, &row, &rows, &depth, &base, &th, &td, &bpb) ||
+            !row || !rows || !depth || row % 4 || base % 4 || bpb != im->f.bpb) return 0;
+        uint32_t w = im->w >> lv ? im->w >> lv : 1, h = im->h >> lv ? im->h >> lv : 1;
+        uint32_t gobs = nvn_tex_level_gobs(&t->d, lv);
+        if (!gobs || (im->layers > 1 && depth != 1) || (w + im->f.bw - 1) / im->f.bw * bpb != row || (h + im->f.bh - 1) / im->f.bh != rows ||
+            (row / 4 + 7) / 8 > limits->maxComputeWorkGroupCount[0] || (rows + 7) / 8 > limits->maxComputeWorkGroupCount[1] ||
+            (uint64_t)depth * im->layers > limits->maxComputeWorkGroupCount[2]) return 0;
+        uint64_t extent = (uint64_t)gobs * ((rows + (8u << th) - 1) >> (3 + th)) *
+                          ((depth + (1u << td) - 1) >> td) * (512ull << (th + td));
+        if (base + extent > t->L.layer_size) return 0;
+        size = (size + 15) & ~(VkDeviceSize)15;
+        uint32_t g[] = {(off - start + base) / 4, size / 4, row / 4, rows, gobs, th, td,
+                        im->layers > 1 ? t->L.layer_size / 4 : 0, nvn_gob_switch2};
+        memcpy(geom[lv], g, sizeof g);
+        copies[lv] = (VkBufferImageCopy){size, 0, 0, {im->aspect, lv, 0, im->layers}, {0, 0, 0}, {w, h, depth}};
+        size += (VkDeviceSize)row * rows * depth * im->layers;
+    }
+    static VkPipeline pipe;
+    static VkPipelineLayout layout;
+    static int attempted;
+    if (!attempted) {
+        attempted = 1;
+        vka_tile_pipeline(&pipe, &layout, SPV_UNTILE, sizeof SPV_UNTILE, sizeof geom[0]);
+    }
+    vka_span staging;
+    if (!pipe || size > limits->maxStorageBufferRange || !vka_scratch(size, align > 16 ? align : 16, &staging)) return 0;
+    VkDescriptorBufferInfo buffers[2] = {{src, start, range}, {staging.buf, staging.off, size}};
+    VkWriteDescriptorSet writes[2];
+    for (uint32_t i = 0; i < 2; i++)
+        writes[i] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstBinding = i,
+            .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &buffers[i]};
+    vka_barrier(cb);
+    vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+    vk.vkCmdPushDescriptorSetKHR(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 2, writes);
+    for (uint32_t lv = 0; lv < im->levels; lv++) {
+        copies[lv].bufferOffset += staging.off;
+        vk.vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof geom[lv], geom[lv]);
+        vk.vkCmdDispatch(cb, (geom[lv][2] + 7) / 8, (geom[lv][3] + 7) / 8, copies[lv].imageExtent.depth * im->layers);
+    }
+    vka_dyn_invalidate();
+    vka_barrier(cb);
+    vk.vkCmdCopyBufferToImage(cb, staging.buf, im->img, VK_IMAGE_LAYOUT_GENERAL, im->levels, copies);
+    im->gw_seen = vka_tex_gw_seq();
+    im->sb_ok = 0;
+    atomic_fetch_add_explicit(&g_up_bytes, size, memory_order_relaxed);
+    static unsigned logs;   // under g_tmu
+    unsigned n = logs++;
+    if (n < 4 || !(n & (n + 1))) VLOG("texture serial %llu %ux%ux%u format %#x: uploaded in GPU order after pending copies (%u so far)",
+        (unsigned long long)im->serial, im->w, im->h, im->depth, im->d.format, n + 1);
+    return 1;
+}
+
+static void upload_storage(vka_img *im, const tex_t *t, VkCommandBuffer cb) {
+    uint8_t *c = im->vpool ? NULL : gw_content(t->mem, t->L.size, &im->gw_seen);   // (a sparse pool's storage is read through its page table: upload_)
+    if (c && vka_needs_ordered_upload(&im->f, im->gw_seen) && upload_pending(im, t, cb)) { free(c); return; }
+    if (!c && !im->vpool) c = unmapped_content(t);
+    if (c) { tex_t tc = *t; tc.mem = c; upload(im, &tc, cb); free(c); g_gw_over++; } else upload(im, t, cb);
+}
+
 void upload_tracked(vka_img *im, const tex_t *t, VkCommandBuffer cb) {   // stamp, protect, then read (nvn_mtl.m pkg_upload): a write during the copy is seen at the next check
     im->stamp = nvn_dirty_now(); nvn_dirty_protect(t->mem, t->L.size);
     im->tf_up = g_tf_epoch;   // (texture follow: GPU writes over the storage after this one win over a later CPU write, vka_tf_reupload_ok)
     img_edges_take(im);
     if (vka_nan_on()) im->hash = mem_hash(t->mem, t->L.size);
-    uint8_t *c = im->vpool ? NULL : gw_content(t->mem, t->L.size, &im->gw_seen);   // (a sparse pool's storage is read through its page table: upload_)
-    if (!c && !im->vpool) c = unmapped_content(t);
-    if (c) { tex_t tc = *t; tc.mem = c; upload(im, &tc, cb); free(c); g_gw_over++; } else upload(im, t, cb);
+    upload_storage(im, t, cb);
     if (vka_nan_on()) { im->head = mem_hash(t->mem, t->L.size < 64 ? t->L.size : 64); im->up_fence = vka_fence_last() + 1;
         if (!im->snap) im->snap = malloc(256); if (im->snap) memcpy(im->snap, t->mem, t->L.size < 256 ? t->L.size : 256); }
 }
 void upload_fill(vka_img *im, const tex_t *t, VkCommandBuffer cb) {   // the same without tracking (ST_FILL)
     im->tf_up = g_tf_epoch;
-    uint8_t *c = im->vpool ? NULL : gw_content(t->mem, t->L.size, &im->gw_seen);
-    if (!c && !im->vpool) c = unmapped_content(t);
-    if (c) { tex_t tc = *t; tc.mem = c; upload(im, &tc, cb); free(c); g_gw_over++; } else upload(im, t, cb);
+    upload_storage(im, t, cb);
 }
 // tbuf (see img_create_ above). A buffer texture's image (img_create_: 2D rows of NVN_TBUF_ROW elements, back to back in the storage as the wrapped fetch assumes): rows [r0, r1) copied from the storage through
 // scratch memory, in pieces of at most 4 MiB; the part of the last row past the storage's end is zeros (the storage holds exactly the elements, nothing past it is read).

@@ -65,7 +65,9 @@ public final class SelftestActivity extends Activity implements SurfaceHolder.Ca
             // driver picked (GitHub #15: Adreno 650 with Turnip)
             GpuDriver.Info drv = GpuDriver.selected(SelftestActivity.this);
             Native.note("graphics selftest: GPU driver: " + (drv == null ? "system" : drv.label() + " (" + drv.dir + ")"));
-            Native.selftestEnv(drv == null ? new String[0] : new String[] {"DM_VK_DRIVER=" + drv.dir.getPath()});
+            // This process has no game profile to opt into the pending-copy test.
+            String upload = "DM_VK_GW_UPLOAD=1";
+            Native.selftestEnv(drv == null ? new String[] {upload} : new String[] {upload, "DM_VK_DRIVER=" + drv.dir.getPath()});
             int rc = Native.selftest(h.getSurface(), FRAMES);
             ui.post(() -> {
                 status.setTextColor(rc == 0 ? Color.GREEN : Color.RED);

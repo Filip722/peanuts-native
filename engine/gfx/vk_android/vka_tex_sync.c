@@ -48,12 +48,7 @@ int tiled_wb_kind(const vka_img *im) {
         && !sparse && !(pf & (NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS | NVN_MEMORY_POOL_FLAGS_VIRTUAL));
 }
 
-static VkPipeline g_tiled_wb_pipe;
-static VkPipelineLayout g_tiled_wb_layout;
-static int tiled_wb_pipeline(void) {
-    static int attempted;
-    if (attempted) return g_tiled_wb_pipe != VK_NULL_HANDLE;
-    attempted = 1;
+int vka_tile_pipeline(VkPipeline *pipe, VkPipelineLayout *layout, const uint32_t *spv, size_t size, uint32_t push_bytes) {
     VkDescriptorSetLayoutBinding bindings[2] = {
         {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
         {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL},
@@ -63,33 +58,42 @@ static int tiled_wb_pipeline(void) {
         .bindingCount = 2, .pBindings = bindings};
     VkDescriptorSetLayout set;
     if (vk.vkCreateDescriptorSetLayout(V.dev, &di, NULL, &set)) return 0;
-    VkPushConstantRange push = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 9 * sizeof(uint32_t)};
+    VkPushConstantRange push = {VK_SHADER_STAGE_COMPUTE_BIT, 0, push_bytes};
     VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .setLayoutCount = 1, .pSetLayouts = &set, .pushConstantRangeCount = 1, .pPushConstantRanges = &push};
-    VkResult rc = vk.vkCreatePipelineLayout(V.dev, &li, NULL, &g_tiled_wb_layout);
+    VkResult rc = vk.vkCreatePipelineLayout(V.dev, &li, NULL, layout);
     vk.vkDestroyDescriptorSetLayout(V.dev, set, NULL);
     if (rc) return 0;
     VkShaderModuleCreateInfo si = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .codeSize = sizeof SPV_BLOCK_LINEAR, .pCode = SPV_BLOCK_LINEAR};
+        .codeSize = size, .pCode = spv};
     VkShaderModule module;
     rc = vk.vkCreateShaderModule(V.dev, &si, NULL, &module);
     if (rc) {
-        vk.vkDestroyPipelineLayout(V.dev, g_tiled_wb_layout, NULL);
-        g_tiled_wb_layout = VK_NULL_HANDLE;
+        vk.vkDestroyPipelineLayout(V.dev, *layout, NULL);
+        *layout = VK_NULL_HANDLE;
         return 0;
     }
     VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
         .stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
                   .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = module, .pName = "main"},
-        .layout = g_tiled_wb_layout};
-    rc = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &g_tiled_wb_pipe);
+        .layout = *layout};
+    rc = vk.vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, pipe);
     vk.vkDestroyShaderModule(V.dev, module, NULL);
     if (rc) {
-        g_tiled_wb_pipe = VK_NULL_HANDLE;
-        vk.vkDestroyPipelineLayout(V.dev, g_tiled_wb_layout, NULL);
-        g_tiled_wb_layout = VK_NULL_HANDLE;
+        *pipe = VK_NULL_HANDLE;
+        vk.vkDestroyPipelineLayout(V.dev, *layout, NULL);
+        *layout = VK_NULL_HANDLE;
     }
     return rc == VK_SUCCESS;
+}
+
+static VkPipeline g_tiled_wb_pipe;
+static VkPipelineLayout g_tiled_wb_layout;
+static int tiled_wb_pipeline(void) {
+    static int attempted;
+    if (attempted) return g_tiled_wb_pipe != VK_NULL_HANDLE;
+    attempted = 1;
+    return vka_tile_pipeline(&g_tiled_wb_pipe, &g_tiled_wb_layout, SPV_BLOCK_LINEAR, sizeof SPV_BLOCK_LINEAR, 9 * sizeof(uint32_t));
 }
 
 static int tiled_wb_record(VkCommandBuffer cb, vka_img *im, uint32_t levels) {

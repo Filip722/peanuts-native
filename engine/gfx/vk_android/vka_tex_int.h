@@ -159,6 +159,7 @@ void same_note(vka_img *im, size_t lo, size_t hi, uint64_t st);
 void reup_note(vka_img *im, size_t lo, size_t hi);
 void reup_print(void);
 // vka_tex_sync.c
+int vka_tile_pipeline(VkPipeline *pipe, VkPipelineLayout *layout, const uint32_t *spv, size_t size, uint32_t push_bytes);
 void wb_queue_locked(vka_img *im);
 void wb_cancel_locked(vka_img *im);
 int tiled_wb_kind(const vka_img *im);
@@ -205,6 +206,10 @@ static VkFormat raw_unorm_twin(VkFormat f) {
 }
 static VkImageAspectFlags aspect_of(int kind) { return kind == 3 ? VK_IMAGE_ASPECT_DEPTH_BIT : kind == 4 ? VK_IMAGE_ASPECT_STENCIL_BIT : kind == 5 ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_COLOR_BIT; }
 static int compressed(const vka_fmt *f) { return f->bw > 1 || f->bh > 1; }
+// gw_content capped seen before a write it could not reproduce from the CPU's view of storage.
+static inline int vka_needs_ordered_upload(const vka_fmt *f, uint64_t seen) {
+    return seen < vka_tex_gw_seq() && compressed(f) && V.push_desc && VKA_ENV("DM_VK_GW_UPLOAD", 1);
+}
 static smap_ent *map_get(uint64_t s) { return vksm_get(&g_smap, s); }
 static int img_lists(const vka_img *a, VkFormat v) {   // the image's format list takes views in v (img_create)
     return vkfl_has(&a->fl, a->f.vk, v);

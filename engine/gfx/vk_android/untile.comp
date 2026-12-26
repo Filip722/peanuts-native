@@ -1,0 +1,26 @@
+// Read block-linear texture storage in queue order after a GPU copy. nvn_deswizzle.c's
+// nvn_bl_offset in words. Each work item writes one word of a tightly packed mip.
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0, std430) readonly buffer Tiled { uint words[]; } src;
+layout(set = 0, binding = 1, std430) writeonly buffer Linear { uint words[]; } dst;
+layout(push_constant) uniform Geometry {
+    uint srcWord, dstWord, pitch, rows, gobsX, tileH, tileD, layerWords, switch2;
+} g;
+
+void main() {
+    uint x = gl_GlobalInvocationID.x, y = gl_GlobalInvocationID.y, layer = gl_GlobalInvocationID.z;
+    if (x >= g.pitch || y >= g.rows) return;
+
+    // Array layers have a stride in storage. Depth slices interleave within each block.
+    uint z = g.layerWords == 0 ? layer : 0;
+    uint bh = 1u << g.tileH, bd = 1u << g.tileD;
+    uint blocksY = (g.rows + 8u * bh - 1u) >> (3u + g.tileH);
+    uint block = ((z >> g.tileD) * blocksY + (y >> (3u + g.tileH))) * g.gobsX + (x >> 4);
+    uint gob = (block * bd + (z & (bd - 1u))) * bh + ((y >> 3) & (bh - 1u));
+    uint word = ((x & 8u) << 3) | ((y & 6u) << 3) | ((x & 4u) << 1) | ((y & 1u) << 2) | (x & 3u);
+    if (g.switch2 != 0) word = (word & ~24u) | ((word & 8u) << 1) | ((word & 16u) >> 1);
+
+    dst.words[g.dstWord + (layer * g.rows + y) * g.pitch + x] =
+        src.words[g.srcWord + layer * g.layerWords + gob * 128u + word];
+}

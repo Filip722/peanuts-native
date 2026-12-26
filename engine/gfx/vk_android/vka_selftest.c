@@ -4,6 +4,7 @@
 // (three small shaders written for the library's descriptor ABI, selftest/*.vert / .frag / .comp, not game code), programs, vertex attributes and streams, a uniform buffer,
 // a texture and a sampler registered in the pools, the binding walker, set 0, pipelines, the render pass; for the dispatch a storage buffer and the driver segment c0
 #include "vka.h"
+#include "../tex/nvn_deswizzle.h"
 #include "vk_android.h"
 #include "vka_selftest_spv.h"
 #include "../nvn/nvn_gpu.h"
@@ -95,6 +96,35 @@ static int streamed_mip_test(uint8_t *cmd, uint8_t *rb) {
     ok = ok && fine == 0xaaaaaaaau && coarse == 0x55555555u && d.mem[level1] == 0x55;
     VLOG("selftest: streamed mip: fine %08x, copied %08x, guest copy %02x: %s", fine, coarse, d.mem[level1], ok ? "passed" : "FAILED");
     gpb_tex_release(&s); gpb_tex_release(&d); fini(&pool); munmap(mem, size);
+    return !ok;
+}
+
+// The first read of a block-compressed volume moved through a reused temporary buffer.
+// The CPU still sees the temporary buffer's old bytes when the image is made.
+static int moved_texture_test(uint8_t *cmd, uint8_t *rb, uint8_t *src) {
+    VkImageFormatProperties props;
+    if (!V.push_desc || vk.vkGetPhysicalDeviceImageFormatProperties(V.pd, VK_FORMAT_BC6H_UFLOAT_BLOCK,
+        VK_IMAGE_TYPE_3D, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+        VK_IMAGE_USAGE_SAMPLED_BIT, 0, &props) != VK_SUCCESS) return 0;
+    tex_t t = {.magic = MAGIC('T','E','X',0), .mem = src + 131072, .serial = nvn_new_serial(),
+               .d = {.target = NVN_TEXTURE_TARGET_3D, .format = NVN_FORMAT_BPTC_UFLOAT, .flags = NVN_TEXTURE_FLAGS_MINIMAL_LAYOUT,
+                     .width = 8, .height = 8, .depth = 3, .levels = 1}};
+    nvn_tex_layout(&t.d, &t.L);
+    uint8_t *tmp = src + 65536;
+    memset(src, 0x55, t.L.size); memset(tmp, 0x33, t.L.size); memset(t.mem, 0, t.L.size);
+    unsigned th, td; nvn_tex_level_tiles(&t.d, 0, &th, &td);
+    uint8_t *block = src + nvn_bl_offset(16, 1, 1, 32, 2, th, td);
+    memset(block, 0xaa, 16);
+    gpb_tex_init(&t);
+    uint64_t first[] = {(uintptr_t)src, (uintptr_t)tmp, t.L.size}, second[] = {(uintptr_t)tmp, (uintptr_t)t.mem, t.L.size};
+    uint8_t *p = rec(cmd, OP_COPY_B2B, first, sizeof first);
+    p = rec(p, OP_COPY_B2B, second, sizeof second);
+    p_copy_b2t read = {.tex = &t, .src = (uintptr_t)rb, .r = {4,4,1,4,4,1}};
+    p = rec(p, OP_COPY_T2B, &read, sizeof read); rec(p, OP_END, NULL, 0);
+    gpb_sub_begin(); gpb_exec(cmd);
+    int ok = gpb_wait(gpb_sub_commit(), 2000000000ull) && !memcmp(rb, block, 16);
+    VLOG("selftest: moved BC6H texture: first read %02x, expected %02x: %s", rb[0], block[0], ok ? "passed" : "FAILED");
+    gpb_tex_release(&t);
     return !ok;
 }
 
@@ -224,6 +254,7 @@ int nxhost_vk_selftest(ANativeWindow *w, int frames) {
     }
     gpb_present_flush(); gpb_finish();
     bad += streamed_mip_test(cmd, rb + 64);
+    if (placed) bad += moved_texture_test(cmd, rb + 96, base + (52u << 20));
     // DM_VK_SHLIB=<a game's dmsh_vk.lib>: every shader of it through this device's compiler (any game's library: the chain must match, the game is not checked)
     const char *gl = getenv("DM_VK_SHLIB");
     if (gl && *gl) {
