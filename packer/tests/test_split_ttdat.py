@@ -235,7 +235,9 @@ class Archive(unittest.TestCase):
 
     def test_index_version_13_extent_past_index(self):
         data = bytearray(archive([('loose.bin', b'data', 4, False)], version=-13))
-        offset, _ = ttdat.index_at(data)
+        index = ttdat.index_at(data)
+        assert index is not None
+        offset, _ = index
         names, name_bytes = struct.unpack_from('>II', data, offset + 24)
         records = offset + 0x20 + name_bytes + 12 * names + 12
         struct.pack_into('>I', data, records + 4, offset)
