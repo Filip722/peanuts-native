@@ -202,7 +202,7 @@ int vka_tex_b2t_mirror(VkCommandBuffer cb, const vka_img *im, const tex_t *t, un
     uint32_t max_x = V.props.limits.maxComputeWorkGroupCount[0];
     uint32_t gx = (uint32_t)groups, gy = 1;
     if (groups > max_x) {
-        if (!VKA_ENV("DM_VK_B2T_GRID", 0)) B2T_SKIP("%llu workgroups, limit %u", (unsigned long long)groups, max_x);
+        if (!VKA_ENV("DM_VK_B2T_GRID", 1)) B2T_SKIP("%llu workgroups, limit %u", (unsigned long long)groups, max_x);
         if (!vka_mirror_grid(groups, max_x, V.props.limits.maxComputeWorkGroupCount[1], &gx, &gy))
             B2T_SKIP("%llu workgroups exceed the dispatch grid", (unsigned long long)groups);
     }
