@@ -172,6 +172,7 @@ When something goes wrong, start at [Troubleshooting](../troubleshooting/README.
 - [Can I use a companion on a phone with one screen?](companions.md#can-i-use-a-companion-on-a-phone-with-one-screen)
 - [Can a TV or another screen show the companion?](companions.md#can-a-tv-or-another-screen-show-the-companion)
 - [What does the second screen show while I am in the app, not in a game?](companions.md#what-does-the-second-screen-show-while-i-am-in-the-app-not-in-a-game)
+- [Why does the second screen say frames, build, main, chains and scan?](companions.md#why-does-the-second-screen-say-frames-build-main-chains-and-scan)
 - [What does the second screen show during a game without a companion?](companions.md#what-does-the-second-screen-show-during-a-game-without-a-companion)
 - [Why is the companion empty or waiting?](companions.md#why-is-the-companion-empty-or-waiting)
 - [What are the current limits?](companions.md#what-are-the-current-limits)
