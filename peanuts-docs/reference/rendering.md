@@ -2149,6 +2149,13 @@ On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns
 - **Cost:** a layered target up to 128x128 a layer that a game draws every frame (a small point light's shadow cube) also waits for its pipeline the first time each one is missing. Crisis Core Reunion on the AYN Thor, cold: 3 more pipelines on the frame path (28 against 25), about the same frame time for them in all (584 to 587 ms against 520 to 667 ms), longest frame after the boot window about 210 ms.
 - **Found on:** CRISIS CORE FINAL FANTASY VII REUNION (`01004BC0166CC000`, GitHub issue #578) on an AYN Thor (Adreno 740, Turnip v27.0.0-R1 and 27.0.0-R2): the Sector 1 station white on every first run; right with the rule from a cold cache on both drivers, with the Sentry fight played.
 
+### Skipped material draws leave black tiles in the ground (Android)
+
+- **Symptom:** Rectangles of ground stay black under the grass after a level loads on a cold pipeline cache. Some fill in as the game replaces the tiles.
+- **Cause:** The game blends colour and surface data into three 136x136 targets. A compute pass compresses them and copies the blocks into a texture atlas. If a draw is skipped while its pipeline compiles, the atlas keeps the cleared tile until the game draws it again.
+- **Fix:** `vkps_material_tile` in `vka_psosync.h` recognises a square, single-layer, single-sample pass without depth or stencil that blends into both sRGB and linear 8-bit colour targets. `draw_bind` gets the missing pipeline on the frame path before the draw.
+- **Found on:** [Hogwarts Legacy 1.0.5](../../games/0100F7E00C70E000/README.md) near the Bell Tower ([#3511](https://github.com/igawa6/peanuts-native/issues/3511)), AYN Thor, Adreno 740, Turnip 27.0.0-R2. A cold run skipped 794 of these draws. Suppressing just these draws for the same 177 frames with background compilation off reproduced the holes.
+
 ### Storage image views for textures with sRGB format lists on the Vulkan replay
 
 - **Symptom:** (Android, Vulkan) `[RED] vk: shader <hash> binding <n>: texture ID <id> has no view of shape 0x1 (storage)` during compute passes that bind an RGBA8 storage image.

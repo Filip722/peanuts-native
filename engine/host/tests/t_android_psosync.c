@@ -71,6 +71,25 @@ int main(void) {
     d = draw(16, 16, 1); CHECK(vkps_why(&d) == VKPS_SMALL, "both apply: the small target is the reason");
     CHECK(VKPS_SMALL != 0 && VKPS_WRITES != 0 && VKPS_SMALL != VKPS_WRITES, "the reasons are apart and not 0");
     CHECK(strcmp(vkps_name(VKPS_SMALL), vkps_name(VKPS_WRITES)) && strcmp(vkps_name(0), vkps_name(VKPS_SMALL)) && strcmp(vkps_name(0), vkps_name(VKPS_WRITES)), "the reasons' names differ");
+    // A material tile blends colour and surface data together. The same formats in a scene pass stay asynchronous.
+    vka_gkey k = {.samples = 1, .ncolor = 3, .cfmt = {50, 44, 44}};   // BGRA8 sRGB, two BGRA8 UNORM
+    for (unsigned i = 0; i < k.ncolor; i++) { k.att[i].mask = 15; k.att[i].en = 1; }
+    d = draw(136, 136, 0); d.key = &k;
+    CHECK(vkps_why(&d) == VKPS_TILE, "blended material tile");
+    d.h = 96;
+    CHECK(!vkps_why(&d), "non-square pass");
+    d.h = d.w;
+    k.dfmt = 126;   // D32_SFLOAT
+    CHECK(!vkps_why(&d), "scene with depth");
+    k.dfmt = 0;
+    k.att[0].en = 0;
+    CHECK(!vkps_why(&d), "no blending on the colour target");
+    k.att[0].en = 1;
+    k.att[0].mask = 0;
+    CHECK(!vkps_why(&d), "no colour output");
+    k.att[0].mask = 15;
+    k.cfmt[0] = k.cfmt[1];
+    CHECK(!vkps_why(&d), "only linear targets");
     printf(fails ? "t_android_psosync: %d FAILED\n" : "t_android_psosync: ok\n", fails);
     return fails != 0;
 }
