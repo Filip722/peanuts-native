@@ -408,6 +408,8 @@ public final class PnkFeedClientJvmTest {
         check(KitNeeds.words(null, older.waiting().missing).equals("a newer app"), "unknown needs keep the fallback");
         check(KitNeeds.words("0.3.0", Arrays.asList("nvn2.dlss", "nvn2.mesh", "arch.arm32"))
                 .equals("app 0.3.0 or newer with Switch 2 graphics and 32-bit game support"), "group related needs next to the version");
+        check(KitNeeds.words(null, Arrays.asList("shader.phyre-compute", "shader.phyre-kit"))
+                .equals("a newer app with Phyre compute shaders and split KIT archives"), "a kit can need both readers");
         check(KitNeeds.words(null, Arrays.asList("vk.b2t-volume", "vk.b2t-gather"))
                 .equals("a newer app with 3D texture copies and texture copies across buffers"), "a local file can have no feed version");
         check(older.versions.size() == 3 && older.versions.get(0).sizeBytes == 7L && "C".equals(older.versions.get(0).notes.get(0).text)

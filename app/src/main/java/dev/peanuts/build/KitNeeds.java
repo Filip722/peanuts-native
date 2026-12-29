@@ -21,7 +21,8 @@ public final class KitNeeds {
                 case "kit.guest_vulkan": names.add("Vulkan game profiles"); break;
                 case "hid.vibration-session": names.add("controller vibration sessions"); break;
                 case "friends.play-history-key": names.add("play history support"); break;
-                case "rewriter.jump-masked-tbnz": names.add("jump table support"); break;
+                case "rewriter.jump-masked-tbnz":
+                case "rewriter.scheduled-guard": names.add("jump table support"); break;
                 case "movies.eos-last-time": names.add("the movie playback fix"); break;
                 case "shader.ttdat-v13": names.add("TT Games archive support"); break;
                 case "shader.nvn-copy-source": names.add("embedded shader scanning"); break;
@@ -32,6 +33,15 @@ public final class KitNeeds {
                 case "vk.hagi": names.add("Hagi graphics support"); break;
                 case "rewriter.large-modules": names.add("large game modules"); break;
                 case "vk.sdk-resolver": names.add("Vulkan function lookup"); break;
+                case "rewriter.il2cpp-tail": names.add("IL2CPP method calls"); break;
+                case "shader.renderdragon": names.add("RenderDragon shaders"); break;
+                case "shader.casc": names.add("CASC archives"); break;
+                case "shader.phyre-compute": names.add("Phyre compute shaders"); break;
+                case "shader.phyre-kit": names.add("split KIT archives"); break;
+                case "nvn.sdk-zero": names.add("early NVN games"); break;
+                case "vk.pso-draw-only": names.add("shader preparation from recorded draws"); break;
+                case "kit.aspect-hud": names.add("widescreen menu scaling"); break;
+                case "kit.default-romfs": names.add("game data fixes at the normal frame rate"); break;
             }
         }
         if (names.isEmpty()) return release;
