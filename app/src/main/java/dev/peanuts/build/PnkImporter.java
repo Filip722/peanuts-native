@@ -697,7 +697,7 @@ public final class PnkImporter {
         return trimmed.isEmpty() || "null".equalsIgnoreCase(trimmed) ? null : trimmed;
     }
 
-    private static List<String> readStringList(JSONArray arr) throws JSONException {
+    static List<String> readStringList(JSONArray arr) throws JSONException {
         if (arr == null) return Collections.emptyList();
         List<String> out = new ArrayList<>(arr.length());
         for (int i = 0; i < arr.length(); i++) {

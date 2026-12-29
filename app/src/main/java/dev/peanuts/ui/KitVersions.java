@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import dev.peanuts.app.R;
+import dev.peanuts.build.KitNeeds;
 import dev.peanuts.build.KitNotes;
 import dev.peanuts.build.KitRun;
 import dev.peanuts.build.KitStage;
@@ -28,7 +29,7 @@ import dev.peanuts.build.PnkStore;
 final class KitVersions {
     /** A version as the sheet shows it */
     private static final class Entry {
-        String version, date = "", app, state = "", action;
+        String version, date = "", requirement, state = "", action;
         boolean usable = true, primary;
         int ink = R.color.pn_leaf;
         List<KitNotes.Note> notes = new ArrayList<>();
@@ -114,7 +115,8 @@ final class KitVersions {
             Entry e = new Entry();
             e.version = v.version;
             e.date = v.date;
-            e.app = v.minAppVersion;
+            if (!v.usable) e.requirement = "Requires " + KitNeeds.words(v.minAppVersion, v.missing);
+            else if (v.minAppVersion != null && !v.minAppVersion.isEmpty()) e.requirement = "App " + v.minAppVersion + " or newer";
             e.usable = v.usable;
             e.stages = v.stages;
             e.runs = v.runs;
@@ -242,13 +244,13 @@ final class KitVersions {
         TextView state = PUi.text(a, e.state, 13, e.ink, 700);
         head.addView(state);
         c.addView(head, PUi.fill());
-        if (e.app != null && !e.app.isEmpty()) {
+        if (e.requirement != null) {
             LinearLayout r = PUi.row(a);
             r.setGravity(Gravity.CENTER_VERTICAL);
             ImageView m = new ImageView(a);
             m.setImageDrawable(Icons.get(a, e.usable ? "check" : "warning", Icons.Ink.NORMAL));
             r.addView(m, new LinearLayout.LayoutParams(PUi.dp(a, 16), PUi.dp(a, 16)));
-            TextView t = PUi.text(a, "App " + e.app + " or newer", 13, e.usable ? R.color.pn_text_2 : R.color.pn_accent, 400);
+            TextView t = PUi.text(a, e.requirement, 13, e.usable ? R.color.pn_text_2 : R.color.pn_accent, 400);
             t.setPadding(PUi.dp(a, 7), 0, 0, 0);
             r.addView(t);
             PUi.add(c, r, 6);
@@ -281,7 +283,7 @@ final class KitVersions {
             PUi.add(c, act, 10, PUi.wrap());
             c.setOnClickListener(Haptics.on(Haptics.Word.CLICK, v -> { if (KitWork.of(item.key()) == null || !KitWork.of(item.key()).runs()) e.run.run(); }));
         }
-        c.setContentDescription(KitShelf.number(e.version) + (day == null ? "" : ", " + day) + (e.state.isEmpty() ? "" : ". " + e.state) + (e.app == null || e.app.isEmpty() ? "" : ". App " + e.app + " or newer")
+        c.setContentDescription(KitShelf.number(e.version) + (day == null ? "" : ", " + day) + (e.state.isEmpty() ? "" : ". " + e.state) + (e.requirement == null ? "" : ". " + e.requirement)
                 + tried(e) + said(e) + (e.action == null ? "" : ". " + e.action));
         bars.add(new View[] {c, bar, words, act, state});
         return c;

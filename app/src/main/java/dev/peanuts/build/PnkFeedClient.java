@@ -96,19 +96,21 @@ public final class PnkFeedClient {
         public final long sizeBytes;
         public final String minAppVersion;   // the release it needs, in words for the player
         public final boolean usable;
+        public final List<String> missing;
         public final String date;
         public final List<KitNotes.Note> notes;
         public final Map<String, KitStage> stages;   // each game version it builds, oldest first, and how far that was tried; empty when the feed does not say
 
         public final Map<String, List<KitRun>> runs;   // and on which GPUs, for the same game versions
 
-        KitVersion(String version, String downloadUrl, String sha256, long sizeBytes, String minAppVersion, boolean usable, String date, List<KitNotes.Note> notes, Map<String, KitStage> stages, Map<String, List<KitRun>> runs) {
+        KitVersion(String version, String downloadUrl, String sha256, long sizeBytes, String minAppVersion, boolean usable, List<String> missing, String date, List<KitNotes.Note> notes, Map<String, KitStage> stages, Map<String, List<KitRun>> runs) {
             this.version = version;
             this.downloadUrl = downloadUrl;
             this.sha256 = sha256;
             this.sizeBytes = sizeBytes;
             this.minAppVersion = minAppVersion;
             this.usable = usable;
+            this.missing = Collections.unmodifiableList(missing);
             this.date = date;
             this.notes = Collections.unmodifiableList(notes);
             this.stages = Collections.unmodifiableMap(stages);
@@ -649,7 +651,7 @@ public final class PnkFeedClient {
         return out;
     }
 
-    private static List<KitVersion> versionsOf(String titleId, JSONArray versions, JSONArray changes) {
+    private static List<KitVersion> versionsOf(String titleId, JSONArray versions, JSONArray changes) throws JSONException {
         Map<String, JSONObject> told = new HashMap<>();
         for (int i = 0; changes != null && i < changes.length(); i++) {
             JSONObject c = changes.optJSONObject(i);
@@ -672,7 +674,7 @@ public final class PnkFeedClient {
                 notes.add(new KitNotes.Note(titleId, "-", version, l.optString("kind", ""), l.optString("text", ""), authors));
             }
             out.add(new KitVersion(version, v.optString("download_url", ""), v.optString("sha256", "").toLowerCase(Locale.ROOT),
-                    Math.max(0L, v.optLong("size", 0L)), optNullable(v, "min_app_version"), v.optBoolean("usable", false),
+                    Math.max(0L, v.optLong("size", 0L)), optNullable(v, "min_app_version"), v.optBoolean("usable", false), PnkImporter.readStringList(v.optJSONArray("missing")),
                     c == null ? "" : c.optString("date", ""), notes, perBuild(v.optJSONArray("builds"), b -> KitStage.of(b.optString("status", ""))),
                     perBuild(v.optJSONArray("builds"), b -> KitRun.of(b.optJSONArray("gpus")))));
         }

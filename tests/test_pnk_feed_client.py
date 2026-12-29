@@ -21,6 +21,7 @@ PNK_FEED_CLIENT_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/PnkFeedClient
 KIT_STAGE_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/KitStage.java"
 KIT_RUN_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/KitRun.java"
 KIT_TEST_REPORT_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/KitTestReport.java"
+KIT_NEEDS_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/KitNeeds.java"
 KIT_NOTES_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/KitNotes.java"
 PNK_MIGRATION_JAVA = ROOT / "app/src/main/java/dev/peanuts/build/PnkMigration.java"
 
@@ -402,6 +403,13 @@ public final class PnkFeedClientJvmTest {
                 "an older version for this app is an update, the newest waits");
         check(PnkFeedClient.resolveImpact("update", null, true, true) == PnkFeedClient.UpdateImpact.UPDATE && PnkFeedClient.resolveImpact("update", "meta", true, true) == PnkFeedClient.UpdateImpact.META_ONLY
                 && PnkFeedClient.resolveImpact("update", null, false, true) == PnkFeedClient.UpdateImpact.FRESH_INSTALL, "an update of a feed that does not say what it asks for promises and threatens nothing");
+        check(older.waiting().missing.equals(Collections.singletonList("kit.next")) && older.versions.get(1).missing.isEmpty(),
+                "only the waiting version lacks a feature");
+        check(KitNeeds.words(null, older.waiting().missing).equals("a newer app"), "unknown needs keep the fallback");
+        check(KitNeeds.words("0.3.0", Arrays.asList("nvn2.dlss", "nvn2.mesh", "arch.arm32"))
+                .equals("app 0.3.0 or newer with Switch 2 graphics and 32-bit game support"), "group related needs next to the version");
+        check(KitNeeds.words(null, Arrays.asList("vk.b2t-volume", "vk.b2t-gather"))
+                .equals("a newer app with 3D texture copies and texture copies across buffers"), "a local file can have no feed version");
         check(older.versions.size() == 3 && older.versions.get(0).sizeBytes == 7L && "C".equals(older.versions.get(0).notes.get(0).text)
                 && older.versions.get(1).notes.size() == 2 && older.versions.get(1).notes.get(1).authors.equals(Collections.singletonList("someone"))
                 && older.versions.get(2).notes.isEmpty(), "each version with what it changed, newest first");
@@ -1018,6 +1026,7 @@ class PnkFeedClientTests(unittest.TestCase):
                 PNK_TRUST_JAVA,
                 PNK_FEED_CLIENT_JAVA,
                 PNK_MIGRATION_JAVA,
+                KIT_NEEDS_JAVA,
                 KIT_NOTES_JAVA,
                 KIT_STAGE_JAVA,
                 KIT_RUN_JAVA,

@@ -31,6 +31,7 @@ import java.util.function.Consumer;
 import dev.peanuts.PeanutsPrefs;
 import dev.peanuts.app.R;
 import dev.peanuts.build.BuildLogBundle;
+import dev.peanuts.build.KitNeeds;
 import dev.peanuts.build.KitNotes;
 import dev.peanuts.build.Kits;
 import dev.peanuts.build.KitsAhead;
@@ -434,6 +435,8 @@ final class KitsUi {
         if (e == null) return "No kit update found.";
         String ver = (e.version == null || e.version.isEmpty()) ? "New version" : "Version " + e.version;
         if (!e.compatible || e.impact == PnkFeedClient.UpdateImpact.NEEDS_NEWER_APP) {
+            PnkFeedClient.KitVersion v = e.waiting();
+            if (v != null && !v.missing.isEmpty()) return "Requires " + KitNeeds.words(v.minAppVersion, v.missing) + ".";
             String app = appFor(e);
             return app == null ? "Requires a newer app version." : "Requires app version " + app + " or newer.";
         }
