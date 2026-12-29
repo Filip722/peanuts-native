@@ -678,10 +678,11 @@ public final class PnkStore {
             "fpslocker_plan", "fps_plan", "fps_plan_120", "aspect_plan", "ue_malloc", "drs_floor",
             "fpslocker", "fps_memory", "fps_lock", "fps_step_elapsed", "aspect", "skip_layers", "window_fn", "fps_steps", "drs_ctl", "devtools", "option_patch", "cheats",
             // and what the game is started with: its arguments and environment, which turn host switches on and off (not code, but no unsigned kit's to set)
-            "game_args", "game_env", "fastboot_env",
+            "game_args", "game_env", "fastboot_env", "option",
             // Only a verified kit can set the game's Vulkan inputs in applyKitToRow.
             "guest_vulkan", "guest_spirv"));
 
+    public static final String UNSIGNED_SWITCH = "only a signed kit can change this game's switches";
     public static final String UNSIGNED_GUEST_VULKAN = "only a signed kit can change how this game uses Vulkan";
 
     /**
@@ -717,6 +718,7 @@ public final class PnkStore {
         Map<String, List<String>> mine = codeRows(kitGameTsv), theirs = codeRows(base);
         for (String key : CODE_KEYS) {
             if (mine.getOrDefault(key, Collections.emptyList()).equals(theirs.getOrDefault(key, Collections.emptyList()))) continue;
+            if (key.equals("option")) return UNSIGNED_SWITCH;
             if (key.equals("guest_vulkan") || key.equals("guest_spirv")) return UNSIGNED_GUEST_VULKAN;
             return "it is not signed and changes the game's " + key + " rows in game.tsv, which change the game's code or write into its memory: only a signed kit may change them";
         }

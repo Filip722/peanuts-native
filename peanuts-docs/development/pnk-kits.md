@@ -71,7 +71,8 @@ it, kept beside as `<title ID>.pnk-base`:
   their known file names. Any other
   is refused at import (`Kits.pnkCodeProblem`) and again at the build. A `.py` file anywhere is refused.
 - Only a verified kit can set `guest_vulkan` or `guest_spirv` in the game index. An unsigned kit must match the base profile on both rows.
-  A new game that supplies its own Vulkan shaders needs a signed kit.
+  A new game that supplies its own Vulkan shaders needs a signed kit. So does one that adds a switch (`option`) the launcher would
+  have to ignore. A local kit can keep the switches already in the base.
 - The launcher reads the kit's `game.tsv` too (`PnkStore.overlayIndex`), so a game that exists only as a kit has its recommended settings
   (`recommend`). Its own switches (`option`, `option_group`, `option_patch`) count only in a signed kit, for they set the game's environment and
   may write code words. The 3D scene and Resolution presets (`scene_scale`, `scene_arg`, `res_preset`) of a kit are not read yet.

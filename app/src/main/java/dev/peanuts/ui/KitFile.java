@@ -195,6 +195,8 @@ final class KitFile {
         // ---- A .pnk kit ----
 
         private static String unsignedReason(String why) {
+            if (PnkStore.UNSIGNED_SWITCH.equals(why))
+                return "This kit changes which settings the game offers. Use a signed kit for this game.";
             if (PnkStore.UNSIGNED_GUEST_VULKAN.equals(why))
                 return "This kit changes how the game uses Vulkan. Use a signed kit for this game.";
             return "It changes the code of the game. Only a signed kit may do that.";

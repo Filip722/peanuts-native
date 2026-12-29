@@ -869,6 +869,10 @@ public final class PnkImporterJvmTest {
         check(PnkStore.gameTsvProblem(0, "Bad Key\tx\n".getBytes(StandardCharsets.UTF_8), null, idB) != null, "a row that is not a key is refused");
         check(PnkStore.gameTsvProblem(2, ("title_id\t" + idB + "\nwindow_fn\t0 1 2 3 4\n").getBytes(StandardCharsets.UTF_8), null, idB) != null,
                 "tier 2, a game the app lacks: no code rows at all");
+        byte[] withSwitch = (baseTsv + "option\tDM_FOO\tFoo\tUse Foo\nrecommend\tany\tpso_async=off\toption.DM_FOO=on\n").getBytes(StandardCharsets.UTF_8);
+        check(PnkStore.UNSIGNED_SWITCH.equals(PnkStore.gameTsvProblem(2, withSwitch, baseBytes, idB)), "an unsigned kit cannot add a switch the launcher would drop");
+        check(PnkStore.gameTsvProblem(2, withSwitch, withSwitch, idB) == null, "an unchanged switch is allowed");
+        check(PnkStore.gameTsvProblem(1, withSwitch, baseBytes, idB) == null, "a signed kit may supply a switch");
         File folderB = new File(packRepo, "games/" + idB);
         PnkStore.deleteQuietly(folderB);
         PnkStore.deleteQuietly(new File(packRepo, "games/" + idB + ".pnk-base"));

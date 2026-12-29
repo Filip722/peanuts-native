@@ -506,6 +506,13 @@
 - **Fix:** `PackService.step` records both steps done at once for a guest Vulkan profile (`Pack.guestVulkan`), and `Job.dropMissing` does not ask such a job for a library, so the pack step does not send it back. The pack itself is checked as before (`Pack.libraryProblem`: the registered main build). `test_android_outputs.py` checks the wiring.
 - **Found on:** [Hades](../../games/0100535012974000/README.md) 1.0.38233 in 0.1.10 (issue #1388: AYN Thor, Odin 3, AYN Portal), the first guest Vulkan game on the release list.
 
+### An imported kit loses the recommended settings for its first launch (Android)
+
+- **Symptom:** A game starts preparing every shader pair even though its kit recommends preparing only programs seen in draws.
+- **Cause:** A new `option` row sets a host switch. The launcher takes that row only from a signed kit or the app. A `recommend` row referring to a missing option is dropped as a whole, including its other settings.
+- **Fix:** Check `option` against the base at import and before placement. Ask for a signed kit when the switches differ.
+- **Found on:** Splatoon 3 12.0.1 on an AYN Thor. The file took the full 27,707-pair path. The same profile built into the app set `DM_VK_PSO_DRAW_ONLY=1` and `DM_VK_PSO_ASYNC=0`.
+
 ### Prepare looks for a shader map after installing an unsigned Vulkan kit (Android)
 
 - **Symptom:** Prepare rewrites the game, scans its files for shaders and stops at a missing `shader_map.tsv`. The game supplies its own Vulkan shaders.
