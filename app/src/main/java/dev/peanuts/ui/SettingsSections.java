@@ -183,7 +183,7 @@ public final class SettingsSections {
      */
     static final String[][] BY_VALUE = {
             {"Bottom screen", "On", "companion", "Off", "screens-android"},
-            {"Games without a companion", "The game's cover", "screens-cover", "Stats", "gauge", "Android's", "screens-android", "Needs", "screens-android"},
+            {"Games without a companion", "The game's cover", "screens-cover", "Stats", "gauge", "Android's", "screens-android", "Needs", "screens-android", "Developer readout", "terminal"},
             {"Swap screens", "On", "swap-on", "Off", "swap-off"},
             {"Companion beside the game", "on", "beside", "off", "screen-landscape"},
             {"Companion on a TV", "on", "tv-companion", "off", "tv"},

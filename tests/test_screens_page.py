@@ -59,6 +59,14 @@ class Page(unittest.TestCase):
             self.assertEqual(add.count('\n        }\n', guard, at), 0, f'{title} inside the guard')
         self.assertIn('"Companion beside the game"', add[add.index('if (!dev.peanuts.companion.Companion.hasSecondDisplay(a)) {'):])
 
+    def test_turn_off_developer_readout_before_cycling_the_saved_page(self):
+        src = read('LibrarySettings.java')
+        tap = src.split('gamesRow = new PUi.Setting', 1)[1].split('card.addView(gamesRow.view)', 1)[0]
+        self.assertLess(tap.index('PeanutsPrefs.developerReadout(a, false)'), tap.index('!PeanutsPrefs.bottomScreen(a)'))
+        rows = body(src, 'static void refreshRows()')
+        self.assertIn('PeanutsPrefs.developerReadout(a)', rows)
+        self.assertIn('Developer readout is on', rows)
+
     def test_picture_follows_settings_and_a_tv(self):
         self.assertIn('ScreensCard.refresh();', body(read('LibrarySettings.java'), 'static void refreshRows() {'))
         card = read('ScreensCard.java')

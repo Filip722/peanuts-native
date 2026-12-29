@@ -656,6 +656,13 @@
 
 ## Recommended settings (Android)
 
+### The second screen shows frames, build, main, chains and scan instead of stats or the cover
+
+- **Symptom:** every game without a companion shows the same diagnostic page, even after changing the page in Settings or reinstalling over the app.
+- **Cause:** a long press on App › Companions toggles `developer_readout`. With it on, `Companion.decide` takes the display for the text view even without a loaded companion. Screens still showed and changed the saved page underneath.
+- **Fix:** while the readout is on, Screens › Games without a companion shows it and a tap clears only that flag, even with Bottom screen off. The next start uses the saved choice. See the [player instructions](../players/faq/companions.md#why-does-the-second-screen-say-frames-build-main-chains-and-scan).
+- **Found on:** AYN Thor ([#4126](https://github.com/igawa6/peanuts-native/issues/4126)), reproduced with Bluey and Super Mario 3D World + Bowser's Fury.
+
 ### Game settings shows no "Recommended for this phone" card
 
 - **Symptom:** a game whose profile has `recommend` rows for this GPU (Ocarina of Time's `driver.id=8 driver=system` and `gpu.vendor=0x5143 res_preset=performance vegetation=off` on an Adreno 840 with Qualcomm's own driver) shows no Recommended / Custom card and no Recommended tags, on a fresh install and on a phone that has played; the start log's `[nxlaunch] settings:` line names every setting `(default)`.

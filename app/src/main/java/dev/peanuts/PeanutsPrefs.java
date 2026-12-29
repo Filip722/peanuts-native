@@ -220,8 +220,7 @@ public final class PeanutsPrefs {
     }
 
     /** Off by default: dev.peanuts.companion.Companion only shows the chains/scan developer readout on the second display (instead of leaving it free) when this is on -
-     * a long press on Settings › Screens › Companions toggles it (LibrarySettings). A title with no companion package normally gets no second-screen window at
-     * all, so the AYN Thor's own launcher stays on Screen-2, exactly as without Peanuts. */
+     * a long press on Settings › App › Companions toggles it. Settings › Screens › Games without a companion can turn it off again. */
     public static boolean developerReadout(Context c) { return of(c).getBoolean("developer_readout", false); }
     public static void developerReadout(Context c, boolean on) { of(c).edit().putBoolean("developer_readout", on).apply(); }
 

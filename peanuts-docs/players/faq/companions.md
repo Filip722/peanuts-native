@@ -193,6 +193,14 @@ To give the second screen back to Android while you are in the app, turn off Set
 ("Off: a second screen shows Android's own launcher while you are here."). A companion still shows there while its game
 runs.
 
+### Why does the second screen say frames, build, main, chains and scan?
+
+That is the developer readout. Open Settings › Screens and tap **Games without a companion** once while it says
+**Developer readout is on**. The next game uses your previous setting. This works even with **Bottom screen** off.
+
+On older builds, open Settings › App › **Companions**. If the row says the readout is on, press and hold it to turn
+it off. A long press toggles it, so check the message before you press.
+
 ### What does the second screen show during a game without a companion?
 
 What Settings › Screens › **Games without a companion** says. Each tap on the row goes to the next choice:
