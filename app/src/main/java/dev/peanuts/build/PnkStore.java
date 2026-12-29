@@ -1270,8 +1270,9 @@ public final class PnkStore {
             String[] c = vulkanRows.get(0);
             int len = c.length;
             while (len > 1 && c[len - 1].isEmpty()) len--;
-            if (len != 2 || !c[1].matches("[0-9a-f]{32}")) return null;
-            return "vulkan:" + c[1];
+            boolean hagi = len == 3 && c[2].equals("hagi");
+            if ((len != 2 && !hagi) || !c[1].matches("[0-9a-f]{32}")) return null;
+            return "vulkan:" + c[1] + (hagi ? ":hagi" : "");
         }
         return null;
     }

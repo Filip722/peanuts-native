@@ -1071,6 +1071,8 @@ public final class PnkImporterJvmTest {
         String idUnsigned = "0100535012974002";
         String idBad = "0100535012974003";
         String idNvn = "0100535012974004";
+        String idHagi = "0100535012974005";
+        String idBadVk = "0100535012974006";
         String mainId = "d41357a3da356b09fa400b90f303b564";
         String sha64 = "0123456789abcdef".repeat(4);
 
@@ -1081,6 +1083,14 @@ public final class PnkImporterJvmTest {
                 + "build\tv589824\t1.0.38233\tmain=" + mainId + "\n"
                 + "guest_vulkan\t" + mainId + "\t\n");
         writeFile(PnkStore.kitDir(root, idHades), "shaders/base/shader_map.tsv", "# empty\n");
+
+        // A verified kit can opt into Hagi. Unknown modes must not select Vulkan.
+        writeInstalledMeta(root, idHagi, "1.0.0");
+        writeFile(PnkStore.kitDir(root, idHagi), "profile/game.tsv",
+                "title_id\t0x" + idHagi + "\nname\tHagiGame\nguest_vulkan\t" + mainId + "\thagi\t\n");
+        writeInstalledMeta(root, idBadVk, "1.0.0");
+        writeFile(PnkStore.kitDir(root, idBadVk), "profile/game.tsv",
+                "title_id\t0x" + idBadVk + "\nname\tBadVk\nguest_vulkan\t" + mainId + "\tother\n");
 
         // Verified Tier 0 guest_spirv kit.
         writeInstalledMeta(root, idSpirv, "1.0.0");
@@ -1120,6 +1130,8 @@ public final class PnkImporterJvmTest {
             inputsNew.put(c[0], c[3]);
         }
         check(("vulkan:" + mainId).equals(inputsNew.get(idHades)), "verified guest_vulkan kit sets vulkan: inputs: " + inputsNew.get(idHades));
+        check(("vulkan:" + mainId + ":hagi").equals(inputsNew.get(idHagi)), "verified kit keeps Hagi: " + inputsNew.get(idHagi));
+        check("unknown".equals(inputsNew.get(idBadVk)), "unknown Vulkan mode must stay unknown: " + inputsNew.get(idBadVk));
         check(("spirv:" + mainId + ":1000:200:" + sha64).equals(inputsNew.get(idSpirv)), "verified guest_spirv kit sets spirv: inputs: " + inputsNew.get(idSpirv));
         check("unknown".equals(inputsNew.get(idUnsigned)), "unsigned kit must not set guest_vulkan inputs: " + inputsNew.get(idUnsigned));
         check("unknown".equals(inputsNew.get(idBad)), "malformed guest_spirv must stay unknown: " + inputsNew.get(idBad));
