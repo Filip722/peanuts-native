@@ -2,6 +2,7 @@
 // oe::Initialize is in hle_sdkinit.c, not here.
 // Environment switches: DM_OPMODE=0 handheld / 1 console (default: the profile's op_mode, console unless set; console corresponds to the console-mode render profile); DM_LANG=language code (default en-US; a BCP-47 style tag such as fr-FR is mapped to the console's code, dm_lang_code; the iOS app sets it from the IPA's DMLanguage, main.m).
 #include "hle.h"
+#include "hle_coop.h"
 #include <ctype.h>
 #include <unistd.h>
 
@@ -510,8 +511,10 @@ HLE_FORCE_BIG("_ZN2nn2oe13GetRegionCodeEv", "console region (set:sys); from DM_L
 // Age of Imprisonment asks at boot (main+0x1af4504), after picking its language from GetDesiredLanguage. The host's language is DM_LANG alone and limits nothing
 HLE_FORCE("_ZN2nn2oe26IsLanguageSelectionLimitedEv", "language selection limit (through am): none", unsigned, h_oe_LangLimited, void) { return 0; }
 
-// nn::util::Uuid 16 bytes: a fixed local value (only used to tell devices apart locally, networking is cut)
-HLE_FORCE("_ZN2nn2oe17GetPseudoDeviceIdEPNS_4util4UuidE", "pseudo device ID; a fixed host value", void, h_oe_GetDevId, uint8_t *uuid) {
+// Sword's Y-Comm ignores the other player's invitation when both the user and device IDs match.
+// The first user is the same on every install. Peanuts Local already gives it a per-device ID (DM_UID).
+HLE_FORCE("_ZN2nn2oe17GetPseudoDeviceIdEPNS_4util4UuidE", "pseudo device ID from Peanuts Local, otherwise the fixed host value", void, h_oe_GetDevId, uint8_t *uuid) {
+    if (dm_coop_node() && coop_env_uid(uuid)) return;
     static const uint8_t k[16] = {0x78, 0x62, 0x6c, 0x00, 0x53, 0x57, 0x4e, 0x41, 0x54, 0x49, 0x56, 0x45, 0x31, 0x30, 0x30, 0x31};
     memcpy(uuid, k, 16);
 }

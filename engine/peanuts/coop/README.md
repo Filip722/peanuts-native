@@ -23,6 +23,10 @@ Peanuts Co-op carries a game's local wireless mode between devices on the same n
   device its own player), `DM_COOP_MODS` (the mods value) and `DM_COOP_DISCOVERY=0`. `engine/peanuts/peanuts_local.c` reads the room for the
   app (`Bridge.localRoom`, the in-game Players tab) and carries out the host's kick.
 
+In local play a game can advertise a room and scan for others at the same time. An auto node then reports both
+`phase=open` and `looking=1`. The app keeps its beacon up and supplies nearby rooms. If the game restarts LDN before
+joining, Connect asks for the rooms again and matches the invitation's full NetworkId.
+
 ## The protocol
 
 - **Roles.** The host is the LDN access point and listens on its control port (47600 unless the start line names another) only while the

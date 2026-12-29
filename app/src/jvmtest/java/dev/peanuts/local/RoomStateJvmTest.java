@@ -46,6 +46,8 @@ public final class RoomStateJvmTest {
         RoomState idle = RoomState.parse("v=1\nrole=host\nphase=none\nport=0\nmax=0\ncount=0\nself=-1\n");
         RoomState again = RoomState.parse("v=1\nrole=station\nphase=left\nreason=5\nlooking=1\nport=0\nmax=0\ncount=0\nself=-1\n");
         eq(sta.looking(), true, "a station before a room looks");
+        RoomState open = RoomState.parse("v=1\nrole=host\nphase=open\nlooking=1\nport=47600\nmax=2\ncount=1\nself=0\n");
+        eq(open.hosting() && open.looking(), true, "the app can advertise a room and supply nearby rooms together");
         eq(between.looking(), true, "between two scans (the station closed, role host) it still looks");
         eq(again.looking(), true, "a station that left and looks again");
         eq(l.looking(), false, "left, not looking (no looking line)");

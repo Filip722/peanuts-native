@@ -246,7 +246,7 @@ struct coop_node {
     int udp_ok;           // UACK seen
     int64_t next_uhello, uhello_until;
     int scan_busy, join_wait, join_done, join_peer; uint32_t join_result;
-    int browse;           // auto: DNS-SD browsing wanted (OpenStation to OpenAccessPoint / Finalize)
+    int browse;           // auto: DNS-SD browsing wanted (OpenStation or Scan to OpenAccessPoint / Finalize)
     int64_t browse_t0;
     int scan_logged;      // hosts the last Scan reported (a line when it changes)
     int profile_said;     // the Public-network hint was logged (once per Initialize)

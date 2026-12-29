@@ -15,7 +15,7 @@ import java.util.TreeMap;
  * role=host|station
  * phase=none|open|joined|left
  * reason=&lt;n&gt;                  only with phase=left: the module's disconnect reason
- * looking=1                    while the game looks for rooms (an auto node, from its OpenStation, between its scans too)
+ * looking=1                    while the game looks for rooms (an auto node, from OpenStation or Scan, even with its own room open)
  * port=&lt;control port&gt;
  * max=&lt;NodeCountMax 1..8&gt;      0 while phase=none
  * count=&lt;connected nodes&gt;
@@ -58,7 +58,7 @@ public final class RoomState {
     /** Whether a room exists that this device is in: the host's open network, or a station that joined one */
     public boolean inRoom() { return present && (phase.equals(OPEN) || phase.equals(JOINED)); }
 
-    /** Whether the game looks for a room (looking=1): from its OpenStation or Scan until it hosts, joins or ends its local play, between its scans too */
+    /** Looking and hosting can both be true. A game can scan for invitations while advertising its own room. */
     public boolean looking() { return present && browsing && !phase.equals(JOINED); }
 
     /** Whether this device hosts an open room */

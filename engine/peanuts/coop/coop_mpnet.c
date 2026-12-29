@@ -946,7 +946,10 @@ static void disc_sync(coop_node *n) {   // the station's peers follow what DNS-S
     }
 }
 static void station_timers(coop_node *n, int64_t now) {
-    int active = n->cfg.role != COOP_ROLE_HOST && (n->ls == COOP_LS_INITIALIZED || n->ls == COOP_LS_STATION || n->ls == COOP_LS_STATION_CONNECTED);
+    // A local access point can still scan. Keep the configured link, and follow discovered hosts only while browsing.
+    int ap = n->ls == COOP_LS_AP || n->ls == COOP_LS_AP_CREATED;
+    int active = n->ls == COOP_LS_INITIALIZED || n->ls == COOP_LS_STATION || n->ls == COOP_LS_STATION_CONNECTED ||
+                 (ap && n->cfg.scope != COOP_SCOPE_INTERNET);
     if (n->cfg.role == COOP_ROLE_AUTO) {
         if (n->browse && active) disc_sync(n);
         else for (int j = 0; j < PEERS; j++) if (n->pr[j].used && n->pr[j].src == PEER_DISC && j != n->upi) peer_free(n, &n->pr[j]);

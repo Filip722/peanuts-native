@@ -37,7 +37,7 @@ typedef struct { int32_t fd; int16_t events, revents; } coop_pollfd;
 #define coop_ldn_create_network_private(...) (COOP_LDN_DEVICE_DISABLED)   // Peanuts Co-op's private network, accept filter and socket calls
 #define coop_ldn_connect_private(...) (COOP_LDN_DEVICE_DISABLED)
 #define coop_ldn_add_accept_filter(...) (COOP_LDN_DEVICE_DISABLED)
-#define coop_env_uid(...) (0)   // hle_friends.c's play history key
+#define coop_env_uid(...) (0)   // play history key and pseudo device ID
 #define coop_vnet_is(...) (0)
 #define coop_vnet_socket(...) (-50)
 #define coop_vnet_bind(...) (-50)

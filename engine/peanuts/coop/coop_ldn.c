@@ -473,18 +473,13 @@ static int filter_match(coop_node *n, const uint8_t *info, const uint8_t *f) {
     if ((fl & 0x20) && get16(info + 0xA) != get16(f + 0xA)) return 0;                     // SceneId
     return 1;
 }
-// Every host the station knows is asked for its NetworkInfo: the configured one (join), or the ones DNS-SD found (auto). A host whose build or
+// Every host the game knows is asked for its NetworkInfo: the configured one (join), or the ones DNS-SD found (auto). A host whose build or
 // mods differ, or that speaks another coop protocol, is not listed (coop_mpnet.c logs why once)
-uint32_t coop_ldn_scan(coop_node *n, void *out, int *count, int max, const void *filter, int channel) {
-    (void)channel;
-    if (count) *count = 0;
-    cnode_lock(n);
-    if (!((S(AP) | S(AP_CREATED) | S(STATION) | S(STATION_CONNECTED)) >> n->ls & 1)) { cnode_unlock(n); return COOP_LDN_INVALID_STATE; }
-    if (n->cfg.role == COOP_ROLE_HOST || max <= 0 || !out || n->ls == COOP_LS_AP || n->ls == COOP_LS_AP_CREATED) { cnode_unlock(n); return 0; }
+static int scan_rooms(coop_node *n, void *out, int max, const void *filter) {   // lock held, NULL out to refresh the peers alone
     browse(n, 1);
     cldn_ident(n);   // cheats turned on or off since the last scan change which hosts match
     while (n->scan_busy && n->io_on) cldn_wait(n, 1000000);
-    if (!n->io_on) { cnode_unlock(n); return 0; }
+    if (!n->io_on) return 0;
     n->scan_busy = 1;
     int64_t t0 = cplat_now_ms(), until = t0 + (n->cfg.auth ? SCAN_LINK_INET_MS : SCAN_LINK_MS);
     if (n->cfg.role == COOP_ROLE_AUTO && n->cfg.discovery && n->browse_t0 + BROWSE_GRACE_MS > until) until = n->browse_t0 + BROWSE_GRACE_MS;
@@ -522,11 +517,15 @@ uint32_t coop_ldn_scan(coop_node *n, void *out, int *count, int max, const void 
         if (!p->used || !p->scan_wait) continue;
         p->scan_wait = 0;
         if (!p->scan_done || !p->scan_has) continue;
+        // A room list can include our own beacon. Never offer the game its own NetworkId.
+        if (n->ls == COOP_LS_AP_CREATED && !memcmp(p->scan_info, n->info, 0x20)) { p->scan_has = 0; continue; }
         if (p->compat < 0) { hidden++; continue; }
         if (filter && !filter_match(n, p->scan_info, filter)) { filtered++; continue; }
-        if (found < max) memcpy((uint8_t *)out + (size_t)found * LDN_NETINFO, p->scan_info, LDN_NETINFO), found++;
+        if (found < max) {
+            if (out) memcpy((uint8_t *)out + (size_t)found * LDN_NETINFO, p->scan_info, LDN_NETINFO);
+            found++;
+        }
     }
-    if (count) *count = found;
     int code = found | hidden << 8 | filtered << 16;
     if (code != n->scan_logged) {
         coop_logf(n, "ldn: Scan: %d network(s) found, %d host(s) asked%s%s", found, asked, hidden ? ", some hidden (another build or other mods)" : "",
@@ -534,16 +533,45 @@ uint32_t coop_ldn_scan(coop_node *n, void *out, int *count, int max, const void 
         n->scan_logged = code;
     }
     n->scan_busy = 0;
+    return found;
+}
+uint32_t coop_ldn_scan(coop_node *n, void *out, int *count, int max, const void *filter, int channel) {
+    (void)channel;
+    if (count) *count = 0;
+    cnode_lock(n);
+    if (!((S(AP) | S(AP_CREATED) | S(STATION) | S(STATION_CONNECTED)) >> n->ls & 1)) { cnode_unlock(n); return COOP_LDN_INVALID_STATE; }
+    // Games such as Sword advertise and scan at the same time. A local scan reads peers' rooms without changing our own.
+    int ap = n->ls == COOP_LS_AP || n->ls == COOP_LS_AP_CREATED;
+    if (n->cfg.role == COOP_ROLE_HOST || max <= 0 || !out || (ap && n->cfg.scope == COOP_SCOPE_INTERNET)) { cnode_unlock(n); return 0; }
+    int found = scan_rooms(n, out, max, filter);
+    if (count) *count = found;
     cnode_unlock(n);
     return 0;
+}
+static peer *scanned_host(coop_node *n, const void *info) {
+    for (int i = 0; i < PEERS; i++) {
+        peer *p = &n->pr[i];
+        if (p->used && p->scan_has && !memcmp(p->scan_info, info, 0x20)) return p;   // NetworkId: IntentId and SessionId
+    }
+    return NULL;
 }
 uint32_t coop_ldn_connect(coop_node *n, const void *info, const void *sec, const void *user, int version, int option) {
     (void)option;
     cnode_lock(n);
     if (n->ls != COOP_LS_STATION) { cnode_unlock(n); return COOP_LDN_INVALID_STATE; }
     while (n->join_wait && n->io_on) cldn_wait(n, 1000000);
-    peer *p = NULL;
-    for (int i = 0; i < PEERS && !p; i++) if (n->pr[i].used && n->pr[i].scan_has && !memcmp(n->pr[i].scan_info, info, 0x20)) p = &n->pr[i];   // NetworkId
+    peer *p = scanned_host(n, info);
+    // A game may keep its invitation across Finalize / Initialize. The new links must confirm the same network is still there.
+    if (!p && n->cfg.role != COOP_ROLE_HOST && n->cfg.scope != COOP_SCOPE_INTERNET) {
+        int64_t deadline = cplat_now_ms() + BROWSE_GRACE_MS;
+        while (n->io_on && n->ls == COOP_LS_STATION) {
+            scan_rooms(n, NULL, PEERS, NULL);
+            p = scanned_host(n, info);
+            if (p || n->cfg.role != COOP_ROLE_AUTO || cplat_now_ms() >= deadline) break;
+            cldn_wait(n, 100000000);
+        }
+        if (n->ls != COOP_LS_STATION || n->join_wait) { cnode_unlock(n); return COOP_LDN_INVALID_STATE; }
+    }
     if (n->cfg.role == COOP_ROLE_HOST || !p || !n->io_on) {
         coop_logf(n, "ldn: Connect: no known host has that network");
         cnode_unlock(n); return COOP_LDN_CONNECT_NOT_FOUND;

@@ -93,8 +93,18 @@ int main(void) {
     for (int i = 0; i < 3; i++) R(H);
     CHECK(H->info_gen == gen && H->info_seen == seen && seen != gen, "reading the room does not mark the NetworkInfo as read by the game (a held ACCEPT stays held)");
 
+    // Sword's Y-Comm scans for invitations while advertising its own room, before it opens a station.
+    static uint8_t found_info[LDN_NETINFO * 2]; int found = 0; uint8_t filter[0x60] = {0};
+    uint8_t own[LDN_NETINFO], advertised[LDN_NETINFO], after[LDN_NETINFO];
+    assert(coop_ldn_initialize(S) == 0 && coop_ldn_open_ap(S) == 0 && coop_ldn_create_network(S, netcfg, sec, us) == 0);
+    assert(coop_ldn_network_info(S, own) == 0 && coop_ldn_network_info(H, advertised) == 0);
+    CHECK(coop_ldn_scan(S, found_info, &found, 2, filter, 0) == 0 && found == 1 && !memcmp(found_info, advertised, LDN_NETINFO),
+          "the advertising guest sees the other room");
+    CHECK(coop_ldn_state(S) == COOP_LS_AP_CREATED && coop_ldn_network_info(S, after) == 0 && !memcmp(own, after, LDN_NETINFO),
+          "the guest keeps its own network during the scan");
+    coop_ldn_finalize(S);
     assert(coop_ldn_initialize(S) == 0 && coop_ldn_open_station(S) == 0);
-    static uint8_t found_info[0x480 * 2]; int found = 0; uint8_t filter[0x60] = {0};
+    CHECK(coop_ldn_connect(S, own, sec, us, 1, 0) == COOP_LDN_CONNECT_NOT_FOUND, "a different room in the same game is no match");
     CHECK(coop_ldn_scan(S, found_info, &found, 2, filter, 0) == 0 && found == 1, "the station finds the host");
     CHECK(coop_ldn_connect(S, found_info, sec, us, 1, 0) == 0 && coop_ldn_state(S) == COOP_LS_STATION_CONNECTED, "the station joins");
     coop_ldn_ipv4(S, &ips, &mask);
@@ -203,12 +213,12 @@ int main(void) {
     CHECK(coop_ldn_connect_private(S, netcfg, sec, sp, us, 1, 0) == COOP_LDN_CONNECT_REJECTED, "BlackList with the station: refused");
 
     coop_ldn_finalize(S); coop_ldn_finalize(H);
-    coop_destroy(S); coop_destroy(H);
+    coop_destroy(S);
 
-    // an auto node (a ready start): "looking=1" from the game's first OpenStation, between its scans too, until it hosts or finalizes
+    // An auto node (a ready start) looks from OpenStation or Scan, even between scans, until OpenAccessPoint or Finalize.
     coop_cfg a;
     assert(coop_cfg_parse(&a, "auto:47698", "55555555555555556666666666666666", err, sizeof err) > 0);
-    a.discovery = 0; a.hooks.log = quiet;
+    a.discovery = 0; a.bind_loopback = 1; a.hooks.log = quiet;
     coop_node *A = coop_create(&a);
     assert(A && coop_ldn_initialize(A) == 0);
     R(A); CHECK(!strstr(room, "looking="), "initialized: not looking yet");
@@ -218,11 +228,27 @@ int main(void) {
     R(A); CHECK(has("looking=1") && has("role=host"), "after CloseStation (between scans) it still looks");
     assert(coop_ldn_open_ap(A) == 0);
     R(A); CHECK(!strstr(room, "looking="), "OpenAccessPoint: it hosts, it does not look");
-    assert(coop_ldn_close_ap(A) == 0 && coop_ldn_open_station(A) == 0);
+    assert(coop_ldn_create_network(A, netcfg, sec, uh) == 0);
+    CHECK(coop_ldn_scan(A, found_info, &found, 2, filter, 0) == 0 && !found, "no rooms before the app's first room list");
+    R(A); CHECK(has("looking=1") && has("phase=open"), "scanning while hosting asks the app for nearby rooms");
+    assert(coop_ldn_initialize(H) == 0 && coop_ldn_open_ap(H) == 0 && coop_ldn_create_network(H, netcfg, sec, uh) == 0);
+    const char *nearby = "Peanuts-host\t127.0.0.1\t47697";
+    snprintf(line, sizeof line, "%s\nPeanuts-here\t127.0.0.1\t%u", nearby, (unsigned)coop_port(A));
+    assert(local_hosts(A, line) == 2 && coop_ldn_network_info(H, advertised) == 0);
+    for (int i = 0; !found && i < 50; i++) {
+        usleep(20000);
+        assert(coop_ldn_scan(A, found_info, &found, 2, filter, 0) == 0);
+    }
+    CHECK(found == 1 && !memcmp(found_info, advertised, LDN_NETINFO), "an auto host sees the other room and skips its own");
+    coop_ldn_finalize(A);
+    assert(coop_ldn_initialize(A) == 0 && coop_ldn_open_station(A) == 0);
     R(A); CHECK(has("looking=1"), "looking again");
+    assert(local_hosts(A, nearby) == 1);
+    CHECK(coop_ldn_connect(A, found_info, sec, us, 1, 0) == 0 && coop_ldn_state(A) == COOP_LS_STATION_CONNECTED,
+          "the station joins the scanned room after Finalize and Initialize without another game scan");
     coop_ldn_finalize(A);
     R(A); CHECK(!strstr(room, "looking="), "finalized: not looking");
-    coop_destroy(A);
+    coop_destroy(A); coop_ldn_finalize(H); coop_destroy(H);
     printf("Peanuts Local room: %d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

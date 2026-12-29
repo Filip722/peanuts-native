@@ -8,9 +8,12 @@
 #define HLE_FORCE(mangled, why, ret, cname, ...) static ret plain_##cname(__VA_ARGS__)
 #pragma push_macro("HLE_FORCE_BIG")   // the nn::err stand-ins run on the big stack, which this test does not link
 #undef HLE_FORCE_BIG
-#define HLE_FORCE_BIG(mangled, why, ret, cname, ...) static ret plain_##cname(__VA_ARGS__)
+#define HLE_FORCE_BIG HLE_FORCE
 #include "../hle_offline.c"
 #include "../hle_friends.c"   // the play history key while a node exists
+#undef HLE_FORCE   // hle_oe.c also calls its own entries by name
+#define HLE_FORCE(mangled, why, ret, cname, ...) static ret cname(__VA_ARGS__)
+#include "../hle_oe.c"        // the pseudo device ID
 #pragma pop_macro("HLE_FORCE_BIG")
 #pragma pop_macro("HLE_FORCE")
 #include <assert.h>
@@ -39,6 +42,9 @@ void *guest_sym(const char *name) { return !strcmp(name, "__errno_location") ? (
 _Static_assert(SK_ENETDOWN == 100 && SK_EAGAIN == 11, "Horizon numbers socket errors as Linux does");
 void dm_guest_sleep_ns(int64_t ns) { struct timespec t = {ns / 1000000000, ns % 1000000000}; nanosleep(&t, NULL); }
 void dm_thread_native_wait(int entering) { (void)entering; }   // hle_thread.c's, which hle_net.c's waits now enter
+uint64_t now_ns(void) { return 0; }   // hle_oe.c's focus and suspend paths, as in t_oe.c
+void dm_audio_suspend(int on) { (void)on; }
+void dm_gfx_suspend(int on) { (void)on; }
 uint64_t hle_system_event_binding(void *g) { return g ? current_binding : 0; }
 int hle_signal_system_event_binding(uint64_t binding) { if (binding != current_binding) return 0; signals++; return 1; }
 #define CHECK(c, text) do { checks++; if (!(c)) { failures++; fprintf(stderr, "FAIL: %s\n", text); } } while (0)
@@ -54,6 +60,17 @@ int main(int argc, char **argv) {
     else setenv("DM_COOP", enabled ? "join:127.0.0.1" :
                 !strcmp(mode, "zero") ? "0" : !strcmp(mode, "empty") ? "" : mode, 1);
     coop_node *n = dm_coop_node();
+    uint8_t offline[16], first[16], second[16];
+    h_oe_GetDevId(offline);
+    setenv("DM_UID", "11111111111111112222222222222222", 1);
+    h_oe_GetDevId(first);
+    setenv("DM_UID", "33333333333333334444444444444444", 1);
+    h_oe_GetDevId(second);
+    CHECK(enabled ? memcmp(first, second, 16) != 0 : !memcmp(first, offline, 16) && !memcmp(second, offline, 16),
+          "only a co-op start distinguishes devices with the same default user");
+    h_oe_GetDevId(first);
+    CHECK(!memcmp(first, second, 16), "the same player keeps the same pseudo device ID");
+    unsetenv("DM_UID");
     if (!enabled) {
         CHECK(n == NULL, "unset/off/0/empty/invalid yields no node");
         CHECK(h_sk_Socket(2, 2, 17) == -1 && t_skerr == SK_ENETDOWN_OFF, "C++ socket stays offline (ENETDOWN 50, as before)");   // SK_ENETDOWN_OFF without a node

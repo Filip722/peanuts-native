@@ -1031,6 +1031,14 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Dependency:** Android host CMake takes `NX_COOP_VENDOR_DIR`; no `coop.h` builds with `NX_COOP_VENDOR=0`, while a header with a missing required source file fails configuration. The module is Peanuts Co-op, `engine/peanuts/coop` (its README: the files, how the host uses it, the protocol). <!-- Peanuts Co-op --> Its diagnostic logs can expose addresses, room codes and node IDs; redact them before sharing.
 - **Found on:** [Pokémon Pokopia](../../games/0400A3A01EE4C000/README.md#link-play-on-android) (update 655360): earlier Android-to-PC joins over Wi-Fi and Tailscale; on `android` base `0bac816c` (2026-11-12), the Fold 7 on Turnip joined a Recompia 0.10.3 PC host over LAN with room authentication. Movement in both directions, normal visitor return home and subsequent host session shutdown were verified. Reconnection and current-source WAN/Tailscale traversal were not retested.
 
+### A local invitation is missing or fails to join after the game restarts LDN
+
+- **Symptom:** Peanuts Local sees the room, but Y-Comm never lists the other trainer's Max Raid. After picking an invitation, the guest can also get `Connect: no known host has that network` and `0x82cb`.
+- **Cause:** Sword advertises a room while it scans for others. Scans returned no results in that state, and the transport dropped the link. Even with the room visible to LDN, both default users had the same account and pseudo device IDs. Finally, Sword keeps the selected NetworkInfo across Finalize and Initialize, which discard the peers.
+- **Fix:** a local access point can scan while keeping its own network. Skip its own NetworkId. With co-op enabled, `GetPseudoDeviceId` uses the existing Peanuts Local player ID when available. If Connect has no peer for the selected room, refresh the local room list and require the same IntentId and SessionId before joining.
+- **Check:** `make -C engine/host/tests GAME=0100ABF008968000 net-coop peanuts-local` covers the device IDs, an advertising guest, a room list with its own beacon, a stale invitation and a join across an LDN restart.
+- **Found on:** [Pokémon Sword](../../games/0100ABF008968000/README.md#services) 1.3.2 ([#4121](https://github.com/igawa6/peanuts-native/issues/4121)). Two isolated apps on one AYN Thor joined the same raid over loopback. Discovery between physical devices needs a separate check.
+
 ### Code that asks whether a console without the same mods may join
 
 - **Symptom:** since app 0.2.0, Mario Kart 8 Deluxe 4.0.1 with CTGP Deluxe on shows only the game's own cups and the Booster Course Pass's in the cup select: R never reaches the 16 extra cups. The mod loads: the run log has `mk8 cups: 16 extra cups (64 tracks from ID 123)`, and also `env DM_COOP=auto`.
