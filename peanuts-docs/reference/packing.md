@@ -506,6 +506,13 @@
 - **Fix:** `PackService.step` records both steps done at once for a guest Vulkan profile (`Pack.guestVulkan`), and `Job.dropMissing` does not ask such a job for a library, so the pack step does not send it back. The pack itself is checked as before (`Pack.libraryProblem`: the registered main build). `test_android_outputs.py` checks the wiring.
 - **Found on:** [Hades](../../games/0100535012974000/README.md) 1.0.38233 in 0.1.10 (issue #1388: AYN Thor, Odin 3, AYN Portal), the first guest Vulkan game on the release list.
 
+### Prepare looks for a shader map after installing an unsigned Vulkan kit (Android)
+
+- **Symptom:** Prepare rewrites the game, scans its files for shaders and stops at a missing `shader_map.tsv`. The game supplies its own Vulkan shaders.
+- **Cause:** A file kit could add `guest_vulkan` or `guest_spirv` in `game.tsv`. The game index only reads these settings from verified kits, so Prepare took the NVN path.
+- **Fix:** `PnkStore.gameTsvProblem` compares both rows with the base profile at import and before placement. If an unsigned kit changes them the player gets a request for a signed kit before building.
+- **Found on:** Minecraft Bedrock 1.26.62 on an AYN Thor.
+
 ### Build anyway of a guest Vulkan game's other version converts its code, then asks for Retry at every try (Android)
 
 - **Symptom:** a build of Hades from its base game alone (main `c7c02b75…`, not the profile's 1.0.38233), started with Build anyway, spends 13 minutes in "Converting the game's code", then stops at "Finishing up" with "Tap Retry" (`build-tool-stopped: Finishing up, code 1, guest_vulkan does not identify the rewritten main build`), and stops the same way at every Retry.

@@ -1074,6 +1074,14 @@ public final class PnkImporterJvmTest {
         String mainId = "d41357a3da356b09fa400b90f303b564";
         String sha64 = "0123456789abcdef".repeat(4);
 
+        // A kit cannot introduce Vulkan inputs that the unsigned index overlay would have to drop.
+        for (String row : new String[]{"guest_vulkan\t" + mainId, "guest_spirv\t" + mainId + "\t1000\t200\t" + sha64}) {
+            byte[] profile = ("title_id\t" + idHades + "\n" + row + "\n").getBytes(StandardCharsets.UTF_8);
+            check(PnkStore.UNSIGNED_GUEST_VULKAN.equals(PnkStore.gameTsvProblem(2, profile, null, idHades)), "refuse new unsigned Vulkan inputs before Prepare");
+            check(PnkStore.gameTsvProblem(2, profile, profile, idHades) == null, "unchanged Vulkan inputs are allowed");
+            check(PnkStore.gameTsvProblem(1, profile, null, idHades) == null, "a signed kit may supply Vulkan inputs");
+        }
+
         // Verified Tier 0 guest_vulkan kit with shaders/base directory (exact Hades 0.2.3 kit layout).
         writeInstalledMeta(root, idHades, "1.0.2");
         writeFile(PnkStore.kitDir(root, idHades), "profile/game.tsv",

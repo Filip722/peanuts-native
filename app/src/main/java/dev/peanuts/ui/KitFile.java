@@ -194,6 +194,12 @@ final class KitFile {
 
         // ---- A .pnk kit ----
 
+        private static String unsignedReason(String why) {
+            if (PnkStore.UNSIGNED_GUEST_VULKAN.equals(why))
+                return "This kit changes how the game uses Vulkan. Use a signed kit for this game.";
+            return "It changes the code of the game. Only a signed kit may do that.";
+        }
+
         private void kit(File f) throws IOException, PnkImporter.PnkException {
             if (f.length() > PnkStore.MAX_PNK_BYTES) throw new IOException("It is larger than any kit can be.");
             PnkImporter.ProbeResult p = new PnkImporter().probeKit(f);
@@ -204,7 +210,7 @@ final class KitFile {
                 String why = Kits.pnkCodeProblem(app, f, id, p.tier.level);
                 if (why != null) {
                     android.util.Log.w("peanuts", "kit file " + fileName + ": " + why);
-                    ui(() -> no("This kit cannot be used", p.name + ", build kit " + p.version, "It changes the code of the game. Only a signed kit may do that."));
+                    ui(() -> no("This kit cannot be used", p.name + ", build kit " + p.version, unsignedReason(why)));
                     return;
                 }
             }
@@ -337,7 +343,7 @@ final class KitFile {
                         closeSteps();
                         drop();
                         Feel.refused(a);
-                        ask("warning", "This older kit cannot be used", name).say("It changes the code of the game. Only signed kits may do that.").note("On peanuts-kits you can ask for a signed kit. " + NOTHING)
+                        ask("warning", "This older kit cannot be used", name).say(unsignedReason(why)).note("On peanuts-kits you can ask for a signed kit. " + NOTHING)
                                 .show("OK", null, "Open peanuts-kits", () -> page(), null, null);
                     });
                     return;

@@ -666,11 +666,11 @@ public final class PnkStore {
     }
 
     /**
-     * The game.tsv keys whose rows change the game's code or write into its memory, which only a signed kit may change (the #2063 rule of patches.tsv, for
+     * The game.tsv keys only a signed kit may change (the #2063 rule of patches.tsv, for
      * game.tsv): the rows the rewriter reads besides the build rows (Kits.KEYED_ROWS: fps_decouple, variant, variant_romfs), the rows the host writes into the
      * code from the index (Kits.WRITES_KEYS, and the older names fps_plan and fps_memory), and the rows the host's profile.bin carries as addresses or code words
      * (gen_runtime_profile.py: window_fn, fps_steps, drs_ctl; devtools; option_patch; fpslocker and fps_lock, which feeds its column; fps_step_elapsed; aspect;
-     * skip_layers; cheats), and the game's arguments and environment. One list: Kits.WRITES_KEYS and KEYED_ROWS are held to it
+     * skip_layers; cheats), the game's arguments and environment, and guest Vulkan inputs. One list: Kits.WRITES_KEYS and KEYED_ROWS are held to it
      * by tests/test_pnk_importer.py. build rows are not in it: they name a game version, and a kit for a game the app lacks needs them
      */
     public static final List<String> CODE_KEYS = Collections.unmodifiableList(Arrays.asList(
@@ -678,7 +678,11 @@ public final class PnkStore {
             "fpslocker_plan", "fps_plan", "fps_plan_120", "aspect_plan", "ue_malloc", "drs_floor",
             "fpslocker", "fps_memory", "fps_lock", "fps_step_elapsed", "aspect", "skip_layers", "window_fn", "fps_steps", "drs_ctl", "devtools", "option_patch", "cheats",
             // and what the game is started with: its arguments and environment, which turn host switches on and off (not code, but no unsigned kit's to set)
-            "game_args", "game_env", "fastboot_env"));
+            "game_args", "game_env", "fastboot_env",
+            // Only a verified kit can set the game's Vulkan inputs in applyKitToRow.
+            "guest_vulkan", "guest_spirv"));
+
+    public static final String UNSIGNED_GUEST_VULKAN = "only a signed kit can change how this game uses Vulkan";
 
     /**
      * Why a kit's game.tsv cannot be placed, or null: it must be UTF-8 text without NUL, every row a key and its values, a title_id or program_id row of this
@@ -711,9 +715,11 @@ public final class PnkStore {
         }
         if (tierLevel < 2) return null;
         Map<String, List<String>> mine = codeRows(kitGameTsv), theirs = codeRows(base);
-        for (String key : CODE_KEYS)
-            if (!mine.getOrDefault(key, Collections.emptyList()).equals(theirs.getOrDefault(key, Collections.emptyList())))
-                return "it is not signed and changes the game's " + key + " rows in game.tsv, which change the game's code or write into its memory: only a signed kit may change them";
+        for (String key : CODE_KEYS) {
+            if (mine.getOrDefault(key, Collections.emptyList()).equals(theirs.getOrDefault(key, Collections.emptyList()))) continue;
+            if (key.equals("guest_vulkan") || key.equals("guest_spirv")) return UNSIGNED_GUEST_VULKAN;
+            return "it is not signed and changes the game's " + key + " rows in game.tsv, which change the game's code or write into its memory: only a signed kit may change them";
+        }
         return null;
     }
 
