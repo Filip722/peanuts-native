@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::{PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use pnk::ops::{ProbeKitResult, probe_kit_bytes as pnk_probe_kit_bytes, to_json_string};
+use pnk::ops::{ProbeKitResult, probe_kit_bytes as pnk_probe_kit_bytes};
 use pnk_format::{
     DelegationEntry, DelegationRole, MAX_ARCHIVE_BYTES, PnkError, TrustPolicy, TrustTier,
     check_date_window, check_serial_not_rolled_back, open_container, parse_and_verify_delegations,
@@ -329,7 +329,7 @@ pub fn probe_kit_file_trusted(path: &Path) -> Result<String, PnkError> {
     if let Some(s) = guard.as_ref() {
         s.annotate(&mut res, &today);
     }
-    to_json_string(&res).map(crate::with_ok)
+    crate::probe_json(&res)
 }
 
 #[cfg(test)]
@@ -409,7 +409,7 @@ mod tests {
         let sha = canonical_module_digest(&[("profile/runtime.toml", rt)]);
         let kit_toml = format!(
             "format = \"pnk/1\"\nid = \"peanuts/{title_id}\"\ntitle_id = \"{title_id}\"\nname = \"Test\"\nversion = \"1.0.0\"\n\
-             signers = [\"{}\"]\n[abi]\ncore_api = 2\nmin_app = \"0.3.0\"\nprofile_schema = 8\nshader_chain = 2\nengine_baseline = 1\n\
+             signers = [\"{}\"]\n[abi]\ncore_api = 2\nmin_app = \"0.3.0\"\nneeds = [\"kit.options\", \"kit.next\"]\nprofile_schema = 8\nshader_chain = 2\nengine_baseline = 1\n\
              [game]\nprogram_id = \"{title_id}\"\nengine = \"custom\"\n[capabilities]\nruntime_tuning = true\n\
              [modules]\nprofile = {{ sha256 = \"{sha}\", impact = \"play\" }}\n",
             base64_std(&pk(signer))
@@ -440,6 +440,20 @@ mod tests {
             0,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn manual_import_reports_only_the_missing_features() {
+        use std::io::Write;
+        let path = std::env::temp_dir().join(format!("pn-probe-{}.pnk", std::process::id()));
+        fs::File::create_new(&path)
+            .unwrap()
+            .write_all(&kit(TITLE, &OFFICIAL, None))
+            .unwrap();
+        let reply = probe_kit_file_trusted(&path);
+        fs::remove_file(path).unwrap();
+        let probe: serde_json::Value = serde_json::from_str(&reply.unwrap()).unwrap();
+        assert_eq!(probe["missing"], serde_json::json!(["kit.next"]));
     }
 
     #[test]

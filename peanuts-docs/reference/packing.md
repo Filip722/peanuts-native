@@ -181,6 +181,13 @@
 
 ## Launcher metadata
 
+### A kit picked from a file needs a feature the app lacks (Android)
+
+- **Symptom:** Build kits offers to use a local file even though its `[abi] needs` lists a feature missing from this build.
+- **Cause:** the host tool added `missing` to its reply. The file picker used a separate reply after checking the kit's signer. Without the list, the app treated every feature as available.
+- **Fix:** both probes use `probe_json` in `crates/android-pack-jni/src/lib.rs`. The app can explain which features are missing before offering to install a kit. The feed makes the same check for each version.
+- **Found on:** Minecraft 1.26.62 (0100D71004694000), importing a local kit that requires large modules and Vulkan function lookup on an AYN Thor.
+
 ### What's new shows only older build kits after an app update (Android)
 
 - **Symptom:** the cover offers a newer build kit but What's new ends at the version in use.

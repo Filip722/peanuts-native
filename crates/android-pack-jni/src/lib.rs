@@ -55,9 +55,14 @@ pub(crate) fn with_ok(json: String) -> String {
 /// What a `.pnk` kit is and may do (trust tier, capabilities, modules, baseline), read and checked without installing it.
 pub fn probe_kit_file(pnk_path: &Path, policy: &TrustPolicy) -> Result<String, PnkError> {
     let probe = kit_ops::probe_kit_file(pnk_path, policy, Some(app_baseline_window()))?;
+    probe_json(&probe)
+}
+
+/// The file picker and the host tools must report the same missing features.
+fn probe_json(probe: &kit_ops::ProbeKitResult) -> Result<String, PnkError> {
     let missing = missing_features(&probe.needs);
     let mut answer =
-        serde_json::to_value(&probe).map_err(|e| PnkError::new("json", e.to_string()))?;
+        serde_json::to_value(probe).map_err(|e| PnkError::new("json", e.to_string()))?;
     answer["missing"] = missing.into();
     to_json_string(&answer).map(with_ok)
 }
