@@ -34,6 +34,23 @@ int main(void) {
     b[1].flags = 0;
     CHECK(!vkps_single_buffer_writer(&e, b, 1, 1, 1, 0), "read-only buffer");
 
+    // The same kernel fills a 16x16 indirection table once and a full-size image elsewhere.
+    e = (dmsh_vk_entry){.local = {8, 8, 1}, .bind_count = 2};
+    b[0] = (dmsh_vk_bind){.desc = 6};   // uniform buffer
+    b[1] = (dmsh_vk_bind){.desc = 3, .dim = 1, .count = 1, .flags = DMSH_VK_BF_RW};   // 2D storage image
+    CHECK(vkps_small_image_writer(&e, b, 2, 2, 1, 0), "16x16 table initialisation");
+    CHECK(vkps_small_image_writer(&e, b, 8, 8, 1, 0), "64x64 including the local size");
+    CHECK(!vkps_small_image_writer(&e, b, 9, 8, 1, 0), "one workgroup over the limit");
+    CHECK(!vkps_small_image_writer(&e, b, 160, 90, 1, 0), "1280x720 with the same shader");
+    CHECK(!vkps_small_image_writer(&e, b, 2, 2, 1, 1), "unknown dispatch size");
+    b[1].flags = 0;
+    CHECK(!vkps_small_image_writer(&e, b, 2, 2, 1, 0), "read-only image");
+    b[1].flags = DMSH_VK_BF_RW;
+    b[0] = b[1];
+    CHECK(!vkps_small_image_writer(&e, b, 2, 2, 1, 0), "two outputs");
+    b[0] = (dmsh_vk_bind){.desc = 1};   // combined image sampler
+    CHECK(!vkps_small_image_writer(&e, b, 2, 2, 1, 0), "a filter with a sampled input");
+
     vkps_draw d;
     // Draws into larger targets that write no memory stay skipped: the scene, a full-screen pass, a shadow map, a cube face
     d = draw(1280, 720, 0); CHECK(vkps_why(&d) == 0, "the scene's target");

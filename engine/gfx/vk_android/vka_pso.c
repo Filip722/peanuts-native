@@ -2760,7 +2760,7 @@ static kmap g_cs = {.klen = sizeof(ckey)};
 // programs in cs_effect.bin, too many to prewarm them all) took 3.5-4.4 s each on Qualcomm's driver the first time an effect appeared (9e52219432f52a98, the Deku Seed
 // shot: a 3.7 s frame mid-play). A skipped dispatch leaves its outputs as they were: a particle effect is missing or frozen for those frames; work the game keeps (a
 // buffer written once, indirect arguments) stays stale until dispatched again. DM_VK_CS_ASYNC_RETYPE controls background builds for retyped images.
-// A dispatch that can initialise a counter in one invocation must run even on a cold cache (#3098).
+// A single-invocation counter write (#3098) or small image fill (#3511) must run even on a cold cache.
 // vka_dispatch passes may_skip=0 for both the base pipeline and image variants.
 // the compute lane (DM_VK_CS_LANE, default 2 threads). A dispatch's compute pipeline made in the background goes to a queue of its own, built by one thread outside the
 // graphics gate, so one compute and the gate's graphics builds run at once. On Turnip the gate has one slot (vka_psogate.h): Hyrule Warriors: Age of Calamity's

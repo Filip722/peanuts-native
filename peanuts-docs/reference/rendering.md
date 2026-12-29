@@ -2107,6 +2107,13 @@ On the Retroid Pocket Flip 2, PurpleVK T30 (`git-62ac221a33`) reports a 33.11 ns
 - **Fix:** `vkps_single_buffer_writer` in `vka_psosync.h` checks for one direct workgroup of one thread with a writable storage buffer. The base pipeline and any image variant wait for a pending compile or build a missing pipeline on the frame path. This can cost a first-use wait. The rule leaves indirect counts on the GPU and other dispatches eligible for background compilation.
 - **Found on:** Unravel Two 1.0.1, Chapter 1 on AYN Thor (Adreno 740, Turnip 27.0.0-R2), with the provisional profile and Phyre readers. A cold run skipped the counter initialiser at frame 2086 and read stale counts at 2087. With the rule, the initialiser ran at 2093 while other pipelines were pending, and the player could move on the beach.
 
+### A skipped compute fill leaves the ground black (Android)
+
+- **Symptom:** Grass and rocks appear over black ground on a cold pipeline cache. The ground stays black after the pipeline queue empties.
+- **Cause:** A compute pass initialises a 16x16 R32_UINT indirection texture once. Its shader ran earlier on a full-size float image, but the variant for integer writes was still compiling. Skipping the fill left stale mappings that the terrain shaders kept reading.
+- **Fix:** `vkps_small_image_writer` in `vka_psosync.h` recognises a direct 2D dispatch with at most 64 invocations on each side, one writable 2D image and only uniform inputs. `vka_dispatch` waits for both the base pipeline and the image variant. The same shader at 1280x720 can still compile in the background.
+- **Found on:** [Hogwarts Legacy 1.0.5](../../games/0100F7E00C70E000/README.md) near the Bell Tower ([#3511](https://github.com/igawa6/peanuts-native/issues/3511)), AYN Thor, Adreno 740, Turnip 27.0.0-R2. Omitting just that fill on a warm cache left all 256 entries nonzero. With the fill, 254 were zero and two held mappings. The terrain streamed again.
+
 ### Concurrent background pipeline compiles lose the device on Turnip (Android)
 
 - **Symptom:** (Android, Turnip Gen8 V39, Adreno 840) with background compiles at several slots (`background pipeline compiles: 4 at once`, then 3 and 2 as memory fell), Mario Kart World loses the device while it loads: `[RED] vk: GPU hang: a submission returned -4 (the device is lost)`, `submission N: -4 (its effects run without the GPU)`, at frames 484 and 416 of two runs.
