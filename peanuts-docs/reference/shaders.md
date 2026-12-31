@@ -300,6 +300,7 @@ Finding, keying and translating shaders (`packer/shader_split.py`, `dmsh_build.p
 ### Phyre effects in split KIT archives
 
 - The `kit!` index names the numbered payload part, offset, stored size and decoded size of each member. Read the directory from the index. Searching a payload part on its own can mistake literal bytes in compressed blocks for shader records.
+- Use the member's eight-digit, lowercase name hash after `#KIT@` in the shader source. The split sorts by source, so using the part and offset changes the row numbers even when all shader keys match. Android Prepare checks those rows against the kit.
 - `ssr_unravel_kit.py` reads the first block of each member and only decodes the remainder for Phyre effects (`RYHP`). Each 64 KiB LZ4 block after the first uses the preceding block as its dictionary. The existing Phyre reader handles the decoded effects.
 - On Unravel Two 1.0.1, scanning the payloads without the index yielded two unrelated keys. With the index and the headerless Phyre compute reader, the split matched all 2,629 keys in the local test profile. The index reader alone does not add a playable game.
 

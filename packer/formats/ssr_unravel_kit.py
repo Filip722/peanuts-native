@@ -9,7 +9,7 @@ JOB = None
 BLOCK = 65536
 HEADER = struct.Struct('<4sIIIQII')
 PART = re.compile(r"(.+\.kit)\.([0-9]+)$", re.IGNORECASE)
-ENTRY = struct.Struct('<4xHI2xQQ28x')
+ENTRY = struct.Struct('<I4xHI2xQQ24x')  # name hash, part, offset, stored size, decoded size
 
 
 def contents(f, stored, raw):
@@ -43,8 +43,9 @@ def layout(index):
     if len(header) != HEADER.size: return None
     magic, v1, v2, v3, info, count, parts = HEADER.unpack(header)
     if magic != b'kit!' or (v1, v2, v3) != (1, 1, 1): return None
-    start = info + HEADER.size + 5   # the directory displacement follows the five extra header bytes
-    if start + count * ENTRY.size != index.seek(0, 2): return None
+    # One byte precedes the directory. The final four bytes close the index.
+    start = HEADER.size + info + 1
+    if start + count * ENTRY.size != index.seek(-4, 2) or index.read(4) != b'!tik': return None
     return start, count, parts
 
 
@@ -66,17 +67,18 @@ def scan(ss, path, rel, head, args, found, trees):
         if not shape: return None
         start, count, parts = shape
         index.seek(start)
-        entries = sorted(ENTRY.iter_unpack(index.read(count * ENTRY.size)))
+        records = ENTRY.iter_unpack(index.read(count * ENTRY.size))
+        entries = sorted((part, off, name, stored, raw) for name, part, off, stored, raw in records)
     for part, group in groupby(entries, key=lambda e: e[0]):
         if part >= parts: raise ValueError(f'{rel}: KIT member names absent part {part}')
         with ss.open(f'{path}.{part}', 'rb') as f:
             end = f.seek(0, 2)
-            for _, off, stored, raw in group:
+            for _, off, name, stored, raw in group:
                 if not raw: continue
                 if not stored or off + stored > end: raise ValueError(f'{rel}.{part}: invalid member at {off:#x}')
                 f.seek(off)
                 blocks = contents(f, stored, raw)
                 first = next(blocks)
                 if first.startswith(b'RYHP'):
-                    found += ss.phyre_shaders(first + b''.join(blocks), f'/{rel}.{part}#{off:#x}')
+                    found += ss.phyre_shaders(first + b''.join(blocks), f'/{rel}#KIT@{name:08x}')
     return rel, ss.uniq_keys(found), ss.var_pairs(found), trees
